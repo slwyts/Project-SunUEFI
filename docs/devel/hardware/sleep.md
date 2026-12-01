@@ -20,6 +20,8 @@ Linux 的 `qcom_stats` 从 `/sys/kernel/debug/qcom_stats/` 提供 `aosd`、
 计数和 DDR 频点记录；这些统计需要在拔线前后对照，单次读数不代表
 进入深睡或达到原厂待机时间。
 
+AOSD 的实机对照、已排查方向及测试前要求见[Piano 的 AOSD 与整机低功耗](aosd.md)。
+
 ## 板级省电
 
 APPS RSC 由 PSCI SS3 电源域管理。打包设备树停用未使用的原厂消费者，
