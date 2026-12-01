@@ -34,6 +34,7 @@ Piano 在 Linux 下可以完成电池供电时的挂起、RTC 与电源键唤醒
 | SMMU 内建及 MDSS 软件关断 | 58.310 s | 58.303／58.305 s | 0 | 第二次 RTC 约 60 s，IRQ 239。软件关闭显示电源域后读到 `DOWN_COMPLETE`，Wi-Fi 恢复。 |
 | 合批诊断镜像，`s2idle` RTC | 59.479 s | 59.217／59.221 s | 0 | CPU 低功耗跟踪中的 SS3 调用覆盖约 59.24 s。 |
 | 合批诊断镜像，`deep` RTC，CDSP 运行 | 59.395723 s | 59.382737／59.386680 s | 0 | RTC IRQ 234。无扫描输出、Wi-Fi 开启、蓝牙禁用，SoCCP 为 D3，UFS 为 SLEEP/Hibern8 目标。 |
+| 同一合批内核，只修正 VideoCC 三路时钟，`deep` RTC | 60.025889 s | 60.013023／60.016965 s | 0 | RTC IRQ 228。保留 CDSP 与 WLAN，挂起前后父时钟及速率正确。恢复后 UFS 直读校验通过。 |
 | 同一镜像和 DTB，停 CDSP | 59.429145 s | 0／0 s | 0 | RTC IRQ 228。QMP 返回成功，CDSP 确认离线。自动检查因缺 CXSD／DDR 返回 1，清理时 CDSP 恢复运行。 |
 | 第 56 代，只令 RPMh 电源域同步 | 有驻留 | 0／0 s | 0 | 45 s RTC IRQ 233。入口前 22.317 ms，AP 的 CX 票降至 0 并得到应答，旧 L2 告警仍出现。 |
 
@@ -76,7 +77,7 @@ Linux 的 `mem/deep` 调用 PSCI `SYSTEM_SUSPEND`。原厂使用 `s2idle`，经�
 | QUP2、XO/RF 和 LPASS | Piano 的 QUP2 常驻票修复已收录。RTC 对照中，最后的 ACTIVE 命令由 `0x60004001` 降至原厂 `0x40000000`，60 和 120 秒均完成唤醒，AOSD 仍为零。合批入口 XO/RF 均报 ACTIVE 0 ACK，睡眠／唤醒缓存为零。600 秒同内核和 DT 的 VA 实验撤掉保底时钟票后，CXSD/DDR 由零升至约 599 s，AOSD 仍为零。项目音频挂起后 VA/LPI 和三个 LPASS 时钟准备引用均可释放，扬声器和麦克风可恢复。 | 核对其他入口和共享时钟的剩余投票，从未回到零的准备引用定位。 |
 | DDR/LLCC 的静态票和动态调节 | 已写入原厂同值的 MC4、SH5、SH1 sleep/wake 票并确认在实际 TCS 槽中，AOSD 仍为零。SH0 与 SH1 的 COMMIT 组合、FAST PATH 及动态 DCVS 未对齐。原厂三个许可对照的 64 个 LLC SCID 字段按量产 SMEM 布局读取均不变。MC 与 SHUB 的两条历史在恢复约 57–83 ms 即可能被覆盖。 | 取得窗口内的实际动态命令、COMMIT、聚合和请求方。 |
 | CN0、SN0、MX、ALC | 原厂和 Linux 的 CN0 节点相同，已测 WAKE `0x60000001` 对 `0x60004001`，SLEEP 一致。SN0 同窗编码相同。原厂五窗入口最后见 CX=0、MX=1、XO=0，Linux 有效窗 AP CX/XO 已可退零，MX 证据不足。Command DB 有 ALC，已有 AP 跟踪未见同窗写入。 | Piano 的 CN0 实验补丁已用目标 ARM64 配置编译。需在下一批整体构建中核对 WAKE 的 X=0、Y=1，保留随真实请求变化的 SLEEP 投票，检查配置总线及外设恢复。MX、ALC 需要同窗有效档位及发起者，避免照搬其他 SoC 的值。 |
-| VideoCC、Iris | 已合入 Iris 三路互联和运行时撤票。合批驱动的睡眠时钟源需要 32 kHz 输入，AHB 和 XO 时钟源需要仅 ACTIVE 的 XO。旧 DTB 只列板载 XO 与 GCC AHB。修正已通过实际 RTC 基线及 NixOS 打包 DTB 的单属性差分。 | 先在同内核对照中读取三路父时钟和速率，再核对 RTC、CXSD、DDR 与 AOSD。另用 GPU 启用的产品配置检查 Iris 硬解、停流、挂起恢复和二次开流。 |
+| VideoCC、Iris | 已合入 Iris 三路互联和运行时撤票。合批驱动的睡眠时钟源需要 32 kHz 输入，AHB 和 XO 时钟源需要仅 ACTIVE 的 XO。旧 DTB 只列板载 XO 与 GCC AHB。单属性 DTB 修正已在同一内核上验证。三路时钟的父时钟和速率在 RTC 挂起前后均正确，CXSD 与 DDR 约 60 s，AOSD 为零。 | 用 GPU 启用的产品配置检查 Iris 硬解、停流、挂起恢复和二次开流。 |
 
 音频、视频和 UFS 的产品实现分别见 [VA 资源释放](../../../patches/linux/7.3/0333-LOCAL-asoc-va-release-managed-resources.patch) · [Iris 配置互联](../../../patches/linux/7.3/0465-LOCAL-media-iris-restore-configuration-interconnect-vote.patch) · [UFS lane clock 修复](../../../patches/linux/7.3/0050-UPSTREAM-scsi-ufs-qcom-enable-only-lane-clocks.patch)。
 
@@ -132,7 +133,7 @@ Linux 功耗补丁前后分别用约 151 s 电池窗口采样，KMS 实际模式
 ## 优先调查项
 
 1. 找到能在 AOSD 进入前保留 SoC sleep 请求、确认、PDC 等待向量或硬件定时状态的方法。用原厂允许、主动阻止、再允许校准同一时钟和窗口，并复查观察本身是否改变驻留，再对照 CDSP 在役的合批 Linux。
-2. 在量产 Android 把实际 OF 属性、`0x40608` 的写入调用栈和 UFS PM 事件放在同一 RTC 对照里。保留约 5 秒恢复追踪，区分系统挂起与恢复后 UFS 运行时 PM 的两次 MODE 3 写入。确认挂起入口的调用者及 Hibern8、BKOPS 和共享供电条件后，在合批 Linux 基线上验证按负载切档。VideoCC 复用已构建的内核和单属性 DTB 对照。CN0 的 NoC 与 BCM voter 均为内建驱动，需在下一批同一内核构建时合入候选。
+2. 在量产 Android 把实际 OF 属性、`0x40608` 的写入调用栈和 UFS PM 事件放在同一 RTC 对照里。保留约 5 秒恢复追踪，区分系统挂起与恢复后 UFS 运行时 PM 的两次 MODE 3 写入。确认挂起入口的调用者及 Hibern8、BKOPS 和共享供电条件后，在合批 Linux 基线上验证按负载切档。将已验证的 VideoCC 时钟输入带入产品配置的 Iris 对照。CN0 的 NoC 与 BCM voter 均为内建驱动，需用含候选的内核检查 WAKE 票和恢复。
 3. Linux 出现 AOSD 阳性时，要求硬件计数、进入／退出 tick 和公开字段对应同一次 RTC。随后在同镜像做基线、累计变更与逐项撤销，确认必要的改动。用正式产品 DT 复测 RTC、电源键、重复挂起、Wi-Fi、UFS 和桌面恢复，并检查超时、Oops、IOMMU fault、非预期重启和数据错误。
 
 ## 原始记录的复核
@@ -145,6 +146,7 @@ Linux 功耗补丁前后分别用约 151 s 电池窗口采样，KMS 实际模式
 | 五份原厂与 Linux 转储配对的 23 个 PDC 返回窗 | `code-audit/pdc-sequence/lock-return-windows.tsv` | `28fe7c56829554e1add2efeb36cf169bc0627f17a2980d16caf33fe6844df59a` |
 | 原厂与 Linux 九份完整转储的深等待返回和 IRQ 快照 | `code-audit/pdc-sequence/aop-return-snapshot.tsv` | `caf2eb6e8d3646a07c223923b89bd840f331ade27cf929414158dc4d4c719555` |
 | PDC 九路时间戳对照 | `code-audit/pdc-sequence/timestamp-windows.tsv` | `276a620aad74ce81090f485e2cb5d9a730efd0d35d85e1a96892dc036c94d7c4` |
+| 合批内核只修正 VideoCC 后的 RTC 驻留统计 | `linux/diagnostic-dump/cesta-source.PK93iI/rtc-ab/mode2-headless-ufs-no-bt-soccp.0Yn1nh/videocc-rtc.tsv` | `8f54fc13a4dde2aadeecb51987e7f8feff21008e05a88b8fe5b4dadbfd5b8214` |
 | 原厂三次 S7I MODE 写入时间 | `code-audit/pdc-sequence/smpi7-stock-timing.tsv` | `404f9f6a3c38203cbe4a97abf9595a41c7398feddc478c256e5a2d3739b9ac24` |
 | 原厂恢复期 S7I 模式、UFS 负载和 AOSD 同启动对照 | `code-audit/pdc-sequence/smpi7-stock-runtime.tsv` | `1d878b070a1daa61295c5d90cd2329475116bde0146f31a105622f454c42d7dd` |
 | 第 56 代 RPMh 电源域同步后的 RTC 窗口表 | `sync2/windows.tsv`（第 56 代 DSP 采集） | `bf3b67b11e21f076d97e69281af60f7199850849e44279c6d61e6ebcb651e9a8` |
