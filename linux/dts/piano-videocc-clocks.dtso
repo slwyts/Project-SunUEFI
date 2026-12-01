@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target-path = "/soc/clock-controller-ml@aaf0000";
+		__overlay__ {
+			clocks = <&bi_tcxo_div2>, <&bi_tcxo_ao_div2>, <&sleep_clk>;
+		};
+	};
+};

@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 1 Dec 2026 13:44:25 +0800
+Subject: interconnect: qcom: sm8750: Match the Piano CN0 keepalive vote
+
+The SM8750 CN0 BCM uses a mask to keep the configuration interconnect
+available. The stock Piano voter sets the Y field in active and wake
+commands. The mainline masked keepalive also sets X. The stock and
+mainline CN0 descriptions use the same nodes and enable mask.
+
+Select the Y-only keepalive for CN0 on Piano before registering the
+SM8750 providers. Preserve the sleep and demand aggregation rules and
+the existing keepalive behavior of every other BCM and board.
+
+A battery-powered RTC test changed the final CN0 wake command from
+0x60004001 to 0x60000001 and preserved the sleep command 0x40000000.
+The tablet resumed normally and passed the direct UFS read check.
+The AOSD count remained zero. OpenAI Codex compared the stock and
+upstream implementations, built the affected ARM64 objects and
+checked the same-window request and recovery traces.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/interconnect/qcom/bcm-voter.c#L69-L94
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/interconnect/qcom/bcm-voter.c | 6 ++++--
+ drivers/interconnect/qcom/icc-rpmh.h  | 2 ++
+ drivers/interconnect/qcom/sm8750.c    | 4 +++-
+ 3 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/interconnect/qcom/bcm-voter.c b/drivers/interconnect/qcom/bcm-voter.c
+index a2d437a05..7b6109076 100644
+--- a/drivers/interconnect/qcom/bcm-voter.c
++++ b/drivers/interconnect/qcom/bcm-voter.c
+@@ -81,8 +81,10 @@ static void bcm_aggregate_mask(struct qcom_icc_bcm *bcm)
+ 	}
+ 
+ 	if (bcm->keepalive) {
+-		bcm->vote_x[QCOM_ICC_BUCKET_AMC] = bcm->enable_mask;
+-		bcm->vote_x[QCOM_ICC_BUCKET_WAKE] = bcm->enable_mask;
++		if (!bcm->keepalive_y_only) {
++			bcm->vote_x[QCOM_ICC_BUCKET_AMC] = bcm->enable_mask;
++			bcm->vote_x[QCOM_ICC_BUCKET_WAKE] = bcm->enable_mask;
++		}
+ 		bcm->vote_y[QCOM_ICC_BUCKET_AMC] = bcm->enable_mask;
+ 		bcm->vote_y[QCOM_ICC_BUCKET_WAKE] = bcm->enable_mask;
+ 	}
+diff --git a/drivers/interconnect/qcom/icc-rpmh.h b/drivers/interconnect/qcom/icc-rpmh.h
+index 09d879140..639b1b925 100644
+--- a/drivers/interconnect/qcom/icc-rpmh.h
++++ b/drivers/interconnect/qcom/icc-rpmh.h
+@@ -118,6 +118,7 @@ struct qcom_icc_node {
+  * @enable_mask: optional mask to send as vote instead of vote_x/vote_y
+  * @dirty: flag used to indicate whether the bcm needs to be committed
+  * @keepalive: flag used to indicate whether a keepalive is required
++ * @keepalive_y_only: set only Y for masked keepalive votes
+  * @aux_data: auxiliary data used when calculating threshold values and
+  * communicating with RPMh
+  * @list: used to link to other bcms when compiling lists for commit
+@@ -135,6 +136,7 @@ struct qcom_icc_bcm {
+ 	u32 enable_mask;
+ 	bool dirty;
+ 	bool keepalive;
++	bool keepalive_y_only;
+ 	struct bcm_db aux_data;
+ 	struct list_head list;
+ 	struct list_head ws_list;
+diff --git a/drivers/interconnect/qcom/sm8750.c b/drivers/interconnect/qcom/sm8750.c
+index 61951bc55..e707d868f 100644
+--- a/drivers/interconnect/qcom/sm8750.c
++++ b/drivers/interconnect/qcom/sm8750.c
+@@ -1522,8 +1522,10 @@ static struct platform_driver qnoc_driver = {
+ 
+ static int __init qnoc_driver_init(void)
+ {
+-	if (of_machine_is_compatible("xiaomi,piano"))
++	if (of_machine_is_compatible("xiaomi,piano")) {
+ 		bcm_qup2.keepalive = false;
++		bcm_cn0.keepalive_y_only = true;
++	}
+ 
+ 	return platform_driver_register(&qnoc_driver);
+ }
