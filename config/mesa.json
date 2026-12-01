@@ -17,7 +17,7 @@
       "sha256": "fbabbe677fa3e901f625ff0c9a1fa17e11acf114129f19610f1476489424e7a9",
       "size": 109804
     },
-    "package_version": "27.0.0~devel+gitd4d193a29952-2",
+    "package_version": "27.0.0~devel+gitd4d193a29952-3",
     "llvm_version": "22"
   },
   "subprojects": {
@@ -30,6 +30,6 @@
     "recipe_url": "https://raw.githubusercontent.com/archlinuxarm/PKGBUILDs/4dcea2e6ce7ca9dcf8b5c85a01da90b4f1d5e03c/extra/mesa/PKGBUILD",
     "recipe_sha256": "e05a38b199da12bd6d747d83cd34a5fbf89105f27d8e5b3ceef07a3bd13aff29",
     "package_version": "27.0.0_devel.gitd4d193a29952",
-    "package_release": "2"
+    "package_release": "3"
   }
 }

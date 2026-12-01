@@ -19,6 +19,15 @@
         "url": "https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46619",
         "drop_when": "The selected Mesa source handles EOPNOTSUPP as an empty display enumeration on render-only DRM primary nodes, returns VK_ERROR_OUT_OF_HOST_MEMORY for ENOMEM and VK_ERROR_UNKNOWN for other query failures."
       }
+    },
+    {
+      "file": "../freedreno-gmem-framebuffer-fetch.patch",
+      "sha256": "ee7f2b25fe60cb45298af544e66b95124ac8c7ca9bd18dd743c46596d08b16a6",
+      "upstream": {
+        "status": "submitted",
+        "url": "https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46946",
+        "drop_when": "Mesa synchronizes a6xx GMEM load and fast-clear blits before framebuffer-fetch draws on A7xx and newer, with the GLES clear/readback/fetch regression passing on Adreno 830v1."
+      }
     }
   ]
 }

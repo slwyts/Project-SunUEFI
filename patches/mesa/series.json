@@ -10,6 +10,15 @@
         "url": "https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.6/src/vulkan/wsi/wsi_common_display.c",
         "drop_when": "Mesa reports an empty Vulkan display enumeration when a render-only DRM primary node rejects GETRESOURCES with EOPNOTSUPP, while still reporting real allocation errors."
       }
+    },
+    {
+      "file": "freedreno-gmem-framebuffer-fetch.patch",
+      "sha256": "ee7f2b25fe60cb45298af544e66b95124ac8c7ca9bd18dd743c46596d08b16a6",
+      "upstream": {
+        "status": "submitted",
+        "url": "https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46946",
+        "drop_when": "Mesa synchronizes a6xx GMEM load and fast-clear blits before framebuffer-fetch draws on A7xx and newer, with the GLES clear/readback/fetch regression passing on Adreno 830v1."
+      }
     }
   ]
 }

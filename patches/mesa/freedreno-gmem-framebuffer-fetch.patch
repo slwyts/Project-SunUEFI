@@ -1,0 +1,77 @@
+From 8e3b0c6640b5c792afd59f29aef381b27a15e67c Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 1 Dec 2026 14:49:59 +0800
+Subject: [PATCH] freedreno/a6xx: synchronize GMEM blits before framebuffer
+ fetch
+
+GMEM loads and fast clears are performed by CP_EVENT_WRITE BLIT
+operations. On A7xx and later, their results need a blit-cache clean
+before reads through UCHE. Framebuffer-fetch shaders must also observe
+the new GMEM contents rather than stale UCHE lines, and the consumer
+draw must wait for the cache operations to complete.
+
+The clean emitted at tile fini is too late for draws that fetch the
+loaded or cleared attachment. Add the dependency between the load/clear
+IB and its consumer draw for batches using framebuffer fetch.
+
+Observed on Adreno 830v1 / Mesa 26.2.6: a native GLES
+clear/readback/fetch case corrupts a linear texture.
+
+Fixes: ad90bf0500e ("freedreno/a6xx: Initial a7xx support")
+Generated-by: LLM
+---
+ .../drivers/freedreno/a6xx/fd6_gmem.cc        | 20 +++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/src/gallium/drivers/freedreno/a6xx/fd6_gmem.cc b/src/gallium/drivers/freedreno/a6xx/fd6_gmem.cc
+index 23e34af56461..7a95af9f078c 100644
+--- a/src/gallium/drivers/freedreno/a6xx/fd6_gmem.cc
++++ b/src/gallium/drivers/freedreno/a6xx/fd6_gmem.cc
+@@ -1939,10 +1939,22 @@ emit_restore_blits(struct fd_batch *batch, fd_cs &cs)
+    }
+ }
+ 
++template <chip CHIP>
++static void
++emit_fbfetch_barrier(struct fd_batch *batch, fd_cs &cs)
++{
++   /* Complete GMEM BLIT writes before framebuffer-fetch reads. */
++   fd6_event_write<CHIP>(batch->ctx, cs, FD_CCU_CLEAN_BLIT_CACHE);
++   fd6_event_write<CHIP>(batch->ctx, cs, FD_CACHE_INVALIDATE);
++   fd_pkt7(cs, CP_WAIT_FOR_IDLE, 0);
++}
++
+ template <chip CHIP>
+ static void
+ prepare_tile_setup(struct fd_batch *batch)
+ {
++   const bool fb_read = CHIP >= A7XX && (batch->gmem_reason & FD_GMEM_FB_READ);
++
+    if (batch->restore) {
+       batch->tile_loads =
+          fd_submit_new_ringbuffer(batch->submit, 0x1000, FD_RINGBUFFER_STREAMING);
+@@ -1951,6 +1963,12 @@ prepare_tile_setup(struct fd_batch *batch)
+ 
+       set_blit_scissor(batch, cs);
+       emit_restore_blits<CHIP>(batch, cs);
++
++      const auto *first =
++         list_first_entry(&batch->subpasses, struct fd_batch_subpass, node);
++      if (fb_read && (batch->restore & FD_BUFFER_COLOR) &&
++          !(first->fast_cleared & FD_BUFFER_COLOR))
++         emit_fbfetch_barrier<CHIP>(batch, cs);
+    }
+ 
+    foreach_subpass (subpass, batch) {
+@@ -1964,6 +1982,8 @@ prepare_tile_setup(struct fd_batch *batch)
+ 
+       set_blit_scissor(batch, cs);
+       emit_subpass_clears<CHIP>(batch, cs, subpass);
++      if (fb_read && (subpass->fast_cleared & FD_BUFFER_COLOR))
++         emit_fbfetch_barrier<CHIP>(batch, cs);
+    }
+ }
+ 
+-- 
+GitLab
+
