@@ -11,8 +11,8 @@
   "kernel_version": "7.3.3",
   "base_commit": "d50d994bffa3c7c6db2d8bc4c5f0c55e3f46b0cd",
   "base_tree": "a3d0b8db615452e89f37be4454c80262c06ecc99",
-  "target_tree": "f0cd4c091cdb6bd9e551ae8bd28fdefacf5e4fae",
-  "original_target_commit": "0c4142724eef58487c7405dfad3d029aefefe590",
+  "target_tree": "b789162e3668a01d9469a7f88201b087595b8df7",
+  "original_target_commit": "c988ef75c11b2f65fcfdedfcfaa2c3abe4a63135",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -4523,6 +4523,32 @@
         "status": "downstream",
         "url": "https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/pci/controller/pci-msm.c#L9002-L9031",
         "drop_when": "Upstream ath12k implements normal PEACH shutdown and cold recovery on Piano."
+      }
+    },
+    {
+      "file": "0493-LOCAL-interconnect-qcom-sm8750-drop-piano-qup2-keepalive.patch",
+      "sha256": "45a240171072bd1fc62ccf735356d89121c38fc7de24c6962d75ff958a64f2a1",
+      "original_commit": "126a9a4c33cea481e8c4af412acb21ad5af694ac",
+      "original_parent": "0c4142724eef58487c7405dfad3d029aefefe590",
+      "committer_date": "2026-11-27T21:06:30+08:00",
+      "tree": "86d223b433a0447dd90717f2053e4f8764ddeb9a",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/interconnect/qcom/sun.c#L2680-L2686",
+        "drop_when": "The baseline releases the QUP2 keepalive vote for Piano."
+      }
+    },
+    {
+      "file": "0494-LOCAL-soc-qcom-aoss-fix-prevent-sleep-debugfs.patch",
+      "sha256": "7bbe31583854a7c645af1319f3cda830bac103e26ebb9165ec187adab7e918ba",
+      "original_commit": "c988ef75c11b2f65fcfdedfcfaa2c3abe4a63135",
+      "original_parent": "126a9a4c33cea481e8c4af412acb21ad5af694ac",
+      "tree": "b789162e3668a01d9469a7f88201b087595b8df7",
+      "committer_date": "2026-12-01T13:01:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://lists.openwall.net/linux-kernel/2024/01/18/98",
+        "drop_when": "The baseline sends the AOSS sleep action in the val field and maps true to disable."
       }
     }
   ],

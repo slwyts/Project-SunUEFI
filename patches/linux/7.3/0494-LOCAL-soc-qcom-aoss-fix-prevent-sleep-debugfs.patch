@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Fri, 27 Nov 2026 21:33:30 +0800
+Subject: soc: qcom: aoss: Fix the prevent_aoss_sleep debugfs request
+
+The AOP sleep command uses a separate val field after res: sleep.
+The current template puts the action in the res field instead.
+A true write to prevent_aoss_sleep also selects enable, which
+allows the AOSS to sleep.
+
+Send val: disable to prevent AOSS sleep and val: enable to allow
+it again. On Xiaomi Piano, sending these two messages through the
+vendor QMP interface respectively suppressed and restored AOSD in
+a matched RTC suspend test.
+
+OpenAI Codex compared the firmware message handling and the RTC
+records, prepared the change, and checked the resulting driver object.
+
+Fixes: d51d984c5525 ("soc: qcom: aoss: Add debugfs interface for sending messages")
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/soc/qcom/qcom_aoss.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soc/qcom/qcom_aoss.c b/drivers/soc/qcom/qcom_aoss.c
+index 259c41f0c..ce87f3936 100644
+--- a/drivers/soc/qcom/qcom_aoss.c
++++ b/drivers/soc/qcom/qcom_aoss.c
+@@ -498,7 +498,8 @@ struct qmp_debugfs_entry {
+ 
+ static const struct qmp_debugfs_entry qmp_debugfs_entries[QMP_DEBUGFS_FILES] = {
+ 	{ "ddr_frequency_mhz", "{class: ddr, res: fixed, val: %u}", false },
+-	{ "prevent_aoss_sleep", "{class: aoss_slp, res: sleep: %s}", true, "enable", "disable" },
++	{ "prevent_aoss_sleep", "{class: aoss_slp, res: sleep, val: %s}",
++	  true, "disable", "enable" },
+ 	{ "prevent_cx_collapse", "{class: cx_mol, res: cx, val: %s}", true, "mol", "off" },
+ 	{ "prevent_ddr_collapse", "{class: ddr_mol, res: ddr, val: %s}", true, "mol", "off" },
+ };

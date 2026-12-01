@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Fri, 27 Nov 2026 20:59:18 +0800
+Subject: interconnect: qcom: sm8750: Drop the Piano QUP2 keepalive vote
+
+The SM8750 clock-virtual provider applies a minimum AMC and wake vote
+to the QUP2 BCM even when every consumer releases its bandwidth vote.
+Xiaomi's SM8750 interconnect driver leaves that BCM without a keepalive
+vote. Apply the same policy on Piano before registering any provider
+instances, keeping the existing policy on other SM8750 boards.
+
+Removing the QUP2 keepalive on Piano released the last active vote and
+preserved RTC suspend and resume across 60-second and 120-second runs.
+The Bluetooth UART still voted for QUP2 while active and released its
+vote afterwards. Both runs reached CXSD and DDR sleep. Neither entered
+AOSD.
+
+Codex compared the Xiaomi and mainline policies, reviewed the RTC
+and interconnect traces, and prepared the machine-specific change.
+The changed provider object was cross-compiled for arm64.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/interconnect/qcom/sun.c#L2680-L2686
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/interconnect/qcom/sm8750.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/interconnect/qcom/sm8750.c b/drivers/interconnect/qcom/sm8750.c
+index 1486c0b8f..61951bc55 100644
+--- a/drivers/interconnect/qcom/sm8750.c
++++ b/drivers/interconnect/qcom/sm8750.c
+@@ -8,6 +8,7 @@
+ #include <linux/interconnect.h>
+ #include <linux/interconnect-provider.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <dt-bindings/interconnect/qcom,sm8750-rpmh.h>
+ 
+@@ -1521,6 +1522,9 @@ static struct platform_driver qnoc_driver = {
+ 
+ static int __init qnoc_driver_init(void)
+ {
++	if (of_machine_is_compatible("xiaomi,piano"))
++		bcm_qup2.keepalive = false;
++
+ 	return platform_driver_register(&qnoc_driver);
+ }
+ core_initcall(qnoc_driver_init);
