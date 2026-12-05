@@ -35,7 +35,15 @@ ARCH_RUNTIME = {
 }
 
 
-def package_versions(policy):
+def fastrpc_version(policy, root):
+    candidates = debian.apt_candidates(root, {'fastrpc-support'}, archive_only=True)
+    version = candidates.get('fastrpc-support')
+    if version and version != '(none)':
+        return version
+    return policy['source_versions']['fastrpc']
+
+
+def package_versions(policy, fastrpc=None):
     selected = policy['source_versions']
     libssc = overlay_release.debian_version(selected['libssc'] + '+' + policy['local_revisions']['libssc'])
     sensor_proxy = overlay_release.debian_version(selected['iio-sensor-proxy'] + '+' +
@@ -43,7 +51,8 @@ def package_versions(policy):
     return {'piano-sensors': overlay_release.debian_version(policy['native_version']),
             'libssc2': libssc, 'libssc-bin': libssc, 'iio-sensor-proxy': sensor_proxy,
             # Both FastRPC archives are downloaded unchanged from signed sid.
-            'fastrpc-support': selected['fastrpc'], 'libfastrpc1': selected['fastrpc']}
+            'fastrpc-support': fastrpc or selected['fastrpc'],
+            'libfastrpc1': fastrpc or selected['fastrpc']}
 
 
 def source_workspace(workspace, config):
@@ -191,8 +200,10 @@ def build(output, sysroot=None, jobs=None, libssc_only=False, resume=False):
         raise ValueError('Use at least one build job')
     config = json.loads((ROOT / 'config/release.json').read_text())['sensors']
     policy = json.loads(POLICY.read_text())
-    versions = policy['source_versions']
-    runtime_versions = package_versions(policy)
+    versions = dict(policy['source_versions'])
+    if not libssc_only:
+        versions['fastrpc'] = fastrpc_version(policy, sysroot or Path('/'))
+    runtime_versions = package_versions(policy, versions.get('fastrpc'))
     native_version = runtime_versions['piano-sensors']
     runtime_names = {'libssc2', 'libssc-bin'} if libssc_only else RUNTIME
     patches = [{'path': name, 'sha256': package_build.sha(ROOT / name)} for name in config['patches']]

@@ -99,13 +99,23 @@ def build_arch(root, output, jobs):
             root.is_relative_to(output)):
         raise ValueError('Use root and separate project Arch rootfs and output directories')
     data = json.loads(SERIES.read_text())
-    version, release = data.get('pacman_version', data['version']), data['pacman_pkgrel']
-    source = data.get('arch_source', data['source'])
+    installed = debian_package.capture(['chroot', root, 'pacman', '-Q', 'libwacom']).split()[1]
+    installed_version = installed.rsplit('-', 1)[0]
+    pinned_version = data.get('pacman_version', data['version'])
+    if installed_version == pinned_version:
+        version = pinned_version
+        source = data.get('arch_source', data['source'])
+    else:
+        version = installed_version
+        source = {'url': f'https://codeload.github.com/linuxwacom/libwacom/tar.gz/refs/tags/libwacom-{version}',
+                  'sha256': 'SKIP'}
+    release = data['pacman_pkgrel']
     previous = check_arch_upgrade(root, version, release)
     target = arch_target(root)
     template = ROOT / 'linux/desktops/common/libwacom/PKGBUILD'
     inputs = debian_package.input_records([Path(__file__), SERIES, template, *PATCHES,
                                           Path(package_build.__file__)])
+    inputs['upstream_version'] = version
     metadata = output / 'SOURCE.json'
     if metadata.is_file():
         record = json.loads(metadata.read_text())

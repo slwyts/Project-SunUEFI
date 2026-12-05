@@ -130,7 +130,7 @@ def project_source_version(source, version):
     if source == 'mesa':
         return None
     elif source == 'ffmpeg':
-        directory = ROOT / 'patches/ffmpeg/9.0.2'
+        directory = ROOT / 'patches/ffmpeg/9.1'
         original = json.loads((directory / 'debian.json').read_text())['source_version']
         revision = json.loads((directory / 'series.json').read_text())['local_revision']
     elif source in ('libssc', 'iio-sensor-proxy'):

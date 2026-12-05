@@ -58,12 +58,26 @@ def build_arch(root, output):
         raise ValueError('Use root and separate project Arch rootfs and output directories')
     installed = debian.capture(['chroot', root, 'pacman', '-Q', 'gdm']).split()[1]
     version = installed.rsplit('-', 1)[0]
+    major = version.split('.', 1)[0]
     series = ROOT / 'patches/gdm' / version / 'series.json'
-    data = json.loads(series.read_text())
+    if series.is_file():
+        data = json.loads(series.read_text())
+        source = data['source']
+        release = data['package_release']
+    else:
+        candidates = sorted((ROOT / 'patches/gdm').glob(f'{major}*/series.json'))
+        if not candidates:
+            raise ValueError(f'No GDM patch series found for version {version}')
+        series = candidates[-1]
+        data = json.loads(series.read_text())
+        source = {'url': f'https://download.gnome.org/sources/gdm/{major}/gdm-{version}.tar.xz',
+                  'sha256': 'SKIP'}
+        release = data.get('package_release', '1.2')
     patches = source_patches(series)
     template = ROOT / 'linux/desktops/gnome/arch/gdm/PKGBUILD'
     inputs = {path.relative_to(ROOT).as_posix(): debian.sha(path)
               for path in (series, *patches, template, Path(__file__))}
+    inputs['upstream_version'] = version
     metadata = output / 'SOURCE.json'
     if metadata.is_file():
         record = json.loads(metadata.read_text())
@@ -80,10 +94,10 @@ def build_arch(root, output):
     recipe.mkdir(exist_ok=True)
     for patch in patches:
         shutil.copy2(patch, recipe / patch.name)
-    sources = [data['source']['url'], *[path.name for path in patches]]
-    checksums = [data['source']['sha256'], *[debian.sha(path) for path in patches]]
-    text = template.read_text().replace('@VERSION@', data['version'])
-    text = text.replace('@RELEASE@', data['package_release'])
+    sources = [source['url'], *[path.name for path in patches]]
+    checksums = [source['sha256'], *[debian.sha(path) for path in patches]]
+    text = template.read_text().replace('@VERSION@', version)
+    text = text.replace('@RELEASE@', release)
     text = text.replace('@SOURCES@', ' '.join(map(shlex.quote, sources)))
     text = text.replace('@CHECKSUMS@', ' '.join(map(shlex.quote, checksums)))
     (recipe / 'PKGBUILD').write_text(text)
@@ -93,7 +107,7 @@ def build_arch(root, output):
                         '--recipe', recipe, '--output', runtime],
                        stdout=log, stderr=subprocess.STDOUT, check=True)
     record = json.loads((runtime / 'manifest.json').read_text())
-    record.update(inputs=inputs, source=data['source'])
+    record.update(inputs=inputs, source=source)
     metadata.write_text(json.dumps(record, indent=2) + '\n')
     return record
 
