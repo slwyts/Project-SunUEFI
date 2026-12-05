@@ -17,7 +17,7 @@
     },
     {
       "file": "0002-kcms-link-qtqml-explicitly.patch",
-      "sha256": "7f00b9d110e39386702f1692c08cd29da3ff261585837b3bc2489b886242b4da",
+      "sha256": "6b438c707a46dcec4af35df26d19ff96be493f324246142732a21d3dbf31d015",
       "upstream": {
         "status": "merged",
         "url": "https://github.com/KDE/kwin/commit/eff53c21b29dbedc02597a3cd487af7b3e1b2d0d",
