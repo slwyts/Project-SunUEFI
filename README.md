@@ -110,10 +110,10 @@ UEFI 运行时，后台常驻一个 USB Fastboot 服务（设备名 `SunUEFI-pia
 | 外接存储（Linux） | ✅ | U 盘、移动硬盘和读卡器，FAT32／exFAT／NTFS 读写 |
 | 视频编解码 | ✅ | Iris + V4L2，带补丁的 FFmpeg |
 | SteamOS / Proton / FEX | ✅ | 游戏模式和桌面模式可用，支持常见 Windows 游戏（部分游戏需游戏自身参数，如原神） |
-| Y700 四代 UEFI 触屏 | ✅ | NT36536 单指菜单点击与滑动，见[驱动说明](docs/devel/hardware/y700-touch.md) |
-| Piano UEFI 阶段的触屏、键盘、USB Host | ❌ | 菜单用音量键和电源键操作 |
+| UEFI 触屏 | ✅ | UEFI 菜单与设置页面可触控操作 |
+| UEFI 阶段的键盘、USB Host | ❌ | 菜单保留音量键和电源键，键盘与 USB 主机待确认 |
 | 指纹 | ✅ | 标准 libfprint／fprintd，Linux 独立录入、保存和认证，不使用 Android 的指纹模板 |
-| 红外发射 | ❌ | 未验证 |
+| 红外发射 | ✅ | 标准 LIRC 红外发射可用 |
 | Windows / WinPE | ❌ | 目标，未启动 |
 
 合体 BOOT 支持国行和国际版 Piano。各项的细节见[项目状态](docs/status.md)。
@@ -122,8 +122,7 @@ UEFI 运行时，后台常驻一个 USB Fastboot 服务（设备名 `SunUEFI-pia
 
 * 12-bit / FRC
 * 触控笔完整掌压、笔身滑动及应用快捷手势
-* 红外发射
-* UEFI 阶段的触屏、官方键盘与 USB Host
+* UEFI 阶段的官方键盘与 USB Host
 * Windows / WinPE 启动
 
 ## 快速开始
