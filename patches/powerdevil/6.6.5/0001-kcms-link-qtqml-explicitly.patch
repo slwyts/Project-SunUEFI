@@ -1,0 +1,47 @@
+Subject: [PATCH] Add missing Qt::Qml link and QQmlEngine includes
+
+---
+diff -ruN a/kcm/CMakeLists.txt b/kcm/CMakeLists.txt
+--- a/kcm/CMakeLists.txt	2026-05-12 18:36:00.000000000 +0800
++++ b/kcm/CMakeLists.txt	2026-12-05 21:14:09.990925757 +0800
+@@ -12,6 +12,7 @@
+ 
+ target_link_libraries(kcm_powerdevilprofilesconfig
+     Qt::DBus
++    Qt::Qml
+     KF6::AuthCore
+     KF6::KCMUtils
+     KF6::Kirigami
+diff -ruN a/kcm/PowerKCM.cpp b/kcm/PowerKCM.cpp
+--- a/kcm/PowerKCM.cpp	2026-05-12 18:36:00.000000000 +0800
++++ b/kcm/PowerKCM.cpp	2026-12-05 21:14:09.990970933 +0800
+@@ -27,6 +27,7 @@
+ // KDE
+ #include <KLocalizedString>
+ #include <KPluginFactory>
++#include <QQmlEngine>
+ #include <Kirigami/Platform/TabletModeWatcher>
+ #include <Solid/Battery>
+ #include <Solid/Device>
+diff -ruN a/kcm_mobile/CMakeLists.txt b/kcm_mobile/CMakeLists.txt
+--- a/kcm_mobile/CMakeLists.txt	2026-05-12 18:36:00.000000000 +0800
++++ b/kcm_mobile/CMakeLists.txt	2026-12-05 21:14:09.990952197 +0800
+@@ -17,6 +17,7 @@
+     KF6::I18n
+     KF6::Kirigami
+     KF6::KCMUtilsQuick
++    Qt::Qml
+     KF6::ConfigCore
+     KF6::Solid
+     powerdevilcore
+diff -ruN a/kcm_mobile/mobilepower.cpp b/kcm_mobile/mobilepower.cpp
+--- a/kcm_mobile/mobilepower.cpp	2026-05-12 18:36:00.000000000 +0800
++++ b/kcm_mobile/mobilepower.cpp	2026-12-05 21:14:09.990988646 +0800
+@@ -7,6 +7,7 @@
+ #include <KConfigGroup>
+ #include <KLocalizedString>
+ #include <KPluginFactory>
++#include <QQmlEngine>
+ #include <Kirigami/Platform/TabletModeWatcher>
+ 
+ #include <Solid/Battery>
