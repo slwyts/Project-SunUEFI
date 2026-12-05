@@ -11,7 +11,7 @@ from build import debian, overlay_release
 from desktop import package_build
 
 ROOT = Path(__file__).resolve().parents[1]
-SERIES = ROOT / 'patches/ffmpeg/9.0.2/series.json'
+SERIES = ROOT / 'patches/ffmpeg/9.1/series.json'
 POLICY = SERIES.with_name('debian.json')
 RUNTIME = {'ffmpeg', 'ffplay', 'libavcodec63', 'libavdevice63', 'libavfilter12',
            'libavformat63', 'libavutil61', 'libswresample7', 'libswscale10'}
