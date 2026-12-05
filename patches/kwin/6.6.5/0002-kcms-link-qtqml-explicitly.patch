@@ -1,0 +1,39 @@
+From eff53c21b29dbedc02597a3cd487af7b3e1b2d0d Mon Sep 17 00:00:00 2001
+From: Nicolas Fella <nicolas.fella@gmx.de>
+Date: Mon, 7 Sep 2026 14:10:48 +0200
+Subject: [PATCH] Add missing Qt::Qml link and include
+
+Backported to Plasma 6.6.5 where kcm_virtualkeyboard also lacks an
+explicit Qt::Qml dependency and QQmlEngine header when built against
+newer KF6/Qt6.
+---
+diff -ruN a/src/kcms/virtualkeyboard/CMakeLists.txt b/src/kcms/virtualkeyboard/CMakeLists.txt
+--- a/src/kcms/virtualkeyboard/CMakeLists.txt	2026-05-12 18:26:46.000000000 +0800
++++ b/src/kcms/virtualkeyboard/CMakeLists.txt	2026-12-05 19:23:08.455485159 +0800
+@@ -19,4 +19,5 @@
+     KF6::KCMUtils
+     KF6::Service
+     KF6::KCMUtilsQuick
++    Qt::Qml
+ )
+diff -ruN a/src/kcms/virtualkeyboard/kcmvirtualkeyboard.cpp b/src/kcms/virtualkeyboard/kcmvirtualkeyboard.cpp
+--- a/src/kcms/virtualkeyboard/kcmvirtualkeyboard.cpp	2026-05-12 18:26:46.000000000 +0800
++++ b/src/kcms/virtualkeyboard/kcmvirtualkeyboard.cpp	2026-12-05 19:23:08.455510467 +0800
+@@ -11,6 +11,7 @@
+ #include <KDesktopFile>
+ #include <KLocalizedString>
+ #include <KPluginFactory>
++#include <QQmlEngine>
+ 
+ #include <virtualkeyboarddata.h>
+ #include <virtualkeyboardsettings.h>
+diff -ruN a/src/kcms/xwayland/CMakeLists.txt b/src/kcms/xwayland/CMakeLists.txt
+--- a/src/kcms/xwayland/CMakeLists.txt	2026-05-12 18:26:46.000000000 +0800
++++ b/src/kcms/xwayland/CMakeLists.txt	2026-12-05 19:23:08.455525816 +0800
+@@ -19,5 +19,6 @@
+     KF6::KCMUtils
+     KF6::KCMUtilsQuick
+     Qt::DBus
++    Qt::Qml
+     Wayland::Client
+ )
