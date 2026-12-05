@@ -99,7 +99,8 @@ def build_arch(root, output, jobs):
             root.is_relative_to(output)):
         raise ValueError('Use root and separate project Arch rootfs and output directories')
     data = json.loads(SERIES.read_text())
-    version, release = data['version'], data['pacman_pkgrel']
+    version, release = data.get('pacman_version', data['version']), data['pacman_pkgrel']
+    source = data.get('arch_source', data['source'])
     previous = check_arch_upgrade(root, version, release)
     target = arch_target(root)
     template = ROOT / 'linux/desktops/common/libwacom/PKGBUILD'
@@ -120,8 +121,8 @@ def build_arch(root, output, jobs):
     output.mkdir(parents=True, exist_ok=True)
     recipe = output / 'recipe'
     recipe.mkdir(exist_ok=True)
-    sources = [data['source']['url'], *[path.name for path in PATCHES]]
-    checksums = [data['source']['sha256'], *[debian_package.sha(path) for path in PATCHES]]
+    sources = [source['url'], *[path.name for path in PATCHES]]
+    checksums = [source['sha256'], *[debian_package.sha(path) for path in PATCHES]]
     text = template.read_text().replace('@VERSION@', version).replace('@RELEASE@', release)
     text = text.replace('@SOURCES@', ' '.join(map(shlex.quote, sources)))
     text = text.replace('@CHECKSUMS@', ' '.join(map(shlex.quote, checksums)))
@@ -137,7 +138,7 @@ def build_arch(root, output, jobs):
                         *(['--resume'] if resume else [])],
                        check=True, stdout=log, stderr=subprocess.STDOUT)
     record = json.loads((runtime / 'manifest.json').read_text())
-    record.update(inputs=inputs, source=data['source'], target=target,
+    record.update(inputs=inputs, source=source, target=target,
                   library_sha256=verify_arch_runtime(root, previous))
     metadata.write_text(json.dumps(record, indent=2) + '\n')
     return record

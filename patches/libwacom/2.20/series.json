@@ -1,12 +1,17 @@
 {
   "schema_version": 1,
   "version": "2.20.0",
+  "pacman_version": "2.20.1",
   "versions": ["2.20.0"],
   "pacman_pkgrel": "1.1",
   "targets": ["debian-gnome", "debian-kde", "nyarch-gnome", "steamos"],
   "source": {
     "url": "https://deb.debian.org/debian/pool/main/libw/libwacom/libwacom_2.20.0.orig.tar.gz",
     "sha256": "aad76712118a522133e90ad701b92a7c30b0334c459b8174777e4b31aab00ba7"
+  },
+  "arch_source": {
+    "url": "https://codeload.github.com/linuxwacom/libwacom/tar.gz/refs/tags/libwacom-2.20.1",
+    "sha256": "1a4d040937f82462d2bc6a7737eba98ee603e8df96a2ae89d8406f71b81265f2"
   },
   "patches": [
     {
