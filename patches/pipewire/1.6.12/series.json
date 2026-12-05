@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "version": "1.6.12",
+  "targets": [
+    "debian-gnome",
+    "debian-kde",
+    "nyarch-gnome"
+  ],
+  "source": {
+    "url": "https://codeload.github.com/PipeWire/pipewire/tar.gz/refs/tags/1.6.12",
+    "sha256": "73dd5d5c7e67993d33de0930df5189bd5cb8883d8e3c81ab7866b1370f029eb3"
+  },
+  "debian_source": {
+    "url": "https://deb.debian.org/debian/pool/main/p/pipewire/pipewire_1.6.12.orig.tar.gz",
+    "sha256": "e6d93bbed347c5e341992cc1066b02fddd47965f9ccf121b52b718f2c31df0ad"
+  },
+  "patches": [
+    {
+      "file": "../1.6.9/0004-gst-retain-running-caps.patch",
+      "sha256": "964df3e181bbbc428a0462f643874a3c89127a28aa2a297165516b9c44c2038b"
+    },
+    {
+      "file": "../1.6.9/0006-gst-copy-memptr.patch",
+      "sha256": "0c3bd1d6cbf929c036e6829598219c843756dd58b13721a91aca0ce6e533c897"
+    },
+    {
+      "file": "0007-v4l2-copy-buffer-pool.patch",
+      "sha256": "d776e412b1dd58b829169511e128bd5be726fdd9ca27432ba9a6d46695ac8986",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/PipeWire/pipewire/tree/master/spa/plugins/v4l2",
+        "drop_when": "The selected V4L2 source keeps copied SPA buffers separate from capture indices, honors queued/outstanding and busy buffers, immediately returns copied kernel frames, and advances its driver clock during backpressure. Verify Snapshot audio/video start-stop, retained frames, no duplicate PTS, and ordinary V4L2 cameras before removing this fix."
+      }
+    },
+    {
+      "file": "../1.6.9/0013-gst-report-incompatible-capture-format.patch",
+      "sha256": "7e564fb33afefdf90df251526342d717f101737df838d260ce8273a332db4c09"
+    },
+    {
+      "file": "../1.6.9/0009-client-node-empty-params.patch",
+      "sha256": "feb6656afe05eef8b5503e241c10b7ea06c0df05dbbed5c41dab523e9503a7f1"
+    },
+    {
+      "file": "../1.6.9/0010-debian-v4l2-source-transition.patch",
+      "sha256": "e7743c849e168ec16492c8759835ed5d4ef14634c0245ea38cead19cf2b40ebb",
+      "targets": [
+        "debian-gnome",
+        "debian-kde"
+      ]
+    },
+    {
+      "file": "../1.6.9/0012-libcamera-apply-negotiated-framerate.patch",
+      "sha256": "f038abdf22fa9663b9fefdab75d45b81ca6e4d1eddb0983031e7f5a3869f3a6f"
+    },
+    {
+      "file": "../1.6.9/0014-libcamera-report-validated-format.patch",
+      "sha256": "889454a60dd38ddc65a7930bd64630217d6a8823fc05a983e58703a583c8341f"
+    },
+    {
+      "file": "../1.6.9/0015-libcamera-enumerate-formats-by-index.patch",
+      "sha256": "e2c5851b1d0ab0921a24b55f9029735bdfe6f0e97246cad72ba2b21e96370952"
+    }
+  ]
+}

@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "arch": {
-    "upstream_package_version": "1:1.6.11-2",
-    "package_release": "2.5",
+    "upstream_package_version": "1:1.6.12-1",
+    "package_release": "1.1",
     "v4l2_source_replaces_since": "1:1.6.11-1",
-    "recipe_url": "https://raw.githubusercontent.com/archlinuxarm/PKGBUILDs/6fa5f72fa1cc7cf3b37a61a2bd44d92a9e230db8/extra/pipewire",
+    "recipe_url": "https://raw.githubusercontent.com/archlinuxarm/PKGBUILDs/08b2e14dbe56257035b96dc2c90d971503ef5068/extra/pipewire",
     "files": {
-      "PKGBUILD": "9b6439553a1f0243cfc29858a1c07ce41955a49601de0c401a96c3d19dee8abc",
+      "PKGBUILD": "f7eb02ba9fe536e9a00bf9115916d8f948442e3fcd6cf12cb31fe8b051ae092c",
       "pipewire.install": "6273955909650638a70fe6592a3f5a11c47a288a8a79d63ec2b312afe077e9de",
       "pipewire-pulse.install": "96bb31292f93db26c3755e7e9a9f4e7a4a95738c614d45d556bbd788c6a77712",
       "pipewire-sysusers.conf": "c053d98bbe1a156b72b6f0229efbe6c7aa0edda9ba5bb4e580f27bdaa9a773d9"

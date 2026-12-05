@@ -1,10 +1,10 @@
---- a/PKGBUILD
-+++ b/PKGBUILD
+--- a/PKGBUILD	2026-12-05 19:21:11.586824041 +0800
++++ b/PKGBUILD	2026-12-05 19:21:11.586880507 +0800
 @@ -33,11 +33,11 @@
    pulse-native-provider
  )
- pkgver=1.6.11
--pkgrel=2
+ pkgver=1.6.12
+-pkgrel=1
 +pkgrel=@RELEASE@
  epoch=1
  pkgdesc="Low-latency audio/video router and processor"
@@ -14,15 +14,13 @@
  license=(MIT)
  makedepends=(
    alsa-lib
-@@ -47,7 +47,6 @@
+@@ -47,13 +47,12 @@
    dconf
    doxygen
    fftw
 -  git
    glib2
    glib2-devel
-   graphviz
-@@ -53,7 +52,7 @@
    graphviz
    gst-plugins-base
    jack2
@@ -48,11 +46,11 @@
 -  "git+https://gitlab.freedesktop.org/pipewire/pipewire.git#tag=$pkgver"
 -  pipewire-sysusers.conf
 -)
--b2sums=('2359991befdbc6cf5a2e5ad31cde4a3f1904675fe455b9ab719754549e994ba0538b0f070b9954a4d64619067101eff9ed9e03ea3d5dd4674b3d21e9991da5b2'
+-b2sums=('2763249fa5180ea2deb65959586733abfd19b3f36c0d7e17f5f686dd9331c45f10cf9252c72dc1ed4d51d14f5476be61d2a598a6200a82f1c996f39ea417c081'
 -        'ea19c2cd60b7b9773b48b2a044c764fbec260ec356d4a0f66a31737015dad5f1509145bf97094988fc2ea55282e98d52df4448a80e46b9e3c2fef57345b87846')
 +source=(@SOURCES@)
 +sha256sums=(@CHECKSUMS@)
-
+ 
  prepare() {
 +  local file
 +  mv "pipewire-$pkgver" pipewire
@@ -61,7 +59,7 @@
 +    patch --batch --fuzz=0 -Np1 -i "$srcdir/$file"
 +  done
  }
-
+ 
  build() {
 @@ -104,6 +104,7 @@
      -D bluez5-codec-lc3plus=disabled
@@ -71,19 +69,17 @@
      -D jack-devel=true
      -D libjack-path=/usr/lib
      -D man=enabled
-@@ -117,7 +118,10 @@
+@@ -117,7 +118,8 @@
    )
-
+ 
    arch-meson pipewire build "${meson_options[@]}"
 -  meson compile -C build
 +  meson compile -C build -j @JOBS@
-+  GST_PLUGIN_SYSTEM_PATH_1_0= GST_PLUGIN_PATH_1_0= GST_REGISTRY_FORK=no \
-+    GST_REGISTRY_1_0="$srcdir/build/test-registry.bin" \
-+    meson test -C build --num-processes 1 --no-rebuild --print-errorlogs --suite gstreamer
++  GST_PLUGIN_SYSTEM_PATH_1_0= GST_PLUGIN_PATH_1_0= GST_REGISTRY_FORK=no     GST_REGISTRY_1_0="$srcdir/build/test-registry.bin"     meson test -C build --num-processes 1 --no-rebuild --print-errorlogs --suite gstreamer
  }
-
+ 
  check() {
-@@ -299,6 +303,9 @@
+@@ -299,6 +301,9 @@
      systemd-libs libsystemd.so libudev.so
    )
    provides=(lib$_pwname.so)
