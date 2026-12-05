@@ -1,0 +1,35 @@
+Subject: [PATCH] Add missing Qt::Qml link and QQmlEngine includes
+
+---
+diff -ruN a/hdrcalibrator/hdrcalibrator.cpp b/hdrcalibrator/hdrcalibrator.cpp
+--- a/hdrcalibrator/hdrcalibrator.cpp	2026-05-12 18:25:35.000000000 +0800
++++ b/hdrcalibrator/hdrcalibrator.cpp	2026-12-05 21:13:38.213498492 +0800
+@@ -13,6 +13,7 @@
+ #include <KLocalizedString>
+ #include <KSharedConfig>
+ #include <QGuiApplication>
++#include <QQmlEngine>
+ #include <QtDBus/QtDBus>
+ 
+ using namespace Qt::StringLiterals;
+diff -ruN a/kcm/CMakeLists.txt b/kcm/CMakeLists.txt
+--- a/kcm/CMakeLists.txt	2026-05-12 18:25:35.000000000 +0800
++++ b/kcm/CMakeLists.txt	2026-12-05 21:13:38.213447775 +0800
+@@ -29,5 +29,6 @@
+     KF6::I18n
+     Plasma::PlasmaQuick
+     KF6::KCMUtilsQuick
++    Qt::Qml
+     KF6::Screen
+ )
+diff -ruN a/kcm/kcm.cpp b/kcm/kcm.cpp
+--- a/kcm/kcm.cpp	2026-05-12 18:25:35.000000000 +0800
++++ b/kcm/kcm.cpp	2026-12-05 21:13:38.213479155 +0800
+@@ -23,6 +23,7 @@
+ #include <KConfigGroup>
+ #include <KLocalizedString>
+ #include <KPluginFactory>
++#include <QQmlEngine>
+ #include <KSharedConfig>
+ 
+ #include <QDBusConnection>

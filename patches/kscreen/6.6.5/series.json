@@ -13,6 +13,15 @@
         "url": "https://invent.kde.org/plasma/kscreen/-/blob/v6.6.5/CMakeLists.txt",
         "drop_when": "The selected KScreen and ECM sources configure a fresh Qt 6.11 build with ecm_add_qml_module defined and Qt Network dependencies resolved, without reordering ECMQmlModule locally."
       }
+    },
+    {
+      "file": "0002-kcm-link-qtqml-explicitly.patch",
+      "sha256": "91fd2a5a77fdbe5fedc09dee94b4f487976610178a6387adf90980001979f99c",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://invent.kde.org/plasma/kscreen/-/tree/v6.6.5",
+        "drop_when": "The selected KScreen source links Qt::Qml and includes QQmlEngine explicitly when built against newer KF6/Qt6."
+      }
     }
   ]
 }
