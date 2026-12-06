@@ -102,13 +102,13 @@ def build_arch(root, output, jobs):
     installed = debian_package.capture(['chroot', root, 'pacman', '-Q', 'libwacom']).split()[1]
     installed_version = installed.rsplit('-', 1)[0]
     pinned_version = data.get('pacman_version', data['version'])
-    if installed_version == pinned_version:
-        version = pinned_version
-        source = data.get('arch_source', data['source'])
-    else:
+    if int(debian_package.capture(['chroot', root, 'vercmp', installed_version, pinned_version])) > 0:
         version = installed_version
         source = {'url': f'https://codeload.github.com/linuxwacom/libwacom/tar.gz/refs/tags/libwacom-{version}',
                   'sha256': 'SKIP'}
+    else:
+        version = pinned_version
+        source = data.get('arch_source', data['source'])
     release = data['pacman_pkgrel']
     previous = check_arch_upgrade(root, version, release)
     target = arch_target(root)
