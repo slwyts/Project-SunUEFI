@@ -21,6 +21,7 @@
 #include <limits.h>
 #include <math.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -2825,6 +2826,52 @@ static void on_signal(int sig)
 	quit = 1;
 }
 
+static int camera_poll_signal_mask(sigset_t *wait_mask)
+{
+	struct sigaction sa = { .sa_handler = on_signal };
+	sigset_t blocked;
+	int error;
+
+	sigemptyset(&sa.sa_mask);
+	if (sigaction(SIGINT, &sa, NULL) < 0 || sigaction(SIGTERM, &sa, NULL) < 0)
+		return errno;
+
+	/* Workers inherit the blocked signals. ppoll atomically unblocks them
+	 * for the main event loop, including a signal queued just before wait.
+	 */
+	sigemptyset(&blocked);
+	sigaddset(&blocked, SIGINT);
+	sigaddset(&blocked, SIGTERM);
+	error = pthread_sigmask(SIG_BLOCK, &blocked, wait_mask);
+	if (error)
+		return error;
+	sigdelset(wait_mask, SIGINT);
+	sigdelset(wait_mask, SIGTERM);
+	return 0;
+}
+
+static int camera_poll_timeout(const struct cam *c, uint64_t now_ns)
+{
+	if (piano_photo_active(&c->photo))
+		return piano_photo_poll_timeout(&c->photo, now_ns);
+	/* Preserve the existing retry/tick while capture or cleanup is active. */
+	if (c->streaming || (c->photo_owned_stream && !c->loop_users))
+		return 1000;
+	return -1;
+}
+
+static int camera_wait_events(struct pollfd *fds, nfds_t count, int timeout,
+			      const sigset_t *wait_mask)
+{
+	struct timespec wait;
+
+	if (timeout < 0)
+		return ppoll(fds, count, NULL, wait_mask);
+	wait.tv_sec = timeout / 1000;
+	wait.tv_nsec = (timeout % 1000) * 1000000L;
+	return ppoll(fds, count, &wait, wait_mask);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "--help")) {
@@ -2836,12 +2883,16 @@ int main(int argc, char **argv)
 		return 2;
 	}
 
-	struct sigaction sa = { .sa_handler = on_signal };
+	sigset_t wait_mask;
 	unsigned int ncams = 0;
+	int error;
 
-	sigaction(SIGINT, &sa, NULL);
-	sigaction(SIGTERM, &sa, NULL);
 	setvbuf(stderr, NULL, _IOLBF, 0);
+	error = camera_poll_signal_mask(&wait_mask);
+	if (error) {
+		logmsg(NULL, "signal setup: %s", strerror(error));
+		return 1;
+	}
 
 	if (getenv("PIANO_CAMERA_SATURATION"))
 		saturation = atoi(getenv("PIANO_CAMERA_SATURATION")) *
@@ -2892,13 +2943,14 @@ int main(int argc, char **argv)
 		struct cam *owner[4 * NUM_CAMS + 1 + CONTROL_CLIENTS];
 		unsigned int kind[4 * NUM_CAMS + 1 + CONTROL_CLIENTS];
 		unsigned int n = 0;
-		int timeout = 1000;
+		int timeout = -1;
 
 		for (unsigned int i = 0; i < NUM_CAMS; i++) {
 			struct cam *c = &cams[i];
-			int photo_timeout = piano_photo_poll_timeout(&c->photo, monotonic_ns());
+			int camera_timeout = camera_poll_timeout(c, monotonic_ns());
 
-			if (photo_timeout < timeout) timeout = photo_timeout;
+			if (camera_timeout >= 0 && (timeout < 0 || camera_timeout < timeout))
+				timeout = camera_timeout;
 			if (piano_photo_active(&c->photo)) {
 				pfd[n] = (struct pollfd){ .fd = c->photo.client_fd, .events = POLLIN };
 				owner[n] = c;
@@ -2935,7 +2987,7 @@ int main(int argc, char **argv)
 			kind[n++] = 3 + i;
 		}
 
-		if (poll(pfd, n, timeout) < 0) {
+		if (camera_wait_events(pfd, n, timeout, &wait_mask) < 0) {
 			if (errno == EINTR)
 				continue;
 			logmsg(NULL, "poll: %s", strerror(errno));

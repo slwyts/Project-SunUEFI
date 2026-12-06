@@ -7,6 +7,7 @@
 #undef main
 
 #include <assert.h>
+#include <sys/wait.h>
 
 enum { CAPTURE_FD = 901, LOOPBACK_FD = 902 };
 static struct cam *current;
@@ -362,8 +363,101 @@ static void check_tfe_timestamp(void)
 	free(dma);
 }
 
+static void check_idle_poll_deadlines(void)
+{
+	struct cam c = { 0 };
+	uint64_t now = UINT64_C(1000000000);
+
+	assert(camera_poll_timeout(&c, now) == -1);
+	c.streaming = true;
+	assert(camera_poll_timeout(&c, now) == 1000);
+	c.streaming = false;
+	c.photo_owned_stream = true;
+	assert(camera_poll_timeout(&c, now) == 1000);
+	c.photo_owned_stream = false;
+	c.photo.phase = PHOTO_WAIT_READY;
+	c.photo.deadline_ns = now + UINT64_C(100000000);
+	assert(camera_poll_timeout(&c, now) == 100);
+	c.photo.phase = PHOTO_LIT;
+	c.photo.light_end_ns = now + UINT64_C(20000000);
+	assert(camera_poll_timeout(&c, now) == 20);
+	assert(camera_poll_timeout(&c, c.photo.light_end_ns) == 0);
+	c.photo.phase = PHOTO_IDLE;
+	assert(camera_poll_timeout(&c, now) == -1);
+}
+
+static void *check_worker_signal_mask(void *unused)
+{
+	sigset_t mask;
+
+	(void)unused;
+	assert(pthread_sigmask(SIG_SETMASK, NULL, &mask) == 0);
+	assert(sigismember(&mask, SIGINT) == 1);
+	assert(sigismember(&mask, SIGTERM) == 1);
+	return NULL;
+}
+
+static void check_idle_poll_events_and_shutdown(void)
+{
+	int sockets[2], status;
+	sigset_t mask;
+	struct pollfd pfd;
+	pid_t child;
+
+	assert(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sockets) == 0);
+	assert(pthread_sigmask(SIG_SETMASK, NULL, &mask) == 0);
+	pfd = (struct pollfd){ .fd = sockets[0], .events = POLLIN };
+	assert(camera_wait_events(&pfd, 1, 0, &mask) == 0);
+
+	/* A real control socket event after the old one-second timeout must
+	 * wake the infinite wait, without a periodic timeout or lost request.
+	 */
+	child = fork();
+	assert(child >= 0);
+	if (!child) {
+		struct timespec delay = { .tv_sec = 1, .tv_nsec = 100000000 };
+
+		close(sockets[0]);
+		assert(nanosleep(&delay, NULL) == 0);
+		assert(write(sockets[1], "event", 5) == 5);
+		_exit(0);
+	}
+	close(sockets[1]);
+	alarm(5);
+	assert(camera_wait_events(&pfd, 1, -1, &mask) == 1 && (pfd.revents & POLLIN));
+	alarm(0);
+	char message[5];
+	assert(read(sockets[0], message, sizeof(message)) == 5);
+	assert(!memcmp(message, "event", 5));
+	close(sockets[0]);
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
+
+	/* A termination signal queued before ppoll must not leave the daemon
+	 * sleeping forever. Worker threads inherit the blocked mask.
+	 */
+	child = fork();
+	assert(child >= 0);
+	if (!child) {
+		pthread_t worker;
+		sigset_t wait_mask;
+
+		quit = 0;
+		alarm(5);
+		assert(camera_poll_signal_mask(&wait_mask) == 0);
+		assert(pthread_create(&worker, NULL, check_worker_signal_mask, NULL) == 0);
+		assert(pthread_join(worker, NULL) == 0);
+		assert(raise(SIGTERM) == 0 && !quit);
+		errno = 0;
+		assert(camera_wait_events(NULL, 0, -1, &wait_mask) < 0 && errno == EINTR && quit);
+		_exit(0);
+	}
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
+}
+
 int main(void)
 {
+	check_idle_poll_deadlines();
+	check_idle_poll_events_and_shutdown();
 	check_modes();
 	check_lens_association();
 	check_scaling();
