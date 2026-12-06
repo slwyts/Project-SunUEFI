@@ -1,0 +1,47 @@
+diff -ruN a/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc b/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc
+--- a/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc	2026-12-07 00:27:28.923996868 +0800
++++ b/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc	2026-12-07 00:27:28.924030782 +0800
+@@ -17,10 +17,18 @@
+   #
+   # KEP
+   #
++!ifndef HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA
+   HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA         = 0
++!endif
++!ifndef HAS_AMCNTENSET0_EL0_UNIMPLEMENTED_ERRATA
+   HAS_AMCNTENSET0_EL0_UNIMPLEMENTED_ERRATA   = 0
++!endif
++!ifndef HAS_GIC_V3_WITHOUT_IRM_FLAG_SUPPORT_ERRATA
+   HAS_GIC_V3_WITHOUT_IRM_FLAG_SUPPORT_ERRATA = 0
++!endif
++!ifndef HAS_PSCI_MEMPROTECT_FAILING_ERRATA
+   HAS_PSCI_MEMPROTECT_FAILING_ERRATA         = 0
++!endif
+ 
+ !include QcomPkg/QcomPkg.dsc.inc
+ 
+diff -ruN a/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c b/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c
+--- a/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c	2026-12-07 00:27:28.924013880 +0800
++++ b/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c	2026-12-07 00:27:28.924043636 +0800
+@@ -23,14 +23,16 @@
+     // Get Current Instruction
+     UINT32 Instruction = ARM64_INSTRUCTION (Current);
+ 
+-    // Verify Instruction | mrs x?, actlr_el1
+-    if ((Instruction & ~0x1F) != 0xD5381020) {
++    // Patch both mrs x?, actlr_el1 (to mov x?, #0) and msr actlr_el1, x? (to nop),
++    // matching BigfootACA/AuxiliaryOS nt-errata.c for SM8750 EL1.
++    if ((Instruction & ~0x1F) == 0xD5381020) {
++      ARM64_INSTRUCTION (Current) = 0xD2800000 | (Instruction & 0x1F);
++    } else if ((Instruction & ~0x1F) == 0xD5181020) {
++      ARM64_INSTRUCTION (Current) = 0xD503201F;
++    } else {
+       continue;
+     }
+ 
+-    // Replace Instruction | mov x?, #0x0
+-    ARM64_INSTRUCTION (Current) = 0xD2800000 | (Instruction & 0x1F);
+-
+     // Flush Cache
+     WriteBackInvalidateDataCacheRange ((VOID *)Current, ARM64_INSTRUCTION_LENGTH);
+     InvalidateInstructionCacheRange   ((VOID *)Current, ARM64_INSTRUCTION_LENGTH);

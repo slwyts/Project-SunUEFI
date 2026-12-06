@@ -32,6 +32,12 @@
   #
   SOC_TYPE                       = 0
 
+  # Enable SM8750 EL1 errata patches (sunflower2333/mu_wide_platforms Pakala.dsc,
+  # BigfootACA/AuxiliaryOS nt-errata.c) for Windows boot.
+  HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA       = 1
+  HAS_AMCNTENSET0_EL0_UNIMPLEMENTED_ERRATA = 1
+  HAS_PSCI_MEMPROTECT_FAILING_ERRATA       = 1
+
 !include PakalaPkg/PakalaPkg.dsc.inc
 
 [PcdsFixedAtBuild]

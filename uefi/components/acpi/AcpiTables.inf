@@ -13,8 +13,10 @@
 
 [Sources]
   Dsdt.asl
-  Iort.aslc
-  SmmuResources.h
+  # Temporarily omit Iort.aslc to match sunflower2333/mu_wide_platforms minimal
+  # bootable ACPI set while bringing up WinPE/UFS before re-enabling GPU SMMU.
+  # Iort.aslc
+  # SmmuResources.h
   PianoAcpi.h
 
 [Binaries.AARCH64]
