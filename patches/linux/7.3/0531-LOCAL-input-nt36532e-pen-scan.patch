@@ -13,7 +13,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  2 files changed, 172 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.c b/drivers/input/touchscreen/nt36532e/nt36xxx.c
-index 7caa2b68a5afff34c1b121130ea9f7144f7f01c8..5d6707e36af13e88c721bd416f8a9263facac8b4 100644
+index 7caa2b68a..5d6707e36 100644
 --- a/drivers/input/touchscreen/nt36532e/nt36xxx.c
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx.c
 @@ -26,6 +26,7 @@
@@ -228,7 +228,7 @@ index 7caa2b68a5afff34c1b121130ea9f7144f7f01c8..5d6707e36af13e88c721bd416f8a9263
  
  	if (ts->power_supply_registered) {
  		power_supply_unreg_notifier(&ts->power_supply_notifier);
-@@ -2726,6 +2867,8 @@ return:
+@@ -2726,6 +2867,8 @@ static void nvt_ts_shutdown(struct spi_device *client)
  *******************************************************/
  static int32_t nvt_ts_suspend(struct device *dev)
  {
@@ -281,7 +281,7 @@ index 7caa2b68a5afff34c1b121130ea9f7144f7f01c8..5d6707e36af13e88c721bd416f8a9263
  	mutex_unlock(&ts->lock);
  	NVT_LOG("system resume from pm_suspend2");
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.h b/drivers/input/touchscreen/nt36532e/nt36xxx.h
-index 7d8bf1abb7751ebeb247af471c085ea8660521f1..2c0944b7aa9b39289da474513e762b6f5030238a 100644
+index 7d8bf1abb..2c0944b7a 100644
 --- a/drivers/input/touchscreen/nt36532e/nt36xxx.h
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx.h
 @@ -21,6 +21,7 @@
@@ -312,3 +312,6 @@ index 7d8bf1abb7751ebeb247af471c085ea8660521f1..2c0944b7aa9b39289da474513e762b6f
  	struct input_dev *input;
  	struct nvt_matrix *matrix;
  	struct nvt_input_slot input_slots[NVT_MATRIX_MAX_POINTS];
+-- 
+2.56.1
+

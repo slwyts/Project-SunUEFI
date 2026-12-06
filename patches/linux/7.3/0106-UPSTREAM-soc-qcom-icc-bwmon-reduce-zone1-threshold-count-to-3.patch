@@ -66,3 +66,6 @@ index 597f9025e..e46975da7 100644
  	.zone3_thres_count = 1,
  	.quirks = BWMON_NEEDS_FORCE_CLEAR,
  	.regmap_fields = sdm845_llcc_bwmon_reg_fields,
+-- 
+2.56.1
+

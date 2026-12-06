@@ -50,7 +50,7 @@ Signed-off-by: Vinod Koul <vkoul@kernel.org>
  create mode 100644 drivers/phy/qualcomm/phy-qcom-mipi-csi2.h
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index bda4053047429cc2f98e3d7160a7eddbec38c5fa..2fbaf2472d7cd9fdf524a3eb833a1a0075a7ff9d 100644
+index bda405304..2fbaf2472 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
 @@ -22560,6 +22560,16 @@ S:	Maintained
@@ -71,7 +71,7 @@ index bda4053047429cc2f98e3d7160a7eddbec38c5fa..2fbaf2472d7cd9fdf524a3eb833a1a00
  M:	Manivannan Sadhasivam <mani@kernel.org>
  L:	linux-mtd@lists.infradead.org
 diff --git a/drivers/phy/qualcomm/Kconfig b/drivers/phy/qualcomm/Kconfig
-index d910a5d1a1ac3ad77599e72c3f4a3b2aebd02dbf..d802e63ad74ae9861a719531ea1cb744081b43f8 100644
+index 9113e1099..204b81ca6 100644
 --- a/drivers/phy/qualcomm/Kconfig
 +++ b/drivers/phy/qualcomm/Kconfig
 @@ -28,6 +28,21 @@ config PHY_QCOM_EDP
@@ -97,7 +97,7 @@ index d910a5d1a1ac3ad77599e72c3f4a3b2aebd02dbf..d802e63ad74ae9861a719531ea1cb744
  	tristate "Qualcomm IPQ4019 USB PHY driver"
  	depends on OF && (ARCH_QCOM || COMPILE_TEST)
 diff --git a/drivers/phy/qualcomm/Makefile b/drivers/phy/qualcomm/Makefile
-index 8bf887d58ee4a65687216dd91a6592da7941ace2..4b5e6640a6faa05715b96cc8e9512208340fb595 100644
+index 8bf887d58..4b5e6640a 100644
 --- a/drivers/phy/qualcomm/Makefile
 +++ b/drivers/phy/qualcomm/Makefile
 @@ -6,6 +6,11 @@ obj-$(CONFIG_PHY_QCOM_IPQ4019_USB)	+= phy-qcom-ipq4019-usb.o
@@ -114,7 +114,7 @@ index 8bf887d58ee4a65687216dd91a6592da7941ace2..4b5e6640a6faa05715b96cc8e9512208
  obj-$(CONFIG_PHY_QCOM_QMP_COMBO)	+= phy-qcom-qmp-combo.o phy-qcom-qmp-usbc.o
 diff --git a/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..966d79c98f9b21e1a235b8397c4c84b25d869427
+index 000000000..966d79c98
 --- /dev/null
 +++ b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c
 @@ -0,0 +1,385 @@
@@ -505,7 +505,7 @@ index 0000000000000000000000000000000000000000..966d79c98f9b21e1a235b8397c4c84b2
 +};
 diff --git a/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..c0a4fa20eaf0c87f6c18b35e625f5ba1769c94e7
+index 000000000..c0a4fa20e
 --- /dev/null
 +++ b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c
 @@ -0,0 +1,463 @@
@@ -974,7 +974,7 @@ index 0000000000000000000000000000000000000000..c0a4fa20eaf0c87f6c18b35e625f5ba1
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h b/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..7e55ae00737047f2d0384728a9c98780851eec05
+index 000000000..7e55ae007
 --- /dev/null
 +++ b/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h
 @@ -0,0 +1,97 @@
@@ -1075,3 +1075,6 @@ index 0000000000000000000000000000000000000000..7e55ae00737047f2d0384728a9c98780
 +extern const struct mipi_csi2phy_soc_cfg mipi_csi2_dphy_4nm_x1e;
 +
 +#endif /* __PHY_QCOM_MIPI_CSI2_H__ */
+-- 
+2.56.1
+

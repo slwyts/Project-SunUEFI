@@ -19,7 +19,7 @@ Signed-off-by: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
  2 files changed, 26 insertions(+)
 
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index d134c629c507df3c0b66d4e07771f525f0029c26..b5a912ef5a5a0905f97b0877e195221b3d448b4e 100644
+index 733070625..85fd19e84 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
 @@ -35,6 +35,20 @@
@@ -43,7 +43,7 @@ index d134c629c507df3c0b66d4e07771f525f0029c26..b5a912ef5a5a0905f97b0877e195221b
  static const struct camss_subdev_resources csiphy_res_8x16[] = {
  	/* CSIPHY0 */
  	{
-@@ -5637,6 +5651,16 @@ static void camss_remove(struct platform_device *pdev)
+@@ -5642,6 +5656,16 @@ static void camss_remove(struct platform_device *pdev)
  	camss_genpd_cleanup(camss);
  }
  
@@ -60,7 +60,7 @@ index d134c629c507df3c0b66d4e07771f525f0029c26..b5a912ef5a5a0905f97b0877e195221b
  static const struct camss_resources msm8916_resources = {
  	.version = CAMSS_8x16,
  	.csiphy_res = csiphy_res_8x16,
-@@ -5870,6 +5894,7 @@ static const struct camss_resources x1e80100_resources = {
+@@ -5875,6 +5899,7 @@ static const struct camss_resources x1e80100_resources = {
  };
  
  static const struct of_device_id camss_dt_match[] = {
@@ -69,7 +69,7 @@ index d134c629c507df3c0b66d4e07771f525f0029c26..b5a912ef5a5a0905f97b0877e195221b
  	{ .compatible = "qcom,msm8939-camss", .data = &msm8939_resources },
  	{ .compatible = "qcom,msm8953-camss", .data = &msm8953_resources },
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index f74002c6adf8744389d8ccdea5e523cfe92f5237..b4641e6d0e0c610a804355278e0c689e2b45e25d 100644
+index f74002c6a..b4641e6d0 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
 @@ -96,6 +96,7 @@ enum camss_version {
@@ -80,3 +80,6 @@ index f74002c6adf8744389d8ccdea5e523cfe92f5237..b4641e6d0e0c610a804355278e0c689e
  	CAMSS_X1E80100,
  };
  
+-- 
+2.56.1
+

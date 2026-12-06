@@ -14,7 +14,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 25 insertions(+), 5 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/leds/irled/ir-spi-led.yaml b/Documentation/devicetree/bindings/leds/irled/ir-spi-led.yaml
-index 0297bfbb275..f83494ca256 100644
+index 0297bfbb2..f83494ca2 100644
 --- a/Documentation/devicetree/bindings/leds/irled/ir-spi-led.yaml
 +++ b/Documentation/devicetree/bindings/leds/irled/ir-spi-led.yaml
 @@ -13,12 +13,11 @@ description:
@@ -68,5 +68,5 @@ index 0297bfbb275..f83494ca256 100644
      };
 -
 -- 
-2.56.0
+2.56.1
 

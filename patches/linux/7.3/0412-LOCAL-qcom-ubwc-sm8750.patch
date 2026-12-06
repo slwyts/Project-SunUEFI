@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: soc: qcom: describe SM8750 UBWC capabilities
+Subject: [PATCH] soc: qcom: describe SM8750 UBWC capabilities
 
 Carry the SM8750 compression parameters used by the downstream display driver.
 
@@ -12,7 +12,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 2 insertions(+)
 
 diff --git a/drivers/soc/qcom/ubwc_config.c b/drivers/soc/qcom/ubwc_config.c
-index 23901a4c51f7305d95ac65e2a651fc557863a4ac..6309b6994aa6aedb841ab84051b388daace79d43 100644
+index 23901a4c5..6309b6994 100644
 --- a/drivers/soc/qcom/ubwc_config.c
 +++ b/drivers/soc/qcom/ubwc_config.c
 @@ -166,6 +166,8 @@ static const struct of_device_id qcom_ubwc_configs[] __maybe_unused = {
@@ -24,3 +24,6 @@ index 23901a4c51f7305d95ac65e2a651fc557863a4ac..6309b6994aa6aedb841ab84051b388da
  	{ }
  };
  
+-- 
+2.56.1
+

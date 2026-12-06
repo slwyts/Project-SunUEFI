@@ -102,7 +102,7 @@ index c90094cd9..bfbe9169f 100644
  	return 0;
  
  err_disable_clocks:
-@@ -4113,7 +4124,8 @@ err_assert_reset:
+@@ -4113,7 +4124,8 @@ static int qmp_combo_com_init(struct qmp_combo *qmp, bool force)
  err_disable_regulators:
  	regulator_bulk_disable(cfg->num_vregs, qmp->vregs);
  err_decrement_count:

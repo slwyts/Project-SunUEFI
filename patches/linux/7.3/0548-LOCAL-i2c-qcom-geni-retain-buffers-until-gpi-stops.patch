@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Thu, 19 Nov 2026 22:01:44 +0800
-Subject: i2c: qcom-geni: retain DMA buffers while GPI may still access them
+Subject: [PATCH] i2c: qcom-geni: retain DMA buffers while GPI may still access
+ them
 
 Give each GENI I2C DMA transfer its own buffer. Wait for completion before reusing a buffer and keep mappings when DMA termination fails. Recovery can release these buffers after the DMA engine confirms shutdown.
 
@@ -12,7 +13,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 178 insertions(+), 117 deletions(-)
 
 diff --git a/drivers/i2c/busses/i2c-qcom-geni.c b/drivers/i2c/busses/i2c-qcom-geni.c
-index c4c6202ff15a8c546c4aae28b31765a3546b7c76..67a27eabd30f18b2009d4a7f9bf755ff4e7affc8 100644
+index c4c6202ff..67a27eabd 100644
 --- a/drivers/i2c/busses/i2c-qcom-geni.c
 +++ b/drivers/i2c/busses/i2c-qcom-geni.c
 @@ -6,6 +6,7 @@
@@ -283,7 +284,7 @@ index c4c6202ff15a8c546c4aae28b31765a3546b7c76..67a27eabd30f18b2009d4a7f9bf755ff
  	if (!dma_buf) {
  		ret = -ENOMEM;
  		goto out;
-@@ -792,9 +824,6 @@ skip_tx_dma_map:
+@@ -792,9 +824,6 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
  	desc->callback_result = i2c_gpi_cb_result;
  	desc->callback_param = gi2c;
  
@@ -293,7 +294,7 @@ index c4c6202ff15a8c546c4aae28b31765a3546b7c76..67a27eabd30f18b2009d4a7f9bf755ff
  	cookie = dmaengine_submit(desc);
  	if (dma_submit_error(cookie)) {
  		dev_err(gi2c->se.dev,
-@@ -803,27 +832,29 @@ skip_tx_dma_map:
+@@ -803,27 +832,29 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
  		goto err_config;
  	}
  
@@ -333,7 +334,7 @@ index c4c6202ff15a8c546c4aae28b31765a3546b7c76..67a27eabd30f18b2009d4a7f9bf755ff
  	}
  	return 0;
  
-@@ -836,7 +867,6 @@ err_config:
+@@ -836,7 +867,6 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
  	}
  
  out:
@@ -535,3 +536,6 @@ index c4c6202ff15a8c546c4aae28b31765a3546b7c76..67a27eabd30f18b2009d4a7f9bf755ff
  	disable_irq(gi2c->irq);
  
  	if (gi2c->dev_data->power_off) {
+-- 
+2.56.1
+

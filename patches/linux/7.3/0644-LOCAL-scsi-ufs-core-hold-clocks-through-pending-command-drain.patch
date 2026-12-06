@@ -27,7 +27,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 14 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index c54e5924f..86de8d2fe 100644
+index f8a3c0be4..75475c08a 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -1285,7 +1285,7 @@ static u32 ufshcd_pending_cmds(struct ufs_hba *hba)
@@ -55,7 +55,7 @@ index c54e5924f..86de8d2fe 100644
  	return ret;
  }
  
-@@ -1350,7 +1348,8 @@ out:
+@@ -1350,7 +1348,8 @@ static int ufshcd_wait_for_pending_cmds(struct ufs_hba *hba,
   * @timeout_us: timeout in microseconds to wait for pending commands to finish
   *
   * This function stops new command submissions and waits for existing commands
@@ -105,3 +105,6 @@ index c54e5924f..86de8d2fe 100644
  	return ret;
  }
  
+-- 
+2.56.1
+

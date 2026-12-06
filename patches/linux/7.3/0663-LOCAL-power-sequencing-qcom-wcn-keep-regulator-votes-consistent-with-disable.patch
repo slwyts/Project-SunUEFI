@@ -48,7 +48,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 13 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/power/sequencing/pwrseq-qcom-wcn.c b/drivers/power/sequencing/pwrseq-qcom-wcn.c
-index 709a85c0c..c3423ee9b 100644
+index fc8af0e2f..589020881 100644
 --- a/drivers/power/sequencing/pwrseq-qcom-wcn.c
 +++ b/drivers/power/sequencing/pwrseq-qcom-wcn.c
 @@ -404,13 +404,22 @@ static int pwrseq_qcom_wcn_vregs_disable(struct pwrseq_device *pwrseq)
@@ -78,3 +78,6 @@ index 709a85c0c..c3423ee9b 100644
  }
  
  static const struct pwrseq_unit_data pwrseq_qcom_wcn_vregs_unit_data = {
+-- 
+2.56.1
+

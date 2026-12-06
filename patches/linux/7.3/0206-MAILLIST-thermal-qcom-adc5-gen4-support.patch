@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jishnu Prakash <jishnu.prakash@oss.qualcomm.com>
 Date: Fri, 20 Nov 2026 14:49:44 +0530
-Subject: thermal: qcom: qcom-spmi-adc-tm5-gen3: Add support for QCOM PMIC5
- Gen4 ADC
+Subject: [PATCH] thermal: qcom: qcom-spmi-adc-tm5-gen3: Add support for QCOM
+ PMIC5 Gen4 ADC
 
 PMIC5 Gen4 ADC is similar to PMIC5 Gen3 ADC, with several changes made
 for improved performance, mostly at the hardware level.
@@ -29,7 +29,7 @@ Link: https://lore.kernel.org/r/20261120-pmic5_gen4_adc-v2-4-94d0e1fd6847@oss.qu
  3 files changed, 27 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/iio/adc/qcom-vadc-common.c b/drivers/iio/adc/qcom-vadc-common.c
-index 5c4052f6f24fdf3478683ed22a14271b70344244..779c2a66a85877ebd138e88e1bcd4c404a0c8b38 100644
+index 5c4052f6f..779c2a66a 100644
 --- a/drivers/iio/adc/qcom-vadc-common.c
 +++ b/drivers/iio/adc/qcom-vadc-common.c
 @@ -718,6 +718,17 @@ u16 qcom_adc_tm5_gen2_temp_res_scale(int temp)
@@ -51,7 +51,7 @@ index 5c4052f6f24fdf3478683ed22a14271b70344244..779c2a66a85877ebd138e88e1bcd4c40
  		    unsigned int prescale_ratio,
  		    const struct adc5_data *data,
 diff --git a/drivers/thermal/qcom/qcom-spmi-adc-tm5-gen3.c b/drivers/thermal/qcom/qcom-spmi-adc-tm5-gen3.c
-index 9cf552d368684712806b7f4ad739fd65b663e8bc..80e820b6dc4b2dc3c95c69ced519a3c579945ff6 100644
+index 9cf552d36..80e820b6d 100644
 --- a/drivers/thermal/qcom/qcom-spmi-adc-tm5-gen3.c
 +++ b/drivers/thermal/qcom/qcom-spmi-adc-tm5-gen3.c
 @@ -207,15 +207,23 @@ static int adc_tm5_gen3_disable_channel(struct adc_tm5_gen3_channel_props *prop)
@@ -118,7 +118,7 @@ index 9cf552d368684712806b7f4ad739fd65b663e8bc..80e820b6dc4b2dc3c95c69ced519a3c5
  						    &adc_tm5->chan_props[i],
  						    &adc_tm_ops);
 diff --git a/include/linux/iio/adc/qcom-vadc-common.h b/include/linux/iio/adc/qcom-vadc-common.h
-index 4be68208384346d22f55b14537022c5d603aa550..55efad27ed73e9b7cd1271a7ca25160105eb490a 100644
+index 4be682083..55efad27e 100644
 --- a/include/linux/iio/adc/qcom-vadc-common.h
 +++ b/include/linux/iio/adc/qcom-vadc-common.h
 @@ -159,6 +159,8 @@ u16 qcom_adc_tm5_temp_volt_scale(unsigned int prescale_ratio,
@@ -130,3 +130,6 @@ index 4be68208384346d22f55b14537022c5d603aa550..55efad27ed73e9b7cd1271a7ca251601
  int qcom_adc5_prescaling_from_dt(u32 num, u32 den);
  
  int qcom_adc5_hw_settle_time_from_dt(u32 value, const unsigned int *hw_settle);
+-- 
+2.56.1
+

@@ -19,7 +19,7 @@ Signed-off-by: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
-index dc64af97da6c659628729a758316353798aa98db..24ca06b97656077cf168e72b2a32f493d9c06af2 100644
+index dc64af97d..24ca06b97 100644
 --- a/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
 +++ b/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
 @@ -16,7 +16,9 @@ description:
@@ -33,3 +33,6 @@ index dc64af97da6c659628729a758316353798aa98db..24ca06b97656077cf168e72b2a32f493
  
    reg:
      maxItems: 1
+-- 
+2.56.1
+

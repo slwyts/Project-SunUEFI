@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: soc: qcom: support the Piano PD mapper
+Subject: [PATCH] soc: qcom: support the Piano PD mapper
 
 Provide the service entries consumed by the Piano remote processors.
 
@@ -17,7 +17,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  1 file changed, 10 insertions(+)
 
 diff --git a/drivers/soc/qcom/qcom_pd_mapper.c b/drivers/soc/qcom/qcom_pd_mapper.c
-index 64ca99d7fad92075aa0060acc9375478045c7d42..26882be4ab2d58e9b12ffc37f11f14f6ed6e7d7c 100644
+index 64ca99d7f..26882be4a 100644
 --- a/drivers/soc/qcom/qcom_pd_mapper.c
 +++ b/drivers/soc/qcom/qcom_pd_mapper.c
 @@ -665,6 +665,16 @@ static const struct of_device_id qcom_pdm_domains[] __maybe_unused = {
@@ -37,3 +37,6 @@ index 64ca99d7fad92075aa0060acc9375478045c7d42..26882be4ab2d58e9b12ffc37f11f14f6
  	{},
  };
  
+-- 
+2.56.1
+

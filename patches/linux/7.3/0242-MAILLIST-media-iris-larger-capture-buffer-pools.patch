@@ -1,8 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Xilin Wu <sophon@radxa.com>
 Date: Tue, 8 Sep 2026 13:57:16 +0800
-Subject: [PATCH 2/5] media: iris: allow larger capture buffer pools on HFI
- gen2
+Subject: [PATCH] media: iris: allow larger capture buffer pools on HFI gen2
 
 Threaded video clients can retain more than 32 decoded surfaces before
 returning them to the decoder. For example, VLC using VA-API can request
@@ -22,10 +21,10 @@ Signed-off-by: Xilin Wu <sophon@radxa.com>
  1 file changed, 3 insertions(+)
 
 diff --git a/drivers/media/platform/qcom/iris/iris_vidc.c b/drivers/media/platform/qcom/iris/iris_vidc.c
-index 2afb03a13a50..5ff14172c12a 100644
+index 63c1611af..184d33dc5 100644
 --- a/drivers/media/platform/qcom/iris/iris_vidc.c
 +++ b/drivers/media/platform/qcom/iris/iris_vidc.c
-@@ -122,6 +122,9 @@ iris_m2m_queue_init(void *priv, struct vb2_queue *src_vq, struct vb2_queue *dst_
+@@ -139,6 +139,9 @@ iris_m2m_queue_init(void *priv, struct vb2_queue *src_vq, struct vb2_queue *dst_
  	dst_vq->drv_priv = inst;
  	dst_vq->buf_struct_size = sizeof(struct iris_buffer);
  	dst_vq->min_reqbufs_allocation = MIN_BUFFERS;
@@ -36,5 +35,5 @@ index 2afb03a13a50..5ff14172c12a 100644
  	dst_vq->lock = &inst->ctx_q_lock;
  
 -- 
-2.55.0
+2.56.1
 

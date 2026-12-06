@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Sat, 14 Nov 2026 00:08:53 +0800
-Subject: power: supply: piano_mca: match the stock charging limits across
- battery cycles
+Subject: [PATCH] power: supply: piano_mca: match the stock charging limits
+ across battery cycles
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -16,7 +16,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  2 files changed, 139 insertions(+), 19 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index b36a6ee77ee8cf4a182b0a680cddcbc2bf191d20..6a39b71260f996d166d8dd69684560c4ed5d6857 100644
+index bb91f2d14..a318e3dc5 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -176,10 +176,10 @@ static const char * const mca_real_type_names[MCA_TYPE_MAX] = {
@@ -147,7 +147,7 @@ index b36a6ee77ee8cf4a182b0a680cddcbc2bf191d20..6a39b71260f996d166d8dd69684560c4
  	u32 iterm_set_ma;
  	u32 buck_cv_steps;
  	unsigned long buck_cv_at;
-@@ -2092,6 +2111,30 @@ static int piano_mca_normal_pause(struct piano_mca *mca,
+@@ -2101,6 +2120,30 @@ static int piano_mca_normal_pause(struct piano_mca *mca,
  				  unsigned int generation,
  				  unsigned int connection);
  
@@ -178,7 +178,7 @@ index b36a6ee77ee8cf4a182b0a680cddcbc2bf191d20..6a39b71260f996d166d8dd69684560c4
  static int piano_mca_battery_state(struct piano_mca *mca)
  {
  	union power_supply_propval value;
-@@ -2100,6 +2143,11 @@ static int piano_mca_battery_state(struct piano_mca *mca)
+@@ -2109,6 +2152,11 @@ static int piano_mca_battery_state(struct piano_mca *mca)
  
  	mca->battery_authentic = false;
  	mca->battery_cycles = 0;
@@ -190,7 +190,7 @@ index b36a6ee77ee8cf4a182b0a680cddcbc2bf191d20..6a39b71260f996d166d8dd69684560c4
  	for (i = 0; i < ARRAY_SIZE(piano_mca_supplied_to); i++) {
  		psy = power_supply_get_by_name(piano_mca_supplied_to[i]);
  		if (!psy)
-@@ -2150,8 +2198,7 @@ static int piano_mca_battery_state(struct piano_mca *mca)
+@@ -2159,8 +2207,7 @@ static int piano_mca_battery_state(struct piano_mca *mca)
  	if (soc < 0 || soc > 10000)
  		return -ENODATA;
  	mca->battery_soc = soc / 100;
@@ -200,7 +200,7 @@ index b36a6ee77ee8cf4a182b0a680cddcbc2bf191d20..6a39b71260f996d166d8dd69684560c4
  	/* Active Piano BAA_config_final CN-battery, not the DT's ut_test table. */
  	mca->battery_fv_derate_mv = mca->battery_cycles <= 100 ? 0 :
  		mca->battery_cycles <= 300 ? 20 : mca->battery_cycles < 1000 ? 40 : 50;
-@@ -2366,14 +2413,15 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
+@@ -2375,14 +2422,15 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
  		}
  	}
  	ma = min(ma, (u32)voltage->max_ma);
@@ -218,7 +218,7 @@ index b36a6ee77ee8cf4a182b0a680cddcbc2bf191d20..6a39b71260f996d166d8dd69684560c4
  	limits->iterm_ma = mca->ffc ? profile->voltage[profile->count - 1].min_ma +
  					     (twarm >= 35 ? 68 : 75) : MCA_NORMAL_ITERM_MA;
  	if (vbat >= limits->cv_mv)
-@@ -2381,6 +2429,23 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
+@@ -2390,6 +2438,23 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
  	return 0;
  }
  
@@ -242,7 +242,7 @@ index b36a6ee77ee8cf4a182b0a680cddcbc2bf191d20..6a39b71260f996d166d8dd69684560c4
  /* Factory low-FV JEITA vote, independent of the temperature-stop vote. */
  static bool piano_mca_normal_voltage_stop(struct piano_mca *mca, int vbat, int fv)
  {
-@@ -2990,6 +3055,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -2999,6 +3064,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  	    limits.ma < MCA_CP_BUCK_MA + 4 * MCA_CP_OPEN_IBUS_MA ||
  	    piano_mca_normal_voltage_stop(mca, vbat, limits.fv_mv) ||
  	    vbat < MCA_CP_VBAT_MIN_MV || vbat >= limits.cv_mv ||
@@ -251,7 +251,7 @@ index b36a6ee77ee8cf4a182b0a680cddcbc2bf191d20..6a39b71260f996d166d8dd69684560c4
  		return;
  	/* Keep the PMIC stopped until all gauge and charger limits are set. */
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index 200857705a83e6e37e8b1bb4cbaca2dda3a91543..4af5fec12cdf01877bb2b56e1189a84eed1b4d1f 100644
+index 200857705..4af5fec12 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -3701,9 +3701,63 @@ static void piano_mca_ffc_tail_does_not_reenter_test(struct kunit *test)
@@ -318,3 +318,6 @@ index 200857705a83e6e37e8b1bb4cbaca2dda3a91543..4af5fec12cdf01877bb2b56e1189a84e
  	KUNIT_CASE(piano_mca_ffc_requires_both_gauges_test),
  	KUNIT_CASE(piano_mca_ffc_temperature_and_thermal_budget_test),
  	KUNIT_CASE(piano_mca_ffc_partial_mode_write_rolls_back_test),
+-- 
+2.56.1
+

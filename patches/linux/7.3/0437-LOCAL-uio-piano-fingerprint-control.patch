@@ -19,7 +19,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
 
 diff --git a/Documentation/devicetree/bindings/misc/xiaomi,piano-goodix-control.yaml b/Documentation/devicetree/bindings/misc/xiaomi,piano-goodix-control.yaml
 new file mode 100644
-index 00000000000..fbbdec59ed4
+index 000000000..fbbdec59e
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/misc/xiaomi,piano-goodix-control.yaml
 @@ -0,0 +1,36 @@
@@ -60,7 +60,7 @@ index 00000000000..fbbdec59ed4
 +
 +additionalProperties: false
 diff --git a/drivers/uio/Kconfig b/drivers/uio/Kconfig
-index 9242e77385c..d80cc309845 100644
+index 9242e7738..d80cc3098 100644
 --- a/drivers/uio/Kconfig
 +++ b/drivers/uio/Kconfig
 @@ -13,6 +13,15 @@ menuconfig UIO
@@ -80,7 +80,7 @@ index 9242e77385c..d80cc309845 100644
  	tristate "generic Hilscher CIF Card driver"
  	depends on PCI
 diff --git a/drivers/uio/Makefile b/drivers/uio/Makefile
-index 5352e21e918..6442fdbfd88 100644
+index 5352e21e9..6442fdbfd 100644
 --- a/drivers/uio/Makefile
 +++ b/drivers/uio/Makefile
 @@ -1,6 +1,7 @@
@@ -93,7 +93,7 @@ index 5352e21e918..6442fdbfd88 100644
  obj-$(CONFIG_UIO_AEC)	+= uio_aec.o
 diff --git a/drivers/uio/uio_piano_fingerprint.c b/drivers/uio/uio_piano_fingerprint.c
 new file mode 100644
-index 00000000000..ce81549e257
+index 000000000..ce81549e2
 --- /dev/null
 +++ b/drivers/uio/uio_piano_fingerprint.c
 @@ -0,0 +1,173 @@
@@ -270,3 +270,6 @@ index 00000000000..ce81549e257
 +MODULE_DESCRIPTION("Piano Goodix secure sensor GPIO and power control");
 +MODULE_AUTHOR("slwyts <slwyts@foxmail.com>");
 +MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Aniket Randive <aniket.randive@oss.qualcomm.com>
 Date: Wed, 19 Aug 2026 11:39:31 +0000
-Subject: dmaengine: qcom: gpi: Fix resource leaks as part of channel clean up
+Subject: [PATCH] dmaengine: qcom: gpi: Fix resource leaks as part of channel
+ clean up
 
 The gpi_ch_init() error handling paths do not fully clean up resources
 when channel initialization fails.
@@ -36,7 +37,7 @@ Link: https://github.com/torvalds/linux/commit/dd27c3f4d6108556b74b5f3f4d1d88526
  1 file changed, 7 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/dma/qcom/gpi.c b/drivers/dma/qcom/gpi.c
-index a5055a6273af62543532c41620556503dab35ea0..c41bfac65ddf3fef39cf1ff61e91af45894267f6 100644
+index a5055a627..c41bfac65 100644
 --- a/drivers/dma/qcom/gpi.c
 +++ b/drivers/dma/qcom/gpi.c
 @@ -1965,16 +1965,19 @@ static int gpi_ch_init(struct gchan *gchan)
@@ -70,3 +71,6 @@ index a5055a6273af62543532c41620556503dab35ea0..c41bfac65ddf3fef39cf1ff61e91af45
  
  	mutex_unlock(&gpii->ctrl_lock);
  
+-- 
+2.56.1
+

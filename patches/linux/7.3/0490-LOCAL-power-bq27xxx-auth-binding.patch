@@ -12,7 +12,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 19 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml b/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
-index a8d5cbed0ce..547ef2a662f 100644
+index c9165dcf8..d1866689f 100644
 --- a/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
 +++ b/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
 @@ -77,8 +77,27 @@ properties:
@@ -43,3 +43,6 @@ index a8d5cbed0ce..547ef2a662f 100644
    - if:
        properties:
          compatible:
+-- 
+2.56.1
+

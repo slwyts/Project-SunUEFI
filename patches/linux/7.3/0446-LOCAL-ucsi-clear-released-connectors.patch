@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: tignioj <859897994@qq.com>
 Date: Sun, 25 Oct 2026 12:04:07 +0000
-Subject: usb: typec: ucsi: clear UCSI connectors after unregister
+Subject: [PATCH] usb: typec: ucsi: clear UCSI connectors after unregister
 
 The PMIC GLINK transport reuses its UCSI instance across ADSP restarts.
 If the next initialization fails before allocating connectors, the old
@@ -14,10 +14,10 @@ Assisted-by: LLM
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index 04c86185c3d1d25a7b2c8ee21a598a2530dfc608..239693f92de358e3bd2cb31f32ba491fd85715f3 100644
+index 620b9e403..177abe8a6 100644
 --- a/drivers/usb/typec/ucsi/ucsi.c
 +++ b/drivers/usb/typec/ucsi/ucsi.c
-@@ -2409,6 +2409,7 @@ void ucsi_unregister(struct ucsi *ucsi)
+@@ -2418,6 +2418,7 @@ void ucsi_unregister(struct ucsi *ucsi)
  	}
  
  	kfree(ucsi->connector);
@@ -25,3 +25,6 @@ index 04c86185c3d1d25a7b2c8ee21a598a2530dfc608..239693f92de358e3bd2cb31f32ba491f
  }
  EXPORT_SYMBOL_GPL(ucsi_unregister);
  
+-- 
+2.56.1
+

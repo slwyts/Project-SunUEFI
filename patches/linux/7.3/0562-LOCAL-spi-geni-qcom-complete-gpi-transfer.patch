@@ -59,3 +59,6 @@ index a5f99338c..6f947d120 100644
  	}
  
  	spi_finalize_current_transfer(spi);
+-- 
+2.56.1
+

@@ -15,7 +15,7 @@ Signed-off-by: Wenmeng Liu <wenmeng.liu@oss.qualcomm.com>
  1 file changed, 1 insertion(+)
 
 diff --git a/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
-index 24ca06b97656077cf168e72b2a32f493d9c06af2..5e5b518369f3346291bb74b39a239cb19fcf387b 100644
+index 24ca06b97..5e5b51836 100644
 --- a/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
 +++ b/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
 @@ -18,6 +18,7 @@ properties:
@@ -26,3 +26,6 @@ index 24ca06b97656077cf168e72b2a32f493d9c06af2..5e5b518369f3346291bb74b39a239cb1
        - qcom,x1e80100-csi2-phy
  
    reg:
+-- 
+2.56.1
+

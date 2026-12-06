@@ -411,3 +411,6 @@ index 76ca5c2b2..bdb788572 100644
  	.is_dual_dsi = true,							\
  }
  
+-- 
+2.56.1
+

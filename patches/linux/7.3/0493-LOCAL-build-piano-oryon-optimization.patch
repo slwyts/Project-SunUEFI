@@ -14,10 +14,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  4 files changed, 22 insertions(+)
 
 diff --git a/Makefile b/Makefile
-index a8f35bdca5d..ba4ef88824a 100644
+index 40a62553d..ff3c5109f 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -932,6 +932,9 @@ KBUILD_CFLAGS	+= -fno-delete-null-pointer-checks
+@@ -934,6 +934,9 @@ KBUILD_CFLAGS	+= -fno-delete-null-pointer-checks
  ifdef CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE
  KBUILD_CFLAGS += -O2
  KBUILD_RUSTFLAGS += -Copt-level=2
@@ -28,10 +28,10 @@ index a8f35bdca5d..ba4ef88824a 100644
  KBUILD_CFLAGS += -Os
  KBUILD_RUSTFLAGS += -Copt-level=s
 diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
-index cab741a695f..61f7622ec52 100644
+index d353c6738..543bbf865 100644
 --- a/arch/arm64/Kconfig
 +++ b/arch/arm64/Kconfig
-@@ -1980,6 +1980,15 @@ endif # ARMV8_DEPRECATED
+@@ -2019,6 +2019,15 @@ endif # ARMV8_DEPRECATED
  
  endif # COMPAT
  
@@ -48,7 +48,7 @@ index cab741a695f..61f7622ec52 100644
  
  config ARM64_HW_AFDBM
 diff --git a/arch/arm64/Makefile b/arch/arm64/Makefile
-index 6b005c8fef7..8978a7252f9 100644
+index 6b005c8fe..8978a7252 100644
 --- a/arch/arm64/Makefile
 +++ b/arch/arm64/Makefile
 @@ -54,6 +54,10 @@ endif
@@ -63,7 +63,7 @@ index 6b005c8fef7..8978a7252f9 100644
  ifneq ($(CONFIG_UNWIND_TABLES),y)
  KBUILD_CFLAGS	+= -fno-asynchronous-unwind-tables -fno-unwind-tables
 diff --git a/init/Kconfig b/init/Kconfig
-index 37bafffa732..137bc60e4c9 100644
+index 37bafffa7..137bc60e4 100644
 --- a/init/Kconfig
 +++ b/init/Kconfig
 @@ -1683,6 +1683,12 @@ config CC_OPTIMIZE_FOR_PERFORMANCE
@@ -80,4 +80,5 @@ index 37bafffa732..137bc60e4c9 100644
  	bool "Optimize for size (-Os)"
  	help
 -- 
-2.56.0
+2.56.1
+

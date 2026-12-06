@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: power: supply: add Piano MCA charging policy
+Subject: [PATCH] power: supply: add Piano MCA charging policy
 
 Expose the MCA power supplies and control the stock SM8750 charge stages.
 
@@ -31,7 +31,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  create mode 100644 drivers/power/supply/piano_mca.c
 
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index f4918d3cdbfc6aeb931ddd164c359bba390f5ad8..d782a2eb73d29acfce05fc5d5e911792e7ddfdf9 100644
+index f4918d3cd..d782a2eb7 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -208,6 +208,16 @@ config BATTERY_PMU
@@ -52,7 +52,7 @@ index f4918d3cdbfc6aeb931ddd164c359bba390f5ad8..d782a2eb73d29acfce05fc5d5e911792
  	tristate "Qualcomm PMIC GLINK battery manager support"
  	depends on QCOM_PMIC_GLINK
 diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
-index 5d0b453790685d337afd55bca2df7644aaff832a..5c75760d2931d0ea8ab22697f25447539fdfeb98 100644
+index 5d0b45379..5c75760d2 100644
 --- a/drivers/power/supply/Makefile
 +++ b/drivers/power/supply/Makefile
 @@ -38,6 +38,7 @@ obj-$(CONFIG_BATTERY_LEGO_EV3)	+= lego_ev3_battery.o
@@ -65,7 +65,7 @@ index 5d0b453790685d337afd55bca2df7644aaff832a..5c75760d2931d0ea8ab22697f2544753
  obj-$(CONFIG_BATTERY_S2MU005)	+= s2mu005-battery.o
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..57ab786749c08a1eef5f50947197cf0485d7c504
+index 000000000..57ab78674
 --- /dev/null
 +++ b/drivers/power/supply/piano_mca.c
 @@ -0,0 +1,2454 @@
@@ -2523,3 +2523,6 @@ index 0000000000000000000000000000000000000000..57ab786749c08a1eef5f50947197cf04
 +
 +MODULE_DESCRIPTION("Xiaomi MCA ADSP property transport (piano)");
 +MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Sun, 8 Nov 2026 01:57:30 +0800
-Subject: iommu/arm-smmu-qcom: defer GPU and GMU default attachment
+Subject: [PATCH] iommu/arm-smmu-qcom: defer GPU and GMU default attachment
 
 Source: Cryolitia/xiaomi-piano-nixos, packages/kernel/patches/iommu-adreno-defer-default-domain.patch
 
@@ -13,7 +13,7 @@ Link: https://github.com/Cryolitia/xiaomi-piano-nixos/commit/b06301d14f50ee09e99
  3 files changed, 19 insertions(+)
 
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
-index 0ae8efe8998547c664072e4f015c6e0440173900..76c68d955405d60ef919d37501dfd84224ed5fc9 100644
+index 0ae8efe89..76c68d955 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
 @@ -730,9 +730,17 @@ static const struct arm_smmu_impl sdm845_smmu_500_impl = {
@@ -43,7 +43,7 @@ index 0ae8efe8998547c664072e4f015c6e0440173900..76c68d955405d60ef919d37501dfd842
  	.reset = arm_mmu500_reset,
  	.alloc_context_bank = qcom_adreno_smmu_alloc_context_bank,
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu.c b/drivers/iommu/arm/arm-smmu/arm-smmu.c
-index 837572393755ec2bf13cbe617ab02b6c87ae0245..7491bc49f8708b6ed5f5f9fa6b50b8e4fc29bf03 100644
+index 837572393..7491bc49f 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu.c
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu.c
 @@ -2001,6 +2001,14 @@ static void arm_smmu_get_resv_regions(struct device *dev,
@@ -70,7 +70,7 @@ index 837572393755ec2bf13cbe617ab02b6c87ae0245..7491bc49f8708b6ed5f5f9fa6b50b8e4
  	.owner			= THIS_MODULE,
  	.default_domain_ops = &(const struct iommu_domain_ops) {
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu.h b/drivers/iommu/arm/arm-smmu/arm-smmu.h
-index 096b87aae0fd7d1923aff7b442691ebd7973acb7..772f03d07df07ab201d151d0764d8ce7a4d7d283 100644
+index 096b87aae..772f03d07 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu.h
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu.h
 @@ -450,6 +450,7 @@ struct arm_smmu_impl {
@@ -81,3 +81,6 @@ index 096b87aae0fd7d1923aff7b442691ebd7973acb7..772f03d07df07ab201d151d0764d8ce7
  	irqreturn_t (*global_fault)(int irq, void *dev);
  	irqreturn_t (*context_fault)(int irq, void *dev);
  	bool context_fault_needs_threaded_irq;
+-- 
+2.56.1
+

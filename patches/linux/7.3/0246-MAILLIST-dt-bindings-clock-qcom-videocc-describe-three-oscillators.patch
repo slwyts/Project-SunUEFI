@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Shawn Guo <shengchao.guo@oss.qualcomm.com>
 Date: Sat, 17 Oct 2026 12:58:14 +0800
-Subject: [PATCH v3 1/4] dt-bindings: clock: qcom,sm8450-videocc: Fix clock
- inputs for Glymur
+Subject: [PATCH] dt-bindings: clock: qcom,sm8450-videocc: Fix clock inputs for
+ Glymur
 
 The schema describes exactly two clock inputs for every compatible it
 covers, a board XO and a video AHB clock from GCC. That does not match
@@ -78,3 +78,6 @@ index 910c6d567..75d046ded 100644
  
  unevaluatedProperties: false
  
+-- 
+2.56.1
+

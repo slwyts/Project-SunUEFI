@@ -40,7 +40,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  1 file changed, 73 insertions(+), 44 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-video.c b/drivers/media/platform/qcom/camss/camss-video.c
-index 0852eb6f13154cfae7147ce39d22de64d14a5cba..31d608d9a00f8b5db8b4e189627659cd02388b04 100644
+index 0852eb6f1..31d608d9a 100644
 --- a/drivers/media/platform/qcom/camss/camss-video.c
 +++ b/drivers/media/platform/qcom/camss/camss-video.c
 @@ -249,13 +249,74 @@ static int video_prepare_streaming(struct vb2_queue *q)
@@ -149,7 +149,7 @@ index 0852eb6f13154cfae7147ce39d22de64d14a5cba..31d608d9a00f8b5db8b4e189627659cd
  	}
  
  	return 0;
-@@ -300,34 +350,13 @@ flush_buffers:
+@@ -300,34 +350,13 @@ static int video_start_streaming(struct vb2_queue *q, unsigned int count)
  static void video_stop_streaming(struct vb2_queue *q)
  {
  	struct camss_video *video = vb2_get_drv_priv(q);
@@ -188,3 +188,6 @@ index 0852eb6f13154cfae7147ce39d22de64d14a5cba..31d608d9a00f8b5db8b4e189627659cd
  
  	video->ops->flush_buffers(video, VB2_BUF_STATE_ERROR);
  }
+-- 
+2.56.1
+

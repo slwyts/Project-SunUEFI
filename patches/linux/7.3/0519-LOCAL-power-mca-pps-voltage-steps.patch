@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Sat, 14 Nov 2026 03:47:47 +0800
-Subject: power: supply: apply the stock five-field PPS voltage-step table
+Subject: [PATCH] power: supply: apply the stock five-field PPS voltage-step
+ table
 
 Select 2:1 voltage steps from the same-device current gap, cycle count and cell-voltage headroom. Keep single-step CV increases, aging and last-stage guards, and the cold-profile 80 mV cap. Regulate CV overshoot from the cell-voltage error while retaining existing source and thermal windows.
 
@@ -12,7 +13,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  2 files changed, 80 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 0b063a9477b84e57c42f20882ab7d841adbc8803..d7ba64a6d25b59fa53a36d3a215896b71fb7433b 100644
+index 803492ddd..dd885384e 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -442,7 +442,7 @@ static const struct piano_mca_jeita piano_mca_jeita[] = {
@@ -24,7 +25,7 @@ index 0b063a9477b84e57c42f20882ab7d841adbc8803..d7ba64a6d25b59fa53a36d3a215896b7
  #define MCA_CP_BAND_MA		200
  /*
   * Above twice the battery voltage: the most the stage may see, and the most
-@@ -3419,6 +3419,47 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -3428,6 +3428,47 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  		 mca->cp_ibus_ma);
  }
  
@@ -72,7 +73,7 @@ index 0b063a9477b84e57c42f20882ab7d841adbc8803..d7ba64a6d25b59fa53a36d3a215896b7
  /* QC opening waits for the ADSP's voltage ramp before enabling switching. */
  static int piano_mca_qc_open(struct piano_mca *mca, int vbat)
  {
-@@ -3489,6 +3530,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3498,6 +3539,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  	int vbat, ibat, tcool, twarm, vbus_uv, ibus_ua, tdie, on, ibus, over;
  	int ibat_max, target, ibus_all, verifying;
  	u32 mv = mca->cp_mv;
@@ -80,7 +81,7 @@ index 0b063a9477b84e57c42f20882ab7d841adbc8803..d7ba64a6d25b59fa53a36d3a215896b7
  	bool par;
  
  	if (!piano_mca_cp_session_valid(mca)) {
-@@ -3801,16 +3843,17 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3810,16 +3852,17 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  		target = min(target, (ibat_max - (int)mca->fcc_set_ma) / 2);
  
  		over = ibus - target;
@@ -104,7 +105,7 @@ index 0b063a9477b84e57c42f20882ab7d841adbc8803..d7ba64a6d25b59fa53a36d3a215896b7
  		if (over > MCA_CP_BAND_MA)
  			mca->cp_trip_at = jiffies;
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index 4f512226e99c9704ff1d2d15591e27275915d9fe..90c898bf33938d7fab379955a705e1929d267186 100644
+index 4f512226e..90c898bf3 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -3729,6 +3729,36 @@ static void piano_mca_ffc_tail_does_not_reenter_test(struct kunit *test)
@@ -152,3 +153,6 @@ index 4f512226e99c9704ff1d2d15591e27275915d9fe..90c898bf33938d7fab379955a705e192
  	KUNIT_CASE(piano_mca_third_pps_limits_test),
  	KUNIT_CASE(piano_mca_qc_limits_test),
  	KUNIT_CASE(piano_mca_qc_direction_test),
+-- 
+2.56.1
+

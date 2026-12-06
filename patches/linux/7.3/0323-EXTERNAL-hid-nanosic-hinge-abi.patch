@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: HID: document the Piano Nanosic hinge interface
+Subject: [PATCH] HID: document the Piano Nanosic hinge interface
 
 Carry the definitions consumed by the Nanosic driver.
 
@@ -19,7 +19,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
 
 diff --git a/include/uapi/linux/nanosic_hinge.h b/include/uapi/linux/nanosic_hinge.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..be64a878667e2953de8f61847125fb5dcdd51c01
+index 000000000..be64a8786
 --- /dev/null
 +++ b/include/uapi/linux/nanosic_hinge.h
 @@ -0,0 +1,28 @@
@@ -51,3 +51,6 @@ index 0000000000000000000000000000000000000000..be64a878667e2953de8f61847125fb5d
 +};
 +
 +#endif /* _UAPI_LINUX_NANOSIC_HINGE_H */
+-- 
+2.56.1
+

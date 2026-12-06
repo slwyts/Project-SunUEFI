@@ -29,7 +29,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  5 files changed, 30 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe-980.c b/drivers/media/platform/qcom/camss/camss-vfe-980.c
-index 5df860a438..a3aa0d1e65 100644
+index 5df860a43..a3aa0d1e6 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe-980.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe-980.c
 @@ -466,7 +466,8 @@ static void vfe_pix_wm_start(struct vfe_device *vfe, u8 wm, u32 width,
@@ -73,10 +73,10 @@ index 5df860a438..a3aa0d1e65 100644
  	dev_dbg(vfe->camss->dev, "wm:%d, image buf addr:0x%x\n", wm, addr);
  }
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.c b/drivers/media/platform/qcom/camss/camss-vfe.c
-index 7ba863de3a..507ab4c287 100644
+index a0fea8471..16fcf7ab9 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.c
-@@ -2387,6 +2387,10 @@ static int vfe_bpl_align_pix(struct vfe_device *vfe)
+@@ -2383,6 +2383,10 @@ static int vfe_bpl_align_pix(struct vfe_device *vfe)
  		 */
  		ret = 0;
  		break;
@@ -87,7 +87,7 @@ index 7ba863de3a..507ab4c287 100644
  	default:
  		break;
  	}
-@@ -2469,6 +2473,8 @@ int msm_vfe_register_entities(struct vfe_device *vfe,
+@@ -2465,6 +2469,8 @@ int msm_vfe_register_entities(struct vfe_device *vfe,
  		}
  
  		video_out->ops = &vfe->video_ops;
@@ -97,7 +97,7 @@ index 7ba863de3a..507ab4c287 100644
  					vfe->camss->res->version == CAMSS_8750 &&
  					!vfe->res->is_lite &&
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.h b/drivers/media/platform/qcom/camss/camss-vfe.h
-index 7238cb2edb..459fe3150a 100644
+index 7238cb2ed..459fe3150 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.h
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.h
 @@ -32,6 +32,8 @@
@@ -110,7 +110,7 @@ index 7238cb2edb..459fe3150a 100644
  	((const struct vfe_line (*)[]) &(ptr_line)[-(ptr_line)->id])
  
 diff --git a/drivers/media/platform/qcom/camss/camss-video.c b/drivers/media/platform/qcom/camss/camss-video.c
-index 444de71643..9f79d5a110 100644
+index 444de7164..9f79d5a11 100644
 --- a/drivers/media/platform/qcom/camss/camss-video.c
 +++ b/drivers/media/platform/qcom/camss/camss-video.c
 @@ -169,6 +169,12 @@ static int video_buf_init(struct vb2_buffer *vb)
@@ -160,7 +160,7 @@ index 444de71643..9f79d5a110 100644
  					       p->bytesperline,
  					       p->bytesperline * CAMSS_FRAME_MAX_LINES_PIX);
 diff --git a/drivers/media/platform/qcom/camss/camss-video.h b/drivers/media/platform/qcom/camss/camss-video.h
-index 69906409f4..048a9ac384 100644
+index 69906409f..048a9ac38 100644
 --- a/drivers/media/platform/qcom/camss/camss-video.h
 +++ b/drivers/media/platform/qcom/camss/camss-video.h
 @@ -51,6 +51,7 @@ struct camss_video {
@@ -172,5 +172,5 @@ index 69906409f4..048a9ac384 100644
  	bool frame_sync;
  	const struct camss_format_info *formats;
 -- 
-2.55.0
+2.56.1
 

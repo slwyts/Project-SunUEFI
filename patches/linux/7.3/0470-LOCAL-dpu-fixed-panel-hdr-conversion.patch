@@ -16,7 +16,6 @@ Retry programming both DSPPs on the next active commit when a prior REGDMA trans
 
 Check the calibrated DSPP layout and colorspace property before enabling output conversion. Compositors can explicitly request a linear gamma ramp without changing the calibrated output. Validate new or modified ramps and reuse immutable ramps on page flips.
 
-
 Link: https://github.com/slwyts/Project-SunUEFI/commit/f4911b974882b2b09b0000ac05f1b911504c6b05
 Link: https://github.com/slwyts/Project-SunUEFI/commit/dcb92e0a1cb9d4fbeffa486eafd79dd6982f9d14
 Link: https://github.com/slwyts/Project-SunUEFI/commit/8225035cb676ae83298c7638861ecb23bba7fedb
@@ -489,7 +488,7 @@ index 29e670335..3a33c69d2 100644
  	} else {
  		drm_dbg_kms(dma->kms->dev, "color REGDMA completed ctl=%u status=%#x\n", ctl->idx, done);
  	}
-@@ -238,6 +249,21 @@ unlock:
+@@ -238,6 +249,21 @@ int dpu_lutdma_submit_color(struct dpu_lutdma *dma, struct dpu_hw_ctl *ctl,
  	return ret;
  }
  
@@ -882,3 +881,6 @@ index 64106ebcd..5bcab97af 100644
  	/* irq handling: */
  	void (*irq_preinstall)(struct msm_kms *kms);
  	int (*irq_postinstall)(struct msm_kms *kms);
+-- 
+2.56.1
+

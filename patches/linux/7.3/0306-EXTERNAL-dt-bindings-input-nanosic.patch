@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: dt-bindings: input: describe Nanosic WN8030
+Subject: [PATCH] dt-bindings: input: describe Nanosic WN8030
 
 Document the Nanosic keyboard cover controller binding.
 
@@ -19,7 +19,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
 
 diff --git a/Documentation/devicetree/bindings/input/nanosic,wn8030.yaml b/Documentation/devicetree/bindings/input/nanosic,wn8030.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..b4286d91ce6be91ac38d146672347caaaee0384f
+index 000000000..b4286d91c
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/input/nanosic,wn8030.yaml
 @@ -0,0 +1,82 @@
@@ -105,3 +105,6 @@ index 0000000000000000000000000000000000000000..b4286d91ce6be91ac38d146672347caa
 +        };
 +    };
 +...
+-- 
+2.56.1
+

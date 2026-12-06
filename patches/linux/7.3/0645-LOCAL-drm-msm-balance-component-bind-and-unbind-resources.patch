@@ -224,7 +224,7 @@ index c218b1af9..74be33c75 100644
  
  	ret = a6xx_gmu_acd_probe(gmu);
  	if (ret)
-@@ -2485,15 +2499,17 @@ detach_gxpd:
+@@ -2485,15 +2499,17 @@ static int a6xx_gmu_pdev_bind(struct a6xx_gpu *a6xx_gpu, struct device *dev)
  	if (!IS_ERR_OR_NULL(gmu->qmp))
  		qmp_put(gmu->qmp);
  
@@ -342,3 +342,6 @@ index 04e614377..d6ac8184c 100644
  }
  
  void msm_devfreq_resume(struct msm_gpu *gpu)
+-- 
+2.56.1
+

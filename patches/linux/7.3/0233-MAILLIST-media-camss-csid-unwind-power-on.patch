@@ -28,7 +28,7 @@ voted for before releasing runtime PM and the parent VFE reference.
  1 file changed, 22 insertions(+), 28 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csid.c b/drivers/media/platform/qcom/camss/camss-csid.c
-index 22b8910c91043797e44c8c3ccc13e49d6e9fa197..3af7a2eea74da459e275b48569d986d5478f973b 100644
+index 22b8910c9..3af7a2eea 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid.c
 +++ b/drivers/media/platform/qcom/camss/camss-csid.c
 @@ -822,47 +822,28 @@ static int csid_set_power(struct v4l2_subdev *sd, int on)
@@ -108,3 +108,6 @@ index 22b8910c91043797e44c8c3ccc13e49d6e9fa197..3af7a2eea74da459e275b48569d986d5
  	return ret;
  }
  
+-- 
+2.56.1
+

@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Sat, 14 Nov 2026 03:41:04 +0800
-Subject: power: supply: sc8541: use the Piano bus overvoltage threshold
+Subject: [PATCH] power: supply: sc8541: use the Piano bus overvoltage
+ threshold
 
 Use the factory 13 V bus overvoltage threshold so an allowed 11 V
 PPS request does not trigger the old 11 V hardware threshold.
@@ -14,7 +15,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/sc8541_charger.c b/drivers/power/supply/sc8541_charger.c
-index 7aa48b927814f5fdda159e559a34495a13107f30..8b3fc406da5c8c9e4a5ee692e69c608d52a735d7 100644
+index 7aa48b927..8b3fc406d 100644
 --- a/drivers/power/supply/sc8541_charger.c
 +++ b/drivers/power/supply/sc8541_charger.c
 @@ -69,12 +69,13 @@
@@ -33,3 +34,6 @@ index 7aa48b927814f5fdda159e559a34495a13107f30..8b3fc406da5c8c9e4a5ee692e69c608d
  #define SC8541_BUSOVP_ALM_MV	10500
  #define SC8541_BUSOCP_MA	3500
  #define SC8541_BUSOCP_MIN_MA	1000
+-- 
+2.56.1
+

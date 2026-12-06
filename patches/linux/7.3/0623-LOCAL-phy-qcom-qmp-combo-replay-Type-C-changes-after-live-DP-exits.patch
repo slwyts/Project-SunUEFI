@@ -119,7 +119,7 @@ index f447a9ede..e523d5fb6 100644
  	ret = qmp_combo_com_init(qmp, false);
  	if (ret)
  		goto out_unlock;
-@@ -4176,14 +4196,28 @@ out_unlock:
+@@ -4176,14 +4196,28 @@ static int qmp_combo_dp_init(struct phy *phy)
  static int qmp_combo_dp_exit(struct phy *phy)
  {
  	struct qmp_combo *qmp = phy_get_drvdata(phy);

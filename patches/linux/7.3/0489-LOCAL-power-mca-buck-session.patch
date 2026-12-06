@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Mon, 9 Nov 2026 19:33:44 +0800
-Subject: power: supply: keep buck charging requests in the sampled session
+Subject: [PATCH] power: supply: keep buck charging requests in the sampled
+ session
 
 Pass the poll ADSP and connector generations through normal CC/CV setup, PDO reads, voltage selection and current limits. Reject requests when either generation changes instead of taking a fresh session around stale source measurements.
 
@@ -13,7 +14,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 63 insertions(+), 30 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 1ddf51c52cc7a4bb23216c40476fe60c259a7b82..864e3e6f49db56dc2c67b61aee09917aa092d5c0 100644
+index 1ddf51c52..864e3e6f4 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -1447,13 +1447,15 @@ static u32 piano_mca_policy_icl(u32 real_type)
@@ -237,3 +238,6 @@ index 1ddf51c52cc7a4bb23216c40476fe60c259a7b82..864e3e6f49db56dc2c67b61aee09917a
  	if (mca->icl_set_ma)
  		piano_mca_reset_icl(mca);
  	if (cp_charge && charge_current) {
+-- 
+2.56.1
+

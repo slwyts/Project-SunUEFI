@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Sun, 8 Nov 2026 07:40:31 +0800
-Subject: power: supply: confirm SC8541 stop and arm its hardware watchdog
+Subject: [PATCH] power: supply: confirm SC8541 stop and arm its hardware
+ watchdog
 
 Return stop and readback failures to the caller, retain runtime guard retries, and reject suspend when switching cannot be confirmed off. Program and verify the five-second hardware watchdog before CHG_EN, preserving unrelated CTRL3 bits.
 
@@ -13,7 +14,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 43 insertions(+), 16 deletions(-)
 
 diff --git a/drivers/power/supply/sc8541_charger.c b/drivers/power/supply/sc8541_charger.c
-index 9c98624062f0c7d4063a49309fcf43b2159445c1..52c1d49610753ced20fcdc952aa1568f909e868d 100644
+index 9c9862406..52c1d4961 100644
 --- a/drivers/power/supply/sc8541_charger.c
 +++ b/drivers/power/supply/sc8541_charger.c
 @@ -46,6 +46,9 @@
@@ -69,7 +70,7 @@ index 9c98624062f0c7d4063a49309fcf43b2159445c1..52c1d49610753ced20fcdc952aa1568f
  	/* all channels, continuous conversion */
  	ret = ret ?: sc8541_write_check(sc, SC8541_ADC_CTRL2, 0xff, 0);
  	ret = ret ?: sc8541_write_check(sc, SC8541_ADC_CTRL1, 0xc3,
-@@ -252,30 +265,39 @@ out:
+@@ -252,30 +265,39 @@ static int sc8541_enable(struct sc8541 *sc)
  	return ret;
  }
  
@@ -145,3 +146,6 @@ index 9c98624062f0c7d4063a49309fcf43b2159445c1..52c1d49610753ced20fcdc952aa1568f
  }
  
  static DEFINE_SIMPLE_DEV_PM_OPS(sc8541_pm_ops, sc8541_suspend, NULL);
+-- 
+2.56.1
+

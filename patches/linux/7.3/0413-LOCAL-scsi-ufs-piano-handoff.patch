@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: scsi: ufs: carry Piano support for firmware handoff
+Subject: [PATCH] scsi: ufs: carry Piano support for firmware handoff
 
 Keep the controller startup steps required after firmware storage access.
 
@@ -12,10 +12,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 66 insertions(+), 16 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 23bc075f10a3e82892a96dfaa4e0a1dfbb40a1cf..e61d6b60d588730098ca3990c925ca22ff4e6db2 100644
+index bd7118d88..8a09b8220 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
-@@ -3368,20 +3368,48 @@ static int ufshcd_issue_dev_cmd(struct ufs_hba *hba, struct scsi_cmnd *cmd,
+@@ -3402,20 +3402,48 @@ static int ufshcd_issue_dev_cmd(struct ufs_hba *hba, struct scsi_cmnd *cmd,
  	return lrbp->utr_descriptor_ptr->header.ocs;
  }
  
@@ -78,7 +78,7 @@ index 23bc075f10a3e82892a96dfaa4e0a1dfbb40a1cf..e61d6b60d588730098ca3990c925ca22
  {
  	struct scsi_cmnd *cmd = ufshcd_get_dev_mgmt_cmd(hba);
  	struct ufshcd_lrb *lrbp = scsi_cmd_priv(cmd);
-@@ -3403,6 +3431,10 @@ static int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
+@@ -3437,6 +3465,10 @@ static int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
  	err = ufshcd_issue_dev_cmd(hba, cmd, tag, timeout);
  	if (err == 0)
  		err = ufshcd_dev_cmd_completion(hba, lrbp);
@@ -89,7 +89,7 @@ index 23bc075f10a3e82892a96dfaa4e0a1dfbb40a1cf..e61d6b60d588730098ca3990c925ca22
  
  out:
  	ufshcd_put_dev_mgmt_cmd(cmd);
-@@ -3410,6 +3442,24 @@ out:
+@@ -3444,6 +3476,24 @@ static int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
  	return err;
  }
  
@@ -114,7 +114,7 @@ index 23bc075f10a3e82892a96dfaa4e0a1dfbb40a1cf..e61d6b60d588730098ca3990c925ca22
  /**
   * ufshcd_init_query() - init the query response and request parameters
   * @hba: per-adapter instance
-@@ -5433,8 +5483,8 @@ static int ufshcd_verify_dev_init(struct ufs_hba *hba)
+@@ -5500,8 +5550,8 @@ static int ufshcd_verify_dev_init(struct ufs_hba *hba)
  	ufshcd_dev_man_lock(hba);
  
  	for (retries = NOP_OUT_RETRIES; retries > 0; retries--) {
@@ -125,3 +125,6 @@ index 23bc075f10a3e82892a96dfaa4e0a1dfbb40a1cf..e61d6b60d588730098ca3990c925ca22
  
  		if (!err || err == -ETIMEDOUT)
  			break;
+-- 
+2.56.1
+

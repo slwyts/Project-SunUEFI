@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: ASoC: codecs: add the Piano FS19xx speaker codec
+Subject: [PATCH] ASoC: codecs: add the Piano FS19xx speaker codec
 
 Carry the FS19xx codec used for Piano speaker playback.
 
@@ -20,7 +20,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  create mode 100644 sound/soc/codecs/fs19xx.c
 
 diff --git a/sound/soc/codecs/Kconfig b/sound/soc/codecs/Kconfig
-index 8e251e1d84b4bcbb2ac7229ed38e4c71c57516e9..fdae389578232bdc5e9549b0d0caae42031c9ba0 100644
+index 8e251e1d8..fdae38957 100644
 --- a/sound/soc/codecs/Kconfig
 +++ b/sound/soc/codecs/Kconfig
 @@ -127,6 +127,7 @@ config SND_SOC_ALL_CODECS
@@ -51,7 +51,7 @@ index 8e251e1d84b4bcbb2ac7229ed38e4c71c57516e9..fdae389578232bdc5e9549b0d0caae42
  	tristate 'FourSemi FS2104/5S digital audio amplifier'
  	depends on I2C
 diff --git a/sound/soc/codecs/Makefile b/sound/soc/codecs/Makefile
-index 3d122ace75adee2d9b4584e2357e49ed2a30037d..4c49512777c73fa9fa2eacf59b0c6b7bc27b956b 100644
+index 3d122ace7..4c4951277 100644
 --- a/sound/soc/codecs/Makefile
 +++ b/sound/soc/codecs/Makefile
 @@ -143,6 +143,7 @@ snd-soc-es8389-y := es8389.o
@@ -72,7 +72,7 @@ index 3d122ace75adee2d9b4584e2357e49ed2a30037d..4c49512777c73fa9fa2eacf59b0c6b7b
  obj-$(CONFIG_SND_SOC_HDAC_HDMI) += snd-soc-hdac-hdmi.o
 diff --git a/sound/soc/codecs/fs19xx.c b/sound/soc/codecs/fs19xx.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..2a8f45c81fa50bc5ab2f6d50bf75cbe682da063e
+index 000000000..2a8f45c81
 --- /dev/null
 +++ b/sound/soc/codecs/fs19xx.c
 @@ -0,0 +1,754 @@
@@ -830,3 +830,6 @@ index 0000000000000000000000000000000000000000..2a8f45c81fa50bc5ab2f6d50bf75cbe6
 +
 +MODULE_DESCRIPTION("FourSemi FS19xx smart amplifier driver");
 +MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

@@ -29,7 +29,7 @@ Signed-off-by: Wenmeng Liu <wenmeng.liu@oss.qualcomm.com>
  create mode 100644 drivers/media/platform/qcom/camss/camss-csid-980.c
 
 diff --git a/drivers/media/platform/qcom/camss/Makefile b/drivers/media/platform/qcom/camss/Makefile
-index 42a14e8fe1b7f28ba5ffcbe59769093b08db4d6b..1aef4267543dfa1c25dbbf351252862bf94a847d 100644
+index 42a14e8fe..1aef42675 100644
 --- a/drivers/media/platform/qcom/camss/Makefile
 +++ b/drivers/media/platform/qcom/camss/Makefile
 @@ -8,6 +8,7 @@ qcom-camss-objs += \
@@ -42,7 +42,7 @@ index 42a14e8fe1b7f28ba5ffcbe59769093b08db4d6b..1aef4267543dfa1c25dbbf351252862b
  		camss-csid-gen3.o \
 diff --git a/drivers/media/platform/qcom/camss/camss-csid-980.c b/drivers/media/platform/qcom/camss/camss-csid-980.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..713db25cd8c65ed7e991bffbb8b19d66c662e708
+index 000000000..713db25cd
 --- /dev/null
 +++ b/drivers/media/platform/qcom/camss/camss-csid-980.c
 @@ -0,0 +1,466 @@
@@ -513,7 +513,7 @@ index 0000000000000000000000000000000000000000..713db25cd8c65ed7e991bffbb8b19d66
 +	.addr_update = csid_subdev_addr_update,
 +};
 diff --git a/drivers/media/platform/qcom/camss/camss-csid.h b/drivers/media/platform/qcom/camss/camss-csid.h
-index a3ab2a384bb49ac24955e86c8452a8ce36ce71b2..c0aa3ef054588a1a434932ce8e38ad0d84690858 100644
+index a3ab2a384..c0aa3ef05 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid.h
 +++ b/drivers/media/platform/qcom/camss/camss-csid.h
 @@ -225,6 +225,7 @@ extern const struct csid_hw_ops csid_ops_4_1;
@@ -525,10 +525,10 @@ index a3ab2a384bb49ac24955e86c8452a8ce36ce71b2..c0aa3ef054588a1a434932ce8e38ad0d
  extern const struct csid_hw_ops csid_ops_gen2;
  extern const struct csid_hw_ops csid_ops_gen3;
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 44b2c97111151da136bfcd63ee14d63377962fd5..53fdbcb98c5df1d46383aae8d020c64418dc60f9 100644
+index 7695bc3a9..297ec17c6 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -4393,6 +4393,76 @@ static const struct resources_icc icc_res_sa8775p[] = {
+@@ -4398,6 +4398,76 @@ static const struct resources_icc icc_res_sa8775p[] = {
  	},
  };
  
@@ -605,7 +605,7 @@ index 44b2c97111151da136bfcd63ee14d63377962fd5..53fdbcb98c5df1d46383aae8d020c644
  static const struct resources_icc icc_res_sm8750[] = {
  	{
  		.name = "ahb",
-@@ -6095,9 +6165,11 @@ static const struct camss_resources sm8750_resources = {
+@@ -6100,9 +6170,11 @@ static const struct camss_resources sm8750_resources = {
  	.version = CAMSS_8750,
  	.pd_name = "top",
  	.pm_clks = { "cpas_fast_ahb", "cpas_ahb", "gcc_axi_hf" },
@@ -617,3 +617,6 @@ index 44b2c97111151da136bfcd63ee14d63377962fd5..53fdbcb98c5df1d46383aae8d020c644
  };
  
  static const struct camss_resources x1e80100_resources = {
+-- 
+2.56.1
+

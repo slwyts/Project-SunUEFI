@@ -33,7 +33,7 @@ Assisted-by: LLM
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
-index ad208f7..b4b0c91 100644
+index ad208f737..b4b0c912e 100644
 --- a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
 @@ -608,6 +608,7 @@ void lpi_pinctrl_remove(struct platform_device *pdev)
@@ -44,3 +44,6 @@ index ad208f7..b4b0c91 100644
  	RUNTIME_PM_OPS(pm_clk_suspend, pm_clk_resume, NULL)
  };
  
+-- 
+2.56.1
+

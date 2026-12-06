@@ -21,7 +21,7 @@ Signed-off-by: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
  2 files changed, 19 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csiphy.c b/drivers/media/platform/qcom/camss/camss-csiphy.c
-index aaed7d0309dd67b78bcca638aba52e5605ce1db4..ce5ca59c4197ae41c8314037afb8e90e7411ff1a 100644
+index aaed7d030..ce5ca59c4 100644
 --- a/drivers/media/platform/qcom/camss/camss-csiphy.c
 +++ b/drivers/media/platform/qcom/camss/camss-csiphy.c
 @@ -798,6 +798,11 @@ int msm_csiphy_subdev_init_legacy(struct camss *camss,
@@ -62,10 +62,10 @@ index aaed7d0309dd67b78bcca638aba52e5605ce1db4..ce5ca59c4197ae41c8314037afb8e90e
  	snprintf(csiphy->name, ARRAY_SIZE(csiphy->name), "csi%d", csiphy->id);
  
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index a498e4a8145c8bc25480c25a6f16b6a71e13e94a..41b5935c7baccc29e9516489ef7927f1afaa1f26 100644
+index 19c6ee384..c5fdaa980 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -4872,7 +4872,10 @@ static void camss_detect_legacy_phy(struct camss *camss)
+@@ -4877,7 +4877,10 @@ static void camss_detect_legacy_phy(struct camss *camss)
  	struct device_node *remote;
  	struct device_node *ep;
  
@@ -77,7 +77,7 @@ index a498e4a8145c8bc25480c25a6f16b6a71e13e94a..41b5935c7baccc29e9516489ef7927f1
  
  	/* Find first remote-endpoint and determine if its a PHY */
  	for_each_endpoint_of_node(camss->dev->of_node, ep) {
-@@ -4886,6 +4889,7 @@ static void camss_detect_legacy_phy(struct camss *camss)
+@@ -4891,6 +4894,7 @@ static void camss_detect_legacy_phy(struct camss *camss)
  		break;
  	}
  
@@ -85,7 +85,7 @@ index a498e4a8145c8bc25480c25a6f16b6a71e13e94a..41b5935c7baccc29e9516489ef7927f1
  	dev_dbg(camss->dev, "legacy phy mode %s\n",
  		camss->legacy_phy ? "true" : "false");
  }
-@@ -4917,7 +4921,7 @@ static int camss_init_subdevices(struct camss *camss)
+@@ -4922,7 +4926,7 @@ static int camss_init_subdevices(struct camss *camss)
  
  		if (ret < 0) {
  			dev_err(camss->dev, "csiphy %d init fail\n",
@@ -94,3 +94,6 @@ index a498e4a8145c8bc25480c25a6f16b6a71e13e94a..41b5935c7baccc29e9516489ef7927f1
  			return ret;
  		}
  	}
+-- 
+2.56.1
+

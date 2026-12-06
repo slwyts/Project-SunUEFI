@@ -29,10 +29,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 22 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index 165a7cae0..4c05bb38b 100644
+index fcdb67898..fb6bde219 100644
 --- a/drivers/usb/typec/ucsi/ucsi.c
 +++ b/drivers/usb/typec/ucsi/ucsi.c
-@@ -1859,9 +1859,12 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+@@ -1860,9 +1860,12 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
  
  	cap->fwnode = ucsi_find_fwnode(con);
  	con->usb_role_sw = fwnode_usb_role_switch_get(cap->fwnode);
@@ -48,7 +48,7 @@ index 165a7cae0..4c05bb38b 100644
  
  	/* Delay other interactions with the con until registration is complete */
  	mutex_lock(&con->lock);
-@@ -1916,13 +1919,13 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+@@ -1917,13 +1920,13 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
  
  	ret = ucsi_register_port_psy(con);
  	if (ret)
@@ -64,7 +64,7 @@ index 165a7cae0..4c05bb38b 100644
  	}
  
  	if (!(ucsi->quirks & UCSI_DELAY_DEVICE_PDOS))
-@@ -1933,14 +1936,14 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+@@ -1934,14 +1937,14 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
  	if (ret) {
  		dev_err(ucsi->dev, "con%d: failed to register alt modes\n",
  			con->num);
@@ -81,7 +81,7 @@ index 165a7cae0..4c05bb38b 100644
  	}
  
  	/* Match the hotplug path when the cable was attached before boot.
-@@ -2002,14 +2005,20 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+@@ -2003,14 +2006,20 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
  
  	trace_ucsi_register_port(con->num, con);
  
@@ -105,7 +105,7 @@ index 165a7cae0..4c05bb38b 100644
  	}
  
  	return ret;
-@@ -2049,6 +2058,9 @@ static void ucsi_unregister_port(struct ucsi_connector *con)
+@@ -2050,6 +2059,9 @@ static void ucsi_unregister_port(struct ucsi_connector *con)
  	con->pd = NULL;
  	typec_unregister_port(con->port);
  	con->port = NULL;

@@ -11,10 +11,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 2 insertions(+)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
-index 953725dd15e..b1e3877bc2c 100644
+index 73c5f1208..5552744aa 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
-@@ -2078,6 +2078,7 @@ static int dpu_crtc_debugfs_state_show(struct seq_file *s, void *v)
+@@ -2092,6 +2092,7 @@ static int dpu_crtc_debugfs_state_show(struct seq_file *s, void *v)
  	struct drm_crtc *crtc = s->private;
  	struct dpu_crtc *dpu_crtc = to_dpu_crtc(crtc);
  
@@ -22,7 +22,7 @@ index 953725dd15e..b1e3877bc2c 100644
  	seq_printf(s, "client type: %d\n", dpu_crtc_get_client_type(crtc));
  	seq_printf(s, "intf_mode: %d\n", dpu_crtc_get_intf_mode(crtc));
  	seq_printf(s, "core_clk_rate: %llu\n",
-@@ -2086,6 +2087,7 @@ static int dpu_crtc_debugfs_state_show(struct seq_file *s, void *v)
+@@ -2100,6 +2101,7 @@ static int dpu_crtc_debugfs_state_show(struct seq_file *s, void *v)
  		   (u32)DIV_ROUND_UP_ULL(dpu_crtc->cur_perf.bw_ctl, 1000));
  	seq_printf(s, "max_per_pipe_ib: %u\n",
  				dpu_crtc->cur_perf.max_per_pipe_ib);
@@ -31,5 +31,5 @@ index 953725dd15e..b1e3877bc2c 100644
  	return 0;
  }
 -- 
-2.56.0
+2.56.1
 

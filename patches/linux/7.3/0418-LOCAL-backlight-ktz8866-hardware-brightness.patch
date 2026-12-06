@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Fri, 20 Nov 2026 03:44:04 +0800
-Subject: backlight: ktz8866: report hardware brightness and dimming scale
+Subject: [PATCH] backlight: ktz8866: report hardware brightness and dimming
+ scale
 
 Read the latched brightness from both KTZ8866 controllers and require
 them to agree. Report zero when the LED strings are disabled and
@@ -19,7 +20,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 83 insertions(+), 15 deletions(-)
 
 diff --git a/drivers/video/backlight/ktz8866.c b/drivers/video/backlight/ktz8866.c
-index c237fe1aeeeaf33f9a88e810c285ed2a73625bf5..377d535b303bfa8ad1cde8fa3a5627347890f205 100644
+index c237fe1ae..377d535b3 100644
 --- a/drivers/video/backlight/ktz8866.c
 +++ b/drivers/video/backlight/ktz8866.c
 @@ -6,11 +6,13 @@
@@ -204,3 +205,6 @@ index c237fe1aeeeaf33f9a88e810c285ed2a73625bf5..377d535b303bfa8ad1cde8fa3a562734
  
  	ktz->backlight = devm_backlight_device_register(&client->dev, "ktz8866-backlight",
  					&client->dev, ktz, &ktz8866_backlight_ops, &props);
+-- 
+2.56.1
+

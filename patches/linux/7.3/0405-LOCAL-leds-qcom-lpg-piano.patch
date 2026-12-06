@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: leds: qcom-lpg: support the Piano PWM outputs
+Subject: [PATCH] leds: qcom-lpg: support the Piano PWM outputs
 
 Preserve the LPG behavior used by the Piano status and camera LEDs.
 
@@ -12,7 +12,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 152 insertions(+), 57 deletions(-)
 
 diff --git a/drivers/leds/rgb/leds-qcom-lpg.c b/drivers/leds/rgb/leds-qcom-lpg.c
-index d7d6518de30f2b3e32945829f7fbc5e798a3203b..6eeaceb9ebe62a88891cfecd1cea19b4eabc1608 100644
+index d7d6518de..6eeaceb9e 100644
 --- a/drivers/leds/rgb/leds-qcom-lpg.c
 +++ b/drivers/leds/rgb/leds-qcom-lpg.c
 @@ -544,13 +544,14 @@ static void lpg_calc_duty(struct lpg_channel *chan, uint64_t duty)
@@ -429,3 +429,6 @@ index d7d6518de30f2b3e32945829f7fbc5e798a3203b..6eeaceb9ebe62a88891cfecd1cea19b4
  
  out_unlock:
  	mutex_unlock(&lpg->lock);
+-- 
+2.56.1
+

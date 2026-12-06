@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Fri, 27 Nov 2026 21:33:30 +0800
-Subject: soc: qcom: aoss: Fix the prevent_aoss_sleep debugfs request
+Subject: [PATCH] soc: qcom: aoss: Fix the prevent_aoss_sleep debugfs request
 
 The AOP sleep command uses a separate val field after res: sleep.
 The current template puts the action in the res field instead.
@@ -37,3 +37,6 @@ index 259c41f0c..ce87f3936 100644
  	{ "prevent_cx_collapse", "{class: cx_mol, res: cx, val: %s}", true, "mol", "off" },
  	{ "prevent_ddr_collapse", "{class: ddr_mol, res: ddr, val: %s}", true, "mol", "off" },
  };
+-- 
+2.56.1
+

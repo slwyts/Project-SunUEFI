@@ -30,7 +30,7 @@ Assisted-by: LLM
  2 files changed, 24 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/usb/dwc3/dwc3-qcom-legacy.c b/drivers/usb/dwc3/dwc3-qcom-legacy.c
-index d3fad0f..ba3f70d 100644
+index d3fad0fcf..ba3f70dea 100644
 --- a/drivers/usb/dwc3/dwc3-qcom-legacy.c
 +++ b/drivers/usb/dwc3/dwc3-qcom-legacy.c
 @@ -431,10 +431,18 @@ static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
@@ -57,10 +57,10 @@ index d3fad0f..ba3f70d 100644
  
  	for (i = qcom->num_clocks - 1; i >= 0; i--)
 diff --git a/drivers/usb/dwc3/dwc3-qcom.c b/drivers/usb/dwc3/dwc3-qcom.c
-index b72f9ef..7407aea 100644
+index ac68b4218..e0920da28 100644
 --- a/drivers/usb/dwc3/dwc3-qcom.c
 +++ b/drivers/usb/dwc3/dwc3-qcom.c
-@@ -351,10 +351,18 @@ static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
+@@ -343,10 +343,18 @@ static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
  	if (qcom->is_suspended)
  		return 0;
  
@@ -83,3 +83,6 @@ index b72f9ef..7407aea 100644
  	}
  	clk_bulk_disable_unprepare(qcom->num_clocks, qcom->clks);
  
+-- 
+2.56.1
+

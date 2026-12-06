@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Praveen Talari <praveen.talari@oss.qualcomm.com>
 Date: Tue, 18 Aug 2026 13:28:07 +0000
-Subject: spi: qcom-geni: Add shutdown callback to quiesce hardware on reboot
+Subject: [PATCH] spi: qcom-geni: Add shutdown callback to quiesce hardware on
+ reboot
 
 During system reboot, an active SPI transfer can leave the GENI Serial
 Engine in an indeterminate state. On VM-based platforms, if a DMA
@@ -23,7 +24,7 @@ Link: https://github.com/torvalds/linux/commit/3958b39fa5b76d692ed548ce6c7c563f4
  1 file changed, 9 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/spi/spi-geni-qcom.c b/drivers/spi/spi-geni-qcom.c
-index 6c57f8309a3b2c25f19659155c854790d2f90ae9..c65c1788325d7ac7e3ac964d8e15258548671850 100644
+index 6c57f8309..c65c17883 100644
 --- a/drivers/spi/spi-geni-qcom.c
 +++ b/drivers/spi/spi-geni-qcom.c
 @@ -1066,6 +1066,13 @@ static int spi_geni_target_abort(struct spi_controller *spi)
@@ -50,3 +51,6 @@ index 6c57f8309a3b2c25f19659155c854790d2f90ae9..c65c1788325d7ac7e3ac964d8e152585
  	.driver = {
  		.name = "geni_spi",
  		.pm = pm_ptr(&spi_geni_pm_ops),
+-- 
+2.56.1
+

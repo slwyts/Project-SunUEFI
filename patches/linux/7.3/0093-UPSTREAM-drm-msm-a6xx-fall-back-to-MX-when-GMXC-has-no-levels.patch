@@ -59,3 +59,6 @@ index ac60cda15..c218b1af9 100644
  
  	/* Build the GX votes */
  	ret = a6xx_gmu_rpmh_arc_votes_init(&gpu->pdev->dev, gmu->gx_arc_votes,
+-- 
+2.56.1
+

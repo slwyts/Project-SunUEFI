@@ -12,10 +12,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 7 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/wmi.c b/drivers/net/wireless/ath/ath12k/wmi.c
-index 0de82510b3d..aa2e8d646dd 100644
+index 6c06a46d9..51d8abcc6 100644
 --- a/drivers/net/wireless/ath/ath12k/wmi.c
 +++ b/drivers/net/wireless/ath/ath12k/wmi.c
-@@ -7065,8 +7065,13 @@ static int ath12k_wmi_rdy_parse(struct ath12k_base *ab, u16 tag, u16 len,
+@@ -7089,8 +7089,13 @@ static int ath12k_wmi_rdy_parse(struct ath12k_base *ab, u16 tag, u16 len,
  		rdy_parse->num_extra_mac_addr =
  			le32_to_cpu(fixed_param.ready_event_min.num_extra_mac_addr);
  
@@ -32,5 +32,5 @@ index 0de82510b3d..aa2e8d646dd 100644
  		ab->wmi_ready = true;
  		break;
 -- 
-2.56.0
+2.56.1
 

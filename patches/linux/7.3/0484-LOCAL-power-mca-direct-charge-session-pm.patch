@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Sun, 8 Nov 2026 07:41:01 +0800
-Subject: power: supply: bind direct charging to its session and suspend
- lifecycle
+Subject: [PATCH] power: supply: bind direct charging to its session and
+ suspend lifecycle
 
 Check both cell temperature extremes. Keep each direct-charge operation tied to its original GLINK and connector generation, and confirm the stage has stopped before restoring source policy. Retry failed stops without releasing the power supply.
 
@@ -14,7 +14,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 173 insertions(+), 53 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 808e8b8a06e7d215d8d1df007d1f60df2d1efc56..2eb200e571255f06936722c60528d36b77596f12 100644
+index 808e8b8a0..2eb200e57 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -38,6 +38,7 @@
@@ -515,3 +515,6 @@ index 808e8b8a06e7d215d8d1df007d1f60df2d1efc56..2eb200e571255f06936722c60528d36b
  	.id_table = piano_mca_id_table,
  };
  module_auxiliary_driver(piano_mca_driver);
+-- 
+2.56.1
+

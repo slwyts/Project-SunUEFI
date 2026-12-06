@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Wed, 11 Nov 2026 03:17:19 +0800
-Subject: soc: qcom: pmic_glink: defer PMIC GLINK RPMSG registration until
- platform readiness
+Subject: [PATCH] soc: qcom: pmic_glink: defer PMIC GLINK RPMSG registration
+ until platform readiness
 
 The PMIC transport may be announced while the platform device is still
 waiting for its suppliers. Registering the RPMSG driver during module init
@@ -40,7 +40,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  create mode 100644 drivers/soc/qcom/pmic_glink_test.c
 
 diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
-index 05b76b26398889b3c50e6d1fb2aa522b84396e37..b3cc3eea4e10f55f56108383c6755ac1ba9d0888 100644
+index 05b76b263..b3cc3eea4 100644
 --- a/drivers/soc/qcom/Kconfig
 +++ b/drivers/soc/qcom/Kconfig
 @@ -104,6 +104,7 @@ config QCOM_PMIC_PDCHARGER_ULOG
@@ -72,7 +72,7 @@ index 05b76b26398889b3c50e6d1fb2aa522b84396e37..b3cc3eea4e10f55f56108383c6755ac1
  # of the menuconfig if-block:
  
 diff --git a/drivers/soc/qcom/Makefile b/drivers/soc/qcom/Makefile
-index a5b00a41a2e5dd704f1f84bff2f7e19b4c206a07..b01e1294a6038aadca9086074f1faa50e3a1464f 100644
+index a5b00a41a..b01e1294a 100644
 --- a/drivers/soc/qcom/Makefile
 +++ b/drivers/soc/qcom/Makefile
 @@ -11,6 +11,7 @@ obj-$(CONFIG_QCOM_PD_MAPPER)	+= qcom_pd_mapper.o
@@ -84,7 +84,7 @@ index a5b00a41a2e5dd704f1f84bff2f7e19b4c206a07..b01e1294a6038aadca9086074f1faa50
  obj-$(CONFIG_QCOM_PMIC_PDCHARGER_ULOG)	+= pmic_pdcharger_ulog.o
  CFLAGS_pmic_pdcharger_ulog.o	:=  -I$(src)
 diff --git a/drivers/soc/qcom/pmic_glink.c b/drivers/soc/qcom/pmic_glink.c
-index e3e8da009ca1f461a6b6ee104ae62ee051d0ae7f..43eab9f07eaa6f5d1c841a7c70fe3869bc451598 100644
+index e3e8da009..43eab9f07 100644
 --- a/drivers/soc/qcom/pmic_glink.c
 +++ b/drivers/soc/qcom/pmic_glink.c
 @@ -31,6 +31,7 @@ struct pmic_glink_data {
@@ -156,7 +156,7 @@ index e3e8da009ca1f461a6b6ee104ae62ee051d0ae7f..43eab9f07eaa6f5d1c841a7c70fe3869
  	return 0;
  
  out_release_aux_devices:
-@@ -415,6 +436,12 @@ out_release_ucsi_aux:
+@@ -415,6 +436,12 @@ static int pmic_glink_probe(struct platform_device *pdev)
  		pmic_glink_del_aux_device(pg, &pg->ucsi_aux);
  out_release_pdr_handle:
  	pdr_handle_release(pg->pdr);
@@ -229,7 +229,7 @@ index e3e8da009ca1f461a6b6ee104ae62ee051d0ae7f..43eab9f07eaa6f5d1c841a7c70fe3869
  MODULE_LICENSE("GPL");
 diff --git a/drivers/soc/qcom/pmic_glink_test.c b/drivers/soc/qcom/pmic_glink_test.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..df21c3422904ad86daab515a6ae2f9e42ab1a6ef
+index 000000000..df21c3422
 --- /dev/null
 +++ b/drivers/soc/qcom/pmic_glink_test.c
 @@ -0,0 +1,535 @@
@@ -768,3 +768,6 @@ index 0000000000000000000000000000000000000000..df21c3422904ad86daab515a6ae2f9e4
 +kunit_test_suite(pmic_glink_test_suite);
 +
 +MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

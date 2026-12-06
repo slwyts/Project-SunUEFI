@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Sun, 8 Nov 2026 01:57:31 +0800
-Subject: HID: nanosic: report tablet mode from keyboard attachment
+Subject: [PATCH] HID: nanosic: report tablet mode from keyboard attachment
 
 Source: Cryolitia/xiaomi-piano-nixos, packages/kernel/patches/nanosic-tablet-mode-switch.patch
 
@@ -11,7 +11,7 @@ Link: https://github.com/Cryolitia/xiaomi-piano-nixos/commit/b06301d14f50ee09e99
  1 file changed, 28 insertions(+)
 
 diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
-index 827ad7b6b1b1a0b8bdf8b5021ab99c5e3225a997..86ed4059e9aa250b740574afdf7bb4f385a9cd48 100644
+index 827ad7b6b..86ed4059e 100644
 --- a/drivers/hid/hid-nanosic-wn8030.c
 +++ b/drivers/hid/hid-nanosic-wn8030.c
 @@ -78,6 +78,7 @@ struct nanosic_wn8030 {
@@ -70,3 +70,6 @@ index 827ad7b6b1b1a0b8bdf8b5021ab99c5e3225a997..86ed4059e9aa250b740574afdf7bb4f3
  	ret = input_register_handler(&nanosic->hall_handler);
  	if (ret) {
  		dev_err(nanosic->dev, "failed to register hall state handler\n");
+-- 
+2.56.1
+

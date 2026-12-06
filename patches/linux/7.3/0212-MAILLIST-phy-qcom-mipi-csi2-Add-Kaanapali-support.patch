@@ -17,7 +17,7 @@ Signed-off-by: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
  3 files changed, 18 insertions(+)
 
 diff --git a/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c
-index 8cd331cfb4b32056a8e5a2a6b3115680dd9712df..ed40934d67eaeba0c6ac7ac75324ac6292fe7d9e 100644
+index 8cd331cfb..ed40934d6 100644
 --- a/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c
 +++ b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c
 @@ -374,6 +374,22 @@ static struct mipi_csi2_genpd x1e_genpds[] = {
@@ -44,7 +44,7 @@ index 8cd331cfb4b32056a8e5a2a6b3115680dd9712df..ed40934d67eaeba0c6ac7ac75324ac62
  	.ops = &phy_qcom_mipi_csi2_ops_3ph_1_0,
  	.reg_info = {
 diff --git a/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c
-index c0a4fa20eaf0c87f6c18b35e625f5ba1769c94e7..941f8b920b1d632edfc4c35d1f9e22bdc1811d18 100644
+index c0a4fa20e..941f8b920 100644
 --- a/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c
 +++ b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c
 @@ -443,6 +443,7 @@ static int phy_qcom_mipi_csi2_probe(struct platform_device *pdev)
@@ -56,7 +56,7 @@ index c0a4fa20eaf0c87f6c18b35e625f5ba1769c94e7..941f8b920b1d632edfc4c35d1f9e22bd
  	{ }
  };
 diff --git a/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h b/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h
-index d6366f809e510c59bc4c2e1fa69e5429a09e4ef4..832c8d048b77f6c821180244220904815be756d5 100644
+index d6366f809..832c8d048 100644
 --- a/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h
 +++ b/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h
 @@ -93,6 +93,7 @@ struct mipi_csi2phy_device {
@@ -67,3 +67,6 @@ index d6366f809e510c59bc4c2e1fa69e5429a09e4ef4..832c8d048b77f6c82118024422090481
  extern const struct mipi_csi2phy_soc_cfg mipi_csi2_dphy_4nm_x1e;
  
  #endif /* __PHY_QCOM_MIPI_CSI2_H__ */
+-- 
+2.56.1
+

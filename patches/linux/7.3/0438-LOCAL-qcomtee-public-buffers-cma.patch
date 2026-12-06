@@ -16,7 +16,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 20 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/tee/qcomtee/shm.c b/drivers/tee/qcomtee/shm.c
-index 8e68d64a98d..13cf72cec13 100644
+index 8e68d64a9..13cf72cec 100644
 --- a/drivers/tee/qcomtee/shm.c
 +++ b/drivers/tee/qcomtee/shm.c
 @@ -122,6 +122,13 @@ static bool qcomtee_large_shm(size_t size)
@@ -91,3 +91,6 @@ index 8e68d64a98d..13cf72cec13 100644
  
  	return pool;
  }
+-- 
+2.56.1
+

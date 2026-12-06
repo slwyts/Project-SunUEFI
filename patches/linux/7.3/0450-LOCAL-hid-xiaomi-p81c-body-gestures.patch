@@ -24,7 +24,7 @@ vendor MIUIInput.kl and window-manager key handling for 0022:5081.
  2 files changed, 32 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/hid/Kconfig b/drivers/hid/Kconfig
-index f8a4298ffbb..2481ae88e88 100644
+index f8a4298ff..2481ae88e 100644
 --- a/drivers/hid/Kconfig
 +++ b/drivers/hid/Kconfig
 @@ -566,8 +566,9 @@ config HID_XIAOMI
@@ -40,7 +40,7 @@ index f8a4298ffbb..2481ae88e88 100644
  config HID_GYRATION
  	tristate "Gyration remote control"
 diff --git a/drivers/hid/hid-xiaomi.c b/drivers/hid/hid-xiaomi.c
-index 219fcad0864..be97fd6644a 100644
+index 219fcad08..be97fd664 100644
 --- a/drivers/hid/hid-xiaomi.c
 +++ b/drivers/hid/hid-xiaomi.c
 @@ -76,6 +76,18 @@ static const __u8 *xiaomi_report_fixup(struct hid_device *hdev, __u8 *rdesc,
@@ -96,3 +96,6 @@ index 219fcad0864..be97fd6644a 100644
  
  	if (report->id != 5 ||
  	    report->size != 112 || report->maxfield != 2 ||
+-- 
+2.56.1
+

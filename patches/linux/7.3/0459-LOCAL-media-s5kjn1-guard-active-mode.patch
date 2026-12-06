@@ -17,10 +17,10 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  1 file changed, 3 insertions(+)
 
 diff --git a/drivers/media/i2c/s5kjn1.c b/drivers/media/i2c/s5kjn1.c
-index a4255fbd9..4fb5fc646 100644
+index 55c00a49e..dc16bafe8 100644
 --- a/drivers/media/i2c/s5kjn1.c
 +++ b/drivers/media/i2c/s5kjn1.c
-@@ -1038,6 +1038,9 @@ static int s5kjn1_set_pad_format(struct v4l2_subdev *sd,
+@@ -1024,6 +1024,9 @@ static int s5kjn1_set_pad_format(struct v4l2_subdev *sd,
  	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY || s5kjn1->mode == mode)
  		goto set_format;
  
@@ -30,3 +30,6 @@ index a4255fbd9..4fb5fc646 100644
  	/* Update limits and set FPS and exposure to default values */
  	hblank = mode->hts - mode->width;
  	__v4l2_ctrl_modify_range(s5kjn1->hblank, hblank, hblank, 1, hblank);
+-- 
+2.56.1
+

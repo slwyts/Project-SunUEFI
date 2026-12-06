@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@tuta.io>
 Date: Wed, 18 Nov 2026 05:03:00 +0800
-Subject: power: supply: isolate the Piano USB connector on overtemperature
+Subject: [PATCH] power: supply: isolate the Piano USB connector on
+ overtemperature
 
 Monitor both factory connector thermistors and apply the board
 temperature and rise-rate trips. Stop both charging paths and USB
@@ -27,7 +28,7 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  5 files changed, 1105 insertions(+), 16 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml b/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml
-index a7a06878dca6efd2939b8eb620106bad606da755..788bcd518d4ba46a817aa720232e3234c1444a80 100644
+index a7a06878d..788bcd518 100644
 --- a/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml
 +++ b/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml
 @@ -67,6 +67,7 @@ properties:
@@ -101,7 +102,7 @@ index a7a06878dca6efd2939b8eb620106bad606da755..788bcd518d4ba46a817aa720232e3234
    - |+
      pmic-glink {
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index e56d78da96b2397bc0d349e95a0947550987bb5e..a080578f518a8f4ca1e0d7c1044eb9a3a07e3677 100644
+index e56d78da9..a080578f5 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -210,7 +210,7 @@ config BATTERY_PMU
@@ -123,7 +124,7 @@ index e56d78da96b2397bc0d349e95a0947550987bb5e..a080578f518a8f4ca1e0d7c1044eb9a3
  	default KUNIT_ALL_TESTS
  	help
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index f23c6fa6b03499ecb0dacaf3f0241e6290178e1b..af2efe8cc610317b7f01f0038315d7210b878851 100644
+index f23c6fa6b..af2efe8cc 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -33,12 +33,14 @@
@@ -946,7 +947,7 @@ index f23c6fa6b03499ecb0dacaf3f0241e6290178e1b..af2efe8cc610317b7f01f0038315d721
  	if (pan_ack)
  		return piano_mca_pan_init(mca);
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index 95846710cfece7ca6c9e445f9e0a719a6c148975..d84b59b396a3dd2597ed57e503320066b4b211bd 100644
+index 95846710c..d84b59b39 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -4,6 +4,8 @@
@@ -1471,7 +1472,7 @@ index 95846710cfece7ca6c9e445f9e0a719a6c148975..d84b59b396a3dd2597ed57e503320066
  	KUNIT_CASE(piano_mca_response_identity_test),
  	KUNIT_CASE(piano_mca_short_notification_test),
 diff --git a/drivers/usb/typec/ucsi/psy.c b/drivers/usb/typec/ucsi/psy.c
-index ba8592a4e49426c2789617f9bf3e9c41fe6f1d2f..0427f5775b9d7ebbb4f2bc2853c8bd67a436ba2f 100644
+index ba8592a4e..0427f5775 100644
 --- a/drivers/usb/typec/ucsi/psy.c
 +++ b/drivers/usb/typec/ucsi/psy.c
 @@ -22,6 +22,7 @@ enum ucsi_psy_online_states {
@@ -1492,3 +1493,6 @@ index ba8592a4e49426c2789617f9bf3e9c41fe6f1d2f..0427f5775b9d7ebbb4f2bc2853c8bd67
  	case POWER_SUPPLY_PROP_ONLINE:
  		return ucsi_psy_get_online(con, val);
  	case POWER_SUPPLY_PROP_VOLTAGE_MIN:
+-- 
+2.56.1
+

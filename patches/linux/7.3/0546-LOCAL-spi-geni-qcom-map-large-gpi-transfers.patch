@@ -17,10 +17,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/spi/spi-geni-qcom.c b/drivers/spi/spi-geni-qcom.c
-index 40ff8414c..ecc38e59e 100644
+index 1e6202cf5..a5f99338c 100644
 --- a/drivers/spi/spi-geni-qcom.c
 +++ b/drivers/spi/spi-geni-qcom.c
-@@ -1207,8 +1207,15 @@ static int spi_geni_probe(struct platform_device *pdev)
+@@ -1231,8 +1231,15 @@ static int spi_geni_probe(struct platform_device *pdev)
  	/*
  	 * TX is required per GSI spec, see setup_gsi_xfer().
  	 */
@@ -37,3 +37,6 @@ index 40ff8414c..ecc38e59e 100644
  
  	ret = devm_request_irq(dev, mas->irq, geni_spi_isr, 0, dev_name(dev), spi);
  	if (ret)
+-- 
+2.56.1
+

@@ -21,7 +21,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  3 files changed, 62 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
-index 5b6c69d52..059e859d4 100644
+index eb4945faf..0185d107b 100644
 --- a/drivers/net/wireless/ath/ath12k/core.c
 +++ b/drivers/net/wireless/ath/ath12k/core.c
 @@ -2319,6 +2319,7 @@ struct ath12k_base *ath12k_core_alloc(struct device *dev, size_t priv_size,
@@ -50,7 +50,7 @@ index 5b8a177a4..41855397c 100644
  	u64 fw_soc_drop_count;
  	bool static_window_map;
 diff --git a/drivers/net/wireless/ath/ath12k/wmi.c b/drivers/net/wireless/ath/ath12k/wmi.c
-index aa2e8d646..71005da0e 100644
+index 51d8abcc6..3a9b8820e 100644
 --- a/drivers/net/wireless/ath/ath12k/wmi.c
 +++ b/drivers/net/wireless/ath/ath12k/wmi.c
 @@ -211,6 +211,8 @@ static const struct ath12k_wmi_tlv_policy ath12k_wmi_tlv_policies[] = {
@@ -153,7 +153,7 @@ index aa2e8d646..71005da0e 100644
  /* TODO FW Support for the cmd is not available yet.
   * Can be tested once the command and corresponding
   * event is implemented in FW
-@@ -10464,6 +10513,9 @@ static void ath12k_wmi_op_rx(struct ath12k_base *ab, struct sk_buff *skb)
+@@ -10488,6 +10537,9 @@ static void ath12k_wmi_op_rx(struct ath12k_base *ab, struct sk_buff *skb)
  	case WMI_WOW_WAKEUP_HOST_EVENTID:
  		ath12k_wmi_event_wow_wakeup_host(ab, skb);
  		break;
@@ -164,5 +164,5 @@ index aa2e8d646..71005da0e 100644
  		ath12k_wmi_gtk_offload_status_event(ab, skb);
  		break;
 -- 
-2.55.0
+2.56.1
 

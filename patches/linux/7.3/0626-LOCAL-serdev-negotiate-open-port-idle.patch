@@ -55,7 +55,7 @@ index 7500efcdf..98673397a 100644
  	return 0;
  
  err_close:
-@@ -174,16 +180,102 @@ err_close:
+@@ -174,16 +180,102 @@ int serdev_device_open(struct serdev_device *serdev)
  }
  EXPORT_SYMBOL_GPL(serdev_device_open);
  
@@ -200,10 +200,10 @@ index bab1b143b..059f54eaa 100644
  
  struct device *serdev_tty_port_register(struct tty_port *port,
 diff --git a/drivers/tty/serial/serial_core.c b/drivers/tty/serial/serial_core.c
-index d873df2f1..1f64accda 100644
+index c37968618..cca638ff6 100644
 --- a/drivers/tty/serial/serial_core.c
 +++ b/drivers/tty/serial/serial_core.c
-@@ -2763,11 +2763,27 @@ static const struct tty_operations uart_ops = {
+@@ -2768,11 +2768,27 @@ static const struct tty_operations uart_ops = {
  #endif
  };
  

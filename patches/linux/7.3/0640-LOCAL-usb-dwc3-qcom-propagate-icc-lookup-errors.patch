@@ -23,10 +23,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 5 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/usb/dwc3/dwc3-qcom.c b/drivers/usb/dwc3/dwc3-qcom.c
-index 749e21ee7..a03cbbfb1 100644
+index 1a9864450..aee569f15 100644
 --- a/drivers/usb/dwc3/dwc3-qcom.c
 +++ b/drivers/usb/dwc3/dwc3-qcom.c
-@@ -173,24 +173,17 @@ static int dwc3_qcom_interconnect_init(struct dwc3_qcom *qcom)
+@@ -174,24 +174,17 @@ static int dwc3_qcom_interconnect_init(struct dwc3_qcom *qcom)
  	struct device *dev = qcom->dev;
  	int ret;
  
@@ -57,5 +57,5 @@ index 749e21ee7..a03cbbfb1 100644
  
  	max_speed = usb_get_maximum_speed(qcom->dwc.dev);
 -- 
-2.55.0
+2.56.1
 

@@ -11,7 +11,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 3 insertions(+)
 
 diff --git a/drivers/rtc/rtc-efi.c b/drivers/rtc/rtc-efi.c
-index a8c18ebc559..24eeecad591 100644
+index a8c18ebc5..24eeecad5 100644
 --- a/drivers/rtc/rtc-efi.c
 +++ b/drivers/rtc/rtc-efi.c
 @@ -251,10 +251,13 @@ static int __init efi_rtc_probe(struct platform_device *dev)
@@ -29,5 +29,5 @@ index a8c18ebc559..24eeecad591 100644
  	rtc = devm_rtc_allocate_device(&dev->dev);
  	if (IS_ERR(rtc))
 -- 
-2.56.0
+2.56.1
 

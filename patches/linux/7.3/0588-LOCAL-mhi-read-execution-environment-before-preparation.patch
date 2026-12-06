@@ -49,10 +49,10 @@ index d5da7d4b1..2546ebb73 100644
  	return (ret) ? MHI_EE_MAX : exec;
  }
 diff --git a/include/linux/mhi.h b/include/linux/mhi.h
-index 258902225..07166ab15 100644
+index a5431be73..55c6a128b 100644
 --- a/include/linux/mhi.h
 +++ b/include/linux/mhi.h
-@@ -739,6 +739,9 @@ int mhi_force_rddm_mode(struct mhi_controller *mhi_cntrl);
+@@ -733,6 +733,9 @@ int mhi_force_rddm_mode(struct mhi_controller *mhi_cntrl);
  /**
   * mhi_get_exec_env - Get BHI execution environment of the device
   * @mhi_cntrl: MHI controller
@@ -63,5 +63,5 @@ index 258902225..07166ab15 100644
  enum mhi_ee_type mhi_get_exec_env(struct mhi_controller *mhi_cntrl);
  
 -- 
-2.55.0
+2.56.1
 

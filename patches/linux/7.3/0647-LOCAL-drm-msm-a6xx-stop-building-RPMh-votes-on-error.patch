@@ -49,3 +49,6 @@ index af183ba97..d5c5da622 100644
  }
  
  static int a6xx_gmu_build_freq_table(struct device *dev, unsigned long *freqs,
+-- 
+2.56.1
+

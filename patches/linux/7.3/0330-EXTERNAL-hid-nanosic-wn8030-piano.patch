@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: HID: add the Piano Nanosic WN8030 keyboard cover
+Subject: [PATCH] HID: add the Piano Nanosic WN8030 keyboard cover
 
 Carry the Nanosic keyboard, touchpad and hinge interfaces used by the board.
 
@@ -20,7 +20,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  create mode 100644 drivers/hid/hid-nanosic-wn8030.c
 
 diff --git a/drivers/hid/Kconfig b/drivers/hid/Kconfig
-index c43e824428f02ec0b05ed365e7b83b45e8955e5d..f8a4298ffbb84ffdc3ed15bb7aaac8540cc5cacb 100644
+index c43e82442..f8a4298ff 100644
 --- a/drivers/hid/Kconfig
 +++ b/drivers/hid/Kconfig
 @@ -566,7 +566,8 @@ config HID_XIAOMI
@@ -48,7 +48,7 @@ index c43e824428f02ec0b05ed365e7b83b45e8955e5d..f8a4298ffbb84ffdc3ed15bb7aaac854
  	tristate "Nintendo Joy-Con, NSO, and Pro Controller support"
  	depends on NEW_LEDS
 diff --git a/drivers/hid/Makefile b/drivers/hid/Makefile
-index 48a863b245eed3db2da475dd41dead6333e8c481..44fb35abfaa90f070c2bd020c397c4e0ea0def0e 100644
+index 48a863b24..44fb35abf 100644
 --- a/drivers/hid/Makefile
 +++ b/drivers/hid/Makefile
 @@ -95,6 +95,7 @@ obj-$(CONFIG_HID_MICROSOFT)	+= hid-microsoft.o
@@ -61,7 +61,7 @@ index 48a863b245eed3db2da475dd41dead6333e8c481..44fb35abfaa90f070c2bd020c397c4e0
  obj-$(CONFIG_HID_NTRIG)		+= hid-ntrig.o
 diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..827ad7b6b1b1a0b8bdf8b5021ab99c5e3225a997
+index 000000000..827ad7b6b
 --- /dev/null
 +++ b/drivers/hid/hid-nanosic-wn8030.c
 @@ -0,0 +1,2115 @@
@@ -2180,3 +2180,6 @@ index 0000000000000000000000000000000000000000..827ad7b6b1b1a0b8bdf8b5021ab99c5e
 +MODULE_DESCRIPTION("HID driver for Nanosic WN8030 keyboard MCU");
 +MODULE_LICENSE("GPL v2");
 +MODULE_FIRMWARE(WN8030_FIRMWARE_NAME);
+-- 
+2.56.1
+

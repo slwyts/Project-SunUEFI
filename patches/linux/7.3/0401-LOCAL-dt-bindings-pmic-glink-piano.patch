@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: dt-bindings: soc: qcom: describe Piano PMIC GLINK
+Subject: [PATCH] dt-bindings: soc: qcom: describe Piano PMIC GLINK
 
 Document the PMIC GLINK bindings consumed by the Piano transport.
 
@@ -15,7 +15,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 24 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml b/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml
-index 16ad4f5698fc3db0ed8650804ccfcff1ee29cfcc..b7acf4d2c4af9163b6faf1c47218275c5ebfb331 100644
+index 16ad4f569..b7acf4d2c 100644
 --- a/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml
 +++ b/Documentation/devicetree/bindings/soc/qcom/qcom,pmic-glink.yaml
 @@ -56,6 +56,30 @@ properties:
@@ -49,3 +49,6 @@ index 16ad4f5698fc3db0ed8650804ccfcff1ee29cfcc..b7acf4d2c4af9163b6faf1c47218275c
    '#size-cells':
      const: 0
  
+-- 
+2.56.1
+

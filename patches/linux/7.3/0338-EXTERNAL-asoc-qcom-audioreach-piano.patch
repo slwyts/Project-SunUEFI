@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: ASoC: qcom: support the Piano AudioReach graph
+Subject: [PATCH] ASoC: qcom: support the Piano AudioReach graph
 
 Carry the APM and PRM interfaces used by the multichannel AudioReach topology.
 
@@ -24,7 +24,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  6 files changed, 193 insertions(+), 6 deletions(-)
 
 diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
-index cce0ad31ff0c036e0cadd113e3a3e88b6344e02f..4f9e896d93912a55e2ac29e04461f89c4289eebe 100644
+index b9fc584d7..e09526c23 100644
 --- a/sound/soc/qcom/qdsp6/audioreach.c
 +++ b/sound/soc/qcom/qdsp6/audioreach.c
 @@ -159,6 +159,13 @@ struct apm_audio_if_module_intf_cfg {
@@ -148,7 +148,7 @@ index cce0ad31ff0c036e0cadd113e3a3e88b6344e02f..4f9e896d93912a55e2ac29e04461f89c
  static int audioreach_audio_if_set_media_format(struct q6apm_graph *graph,
  						const struct audioreach_module *module,
  						const struct audioreach_module_config *cfg)
-@@ -1531,6 +1627,10 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+@@ -1537,6 +1633,10 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
  	case MODULE_ID_AUDIO_IF_SINK:
  		rc = audioreach_audio_if_set_media_format(graph, module, cfg);
  		break;
@@ -160,7 +160,7 @@ index cce0ad31ff0c036e0cadd113e3a3e88b6344e02f..4f9e896d93912a55e2ac29e04461f89c
  	default:
  		rc = 0;
 diff --git a/sound/soc/qcom/qdsp6/audioreach.h b/sound/soc/qcom/qdsp6/audioreach.h
-index 35541b2d8c99840563ec63a5bb584568b87a3135..26d93fac477700f39702a99730b0bd4077e73f62 100644
+index 35541b2d8..26d93fac4 100644
 --- a/sound/soc/qcom/qdsp6/audioreach.h
 +++ b/sound/soc/qcom/qdsp6/audioreach.h
 @@ -22,6 +22,8 @@ struct q6apm_graph;
@@ -218,7 +218,7 @@ index 35541b2d8c99840563ec63a5bb584568b87a3135..26d93fac477700f39702a99730b0bd40
  				    token);
  void audioreach_set_default_channel_mapping(u8 *ch_map, int num_channels);
 diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
-index f167b9dae3fa140989f7f3a39d62c028d37ec66a..240d4a469ba073aee732ec0b7c546fafc5943f4c 100644
+index dea1dc2a7..93264709c 100644
 --- a/sound/soc/qcom/qdsp6/q6apm.c
 +++ b/sound/soc/qcom/qdsp6/q6apm.c
 @@ -28,6 +28,15 @@ struct apm_graph_mgmt_cmd {
@@ -272,23 +272,25 @@ index f167b9dae3fa140989f7f3a39d62c028d37ec66a..240d4a469ba073aee732ec0b7c546faf
  }
  EXPORT_SYMBOL_GPL(q6apm_is_adsp_ready);
  
-@@ -881,7 +899,7 @@ static int apm_probe(gpr_device_t *gdev)
- 
+@@ -898,26 +916,33 @@ static int apm_probe(gpr_device_t *gdev)
  	idr_init(&apm->modules_idr);
  
--	g_apm = apm;
+ 	dev_set_drvdata(dev, apm);
 +	audioreach_set_apm_src_port(gdev->svc_id);
++
++	mutex_lock(&g_apm_lock);
+ 	g_apm = apm;
++	mutex_unlock(&g_apm_lock);
  
  	q6apm_get_apm_state(apm);
  
-@@ -891,15 +909,22 @@ static int apm_probe(gpr_device_t *gdev)
+ 	ret = snd_soc_register_component(dev, &q6apm_audio_component, NULL, 0);
+ 	if (ret < 0) {
++		q6apm_clear_global(apm);
+ 		dev_err(dev, "failed to register q6apm: %d\n", ret);
  		return ret;
  	}
  
-+	mutex_lock(&g_apm_lock);
-+	g_apm = apm;
-+	mutex_unlock(&g_apm_lock);
-+
  	ret = of_platform_populate(dev->of_node, NULL, NULL, dev);
 -	if (ret)
 +	if (ret) {
@@ -301,12 +303,13 @@ index f167b9dae3fa140989f7f3a39d62c028d37ec66a..240d4a469ba073aee732ec0b7c546faf
  
  static void apm_remove(gpr_device_t *gdev)
  {
+-	g_apm = NULL;
 +	q6apm_clear_global(dev_get_drvdata(&gdev->dev));
  	of_platform_depopulate(&gdev->dev);
  	snd_soc_unregister_component(&gdev->dev);
  }
 diff --git a/sound/soc/qcom/qdsp6/q6prm-clocks.c b/sound/soc/qcom/qdsp6/q6prm-clocks.c
-index b4f9abbe02cb0bb1ca8d7e5de0237f8a8e8270e8..cb1b1d72060610989518381e21fb37fbb2371bf3 100644
+index b4f9abbe0..cb1b1d720 100644
 --- a/sound/soc/qcom/qdsp6/q6prm-clocks.c
 +++ b/sound/soc/qcom/qdsp6/q6prm-clocks.c
 @@ -42,6 +42,17 @@ static const struct q6dsp_clk_init q6prm_clks[] = {
@@ -328,7 +331,7 @@ index b4f9abbe02cb0bb1ca8d7e5de0237f8a8e8270e8..cb1b1d72060610989518381e21fb37fb
  	Q6PRM_CLK(LPASS_CLK_ID_MCLK_2),
  	Q6PRM_CLK(LPASS_CLK_ID_MCLK_3),
 diff --git a/sound/soc/qcom/qdsp6/q6prm.h b/sound/soc/qcom/qdsp6/q6prm.h
-index cf619ef6561a119e765d2082dd89f49ce4eb8305..295035efbe14d452442403d8849600d9c18ccb20 100644
+index cf619ef65..295035efb 100644
 --- a/sound/soc/qcom/qdsp6/q6prm.h
 +++ b/sound/soc/qcom/qdsp6/q6prm.h
 @@ -55,6 +55,19 @@
@@ -352,10 +355,10 @@ index cf619ef6561a119e765d2082dd89f49ce4eb8305..295035efbe14d452442403d8849600d9
  #define Q6PRM_LPASS_CLK_ID_MCLK_1                                 0x300
  /* Clock ID for MCLK2 */
 diff --git a/sound/soc/qcom/qdsp6/topology.c b/sound/soc/qcom/qdsp6/topology.c
-index faafbc5c0ad004b1a1aed1a3a1ad6a73762ebec1..08c26fbae15d8c24056d17e6f7d0e42b329ca2e7 100644
+index aa2ab2b05..80da3fbb0 100644
 --- a/sound/soc/qcom/qdsp6/topology.c
 +++ b/sound/soc/qcom/qdsp6/topology.c
-@@ -771,6 +771,9 @@ static int audioreach_widget_audio_if_module_load(struct audioreach_module *mod,
+@@ -792,6 +792,9 @@ static int audioreach_widget_audio_if_module_load(struct audioreach_module *mod,
  		case AR_TKN_U32_MODULE_FMT_DATA:
  			mod->data_format = val;
  			break;
@@ -365,7 +368,7 @@ index faafbc5c0ad004b1a1aed1a3a1ad6a73762ebec1..08c26fbae15d8c24056d17e6f7d0e42b
  		case AR_TKN_U16_MODULE_SYNC_SRC:
  			if (val > U16_MAX)
  				return -EINVAL;
-@@ -905,6 +908,8 @@ static int audioreach_widget_load_buffer(struct snd_soc_component *component,
+@@ -926,6 +929,8 @@ static int audioreach_widget_load_buffer(struct snd_soc_component *component,
  		break;
  	case MODULE_ID_AUDIO_IF_SINK:
  	case MODULE_ID_AUDIO_IF_SOURCE:
@@ -374,3 +377,6 @@ index faafbc5c0ad004b1a1aed1a3a1ad6a73762ebec1..08c26fbae15d8c24056d17e6f7d0e42b
  		ret = audioreach_widget_audio_if_module_load(mod, mod_array);
  		if (ret)
  			return ret;
+-- 
+2.56.1
+

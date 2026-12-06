@@ -16,10 +16,10 @@ Signed-off-by: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index b5a912ef5a5a0905f97b0877e195221b3d448b4e..a498e4a8145c8bc25480c25a6f16b6a71e13e94a 100644
+index 85fd19e84..19c6ee384 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -5654,6 +5654,7 @@ static void camss_remove(struct platform_device *pdev)
+@@ -5659,6 +5659,7 @@ static void camss_remove(struct platform_device *pdev)
  static const struct camss_resources kaanapali_resources = {
  	.version = CAMSS_KAANAPALI,
  	.pd_name = "top",
@@ -27,3 +27,6 @@ index b5a912ef5a5a0905f97b0877e195221b3d448b4e..a498e4a8145c8bc25480c25a6f16b6a7
  	.icc_res = icc_res_kaanapali,
  	.tpg_res = tpg_res_8775p,
  	.icc_path_num = ARRAY_SIZE(icc_res_kaanapali),
+-- 
+2.56.1
+

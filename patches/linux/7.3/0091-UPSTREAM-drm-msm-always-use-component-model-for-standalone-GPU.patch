@@ -79,10 +79,10 @@ index a8a66b3fb..8f4f1784f 100644
  
  static void adreno_shutdown(struct platform_device *pdev)
 diff --git a/drivers/gpu/drm/msm/msm_drv.c b/drivers/gpu/drm/msm/msm_drv.c
-index e063ee877..4e566d4f4 100644
+index 75923acc1..59cd262bd 100644
 --- a/drivers/gpu/drm/msm/msm_drv.c
 +++ b/drivers/gpu/drm/msm/msm_drv.c
-@@ -1109,10 +1109,25 @@ int msm_drv_probe(struct device *master_dev,
+@@ -1110,10 +1110,25 @@ int msm_drv_probe(struct device *master_dev,
  	return 0;
  }
  
@@ -110,7 +110,7 @@ index e063ee877..4e566d4f4 100644
  	int ret;
  
  	priv = devres_alloc(msm_drm_priv_release, sizeof(*priv), GFP_KERNEL);
-@@ -1128,13 +1143,21 @@ int msm_gpu_probe(struct platform_device *pdev,
+@@ -1129,13 +1144,21 @@ int msm_gpu_probe(struct platform_device *pdev,
  	if (ret)
  		return ret;
  
@@ -153,3 +153,6 @@ index 1f20fd020..cba41ebea 100644
  int msm_drv_probe(struct device *dev,
  	int (*kms_init)(struct drm_device *dev),
  	struct msm_kms *kms);
+-- 
+2.56.1
+

@@ -71,7 +71,7 @@ index 000000000..daf9f3597
 +    };
 +...
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 266c61a18..820537bb4 100644
+index eeb5476f7..9d9d53983 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
 @@ -11105,6 +11105,12 @@ F:	Documentation/filesystems/gfs2/

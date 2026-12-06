@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Xilin Wu <sophon@radxa.com>
 Date: Tue, 8 Sep 2026 22:40:49 +0800
-Subject: [PATCH 3/5] media: iris: Add deblocking filter controls for HFI gen2
+Subject: [PATCH] media: iris: Add deblocking filter controls for HFI gen2
 
 Iris does not expose deblocking filter controls for HFI gen2 encoder
 sessions, leaving applications unable to configure the filter mode or its
@@ -27,7 +27,7 @@ Signed-off-by: Xilin Wu <sophon@radxa.com>
  5 files changed, 216 insertions(+)
 
 diff --git a/drivers/media/platform/qcom/iris/iris_ctrls.c b/drivers/media/platform/qcom/iris/iris_ctrls.c
-index 9b148f4a1c38..dcc8ebe49206 100644
+index 78028d6c4..c83c7ab05 100644
 --- a/drivers/media/platform/qcom/iris/iris_ctrls.c
 +++ b/drivers/media/platform/qcom/iris/iris_ctrls.c
 @@ -54,6 +54,18 @@ static enum platform_inst_fw_cap_type iris_get_cap_id(u32 id)
@@ -49,7 +49,7 @@ index 9b148f4a1c38..dcc8ebe49206 100644
  	case V4L2_CID_MPEG_VIDEO_H264_MIN_QP:
  		return MIN_FRAME_QP_H264;
  	case V4L2_CID_MPEG_VIDEO_HEVC_MIN_QP:
-@@ -209,6 +221,18 @@ static u32 iris_get_v4l2_id(enum platform_inst_fw_cap_type cap_id)
+@@ -203,6 +215,18 @@ static u32 iris_get_v4l2_id(enum platform_inst_fw_cap_type cap_id)
  		return V4L2_CID_MPEG_VIDEO_GOP_SIZE;
  	case ENTROPY_MODE:
  		return V4L2_CID_MPEG_VIDEO_H264_ENTROPY_MODE;
@@ -68,7 +68,7 @@ index 9b148f4a1c38..dcc8ebe49206 100644
  	case MIN_FRAME_QP_H264:
  		return V4L2_CID_MPEG_VIDEO_H264_MIN_QP;
  	case MIN_FRAME_QP_HEVC:
-@@ -885,6 +909,67 @@ int iris_set_entropy_mode_gen2(struct iris_inst *inst, enum platform_inst_fw_cap
+@@ -865,6 +889,67 @@ int iris_set_entropy_mode_gen2(struct iris_inst *inst, enum platform_inst_fw_cap
  				     &entropy_mode, sizeof(u32));
  }
  
@@ -137,7 +137,7 @@ index 9b148f4a1c38..dcc8ebe49206 100644
  {
  	const struct iris_hfi_session_ops *hfi_ops = inst->hfi_session_ops;
 diff --git a/drivers/media/platform/qcom/iris/iris_ctrls.h b/drivers/media/platform/qcom/iris/iris_ctrls.h
-index 08db80744420..82437f4e19c1 100644
+index 5180d53d3..c2b090309 100644
 --- a/drivers/media/platform/qcom/iris/iris_ctrls.h
 +++ b/drivers/media/platform/qcom/iris/iris_ctrls.h
 @@ -29,6 +29,7 @@ int iris_set_bitrate_mode_gen1(struct iris_inst *inst, enum platform_inst_fw_cap
@@ -149,10 +149,10 @@ index 08db80744420..82437f4e19c1 100644
  int iris_set_max_qp(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
  int iris_set_frame_qp(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
 diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2.c b/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
-index 63ca0e8e98b0..917e24a0a317 100644
+index 182b2a6b6..1ea045604 100644
 --- a/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
 +++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
-@@ -355,6 +355,64 @@ static const struct platform_inst_fw_cap inst_fw_cap_milos_enc[] = {
+@@ -353,6 +353,64 @@ static const struct platform_inst_fw_cap inst_fw_cap_milos_enc[] = {
  		.flags = CAP_FLAG_OUTPUT_PORT | CAP_FLAG_MENU,
  		.set = iris_set_entropy_mode_gen2,
  	},
@@ -217,7 +217,7 @@ index 63ca0e8e98b0..917e24a0a317 100644
  	{
  		.cap_id = MIN_FRAME_QP_H264,
  		.min = MIN_QP_8BIT,
-@@ -1307,6 +1365,64 @@ static const struct platform_inst_fw_cap inst_fw_cap_sm8550_enc[] = {
+@@ -1305,6 +1363,64 @@ static const struct platform_inst_fw_cap inst_fw_cap_sm8550_enc[] = {
  		.flags = CAP_FLAG_OUTPUT_PORT | CAP_FLAG_MENU,
  		.set = iris_set_entropy_mode_gen2,
  	},
@@ -283,7 +283,7 @@ index 63ca0e8e98b0..917e24a0a317 100644
  		.cap_id = MIN_FRAME_QP_H264,
  		.min = MIN_QP_8BIT,
 diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2_defines.h b/drivers/media/platform/qcom/iris/iris_hfi_gen2_defines.h
-index e89ed4075526..04e5429328eb 100644
+index 5a56536a7..9edd575bd 100644
 --- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_defines.h
 +++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_defines.h
 @@ -57,6 +57,14 @@
@@ -302,10 +302,10 @@ index e89ed4075526..04e5429328eb 100644
  	HFI_RC_VBR_CFR		= 0x00000000,
  	HFI_RC_CBR_CFR		= 0x00000001,
 diff --git a/drivers/media/platform/qcom/iris/iris_platform_common.h b/drivers/media/platform/qcom/iris/iris_platform_common.h
-index d265d370cc74..b109ab22e8bd 100644
+index ab6760f26..5aa93675a 100644
 --- a/drivers/media/platform/qcom/iris/iris_platform_common.h
 +++ b/drivers/media/platform/qcom/iris/iris_platform_common.h
-@@ -150,6 +150,12 @@ enum platform_inst_fw_cap_type {
+@@ -136,6 +136,12 @@ enum platform_inst_fw_cap_type {
  	FRAME_RC_ENABLE,
  	GOP_SIZE,
  	ENTROPY_MODE,
@@ -319,5 +319,5 @@ index d265d370cc74..b109ab22e8bd 100644
  	MIN_FRAME_QP_HEVC,
  	MAX_FRAME_QP_H264,
 -- 
-2.55.0
+2.56.1
 

@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@tuta.io>
 Date: Wed, 18 Nov 2026 04:18:12 +0800
-Subject: power: supply: apply factory warm-zone PMIC voltage compensation
+Subject: [PATCH] power: supply: apply factory warm-zone PMIC voltage
+ compensation
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -15,7 +16,7 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  2 files changed, 44 insertions(+), 17 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index a1338c61c5b9a0f6ffcaacc5dd6c56df33d89882..f23c6fa6b03499ecb0dacaf3f0241e6290178e1b 100644
+index a1338c61c..f23c6fa6b 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -1109,7 +1109,7 @@ static bool piano_mca_write_allowed(struct piano_mca *mca, u32 prop,
@@ -47,7 +48,7 @@ index a1338c61c5b9a0f6ffcaacc5dd6c56df33d89882..f23c6fa6b03499ecb0dacaf3f0241e62
  	if (ret) {
  		piano_mca_normal_pause(mca, generation, connection);
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index 7b79362b5b3bc5f8b0787a01a0ce66b82808b8ae..95846710cfece7ca6c9e445f9e0a719a6c148975 100644
+index 7b79362b5..95846710c 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -1098,7 +1098,7 @@ static void piano_mca_warm_high_vbat_input_test(struct kunit *test)
@@ -213,3 +214,6 @@ index 7b79362b5b3bc5f8b0787a01a0ce66b82808b8ae..95846710cfece7ca6c9e445f9e0a719a
  	KUNIT_CASE(piano_mca_response_identity_test),
  	KUNIT_CASE(piano_mca_short_notification_test),
  	KUNIT_CASE(piano_mca_inhibit_does_not_create_full_test),
+-- 
+2.56.1
+

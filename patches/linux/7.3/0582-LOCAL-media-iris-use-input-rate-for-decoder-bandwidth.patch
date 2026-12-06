@@ -41,7 +41,7 @@ index cceb31b80..94b9f5606 100644
  	inst->power.icc_bw = iris_calc_bw(inst, vote_data);
  
 diff --git a/drivers/media/platform/qcom/iris/iris_vdec.c b/drivers/media/platform/qcom/iris/iris_vdec.c
-index 9e228b704..282989249 100644
+index 7f89e745a..9f25a1d7e 100644
 --- a/drivers/media/platform/qcom/iris/iris_vdec.c
 +++ b/drivers/media/platform/qcom/iris/iris_vdec.c
 @@ -3,6 +3,7 @@
@@ -52,7 +52,7 @@ index 9e228b704..282989249 100644
  #include <media/v4l2-event.h>
  #include <media/v4l2-mem2mem.h>
  
-@@ -385,6 +386,7 @@ int iris_vdec_streamon_input(struct iris_inst *inst)
+@@ -375,6 +376,7 @@ int iris_vdec_streamon_input(struct iris_inst *inst)
  		return ret;
  
  	inst->frame_counter = 0;
@@ -60,7 +60,7 @@ index 9e228b704..282989249 100644
  
  	return iris_process_streamon_input(inst);
  }
-@@ -455,8 +457,11 @@ int iris_vdec_qbuf(struct iris_inst *inst, struct vb2_v4l2_buffer *vbuf)
+@@ -445,8 +447,11 @@ int iris_vdec_qbuf(struct iris_inst *inst, struct vb2_v4l2_buffer *vbuf)
  		delta_ns = cur_buf_ns - inst->last_buf_ns;
  
  		if (delta_ns >= NSEC_PER_SEC) {
@@ -75,5 +75,5 @@ index 9e228b704..282989249 100644
  		}
  	}
 -- 
-2.55.0
+2.56.1
 

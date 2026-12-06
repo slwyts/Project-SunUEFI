@@ -32,7 +32,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  create mode 100644 drivers/media/platform/qcom/camss/camss-trace.h
 
 diff --git a/drivers/media/platform/qcom/camss/Makefile b/drivers/media/platform/qcom/camss/Makefile
-index b955b3c735..f9aca42881 100644
+index b955b3c73..f9aca4288 100644
 --- a/drivers/media/platform/qcom/camss/Makefile
 +++ b/drivers/media/platform/qcom/camss/Makefile
 @@ -1,6 +1,8 @@
@@ -45,7 +45,7 @@ index b955b3c735..f9aca42881 100644
  		camss.o \
  		camss-csid.o \
 diff --git a/drivers/media/platform/qcom/camss/camss-csid-980.c b/drivers/media/platform/qcom/camss/camss-csid-980.c
-index 350f4976cc..d620851ed7 100644
+index 350f4976c..d620851ed 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid-980.c
 +++ b/drivers/media/platform/qcom/camss/camss-csid-980.c
 @@ -12,7 +12,13 @@
@@ -368,7 +368,7 @@ index 350f4976cc..d620851ed7 100644
  				camss_buf_done(csid->camss, csid->id, i);
 diff --git a/drivers/media/platform/qcom/camss/camss-trace.h b/drivers/media/platform/qcom/camss/camss-trace.h
 new file mode 100644
-index 0000000000..c7f789da7a
+index 000000000..c7f789da7
 --- /dev/null
 +++ b/drivers/media/platform/qcom/camss/camss-trace.h
 @@ -0,0 +1,83 @@
@@ -456,7 +456,7 @@ index 0000000000..c7f789da7a
 +#define TRACE_INCLUDE_FILE camss-trace
 +#include <trace/define_trace.h>
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.c b/drivers/media/platform/qcom/camss/camss-vfe.c
-index ef211402bb..8804851a10 100644
+index 6124c5ae4..058e2baad 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.c
 @@ -23,6 +23,9 @@
@@ -662,16 +662,16 @@ index ef211402bb..8804851a10 100644
  	output->wait_reg_update = 0;
  	reinit_completion(&output->reg_update);
  
-@@ -857,6 +1013,8 @@ static int vfe_disable_output(struct vfe_line *line)
+@@ -857,6 +1013,8 @@ static void vfe_disable_output(struct vfe_line *line)
  	for (i = 0; i < output->wm_num; i++)
  		vfe->res->hw_ops->vfe_wm_stop(vfe, output->wm_idx[i]);
  	output->gen2.active_num = 0;
 +	output->frame_timeline_error = true;
 +	output->frame_timeline_initialized = false;
  	spin_unlock_irqrestore(&vfe->output_lock, flags);
+ }
  
- 	return vfe_reset(vfe);
-@@ -1267,6 +1425,9 @@ int vfe_flush_buffers(struct camss_video *vid,
+@@ -1263,6 +1421,9 @@ int vfe_flush_buffers(struct camss_video *vid,
  		vb2_buffer_done(&output->last_buffer->vb.vb2_buf, state);
  		output->last_buffer = NULL;
  	}
@@ -681,7 +681,7 @@ index ef211402bb..8804851a10 100644
  
  	spin_unlock_irqrestore(&vfe->output_lock, flags);
  
-@@ -2295,6 +2456,10 @@ int msm_vfe_register_entities(struct vfe_device *vfe,
+@@ -2291,6 +2452,10 @@ int msm_vfe_register_entities(struct vfe_device *vfe,
  		}
  
  		video_out->ops = &vfe->video_ops;
@@ -693,7 +693,7 @@ index ef211402bb..8804851a10 100644
  			video_out->bpl_alignment = vfe_bpl_align_pix(vfe);
  			video_out->line_based = 1;
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.h b/drivers/media/platform/qcom/camss/camss-vfe.h
-index 4161a2ad12..61e1f0254e 100644
+index 4161a2ad1..61e1f0254 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.h
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.h
 @@ -78,6 +78,12 @@ struct vfe_output {
@@ -726,7 +726,7 @@ index 4161a2ad12..61e1f0254e 100644
   * vfe_get_output_v2 - Get vfe output line
   * line: VFE line
 diff --git a/drivers/media/platform/qcom/camss/camss-video.c b/drivers/media/platform/qcom/camss/camss-video.c
-index 44b7acd011..444de71643 100644
+index 44b7acd01..444de7164 100644
 --- a/drivers/media/platform/qcom/camss/camss-video.c
 +++ b/drivers/media/platform/qcom/camss/camss-video.c
 @@ -11,6 +11,7 @@
@@ -784,7 +784,7 @@ index 44b7acd011..444de71643 100644
  
  /* -----------------------------------------------------------------------------
 diff --git a/drivers/media/platform/qcom/camss/camss-video.h b/drivers/media/platform/qcom/camss/camss-video.h
-index d3e56e240a..69906409f4 100644
+index d3e56e240..69906409f 100644
 --- a/drivers/media/platform/qcom/camss/camss-video.h
 +++ b/drivers/media/platform/qcom/camss/camss-video.h
 @@ -23,6 +23,12 @@ struct camss_buffer {
@@ -809,10 +809,10 @@ index d3e56e240a..69906409f4 100644
  	unsigned int nformats;
  };
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 47b9518aea..4bdac005b6 100644
+index b7c79575e..dd1917bf4 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -5712,6 +5712,29 @@ void camss_buf_done(struct camss *camss, int hw_id, int port_id)
+@@ -5717,6 +5717,29 @@ void camss_buf_done(struct camss *camss, int hw_id, int port_id)
  	}
  }
  
@@ -843,7 +843,7 @@ index 47b9518aea..4bdac005b6 100644
   * camss_register_entities - Register subdev nodes and create links
   * @camss: CAMSS device
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index a8b070a429..4812043391 100644
+index a8b070a42..481204339 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
 @@ -184,6 +184,16 @@ int camss_vfe_get(struct camss *camss, int id);
@@ -864,7 +864,7 @@ index a8b070a429..4812043391 100644
  		      int port_id, bool is_clear);
  void camss_addr_update(struct camss *camss, int hw_id,
 diff --git a/drivers/media/v4l2-core/v4l2-event.c b/drivers/media/v4l2-core/v4l2-event.c
-index 9dd2aaa95a..5aa78c1288 100644
+index 9dd2aaa95..5aa78c128 100644
 --- a/drivers/media/v4l2-core/v4l2-event.c
 +++ b/drivers/media/v4l2-core/v4l2-event.c
 @@ -150,24 +150,28 @@ static void __v4l2_event_queue_fh(struct v4l2_fh *fh,
@@ -902,7 +902,7 @@ index 9dd2aaa95a..5aa78c1288 100644
  
  void v4l2_event_queue_fh(struct v4l2_fh *fh, const struct v4l2_event *ev)
 diff --git a/include/media/v4l2-event.h b/include/media/v4l2-event.h
-index 3a0e258836..c178b16a23 100644
+index 3a0e25883..c178b16a2 100644
 --- a/include/media/v4l2-event.h
 +++ b/include/media/v4l2-event.h
 @@ -105,6 +105,21 @@ int v4l2_event_dequeue(struct v4l2_fh *fh, struct v4l2_event *event,
@@ -928,5 +928,5 @@ index 3a0e258836..c178b16a23 100644
   * v4l2_event_queue_fh - Queue events to video device.
   *
 -- 
-2.55.0
+2.56.1
 

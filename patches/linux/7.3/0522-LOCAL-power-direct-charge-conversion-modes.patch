@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Sat, 14 Nov 2026 05:10:30 +0800
-Subject: power: supply: support factory 1:1 direct-charge selection
+Subject: [PATCH] power: supply: support factory 1:1 direct-charge selection
 
 Expose SC8541 Standard and Bypass charge types with stopped-only mode writes and register readback. Retain stop guards before re-enabling the stage.
 
@@ -18,7 +18,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  create mode 100644 drivers/power/supply/sc8541_charger_test.c
 
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index 2e6dd6637ede3a9a7ed75cee4f42d39eb8444d16..e56d78da96b2397bc0d349e95a0947550987bb5e 100644
+index 2e6dd6637..e56d78da9 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -902,8 +902,17 @@ config CHARGER_SC8541
@@ -42,7 +42,7 @@ index 2e6dd6637ede3a9a7ed75cee4f42d39eb8444d16..e56d78da96b2397bc0d349e95a094755
  config CHARGER_BQ25630
  	tristate "TI BQ25630 battery charger driver"
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0ebf926553e 100644
+index f7ae46a17..de58a8f69 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -304,12 +304,11 @@ MODULE_PARM_DESC(mipps_auth,
@@ -83,7 +83,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	bool cp_verified;	/* Xiaomi proof used for this attempt's source limits */
  	u32 cp_mv;		/* voltage asked of the direct-charge source */
  	u32 cp_ma;		/* its current limit */
-@@ -1014,7 +1019,7 @@ static u32 piano_mca_pps_word(u32 mv, u32 ma)
+@@ -1023,7 +1028,7 @@ static u32 piano_mca_pps_word(u32 mv, u32 ma)
  	return (mv / 20) << 16 | ma / 50;
  }
  
@@ -92,7 +92,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  {
  	u32 mv = (val >> 16) * 20, ma = (val & 0xffff) * 50;
  
-@@ -1022,6 +1027,10 @@ static bool piano_mca_pps_word_ok(u32 val)
+@@ -1031,6 +1036,10 @@ static bool piano_mca_pps_word_ok(u32 val)
  		return false;
  	if (mv == MCA_HV_MV && ma <= MCA_HV_PPS_MAX_MA)
  		return true;
@@ -103,7 +103,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  
  	return cp_charge && mv >= MCA_CP_PPS_MIN_MV && mv <= MCA_CP_PPS_MAX_MV &&
  	       ma <= MCA_CP_PPS_MAX_MA;
-@@ -1104,7 +1113,7 @@ static bool piano_mca_write_allowed(struct piano_mca *mca, u32 prop,
+@@ -1113,7 +1122,7 @@ static bool piano_mca_write_allowed(struct piano_mca *mca, u32 prop,
  			 val <= MCA_QC3P5_MAX_VBUS_MV && !(val % MCA_QC3P5_STEP_MV)));
  	case MCA_PROP_PPS_SELECT:
  		return hv_charge && len == sizeof(u32) &&
@@ -112,7 +112,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	case MCA_PROP_VDM_VERSION:
  	case MCA_PROP_VDM_VOLTAGE:
  	case MCA_PROP_VDM_TEMP:
-@@ -3076,17 +3085,41 @@ static int piano_mca_cp_set_busocp(struct piano_mca *mca, u32 ma)
+@@ -3085,17 +3094,41 @@ static int piano_mca_cp_set_busocp(struct piano_mca *mca, u32 ma)
  					 &pv);
  }
  
@@ -156,7 +156,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	if (piano_mca_is_qc_cp(mca->cp_real_type)) {
  		/* A lost acknowledgement can still leave the adapter at this voltage. */
  		mca->cp_mv = mv;
-@@ -3234,12 +3267,12 @@ static int piano_mca_pause_charging(struct piano_mca *mca,
+@@ -3243,12 +3276,12 @@ static int piano_mca_pause_charging(struct piano_mca *mca,
  }
  
  /* The PPS APDO direct charging can use, 0 if none */
@@ -173,7 +173,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  
  	if (piano_mca_xfer(mca, MCA_OP_READ, MCA_PROP_PDOS, pdos, sizeof(pdos),
  			    mca->cp_generation, mca->cp_connection_generation))
-@@ -3248,17 +3281,44 @@ static u32 piano_mca_cp_apdo(struct piano_mca *mca, u32 start_mv,
+@@ -3257,17 +3290,44 @@ static u32 piano_mca_cp_apdo(struct piano_mca *mca, u32 start_mv,
  	for (i = 0; i < MCA_PD_MAX_PDOS; i++) {
  		u32 lo_mv = le32_to_cpu(pdos[i].min_mv);
  		u32 hi_mv = le32_to_cpu(pdos[i].max_mv);
@@ -225,7 +225,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  }
  
  /* The ADSP holds the adapter verified until the next authentication */
-@@ -3302,7 +3362,8 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -3311,7 +3371,8 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  	bool is_qc = piano_mca_is_qc_cp(mca->real_type);
  	bool verified;
  	int vbat, ibat, tcool, twarm, ret;
@@ -235,7 +235,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  
  	if (READ_ONCE(mca->inhibit_charge) || mca->cp_errors >= MCA_CP_MAX_ERRORS)
  		return;
-@@ -3367,7 +3428,11 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -3376,7 +3437,11 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  		ma = qc.max_ibus_ma;
  		start_mv = roundup(start_mv, qc.step_mv);
  	} else {
@@ -248,7 +248,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  		if (!verified) {
  			ma = min_t(u32, ma, MCA_CP_THIRD_IBUS_MA);
  			max_mv = min_t(u32, max_mv, MCA_CP_THIRD_VBUS_MV);
-@@ -3377,7 +3442,8 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -3386,7 +3451,8 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  		return;
  
  	mca->cp_ma = min_t(u32, ma, MCA_CP_PPS_MAX_MA);
@@ -258,7 +258,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	mca->cp_max_mv = max_mv;
  	mca->cp_real_type = mca->real_type;
  	mca->cp_verified = verified;
-@@ -3389,9 +3455,10 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -3398,9 +3464,10 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  		src_ma -= min_t(u32, src_ma, MCA_CP_BUCK_MA + 200);
  		mca->cp_ibus_ma = min(clamp(cp_ibus_max, 500U, (u32)MCA_CP_IBUS_MAX_MA),
  				      src_ma);
@@ -271,7 +271,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  		mca->cp = MCA_CP_DONE;
  		return;
  	}
-@@ -3411,6 +3478,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -3420,6 +3487,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  	}
  	/* it must be off before the source is asked for anything */
  	if (piano_mca_cp_get(mca, POWER_SUPPLY_PROP_ONLINE, &ret) || ret ||
@@ -279,7 +279,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	    piano_mca_cp_set_busocp(mca, min(mca->cp_ibus_ma + MCA_CP_BUSOCP_MARGIN_MA,
  					     MCA_CP_BUSOCP_MAX_MA))) {
  		dev_warn(mca->dev, "switched-capacitor stage not ready\n");
-@@ -3451,12 +3519,12 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -3460,12 +3528,12 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  	if (is_qc)
  		mca->qc_ready_at = jiffies + msecs_to_jiffies(MCA_QC_SETTLE_MS);
  
@@ -295,7 +295,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  static const struct piano_mca_vstep {
  	u32 ratio, cycles, current_gap_ma, voltage_gap_mv, multiplier;
  } piano_mca_vsteps[] = {
-@@ -3485,7 +3553,7 @@ static u32 piano_mca_pps_vstep(struct piano_mca *mca,
+@@ -3494,7 +3562,7 @@ static u32 piano_mca_pps_vstep(struct piano_mca *mca,
  	for (i = 0; i < ARRAY_SIZE(piano_mca_vsteps); i++) {
  		const struct piano_mca_vstep *row = &piano_mca_vsteps[i];
  
@@ -304,7 +304,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  		    abs(gap) < row->current_gap_ma || voltage_gap < row->voltage_gap_mv)
  			continue;
  		step = MCA_CP_REG_STEP_MV * row->multiplier;
-@@ -3564,6 +3632,8 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3573,6 +3641,8 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  {
  	struct piano_mca_cp_limits limits;
  	bool is_qc = piano_mca_is_qc_cp(mca->cp_real_type);
@@ -313,7 +313,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	int vbat, ibat, tcool, twarm, vbus_uv, ibus_ua, tdie, on, ibus, over;
  	int ibat_max, target, ibus_all, verifying;
  	u32 mv = mca->cp_mv;
-@@ -3574,6 +3644,11 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3583,6 +3653,11 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  		piano_mca_cp_pause(mca, "session changed");
  		return;
  	}
@@ -325,7 +325,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	if (mca->real_type != mca->cp_real_type &&
  	    (is_qc || piano_mca_is_qc(mca->real_type))) {
  		piano_mca_cp_stop(mca, "charger type changed");
-@@ -3614,6 +3689,8 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3623,6 +3698,8 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  	}
  	if (!is_qc && !mca->cp_verified)
  		limits.ma = piano_mca_third_pps_current(limits.ma);
@@ -334,7 +334,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	if (piano_mca_normal_voltage_stop(mca, vbat, limits.fv_mv)) {
  		if (!piano_mca_cp_pause(mca, "warm voltage limit")) {
  			piano_mca_normal_pause(mca, mca->cp_generation,
-@@ -3720,6 +3797,13 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3729,6 +3806,13 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  			piano_mca_cp_stop_io(mca, "QC voltage ramp failed");
  		return;
  	}
@@ -348,7 +348,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	/* enables it while opening (then steps up next poll), else a kick */
  	if (piano_mca_cp_set_online(mca, true)) {
  		piano_mca_cp_stop_io(mca, "stage refused");
-@@ -3735,7 +3819,8 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3744,7 +3828,8 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  		return;
  	}
  	ibus = ibus_ua / 1000;
@@ -358,7 +358,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  		piano_mca_cp_stop(mca, "bus voltage too high");
  		return;
  	}
-@@ -3790,7 +3875,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3799,7 +3884,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  	}
  
  	if (mca->cp == MCA_CP_OPENING) {
@@ -367,7 +367,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  			mv += MCA_CP_STEP_MV;
  		} else {
  			dev_info(mca->dev, "direct charging at %u mV: bus %d mV %d mA, battery %d mV %d mA\n",
-@@ -3831,19 +3916,19 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3840,19 +3925,19 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  					break;
  				}
  			}
@@ -392,7 +392,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  						MCA_CP_REG_STEP_MA * MCA_CP_REG_STEP_MV);
  				if (piano_mca_cp_set_buck(mca, icl, fcc)) {
  					piano_mca_cp_stop(mca, "FFC PMIC sharing failed");
-@@ -3862,7 +3947,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3871,7 +3956,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  			mca->cp_buck_par = par;
  			/* make room on the bus for the buck charger's share */
  			if (par)
@@ -401,7 +401,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  				      MCA_CP_REG_STEP_MA * MCA_CP_REG_STEP_MV;
  			dev_info(mca->dev, "buck charger at %u mA%s\n",
  				 mca->fcc_set_ma, par ? " in parallel" : "");
-@@ -3871,18 +3956,18 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3880,18 +3965,18 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  		target = min(target, (int)mca->cp_ma - 200 -
  			     mca->icl_set_ma);
  		/*
@@ -423,7 +423,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  				      MCA_CP_REG_STEP_MV, MCA_CP_CV_MAX_STEP_MV);
  		else if (over > 0)
  			mv -= vstep;
-@@ -3902,7 +3987,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -3911,7 +3996,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  				 tdie / 10, tdie % 10);
  	}
  
@@ -432,7 +432,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	if (piano_mca_cp_request(mca, mv))
  		piano_mca_cp_stop_io(mca, "request refused");
  }
-@@ -4003,7 +4088,8 @@ static void piano_mca_poll(struct work_struct *work)
+@@ -4012,7 +4097,8 @@ static void piano_mca_poll(struct work_struct *work)
  	if (ret)
  		goto source_error;
  	mca->vbus_uv = le32_to_cpu(value);
@@ -443,7 +443,7 @@ index df79d34ca916eb6376593e61352e028371e6dc43..0719950317ea6052b45b43c57fcdb0eb
  	/* The rest only means something with a source attached */
  	if (online) {
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index f20d44acf05675652c17ed8b318a0549ad3865e8..e45cbcd2791ad0f2ee50565834cf5286d276fd77 100644
+index f20d44acf..e45cbcd27 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -110,6 +110,9 @@ struct piano_mca_test {
@@ -710,7 +710,7 @@ index f20d44acf05675652c17ed8b318a0549ad3865e8..e45cbcd2791ad0f2ee50565834cf5286
  	KUNIT_CASE(piano_mca_battery_alert_current_test),
  	KUNIT_CASE(piano_mca_pps_vstep_test),
 diff --git a/drivers/power/supply/sc8541_charger.c b/drivers/power/supply/sc8541_charger.c
-index 8b3fc406da5c8c9e4a5ee692e69c608d52a735d7..4ef9e0d07a182eba5488560f5b5c478e9ead5b15 100644
+index 8b3fc406d..4ef9e0d07 100644
 --- a/drivers/power/supply/sc8541_charger.c
 +++ b/drivers/power/supply/sc8541_charger.c
 @@ -1,13 +1,11 @@
@@ -909,7 +909,7 @@ index 8b3fc406da5c8c9e4a5ee692e69c608d52a735d7..4ef9e0d07a182eba5488560f5b5c478e
 +#endif
 diff --git a/drivers/power/supply/sc8541_charger_test.c b/drivers/power/supply/sc8541_charger_test.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..eb49459fb986a7549c3c33d598cf5550b75cf41c
+index 000000000..eb49459fb
 --- /dev/null
 +++ b/drivers/power/supply/sc8541_charger_test.c
 @@ -0,0 +1,173 @@
@@ -1086,3 +1086,6 @@ index 0000000000000000000000000000000000000000..eb49459fb986a7549c3c33d598cf5550
 +	.test_cases = sc8541_test_cases,
 +};
 +kunit_test_suite(sc8541_test_suite);
+-- 
+2.56.1
+

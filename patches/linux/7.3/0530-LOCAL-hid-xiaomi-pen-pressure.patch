@@ -255,3 +255,6 @@ index d7f096740..48c0c927b 100644
  };
  module_hid_driver(xiaomi_driver);
  
+-- 
+2.56.1
+

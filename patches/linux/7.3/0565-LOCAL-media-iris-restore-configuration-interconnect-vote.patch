@@ -27,7 +27,7 @@ Assisted-by: LLM
  3 files changed, 64 insertions(+), 31 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/iris/iris_platform_common.h b/drivers/media/platform/qcom/iris/iris_platform_common.h
-index 9faab3a..7796e54 100644
+index 5aa93675a..20f24d702 100644
 --- a/drivers/media/platform/qcom/iris/iris_platform_common.h
 +++ b/drivers/media/platform/qcom/iris/iris_platform_common.h
 @@ -226,7 +226,6 @@ struct bw_info {
@@ -39,7 +39,7 @@ index 9faab3a..7796e54 100644
  
  struct iris_inst_power {
 diff --git a/drivers/media/platform/qcom/iris/iris_probe.c b/drivers/media/platform/qcom/iris/iris_probe.c
-index e4acf4a..569f870 100644
+index 5e5d77736..6ba7d3863 100644
 --- a/drivers/media/platform/qcom/iris/iris_probe.c
 +++ b/drivers/media/platform/qcom/iris/iris_probe.c
 @@ -30,11 +30,8 @@ static int iris_init_icc(struct iris_core *core)
@@ -56,7 +56,7 @@ index e4acf4a..569f870 100644
  	return devm_of_icc_bulk_get(core->dev, core->icc_count, core->icc_tbl);
  }
 diff --git a/drivers/media/platform/qcom/iris/iris_resources.c b/drivers/media/platform/qcom/iris/iris_resources.c
-index 2c4d34c..330283d 100644
+index 2c4d34c7b..330283dea 100644
 --- a/drivers/media/platform/qcom/iris/iris_resources.c
 +++ b/drivers/media/platform/qcom/iris/iris_resources.c
 @@ -6,6 +6,7 @@
@@ -177,3 +177,6 @@ index 2c4d34c..330283d 100644
  }
  
  int iris_opp_set_rate(struct device *dev, unsigned long freq)
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: dt-bindings: sound: describe the Piano audio components
+Subject: [PATCH] dt-bindings: sound: describe the Piano audio components
 
 Describe the FS19xx codec and the Qualcomm card variant that uses it.
 
@@ -20,7 +20,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
 
 diff --git a/Documentation/devicetree/bindings/sound/foursemi,fs19xx.yaml b/Documentation/devicetree/bindings/sound/foursemi,fs19xx.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..cb08921da857d104cdcbb4841d2c6294b0f2a6f1
+index 000000000..cb08921da
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/sound/foursemi,fs19xx.yaml
 @@ -0,0 +1,70 @@
@@ -95,7 +95,7 @@ index 0000000000000000000000000000000000000000..cb08921da857d104cdcbb4841d2c6294
 +        };
 +    };
 diff --git a/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml b/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml
-index 1536fcd96d6873d2c69ef504adb13ea1197e8a98..7e7977fff48ae6672bbc80b951614abffbcf7fc1 100644
+index 1536fcd96..7e7977fff 100644
 --- a/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml
 +++ b/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml
 @@ -32,6 +32,10 @@ properties:
@@ -109,3 +109,6 @@ index 1536fcd96d6873d2c69ef504adb13ea1197e8a98..7e7977fff48ae6672bbc80b951614abf
        - enum:
            - ayaneo,pocket-s2-sndcard
            - fairphone,fp4-sndcard
+-- 
+2.56.1
+

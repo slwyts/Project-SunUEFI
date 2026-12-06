@@ -36,7 +36,7 @@ Assisted-by: LLM
  1 file changed, 12 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
-index 5fd4a4e..b93f661 100644
+index 5fd4a4eba..b93f661c3 100644
 --- a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
 @@ -76,7 +76,9 @@ static int lpi_gpio_read(struct lpi_pinctrl *state, unsigned int pin,
@@ -83,3 +83,6 @@ index 5fd4a4e..b93f661 100644
  }
  
  static const struct pinconf_ops lpi_gpio_pinconf_ops = {
+-- 
+2.56.1
+

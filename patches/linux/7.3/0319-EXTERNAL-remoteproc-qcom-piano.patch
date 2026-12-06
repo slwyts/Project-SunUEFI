@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: remoteproc: qcom: support the Piano processor handoff
+Subject: [PATCH] remoteproc: qcom: support the Piano processor handoff
 
 Carry the PAS resource, clock and processor handover changes used on Piano.
 
@@ -25,7 +25,7 @@ SCM failure handling on other boards.
  2 files changed, 116 insertions(+), 21 deletions(-)
 
 diff --git a/drivers/remoteproc/qcom_q6v5.c b/drivers/remoteproc/qcom_q6v5.c
-index fe148b4b3775fc98f3ea86fed60a6eb495bb5a0a..4474990b0a2840f29654a748373b6a7500f492b3 100644
+index fe148b4b3..4474990b0 100644
 --- a/drivers/remoteproc/qcom_q6v5.c
 +++ b/drivers/remoteproc/qcom_q6v5.c
 @@ -372,9 +372,17 @@ int qcom_q6v5_init(struct qcom_q6v5 *q6v5, struct platform_device *pdev,
@@ -50,7 +50,7 @@ index fe148b4b3775fc98f3ea86fed60a6eb495bb5a0a..4474990b0a2840f29654a748373b6a75
  	return 0;
  }
 diff --git a/drivers/remoteproc/qcom_q6v5_pas.c b/drivers/remoteproc/qcom_q6v5_pas.c
-index a005546c265d0eccbdd6a984b04e88c3089ba690..0f909d20e69085160f021ddafe4c4eb89e7a3622 100644
+index a005546c2..0f909d20e 100644
 --- a/drivers/remoteproc/qcom_q6v5_pas.c
 +++ b/drivers/remoteproc/qcom_q6v5_pas.c
 @@ -617,27 +617,50 @@ static const struct rproc_ops qcom_pas_minidump_ops = {
@@ -228,3 +228,6 @@ index a005546c265d0eccbdd6a984b04e88c3089ba690..0f909d20e69085160f021ddafe4c4eb8
  	{ .compatible = "qcom,x1e80100-adsp-pas", .data = &x1e80100_adsp_resource },
  	{ .compatible = "qcom,x1e80100-cdsp-pas", .data = &x1e80100_cdsp_resource },
  	{ },
+-- 
+2.56.1
+

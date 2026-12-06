@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jishnu Prakash <jishnu.prakash@oss.qualcomm.com>
 Date: Fri, 20 Nov 2026 14:49:43 +0530
-Subject: iio: adc: qcom-spmi-adc5-gen3: Add support for QCOM PMIC5 Gen4 ADC
+Subject: [PATCH] iio: adc: qcom-spmi-adc5-gen3: Add support for QCOM PMIC5
+ Gen4 ADC
 
 PMIC5 Gen4 ADC is similar to PMIC5 Gen3 ADC, with several changes made
 for improved performance, mostly at the hardware level.
@@ -37,7 +38,7 @@ Link: https://lore.kernel.org/r/20261120-pmic5_gen4_adc-v2-3-94d0e1fd6847@oss.qu
  4 files changed, 164 insertions(+), 37 deletions(-)
 
 diff --git a/drivers/iio/adc/qcom-spmi-adc5-gen3.c b/drivers/iio/adc/qcom-spmi-adc5-gen3.c
-index c68c6c5f6aca091e107cadf04318f5bb2845cc6c..b5742db466b1fcb04dce49237a034ecf29eed545 100644
+index c68c6c5f6..b5742db46 100644
 --- a/drivers/iio/adc/qcom-spmi-adc5-gen3.c
 +++ b/drivers/iio/adc/qcom-spmi-adc5-gen3.c
 @@ -86,7 +86,9 @@ int adc5_gen3_write(struct adc5_device_data *adc, unsigned int sdam_index,
@@ -291,7 +292,7 @@ index c68c6c5f6aca091e107cadf04318f5bb2845cc6c..b5742db466b1fcb04dce49237a034ecf
  EXPORT_SYMBOL_NS_GPL(adc5_gen3_therm_code_to_temp, "QCOM_SPMI_ADC5_GEN3");
  
 diff --git a/drivers/iio/adc/qcom-vadc-common.c b/drivers/iio/adc/qcom-vadc-common.c
-index b03cf584b1657ed39a325fcdbdd9dea96f171f8b..5c4052f6f24fdf3478683ed22a14271b70344244 100644
+index b03cf584b..5c4052f6f 100644
 --- a/drivers/iio/adc/qcom-vadc-common.c
 +++ b/drivers/iio/adc/qcom-vadc-common.c
 @@ -301,6 +301,10 @@ static const struct u32_fract adc5_prescale_ratios[] = {
@@ -346,7 +347,7 @@ index b03cf584b1657ed39a325fcdbdd9dea96f171f8b..5c4052f6f24fdf3478683ed22a14271b
  				const struct u32_fract *prescale,
  				const struct adc5_data *data,
 diff --git a/include/linux/iio/adc/qcom-adc5-gen3-common.h b/include/linux/iio/adc/qcom-adc5-gen3-common.h
-index dd7c92cac1741b9900a46b380969166178df58b0..05bd9c8f9dc777663e053db0b71b48a5131530da 100644
+index dd7c92cac..05bd9c8f9 100644
 --- a/include/linux/iio/adc/qcom-adc5-gen3-common.h
 +++ b/include/linux/iio/adc/qcom-adc5-gen3-common.h
 @@ -41,6 +41,8 @@
@@ -441,7 +442,7 @@ index dd7c92cac1741b9900a46b380969166178df58b0..05bd9c8f9dc777663e053db0b71b48a5
  
  /**
 diff --git a/include/linux/iio/adc/qcom-vadc-common.h b/include/linux/iio/adc/qcom-vadc-common.h
-index 3bf4c49726a737faf604889ce62ae05022011fa7..4be68208384346d22f55b14537022c5d603aa550 100644
+index 3bf4c4972..4be682083 100644
 --- a/include/linux/iio/adc/qcom-vadc-common.h
 +++ b/include/linux/iio/adc/qcom-vadc-common.h
 @@ -54,6 +54,7 @@
@@ -469,3 +470,6 @@ index 3bf4c49726a737faf604889ce62ae05022011fa7..4be68208384346d22f55b14537022c5d
  	/* private: */
  	SCALE_HW_CALIB_INVALID,
  };
+-- 
+2.56.1
+

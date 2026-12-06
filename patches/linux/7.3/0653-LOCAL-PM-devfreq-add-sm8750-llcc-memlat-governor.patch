@@ -837,3 +837,6 @@ index 000000000..dc273d2a8
 +#endif /* _TRACE_QCOM_MEMLAT_H */
 +
 +#include <trace/define_trace.h>
+-- 
+2.56.1
+

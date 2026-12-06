@@ -48,10 +48,10 @@ Link: https://lore.kernel.org/r/20260915-align_pcie_init_sequence_0916-v1-1-0b21
  1 file changed, 126 insertions(+), 39 deletions(-)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
-index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6ec6391b51 100644
+index 214330239..38fc29fb0 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
-@@ -469,6 +469,58 @@ static enum dw_pcie_ltssm qcom_pcie_2_1_0_get_ltssm(struct qcom_pcie *pcie)
+@@ -508,6 +508,58 @@ static enum dw_pcie_ltssm qcom_pcie_2_1_0_get_ltssm(struct qcom_pcie *pcie)
  	return (enum dw_pcie_ltssm)FIELD_GET(ELBI_SYS_STTS_LTSSM_STATE_MASK, val);
  }
  
@@ -110,7 +110,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  static int qcom_pcie_get_resources_2_1_0(struct qcom_pcie *pcie)
  {
  	struct qcom_pcie_resources_2_1_0 *res = &pcie->res.v2_1_0;
-@@ -752,11 +804,23 @@ static int qcom_pcie_init_2_3_2(struct qcom_pcie *pcie)
+@@ -791,11 +843,23 @@ static int qcom_pcie_init_2_3_2(struct qcom_pcie *pcie)
  	ret = clk_bulk_prepare_enable(res->num_clks, res->clks);
  	if (ret) {
  		dev_err(dev, "cannot prepare/enable clocks\n");
@@ -136,7 +136,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  }
  
  static int qcom_pcie_post_init_2_3_2(struct qcom_pcie *pcie)
-@@ -918,18 +982,28 @@ static int qcom_pcie_init_2_3_3(struct qcom_pcie *pcie)
+@@ -957,18 +1021,28 @@ static int qcom_pcie_init_2_3_3(struct qcom_pcie *pcie)
  	struct device *dev = pci->dev;
  	int ret;
  
@@ -167,7 +167,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  	}
  
  	/*
-@@ -938,11 +1012,7 @@ static int qcom_pcie_init_2_3_3(struct qcom_pcie *pcie)
+@@ -977,11 +1051,7 @@ static int qcom_pcie_init_2_3_3(struct qcom_pcie *pcie)
  	 */
  	usleep_range(2000, 2500);
  
@@ -180,7 +180,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  
  	return 0;
  
-@@ -952,6 +1022,8 @@ err_assert_resets:
+@@ -991,6 +1061,8 @@ static int qcom_pcie_init_2_3_3(struct qcom_pcie *pcie)
  	 * the original failure in 'ret'.
  	 */
  	reset_control_bulk_assert(ARRAY_SIZE(res->rst), res->rst);
@@ -189,7 +189,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  
  	return ret;
  }
-@@ -1025,7 +1097,6 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
+@@ -1066,7 +1138,6 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
  	struct qcom_pcie_resources_2_7_0 *res = &pcie->res.v2_7_0;
  	struct dw_pcie *pci = pcie->pci;
  	struct device *dev = pci->dev;
@@ -197,7 +197,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  	int ret;
  
  	ret = regulator_bulk_enable(ARRAY_SIZE(res->supplies), res->supplies);
-@@ -1044,6 +1115,10 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
+@@ -1085,6 +1156,10 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
  		goto err_disable_clocks;
  	}
  
@@ -208,7 +208,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  	usleep_range(1000, 1500);
  
  	ret = reset_control_deassert(res->rst);
-@@ -1058,6 +1133,21 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
+@@ -1099,6 +1174,21 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
  	/* configure PCIe to RC mode */
  	writel(DEVICE_TYPE_RC, pcie->parf + PARF_DEVICE_TYPE);
  
@@ -230,7 +230,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  	/* Force PHY out of lowest power state */
  	val = readl(pcie->parf + PARF_PHY_CTRL);
  	val &= ~PHY_TEST_PWR_DOWN;
-@@ -1085,19 +1175,6 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
+@@ -1126,19 +1216,6 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
  	val |= EN;
  	writel(val, pcie->parf + PARF_AXI_MSTR_WR_ADDR_HALT_V2);
  
@@ -250,7 +250,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  	if (pcie_cfg->override_no_snoop)
  		writel(WR_NO_SNOOP_OVERRIDE_EN | RD_NO_SNOOP_OVERRIDE_EN,
  				pcie->parf + PARF_NO_SNOOP_OVERRIDE);
-@@ -1255,10 +1332,14 @@ static int qcom_pcie_init_2_9_0(struct qcom_pcie *pcie)
+@@ -1339,10 +1416,14 @@ static int qcom_pcie_init_2_9_0(struct qcom_pcie *pcie)
  	struct device *dev = pcie->pci->dev;
  	int ret;
  
@@ -266,7 +266,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  	}
  
  	/*
-@@ -1267,15 +1348,26 @@ static int qcom_pcie_init_2_9_0(struct qcom_pcie *pcie)
+@@ -1351,15 +1432,26 @@ static int qcom_pcie_init_2_9_0(struct qcom_pcie *pcie)
  	 */
  	usleep_range(2000, 2500);
  
@@ -295,7 +295,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  }
  
  static int qcom_pcie_post_init_2_9_0(struct qcom_pcie *pcie)
-@@ -1292,7 +1384,6 @@ static int qcom_pcie_post_init_2_9_0(struct qcom_pcie *pcie)
+@@ -1376,7 +1468,6 @@ static int qcom_pcie_post_init_2_9_0(struct qcom_pcie *pcie)
  
  	qcom_pcie_configure_dbi_atu_base(pcie);
  
@@ -303,7 +303,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  	writel(BYPASS | MSTR_AXI_CLK_EN | AHB_CLK_EN,
  		pcie->parf + PARF_MHI_CLOCK_RESET_CTRL);
  	writel(GEN3_RELATED_OFF_RXEQ_RGRDLESS_RXTS |
-@@ -1390,10 +1481,14 @@ static int qcom_pcie_host_init(struct dw_pcie_rp *pp)
+@@ -1488,10 +1579,14 @@ static int qcom_pcie_host_init(struct dw_pcie_rp *pp)
  
  	qcom_pcie_perst_assert(pcie);
  
@@ -319,7 +319,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  	ret = qcom_pcie_phy_power_on(pcie);
  	if (ret)
  		goto err_deinit;
-@@ -1446,6 +1541,8 @@ err_disable_phy:
+@@ -1544,6 +1639,8 @@ static int qcom_pcie_host_init(struct dw_pcie_rp *pp)
  	qcom_pcie_phy_power_off(pcie);
  err_deinit:
  	pcie->cfg->ops->deinit(pcie);
@@ -328,7 +328,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  
  	return ret;
  }
-@@ -1467,6 +1564,7 @@ static void qcom_pcie_host_deinit(struct dw_pcie_rp *pp)
+@@ -1565,6 +1662,7 @@ static void qcom_pcie_host_deinit(struct dw_pcie_rp *pp)
  
  	qcom_pcie_phy_power_off(pcie);
  	pcie->cfg->ops->deinit(pcie);
@@ -336,7 +336,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  }
  
  static void qcom_pcie_host_post_init(struct dw_pcie_rp *pp)
-@@ -2042,10 +2140,6 @@ static int qcom_pcie_parse_port(struct qcom_pcie *pcie, struct device_node *node
+@@ -2153,10 +2251,6 @@ static int qcom_pcie_parse_port(struct qcom_pcie *pcie, struct device_node *node
  	if (!port)
  		return -ENOMEM;
  
@@ -347,7 +347,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  	INIT_LIST_HEAD(&port->perst);
  
  	ret = qcom_pcie_parse_perst(pcie, port, node);
-@@ -2090,7 +2184,6 @@ err_port_del:
+@@ -2201,7 +2295,6 @@ static int qcom_pcie_parse_ports(struct qcom_pcie *pcie)
  	list_for_each_entry_safe(port, tmp_port, &pcie->ports, list) {
  		list_for_each_entry_safe(perst, tmp_perst, &port->perst, list)
  			list_del(&perst->list);
@@ -355,7 +355,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  		list_del(&port->list);
  	}
  
-@@ -2103,16 +2196,11 @@ static int qcom_pcie_parse_legacy_binding(struct qcom_pcie *pcie)
+@@ -2214,16 +2307,11 @@ static int qcom_pcie_parse_legacy_binding(struct qcom_pcie *pcie)
  	struct qcom_pcie_perst *perst;
  	struct qcom_pcie_port *port;
  	struct phy *phy;
@@ -372,7 +372,7 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  	port = devm_kzalloc(dev, sizeof(*port), GFP_KERNEL);
  	if (!port)
  		return -ENOMEM;
-@@ -2327,7 +2415,6 @@ err_phy_exit:
+@@ -2442,7 +2530,6 @@ static int qcom_pcie_probe(struct platform_device *pdev)
  	list_for_each_entry_safe(port, tmp_port, &pcie->ports, list) {
  		list_for_each_entry_safe(perst, tmp_perst, &port->perst, list)
  			list_del(&perst->list);
@@ -380,3 +380,6 @@ index b58a607b713f58ec32721e0ecb5c3154e64f3a73..f3ff4244b189c2bbec2a6cc8a8e77c6e
  		list_del(&port->list);
  	}
  err_pm_runtime_put:
+-- 
+2.56.1
+

@@ -309,10 +309,10 @@ index 93244017a..095a25475 100644
  	return req->result;
  }
 diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index 649acf05a..3f3920e29 100644
+index 47abb00f4..bb482983d 100644
 --- a/drivers/net/wireless/ath/ath12k/mac.c
 +++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -5548,6 +5548,90 @@ int ath12k_mac_get_fw_stats(struct ath12k *ar,
+@@ -5566,6 +5566,90 @@ int ath12k_mac_get_fw_stats(struct ath12k *ar,
  	return ret;
  }
  
@@ -403,7 +403,7 @@ index 649acf05a..3f3920e29 100644
  int ath12k_mac_op_get_txpower(struct ieee80211_hw *hw,
  			      struct ieee80211_vif *vif,
  			      unsigned int link_id,
-@@ -13791,14 +13875,14 @@ int ath12k_mac_op_get_survey(struct ieee80211_hw *hw, int idx,
+@@ -13812,14 +13896,14 @@ int ath12k_mac_op_get_survey(struct ieee80211_hw *hw, int idx,
  EXPORT_SYMBOL(ath12k_mac_op_get_survey);
  
  static void ath12k_mac_put_chain_rssi(struct station_info *sinfo,
@@ -420,7 +420,7 @@ index 649acf05a..3f3920e29 100644
  
  		if (rssi != ATH12K_DEFAULT_NOISE_FLOOR &&
  		    rssi != ATH12K_INVALID_RSSI_FULL &&
-@@ -13819,12 +13903,14 @@ void ath12k_mac_op_sta_statistics(struct ieee80211_hw *hw,
+@@ -13840,12 +13924,14 @@ void ath12k_mac_op_sta_statistics(struct ieee80211_hw *hw,
  	struct ath12k_sta *ahsta = ath12k_sta_to_ahsta(sta);
  	struct ath12k_dp_link_peer_rate_info rate_info = {};
  	struct ath12k_fw_stats_req_params params = {};
@@ -435,7 +435,7 @@ index 649acf05a..3f3920e29 100644
  
  	lockdep_assert_wiphy(hw->wiphy);
  
-@@ -13870,18 +13956,29 @@ void ath12k_mac_op_sta_statistics(struct ieee80211_hw *hw,
+@@ -13891,18 +13977,29 @@ void ath12k_mac_op_sta_statistics(struct ieee80211_hw *hw,
  	params.stats_id = WMI_REQUEST_VDEV_STAT;
  
  	if (!signal &&
@@ -534,10 +534,10 @@ index df40ef10a..c3154ae8c 100644
  	u32 eeprom_caldata;
  	char fw_build_timestamp[ATH12K_QMI_WLANFW_MAX_TIMESTAMP_LEN_V01 + 1];
 diff --git a/drivers/net/wireless/ath/ath12k/wmi.c b/drivers/net/wireless/ath/ath12k/wmi.c
-index 6fbc07b14..6a35831c7 100644
+index 59c5b5023..b5fb35b9d 100644
 --- a/drivers/net/wireless/ath/ath12k/wmi.c
 +++ b/drivers/net/wireless/ath/ath12k/wmi.c
-@@ -8791,6 +8791,8 @@ static int ath12k_wmi_fw_stats_event_header(struct sk_buff *skb,
+@@ -8815,6 +8815,8 @@ static int ath12k_wmi_fw_stats_event_header(struct sk_buff *skb,
  
  struct ath12k_fw_stats_wire_parse {
  	const struct ath12k_fw_stats_event *event;
@@ -546,7 +546,7 @@ index 6fbc07b14..6a35831c7 100644
  	u32 received;
  	bool header;
  	bool data;
-@@ -8798,17 +8800,38 @@ struct ath12k_fw_stats_wire_parse {
+@@ -8822,17 +8824,38 @@ struct ath12k_fw_stats_wire_parse {
  	bool chain_array;
  	u32 chain_count;
  	u32 chain_seen;
@@ -586,7 +586,7 @@ index 6fbc07b14..6a35831c7 100644
  	return 0;
  }
  
-@@ -8835,6 +8858,27 @@ static int ath12k_wmi_fw_stats_wire_data(struct ath12k_fw_stats_wire_parse *pars
+@@ -8859,6 +8882,27 @@ static int ath12k_wmi_fw_stats_wire_data(struct ath12k_fw_stats_wire_parse *pars
  	return parse->received & ~parse->event->mask ? -EPROTO : 0;
  }
  
@@ -614,7 +614,7 @@ index 6fbc07b14..6a35831c7 100644
  static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
  					  u16 len, const void *ptr, void *data)
  {
-@@ -8855,6 +8899,8 @@ static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
+@@ -8879,6 +8923,8 @@ static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
  		if (parse->data)
  			return -EPROTO;
  		parse->data = true;
@@ -623,7 +623,7 @@ index 6fbc07b14..6a35831c7 100644
  		return ath12k_wmi_fw_stats_wire_data(parse, len);
  	case WMI_TAG_PER_CHAIN_RSSI_STATS:
  		if (parse->chain_header || len < sizeof(*chain))
-@@ -8862,8 +8908,9 @@ static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
+@@ -8886,8 +8932,9 @@ static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
  		parse->chain_header = true;
  		chain = ptr;
  		parse->chain_count = le32_to_cpu(chain->num_per_chain_rssi);
@@ -635,7 +635,7 @@ index 6fbc07b14..6a35831c7 100644
  			return -EPROTO;
  		break;
  	case WMI_TAG_ARRAY_STRUCT:
-@@ -8887,16 +8934,21 @@ static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
+@@ -8911,16 +8958,21 @@ static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
  static int ath12k_wmi_fw_stats_wire_parse(struct ath12k_base *ab,
  					  struct sk_buff *skb,
  					  const struct ath12k_fw_stats_event *event,
@@ -658,7 +658,7 @@ index 6fbc07b14..6a35831c7 100644
  	    ev->num_peer_stats || ev->num_bcnflt_stats ||
  	    ev->num_chan_stats || ev->num_mib_stats ||
  	    ev->num_peer_extd_stats || ev->num_peer_extd2_stats)
-@@ -8917,10 +8969,23 @@ static int ath12k_wmi_fw_stats_wire_parse(struct ath12k_base *ab,
+@@ -8941,10 +8993,23 @@ static int ath12k_wmi_fw_stats_wire_parse(struct ath12k_base *ab,
  	if (parse.received & ~event->mask)
  		return -EPROTO;
  
@@ -682,7 +682,7 @@ index 6fbc07b14..6a35831c7 100644
  /* Caller holds ar->data_lock. Wake only the current request, if any. */
  static void ath12k_wmi_stats_uncertain(struct ath12k *ar, int ret)
  {
-@@ -8944,7 +9009,7 @@ static void ath12k_wmi_stats_drain_single(struct ath12k *ar, struct sk_buff *skb
+@@ -8968,7 +9033,7 @@ static void ath12k_wmi_stats_drain_single(struct ath12k *ar, struct sk_buff *skb
  	u32 received = 0;
  	int ret;
  
@@ -691,7 +691,7 @@ index 6fbc07b14..6a35831c7 100644
  		req->phase = ATH12K_FW_STATS_UNTRACKED;
  		return;
  	}
-@@ -8953,7 +9018,7 @@ static void ath12k_wmi_stats_drain_single(struct ath12k *ar, struct sk_buff *skb
+@@ -8977,7 +9042,7 @@ static void ath12k_wmi_stats_drain_single(struct ath12k *ar, struct sk_buff *skb
  		return;
  	}
  	ret = ath12k_wmi_fw_stats_wire_parse(ar->ab, skb, event, req->mask,
@@ -700,7 +700,7 @@ index 6fbc07b14..6a35831c7 100644
  	if (ret) {
  		ath12k_wmi_stats_uncertain(ar, ret);
  		return;
-@@ -8981,7 +9046,7 @@ static void ath12k_wmi_stats_single_error(struct ath12k *ar, struct sk_buff *skb
+@@ -9005,7 +9070,7 @@ static void ath12k_wmi_stats_single_error(struct ath12k *ar, struct sk_buff *skb
  	u32 received;
  	int ret;
  
@@ -709,7 +709,7 @@ index 6fbc07b14..6a35831c7 100644
  		req->phase = ATH12K_FW_STATS_UNTRACKED;
  		if (req->data_done)
  			complete(&ar->fw_stats_done);
-@@ -8989,7 +9054,7 @@ static void ath12k_wmi_stats_single_error(struct ath12k *ar, struct sk_buff *skb
+@@ -9013,7 +9078,7 @@ static void ath12k_wmi_stats_single_error(struct ath12k *ar, struct sk_buff *skb
  	}
  
  	ret = ath12k_wmi_fw_stats_wire_parse(ar->ab, skb, event, req->mask,
@@ -718,7 +718,7 @@ index 6fbc07b14..6a35831c7 100644
  	if (ret) {
  		ath12k_wmi_stats_uncertain(ar, ret);
  		return;
-@@ -9000,14 +9065,16 @@ static void ath12k_wmi_stats_single_error(struct ath12k *ar, struct sk_buff *skb
+@@ -9024,14 +9089,16 @@ static void ath12k_wmi_stats_single_error(struct ath12k *ar, struct sk_buff *skb
  }
  
  /*
@@ -736,7 +736,7 @@ index 6fbc07b14..6a35831c7 100644
  	int ret;
  	u32 received;
  
-@@ -9050,7 +9117,7 @@ static bool ath12k_wmi_stats_rx(struct ath12k_base *ab, struct sk_buff *skb,
+@@ -9074,7 +9141,7 @@ static bool ath12k_wmi_stats_rx(struct ath12k_base *ab, struct sk_buff *skb,
  	}
  
  	if (req->phase == ATH12K_FW_STATS_SINGLE) {
@@ -745,7 +745,7 @@ index 6fbc07b14..6a35831c7 100644
  			if (!event->valid || event->pdev != req->pdev ||
  			    (event->mask & ~req->mask) ||
  			    !ath12k_wmi_stats_single_shape(event, req->mask) ||
-@@ -9061,7 +9128,7 @@ static bool ath12k_wmi_stats_rx(struct ath12k_base *ab, struct sk_buff *skb,
+@@ -9085,7 +9152,7 @@ static bool ath12k_wmi_stats_rx(struct ath12k_base *ab, struct sk_buff *skb,
  			/* A zero-mask end must actually be empty. */
  			if (!event->mask &&
  			    ath12k_wmi_fw_stats_wire_parse(ab, skb, event, req->mask,
@@ -754,7 +754,7 @@ index 6fbc07b14..6a35831c7 100644
  				ath12k_wmi_stats_uncertain(ar, -EPROTO);
  				return true;
  			}
-@@ -9084,7 +9151,22 @@ static bool ath12k_wmi_stats_rx(struct ath12k_base *ab, struct sk_buff *skb,
+@@ -9108,7 +9175,22 @@ static bool ath12k_wmi_stats_rx(struct ath12k_base *ab, struct sk_buff *skb,
  		return false;
  	}
  
@@ -778,3 +778,6 @@ index 6fbc07b14..6a35831c7 100644
  	return true;
  }
  
+-- 
+2.56.1
+

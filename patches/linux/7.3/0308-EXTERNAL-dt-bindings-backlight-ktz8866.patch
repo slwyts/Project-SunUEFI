@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: dt-bindings: backlight: describe Piano KTZ8866 supplies
+Subject: [PATCH] dt-bindings: backlight: describe Piano KTZ8866 supplies
 
 Describe the two backlight controllers and their supply sequencing.
 
@@ -17,7 +17,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  1 file changed, 56 insertions(+), 3 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml b/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml
-index c914e12769825f9436657c8f9153cbee32ecc5cf..78d0f039bd5febbc6062dc59e69b5b73d24e7eb6 100644
+index c914e1276..78d0f039b 100644
 --- a/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml
 +++ b/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml
 @@ -55,12 +55,37 @@ properties:
@@ -93,3 +93,6 @@ index c914e12769825f9436657c8f9153cbee32ecc5cf..78d0f039bd5febbc6062dc59e69b5b73
 +            kinetic,secondary;
 +        };
 +    };
+-- 
+2.56.1
+

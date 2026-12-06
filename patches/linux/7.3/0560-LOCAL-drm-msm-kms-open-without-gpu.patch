@@ -18,10 +18,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/msm/msm_drv.c b/drivers/gpu/drm/msm/msm_drv.c
-index f3d2eaa04..8c6098d49 100644
+index 836e3ea7f..c3efe139d 100644
 --- a/drivers/gpu/drm/msm/msm_drv.c
 +++ b/drivers/gpu/drm/msm/msm_drv.c
-@@ -268,7 +268,8 @@ static int msm_open(struct drm_device *dev, struct drm_file *file)
+@@ -290,7 +290,8 @@ static int msm_open(struct drm_device *dev, struct drm_file *file)
  	/* For now, load gpu on open.. to avoid the requirement of having
  	 * firmware in the initrd.
  	 */
@@ -31,3 +31,6 @@ index f3d2eaa04..8c6098d49 100644
  
  	return context_init(dev, file);
  }
+-- 
+2.56.1
+

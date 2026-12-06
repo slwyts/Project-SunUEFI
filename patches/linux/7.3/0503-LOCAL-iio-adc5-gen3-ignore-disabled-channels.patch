@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Wed, 11 Nov 2026 00:18:30 +0800
-Subject: iio: adc: qcom-spmi-adc5-gen3: skip disabled channel nodes
+Subject: [PATCH] iio: adc: qcom-spmi-adc5-gen3: skip disabled channel nodes
 
 Count and configure only available child nodes. Piano needs to omit
 unsupported charger-current channels while retaining the working
@@ -13,7 +13,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/iio/adc/qcom-spmi-adc5-gen3.c b/drivers/iio/adc/qcom-spmi-adc5-gen3.c
-index b5a444b89ed0d4cdbb92217b8e078f5f1819cb9b..ff3f289b7a5d2f1dcce985f0a5dd9aaea7403a52 100644
+index b5a444b89..ff3f289b7 100644
 --- a/drivers/iio/adc/qcom-spmi-adc5-gen3.c
 +++ b/drivers/iio/adc/qcom-spmi-adc5-gen3.c
 @@ -618,7 +618,9 @@ static int adc5_get_fw_data(struct adc5_chip *adc)
@@ -36,3 +36,6 @@ index b5a444b89ed0d4cdbb92217b8e078f5f1819cb9b..ff3f289b7a5d2f1dcce985f0a5dd9aae
  		ret = adc5_gen3_get_fw_channel_data(adc, chan_props, child);
  		if (ret)
  			return ret;
+-- 
+2.56.1
+

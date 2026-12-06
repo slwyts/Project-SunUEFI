@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: dt-bindings: vendor-prefixes: add Piano component vendors
+Subject: [PATCH] dt-bindings: vendor-prefixes: add Piano component vendors
 
 Document the vendors used in the Piano board bindings.
 
@@ -19,10 +19,10 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  1 file changed, 4 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index ba2002969373433b1f48118872c46cf7bcfff276..1eab5c5f9ffe8a6505487b95144c933040892bc2 100644
+index 9bee5cec0..4b517260a 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -1162,6 +1162,8 @@ patternProperties:
+@@ -1174,6 +1174,8 @@ patternProperties:
      description: Macronix International Co., Ltd.
    "^myir,.*":
      description: MYIR Tech Limited
@@ -31,8 +31,8 @@ index ba2002969373433b1f48118872c46cf7bcfff276..1eab5c5f9ffe8a6505487b95144c9330
    "^national,.*":
      description: National Semiconductor
    "^neardi,.*":
-@@ -1597,6 +1599,8 @@ patternProperties:
-     description: Sophgo Technology Inc.
+@@ -1617,6 +1619,8 @@ patternProperties:
+     description: Sophos Ltd.
    "^sourceparts,.*":
      description: Source Parts Inc.
 +  "^southchip,.*":
@@ -40,3 +40,6 @@ index ba2002969373433b1f48118872c46cf7bcfff276..1eab5c5f9ffe8a6505487b95144c9330
    "^spacemit,.*":
      description: SpacemiT (Hangzhou) Technology Co. Ltd
    "^spansion,.*":
+-- 
+2.56.1
+

@@ -44,7 +44,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 14 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 13e59b675..fdd248c8c 100644
+index 8d3f7e76f..cafdcaf25 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -4680,10 +4680,20 @@ EXPORT_SYMBOL_GPL(ufshcd_uic_change_pwr_mode);
@@ -81,3 +81,6 @@ index 13e59b675..fdd248c8c 100644
  	ufshcd_clear_eh_in_progress(hba);
  	spin_unlock_irqrestore(hba->host->host_lock, flags);
  
+-- 
+2.56.1
+

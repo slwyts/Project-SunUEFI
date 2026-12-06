@@ -31,10 +31,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 7 insertions(+)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 7d2674a35..a009ebcd6 100644
+index f2b8adfc3..bd7118d88 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
-@@ -10692,6 +10692,13 @@ static int ufshcd_suspend(struct ufs_hba *hba)
+@@ -10808,6 +10808,13 @@ static int ufshcd_suspend(struct ufs_hba *hba)
  
  	if (!hba->is_powered)
  		return 0;

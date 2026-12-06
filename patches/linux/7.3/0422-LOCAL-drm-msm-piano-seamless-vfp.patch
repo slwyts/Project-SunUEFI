@@ -300,10 +300,10 @@ index 152dccc22..9ce5252e3 100644
  int msm_dsi_host_disable(struct mipi_dsi_host *host);
  void msm_dsi_host_enable_irq(struct mipi_dsi_host *host);
 diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
-index 82670fe28..90b4ed59b 100644
+index 555c0f24c..662071927 100644
 --- a/drivers/gpu/drm/msm/dsi/dsi_host.c
 +++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
-@@ -2690,6 +2690,32 @@ unlock_ret:
+@@ -2692,6 +2692,32 @@ int msm_dsi_host_power_off(struct mipi_dsi_host *host)
  	return 0;
  }
  
@@ -404,3 +404,6 @@ index e40125f75..6bc8ad6bf 100644
  	<reg32 offset="0x001f0" name="VERSION">
  		<bitfield name="MAJOR" low="24" high="31" type="uint"/>
  	</reg32>
+-- 
+2.56.1
+

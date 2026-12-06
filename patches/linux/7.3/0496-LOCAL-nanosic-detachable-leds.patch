@@ -18,10 +18,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 121 insertions(+), 51 deletions(-)
 
 diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
-index 8aca510f58d..3f727919e27 100644
+index 53eb7da1d..42c2db276 100644
 --- a/drivers/hid/hid-nanosic-wn8030.c
 +++ b/drivers/hid/hid-nanosic-wn8030.c
-@@ -71,6 +71,13 @@ static const char * const nanosic_wn8030_supply_names[] = {
+@@ -72,6 +72,13 @@ static const char * const nanosic_wn8030_supply_names[] = {
  	"dvdd",		/* Digital power supply (3.3V) */
  };
  
@@ -35,7 +35,7 @@ index 8aca510f58d..3f727919e27 100644
  struct nanosic_wn8030 {
  	struct device *dev;
  	const struct nanosic_wn8030_variant *variant;
-@@ -100,8 +107,10 @@ struct nanosic_wn8030 {
+@@ -101,8 +108,10 @@ struct nanosic_wn8030 {
  	bool capslock_enabled;
  	bool micmute_key_down;
  	u16 fn_held;
@@ -48,7 +48,7 @@ index 8aca510f58d..3f727919e27 100644
  
  	/* Keyboard accelerometer and userspace angle policy. */
  	struct miscdevice hinge_misc;
-@@ -693,17 +702,21 @@ static int nanosic_wn8030_set_kbd_backlight(struct nanosic_wn8030 *nanosic,
+@@ -694,17 +703,21 @@ static int nanosic_wn8030_set_kbd_backlight(struct nanosic_wn8030 *nanosic,
  	return nanosic_wn8030_cmd(nanosic, buf);
  }
  
@@ -76,7 +76,7 @@ index 8aca510f58d..3f727919e27 100644
  }
  
  static int nanosic_wn8030_set_caps_led(struct nanosic_wn8030 *nanosic, bool enable)
-@@ -729,13 +742,15 @@ static int nanosic_wn8030_sync_micmute_led(struct nanosic_wn8030 *nanosic, bool
+@@ -730,13 +743,15 @@ static int nanosic_wn8030_sync_micmute_led(struct nanosic_wn8030 *nanosic, bool
  static int nanosic_wn8030_micmute_led_set(struct led_classdev *led_cdev,
  					  enum led_brightness brightness)
  {
@@ -96,7 +96,7 @@ index 8aca510f58d..3f727919e27 100644
  	mutex_unlock(&nanosic->conn_mutex);
  
  	return ret;
-@@ -744,20 +759,90 @@ static int nanosic_wn8030_micmute_led_set(struct led_classdev *led_cdev,
+@@ -745,20 +760,90 @@ static int nanosic_wn8030_micmute_led_set(struct led_classdev *led_cdev,
  static int nanosic_wn8030_kbd_backlight_set(struct led_classdev *led_cdev,
  						    enum led_brightness brightness)
  {
@@ -191,7 +191,7 @@ index 8aca510f58d..3f727919e27 100644
  static bool nanosic_wn8030_report_has_key(const u8 *report, u8 usage)
  {
  	int i;
-@@ -1030,7 +1115,7 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+@@ -1031,7 +1116,7 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
  			nanosic_wn8030_add_touchpad_hid(nanosic);
  			nanosic->keyboard_attached = true;
  			if (input_enabled) {
@@ -200,7 +200,7 @@ index 8aca510f58d..3f727919e27 100644
  						  0xF7 : 0xF3;
  
  				nanosic_wn8030_set_indicator_led(nanosic, micmute_led);
-@@ -1062,6 +1147,8 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+@@ -1063,6 +1148,8 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
  		if (notify_plugin) {
  			u16 hinge_flags;
  
@@ -209,7 +209,7 @@ index 8aca510f58d..3f727919e27 100644
  			input_report_switch(nanosic->mode_input, SW_TABLET_MODE,
  					    !plugin_attached);
  			input_sync(nanosic->mode_input);
-@@ -1187,7 +1274,7 @@ static int nanosic_wn8030_dispatch(struct nanosic_wn8030 *nanosic,
+@@ -1188,7 +1275,7 @@ static int nanosic_wn8030_dispatch(struct nanosic_wn8030 *nanosic,
  			/* Do not send the LED command before the key release report. */
  			mutex_lock(&nanosic->conn_mutex);
  			nanosic->micmute_key_down = false;
@@ -218,7 +218,7 @@ index 8aca510f58d..3f727919e27 100644
  			nanosic_wn8030_sync_micmute_led(nanosic, enable);
  			mutex_unlock(&nanosic->conn_mutex);
  		}
-@@ -1536,10 +1623,15 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
+@@ -1537,10 +1624,15 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
  		      !READ_ONCE(nanosic->tablet_mode);
  	u8 caps_led;
  	u8 micmute_led;
@@ -235,7 +235,7 @@ index 8aca510f58d..3f727919e27 100644
  	if (enable != READ_ONCE(nanosic->input_enabled)) {
  		WRITE_ONCE(nanosic->input_enabled, enable);
  		if (!enable)
-@@ -1900,6 +1992,7 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+@@ -1901,6 +1993,7 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
  	INIT_WORK(&nanosic->input_state_work, nanosic_wn8030_input_state_work);
  	nanosic->userspace_angle_enabled = true;
  	nanosic->input_enabled = true;
@@ -243,7 +243,7 @@ index 8aca510f58d..3f727919e27 100644
  	nanosic->hall_handler.event = nanosic_wn8030_hall_event;
  	nanosic->hall_handler.connect = nanosic_wn8030_hall_connect;
  	nanosic->hall_handler.disconnect = nanosic_wn8030_hall_disconnect;
-@@ -1953,30 +2046,11 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+@@ -1954,30 +2047,11 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
  	if (ret)
  		goto err_misc;
  
@@ -275,7 +275,7 @@ index 8aca510f58d..3f727919e27 100644
  	}
  
  	nanosic->mode_input->name = "Nanosic WN8030 tablet mode";
-@@ -1988,13 +2062,13 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+@@ -1989,13 +2063,13 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
  	ret = input_register_device(nanosic->mode_input);
  	if (ret) {
  		dev_err(nanosic->dev, "failed to register tablet mode switch\n");
@@ -291,7 +291,7 @@ index 8aca510f58d..3f727919e27 100644
  	}
  
  	ret = devm_request_threaded_irq(&client->dev, client->irq,
-@@ -2010,12 +2084,9 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+@@ -2011,12 +2085,9 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
  
  err_input:
  	input_unregister_handler(&nanosic->hall_handler);
@@ -306,7 +306,7 @@ index 8aca510f58d..3f727919e27 100644
  	misc_deregister(&nanosic->hinge_misc);
  err_auth_misc:
  	misc_deregister(&nanosic->auth_misc);
-@@ -2029,12 +2100,11 @@ static void nanosic_wn8030_remove(struct i2c_client *client)
+@@ -2030,12 +2101,11 @@ static void nanosic_wn8030_remove(struct i2c_client *client)
  {
  	struct nanosic_wn8030 *nanosic = i2c_get_clientdata(client);
  
@@ -324,5 +324,5 @@ index 8aca510f58d..3f727919e27 100644
  	misc_deregister(&nanosic->hinge_misc);
  	misc_deregister(&nanosic->auth_misc);
 -- 
-2.56.0
+2.56.1
 

@@ -19,7 +19,7 @@ Signed-off-by: Vinod Koul <vkoul@kernel.org>
  2 files changed, 71 insertions(+), 18 deletions(-)
 
 diff --git a/drivers/phy/phy-core.c b/drivers/phy/phy-core.c
-index 89addd732bff363418f36cc564c09a2dc8d7c702..42c27a2b451597ca32233e66b9d9a34ca587da47 100644
+index 89addd732..42c27a2b4 100644
 --- a/drivers/phy/phy-core.c
 +++ b/drivers/phy/phy-core.c
 @@ -606,6 +606,38 @@ int phy_validate(struct phy *phy, enum phy_mode mode, int submode,
@@ -134,7 +134,7 @@ index 89addd732bff363418f36cc564c09a2dc8d7c702..42c27a2b451597ca32233e66b9d9a34c
   * phy_create() - create a new phy
   * @dev: device that is creating the new phy
 diff --git a/include/linux/phy/phy.h b/include/linux/phy/phy.h
-index ea47975e288aeadb2fa75af6db2984c9bc704472..71c2e16397130b856b0156bfe5bc07369b819f6d 100644
+index ea47975e2..71c2e1639 100644
 --- a/include/linux/phy/phy.h
 +++ b/include/linux/phy/phy.h
 @@ -284,6 +284,7 @@ struct phy *devm_of_phy_optional_get(struct device *dev, struct device_node *np,
@@ -157,3 +157,6 @@ index ea47975e288aeadb2fa75af6db2984c9bc704472..71c2e16397130b856b0156bfe5bc0736
  static inline void of_phy_put(struct phy *phy)
  {
  }
+-- 
+2.56.1
+

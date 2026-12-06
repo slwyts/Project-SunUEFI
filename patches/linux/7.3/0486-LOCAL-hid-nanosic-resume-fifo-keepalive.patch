@@ -80,3 +80,6 @@ index b2d11915c..53eb7da1d 100644
  	schedule_work(&nanosic->input_state_work);
  
  	return 0;
+-- 
+2.56.1
+

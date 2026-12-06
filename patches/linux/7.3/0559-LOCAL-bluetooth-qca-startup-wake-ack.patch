@@ -17,10 +17,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 4 insertions(+)
 
 diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
-index 3e921e197..366720f92 100644
+index ced9d8d86..38672a7a3 100644
 --- a/drivers/bluetooth/hci_qca.c
 +++ b/drivers/bluetooth/hci_qca.c
-@@ -892,6 +892,10 @@ static void device_woke_up(struct hci_uart *hu)
+@@ -897,6 +897,10 @@ static void device_woke_up(struct hci_uart *hu)
  		break;
  
  	case HCI_IBS_TX_ASLEEP:
@@ -31,3 +31,6 @@ index 3e921e197..366720f92 100644
  	default:
  		BT_ERR("Received HCI_IBS_WAKE_ACK in tx state %d",
  		       qca->tx_ibs_state);
+-- 
+2.56.1
+

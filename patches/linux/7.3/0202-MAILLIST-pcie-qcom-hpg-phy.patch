@@ -207,7 +207,7 @@ index 17c53ae62..bec5678b2 100644
  	/* Pull PHY out of reset state */
  	qphy_clrbits(pcs, cfg->regs[QPHY_SW_RESET], SW_RESET);
  
-@@ -5821,15 +5832,10 @@ skip_serdes_start:
+@@ -5821,15 +5832,10 @@ static int qmp_pcie_power_on(struct phy *phy)
  				 PHY_INIT_COMPLETE_TIMEOUT);
  	if (ret) {
  		dev_err(qmp->dev, "phy initialization timed-out\n");
@@ -293,3 +293,6 @@ index 17c53ae62..bec5678b2 100644
  	.set_mode	= qmp_pcie_set_mode,
  	.owner		= THIS_MODULE,
  };
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Sun, 8 Nov 2026 01:57:30 +0800
-Subject: iommu: require requester mappings and verify identity routes
+Subject: [PATCH] iommu: require requester mappings and verify identity routes
 
 Source: Cryolitia/xiaomi-piano-nixos, packages/kernel/patches/iommu-identity-attach-readback.patch
 
@@ -12,10 +12,10 @@ Link: https://github.com/Cryolitia/xiaomi-piano-nixos/commit/b06301d14f50ee09e99
  2 files changed, 93 insertions(+), 9 deletions(-)
 
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu.c b/drivers/iommu/arm/arm-smmu/arm-smmu.c
-index 54a379ccf12311ed7629495fcf4e48642e79b1b1..837572393755ec2bf13cbe617ab02b6c87ae0245 100644
+index 54a379ccf..837572393 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu.c
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu.c
-@@ -1221,6 +1221,67 @@ rpm_put:
+@@ -1221,6 +1221,67 @@ static int arm_smmu_attach_dev(struct iommu_domain *domain, struct device *dev,
  	return ret;
  }
  
@@ -167,7 +167,7 @@ index 54a379ccf12311ed7629495fcf4e48642e79b1b1..837572393755ec2bf13cbe617ab02b6c
  }
  
 diff --git a/drivers/of/device.c b/drivers/of/device.c
-index b3dc78f2fa3aa3e7ec25d793db62555fc6b63d56..7f35ce79fc3e5472de072f8f40ccf260860ff0f5 100644
+index b3dc78f2f..7f35ce79f 100644
 --- a/drivers/of/device.c
 +++ b/drivers/of/device.c
 @@ -8,6 +8,7 @@
@@ -178,7 +178,7 @@ index b3dc78f2fa3aa3e7ec25d793db62555fc6b63d56..7f35ce79fc3e5472de072f8f40ccf260
  #include <linux/slab.h>
  #include <linux/platform_device.h>
  
-@@ -149,12 +150,16 @@ skip_map:
+@@ -149,12 +150,16 @@ int of_dma_configure_id(struct device *dev, struct device_node *np,
  		coherent ? " " : " not ");
  
  	ret = of_iommu_configure(dev, np, id);
@@ -197,3 +197,6 @@ index b3dc78f2fa3aa3e7ec25d793db62555fc6b63d56..7f35ce79fc3e5472de072f8f40ccf260
  	}
  	/* Take all other IOMMU errors to mean we'll just carry on without it */
  	dev_dbg(dev, "device is%sbehind an iommu\n",
+-- 
+2.56.1
+

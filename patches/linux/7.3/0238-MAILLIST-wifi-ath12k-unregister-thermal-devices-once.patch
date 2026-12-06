@@ -33,7 +33,7 @@ Assisted-by: LLM
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/thermal.c b/drivers/net/wireless/ath/ath12k/thermal.c
-index 97fc49c..7707ae4 100644
+index 97fc49c40..7707ae4eb 100644
 --- a/drivers/net/wireless/ath/ath12k/thermal.c
 +++ b/drivers/net/wireless/ath/ath12k/thermal.c
 @@ -257,7 +257,7 @@ static void ath12k_thermal_cleanup_radio(struct ath12k_base *ab, int i)
@@ -45,3 +45,6 @@ index 97fc49c..7707ae4 100644
  		return;
  
  	hwmon_device_unregister(ar->thermal.hwmon_dev);
+-- 
+2.56.1
+

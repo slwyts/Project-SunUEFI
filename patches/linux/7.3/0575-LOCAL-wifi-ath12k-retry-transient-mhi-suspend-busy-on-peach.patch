@@ -24,7 +24,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 23 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/mhi.c b/drivers/net/wireless/ath/ath12k/mhi.c
-index 1b8d47e..fd9d02d 100644
+index 1b8d47eb5..fd9d02d10 100644
 --- a/drivers/net/wireless/ath/ath12k/mhi.c
 +++ b/drivers/net/wireless/ath/ath12k/mhi.c
 @@ -4,6 +4,7 @@
@@ -80,5 +80,5 @@ index 1b8d47e..fd9d02d 100644
  	case ATH12K_MHI_RESUME:
  		ret = mhi_pm_resume(ab_pci->mhi_ctrl);
 -- 
-2.55.0
+2.56.1
 

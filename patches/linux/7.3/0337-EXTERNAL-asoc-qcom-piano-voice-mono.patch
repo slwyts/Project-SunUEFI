@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: ASoC: qcom: support mono voice capture on Piano
+Subject: [PATCH] ASoC: qcom: support mono voice capture on Piano
 
 Enable the single voice-assistant decimator used on Piano and adjust the front-end and back-end capture limits.
 
@@ -18,7 +18,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  2 files changed, 21 insertions(+), 1 deletion(-)
 
 diff --git a/sound/soc/qcom/qdsp6/q6apm-dai.c b/sound/soc/qcom/qdsp6/q6apm-dai.c
-index 033197bdd8705eaf1eafa7bd73264d5bca4a5952..8a1c171b98b0a9533d3e8eac62433d0fe5ad7c2f 100644
+index f7c41f611..d92b73429 100644
 --- a/sound/soc/qcom/qdsp6/q6apm-dai.c
 +++ b/sound/soc/qcom/qdsp6/q6apm-dai.c
 @@ -398,8 +398,13 @@ static int q6apm_dai_open(struct snd_soc_component *component,
@@ -37,7 +37,7 @@ index 033197bdd8705eaf1eafa7bd73264d5bca4a5952..8a1c171b98b0a9533d3e8eac62433d0f
  	/* Ensure that buffer size is a multiple of period size */
  	ret = snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
 diff --git a/sound/soc/qcom/qdsp6/q6apm-lpass-dais.c b/sound/soc/qcom/qdsp6/q6apm-lpass-dais.c
-index e204fd59e5129f42ee967b06979f12b164810d82..196dd640c83a99d5162b3510bc60cecf00ca790c 100644
+index e204fd59e..196dd640c 100644
 --- a/sound/soc/qcom/qdsp6/q6apm-lpass-dais.c
 +++ b/sound/soc/qcom/qdsp6/q6apm-lpass-dais.c
 @@ -74,6 +74,8 @@ static int q6dma_set_channel_map(struct snd_soc_dai *dai,
@@ -76,3 +76,6 @@ index e204fd59e5129f42ee967b06979f12b164810d82..196dd640c83a99d5162b3510bc60cecf
  	.hw_params	= q6dma_hw_params,
  	.set_fmt	= q6i2s_set_fmt,
  	.set_sysclk	= q6i2s_set_sysclk,
+-- 
+2.56.1
+

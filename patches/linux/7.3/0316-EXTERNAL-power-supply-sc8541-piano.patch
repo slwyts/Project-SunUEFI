@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: power: supply: add the Piano SC8541 charge stage
+Subject: [PATCH] power: supply: add the Piano SC8541 charge stage
 
 Support the switched-capacitor stage used for direct charging.
 
@@ -17,7 +17,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  create mode 100644 drivers/power/supply/sc8541_charger.c
 
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index b89ef40df7f82a41a40eba230999e49094047608..f4918d3cdbfc6aeb931ddd164c359bba390f5ad8 100644
+index b89ef40df..f4918d3cd 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -839,6 +839,15 @@ config CHARGER_BQ25980
@@ -37,7 +37,7 @@ index b89ef40df7f82a41a40eba230999e49094047608..f4918d3cdbfc6aeb931ddd164c359bba
  	tristate "TI BQ25630 battery charger driver"
  	depends on I2C
 diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
-index f3c0d1006c1a2a9fdaf3228391ead9e33235cc66..5d0b453790685d337afd55bca2df7644aaff832a 100644
+index f3c0d1006..5d0b45379 100644
 --- a/drivers/power/supply/Makefile
 +++ b/drivers/power/supply/Makefile
 @@ -105,6 +105,7 @@ obj-$(CONFIG_CHARGER_BQ2515X)	+= bq2515x_charger.o
@@ -50,7 +50,7 @@ index f3c0d1006c1a2a9fdaf3228391ead9e33235cc66..5d0b453790685d337afd55bca2df7644
  obj-$(CONFIG_CHARGER_RK817)	+= rk817_charger.o
 diff --git a/drivers/power/supply/sc8541_charger.c b/drivers/power/supply/sc8541_charger.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..9c98624062f0c7d4063a49309fcf43b2159445c1
+index 000000000..9c9862406
 --- /dev/null
 +++ b/drivers/power/supply/sc8541_charger.c
 @@ -0,0 +1,575 @@
@@ -629,3 +629,6 @@ index 0000000000000000000000000000000000000000..9c98624062f0c7d4063a49309fcf43b2
 +
 +MODULE_DESCRIPTION("Southchip SC8541 switched-capacitor direct charger");
 +MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

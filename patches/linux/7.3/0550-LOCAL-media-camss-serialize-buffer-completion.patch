@@ -24,18 +24,18 @@ existing startup order for external sensors.
 
 Signed-off-by: slwyts <slwyts@foxmail.com>
 ---
- .../platform/qcom/camss/camss-csid-980.c      |  64 ++++++---
+ .../platform/qcom/camss/camss-csid-980.c      |  64 ++++++----
  .../media/platform/qcom/camss/camss-csid.c    |   4 +
  .../media/platform/qcom/camss/camss-csid.h    |   3 +
  .../media/platform/qcom/camss/camss-vfe-980.c |   2 +
- drivers/media/platform/qcom/camss/camss-vfe.c | 124 +++++++++++++-----
+ drivers/media/platform/qcom/camss/camss-vfe.c | 116 +++++++++++++-----
  drivers/media/platform/qcom/camss/camss-vfe.h |   1 +
  .../media/platform/qcom/camss/camss-video.c   |  52 +++++++-
  .../media/platform/qcom/camss/camss-video.h   |   1 +
- 8 files changed, 192 insertions(+), 59 deletions(-)
+ 8 files changed, 188 insertions(+), 55 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csid-980.c b/drivers/media/platform/qcom/camss/camss-csid-980.c
-index d620851ed7911cfbb2bf89caa9768cea9757ba51..90a331c56ad0d54424cfbbec247ada03babd3b72 100644
+index d620851ed..90a331c56 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid-980.c
 +++ b/drivers/media/platform/qcom/camss/camss-csid-980.c
 @@ -538,7 +538,7 @@ static void __csid_configure_rdi_stream(struct csid_device *csid, u8 enable,
@@ -145,7 +145,7 @@ index d620851ed7911cfbb2bf89caa9768cea9757ba51..90a331c56ad0d54424cfbbec247ada03
  	}
  }
 diff --git a/drivers/media/platform/qcom/camss/camss-csid.c b/drivers/media/platform/qcom/camss/camss-csid.c
-index 487c0e3810bbee14ca49d88d2b89b48a3cbcbb7b..01d86a046b8032d797f357d7c92ca4d337788565 100644
+index 487c0e381..01d86a046 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid.c
 +++ b/drivers/media/platform/qcom/camss/camss-csid.c
 @@ -901,6 +901,10 @@ static int csid_set_stream(struct v4l2_subdev *sd, int enable)
@@ -160,7 +160,7 @@ index 487c0e3810bbee14ca49d88d2b89b48a3cbcbb7b..01d86a046b8032d797f357d7c92ca4d3
  		csid->res->hw_ops->configure_stream(csid, enable);
  		csid->phy.need_vc_update = false;
 diff --git a/drivers/media/platform/qcom/camss/camss-csid.h b/drivers/media/platform/qcom/camss/camss-csid.h
-index c0aa3ef054588a1a434932ce8e38ad0d84690858..eff56e2b8572b81b743bc77eccfb5c9778e603f9 100644
+index c0aa3ef05..eff56e2b8 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid.h
 +++ b/drivers/media/platform/qcom/camss/camss-csid.h
 @@ -227,6 +227,9 @@ extern const struct csid_hw_ops csid_ops_340;
@@ -174,7 +174,7 @@ index c0aa3ef054588a1a434932ce8e38ad0d84690858..eff56e2b8572b81b743bc77eccfb5c97
  extern const struct csid_hw_ops csid_ops_gen3;
  
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe-980.c b/drivers/media/platform/qcom/camss/camss-vfe-980.c
-index a3aa0d1e656b1ff812bf3568e256d4548573b52c..a7fcda94e81a380a374e5358bdc22f24bc1eb5b8 100644
+index a3aa0d1e6..a7fcda94e 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe-980.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe-980.c
 @@ -733,6 +733,8 @@ static const struct camss_video_ops vfe_video_ops_980 = {
@@ -187,7 +187,7 @@ index a3aa0d1e656b1ff812bf3568e256d4548573b52c..a7fcda94e81a380a374e5358bdc22f24
  
  static void vfe_global_reset(struct vfe_device *vfe)
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.c b/drivers/media/platform/qcom/camss/camss-vfe.c
-index 1316f506a13ab281fb9af0f3e9de24d2410d9bff..2f23aa0e759ccc04d2e6f383de30623d8fd89378 100644
+index 22a9954b1..0a13e7ff0 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.c
 @@ -648,6 +648,8 @@ void vfe_buf_done(struct vfe_device *vfe, int wm)
@@ -305,7 +305,7 @@ index 1316f506a13ab281fb9af0f3e9de24d2410d9bff..2f23aa0e759ccc04d2e6f383de30623d
  
  	return 0;
  
-@@ -1035,17 +1074,35 @@ static int vfe_disable_output(struct vfe_line *line)
+@@ -1035,16 +1074,34 @@ static void vfe_disable_output(struct vfe_line *line)
  {
  	struct vfe_device *vfe = to_vfe(line);
  	struct vfe_output *output = &line->output;
@@ -318,7 +318,7 @@ index 1316f506a13ab281fb9af0f3e9de24d2410d9bff..2f23aa0e759ccc04d2e6f383de30623d
 +	if (vfe->video_ops.start_output && output->state == VFE_OUTPUT_RESERVED) {
 +		/* An upstream start failed before publishing any buffer. */
 +		spin_unlock_irqrestore(&vfe->output_lock, flags);
-+		return 0;
++		return;
 +	}
 +	output->state = VFE_OUTPUT_STOPPING;
  	for (i = 0; i < output->wm_num; i++)
@@ -330,7 +330,7 @@ index 1316f506a13ab281fb9af0f3e9de24d2410d9bff..2f23aa0e759ccc04d2e6f383de30623d
  	output->frame_timeline_error = true;
  	output->frame_timeline_initialized = false;
  	spin_unlock_irqrestore(&vfe->output_lock, flags);
- 
++
 +	/*
 +	 * A completion may still be returning a buffer removed from the FIFO
 +	 * before STOPPING. Wait for it before the capture queue is flushed.
@@ -338,36 +338,27 @@ index 1316f506a13ab281fb9af0f3e9de24d2410d9bff..2f23aa0e759ccc04d2e6f383de30623d
 +	synchronize_irq(vfe->irq);
 +	if (ops->vfe_buf_done && vfe->id < camss->res->csid_num)
 +		synchronize_irq(camss->csid[vfe->id].irq);
-+
- 	return vfe_reset(vfe);
  }
  
-@@ -1060,19 +1117,15 @@ int vfe_disable(struct vfe_line *line)
+ /*
+@@ -1058,15 +1115,11 @@ int vfe_disable(struct vfe_line *line)
  	struct vfe_device *vfe = to_vfe(line);
- 	int ret;
+ 	int ret = 0;
  
--	ret = vfe_disable_output(line);
--	if (ret)
--		goto error;
++	mutex_lock(&vfe->stream_lock);
+ 	vfe_disable_output(line);
 -
--	vfe_put_output(line);
+ 	vfe_put_output(line);
 -
- 	mutex_lock(&vfe->stream_lock);
+-	mutex_lock(&vfe->stream_lock);
 -
--	vfe->stream_count--;
-+	ret = vfe_disable_output(line);
-+	if (!ret) {
-+		vfe_put_output(line);
-+		vfe->stream_count--;
-+	}
- 
+ 	if (--vfe->stream_count == 0)
+ 		ret = vfe_reset(vfe);
+-
  	mutex_unlock(&vfe->stream_lock);
  
--error:
  	return ret;
- }
- 
-@@ -1437,6 +1490,7 @@ int vfe_flush_buffers(struct camss_video *vid,
+@@ -1433,6 +1486,7 @@ int vfe_flush_buffers(struct camss_video *vid,
  	struct vfe_device *vfe = to_vfe(line);
  	struct vfe_output *output;
  	unsigned long flags;
@@ -375,7 +366,7 @@ index 1316f506a13ab281fb9af0f3e9de24d2410d9bff..2f23aa0e759ccc04d2e6f383de30623d
  
  	output = &line->output;
  
-@@ -1444,11 +1498,15 @@ int vfe_flush_buffers(struct camss_video *vid,
+@@ -1440,11 +1494,15 @@ int vfe_flush_buffers(struct camss_video *vid,
  
  	vfe_buf_flush_pending(output, state);
  
@@ -395,7 +386,7 @@ index 1316f506a13ab281fb9af0f3e9de24d2410d9bff..2f23aa0e759ccc04d2e6f383de30623d
  
  	if (output->last_buffer) {
  		vb2_buffer_done(&output->last_buffer->vb.vb2_buf, state);
-@@ -2100,6 +2158,8 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
+@@ -2096,6 +2154,8 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
  	if (!res->vfe.line_num)
  		return -EINVAL;
  
@@ -404,7 +395,7 @@ index 1316f506a13ab281fb9af0f3e9de24d2410d9bff..2f23aa0e759ccc04d2e6f383de30623d
  	vfe->res = &res->vfe;
  	vfe->res->hw_ops->subdev_init(dev, vfe);
  
-@@ -2152,8 +2212,6 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
+@@ -2148,8 +2208,6 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
  	 * Its zero active-line mask prevents MMIO until clocked WM start.
  	 */
  	spin_lock_init(&vfe->output_lock);
@@ -414,7 +405,7 @@ index 1316f506a13ab281fb9af0f3e9de24d2410d9bff..2f23aa0e759ccc04d2e6f383de30623d
  
  	/* Interrupt */
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.h b/drivers/media/platform/qcom/camss/camss-vfe.h
-index 459fe3150ab3145b14f138f1a0ed64b05ed5e4fc..d74f9ae3e2775f3bf4846b2532a66ab4b6dcd164 100644
+index 459fe3150..d74f9ae3e 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.h
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.h
 @@ -350,6 +350,7 @@ int vfe_get_output_v2(struct vfe_line *line);
@@ -426,7 +417,7 @@ index 459fe3150ab3145b14f138f1a0ed64b05ed5e4fc..d74f9ae3e2775f3bf4846b2532a66ab4
  /*
   * vfe_queue_buffer_v2 - Add empty buffer
 diff --git a/drivers/media/platform/qcom/camss/camss-video.c b/drivers/media/platform/qcom/camss/camss-video.c
-index fa680df10234594c491f7d165769fa4be1687826..639c0f800fdbe311ec755542412f49f0c4df2423 100644
+index fa680df10..639c0f800 100644
 --- a/drivers/media/platform/qcom/camss/camss-video.c
 +++ b/drivers/media/platform/qcom/camss/camss-video.c
 @@ -269,10 +269,23 @@ static int video_prepare_streaming(struct vb2_queue *q)
@@ -534,7 +525,7 @@ index fa680df10234594c491f7d165769fa4be1687826..639c0f800fdbe311ec755542412f49f0
  		dev_err(video->camss->dev, "Video pipeline stop failed: %d\n", ret);
  
 diff --git a/drivers/media/platform/qcom/camss/camss-video.h b/drivers/media/platform/qcom/camss/camss-video.h
-index dc62c1400e4d3bc8b60c271d9fc207d651aeb03b..344f688eece73935ec489d4b73b5a3c82e57b4f4 100644
+index dc62c1400..344f688ee 100644
 --- a/drivers/media/platform/qcom/camss/camss-video.h
 +++ b/drivers/media/platform/qcom/camss/camss-video.h
 @@ -37,6 +37,7 @@ struct camss_video_ops {
@@ -546,5 +537,5 @@ index dc62c1400e4d3bc8b60c271d9fc207d651aeb03b..344f688eece73935ec489d4b73b5a3c8
  
  struct camss_video {
 -- 
-2.55.0
+2.56.1
 

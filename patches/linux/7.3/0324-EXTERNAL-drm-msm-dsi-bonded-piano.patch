@@ -59,7 +59,7 @@ index 93c028a12..152dccc22 100644
  				  const struct drm_display_mode *mode);
  enum drm_mode_status msm_dsi_host_check_dsc(struct mipi_dsi_host *host,
 diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
-index b292dfd26..82670fe28 100644
+index d92659d80..555c0f24c 100644
 --- a/drivers/gpu/drm/msm/dsi/dsi_host.c
 +++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
 @@ -186,6 +186,7 @@ struct msm_dsi_host {
@@ -114,7 +114,7 @@ index b292dfd26..82670fe28 100644
  		dsi_wait4video_done(msm_host);
  		/* delay 4 ms to skip BLLP */
  		usleep_range(2000, 4000);
-@@ -1572,7 +1587,9 @@ static void dsi_err_worker(struct work_struct *work)
+@@ -1574,7 +1589,9 @@ static void dsi_err_worker(struct work_struct *work)
  		container_of(work, struct msm_dsi_host, err_work);
  	u32 status = msm_host->err_work_state;
  
@@ -125,7 +125,7 @@ index b292dfd26..82670fe28 100644
  	if (status & DSI_ERR_STATE_MDP_FIFO_UNDERFLOW)
  		dsi_sw_reset(msm_host);
  
-@@ -1633,6 +1650,9 @@ static void dsi_fifo_status(struct msm_dsi_host *msm_host)
+@@ -1635,6 +1652,9 @@ static void dsi_fifo_status(struct msm_dsi_host *msm_host)
  
  	/* fifo underflow, overflow */
  	if (status) {
@@ -135,7 +135,7 @@ index b292dfd26..82670fe28 100644
  		dsi_write(msm_host, REG_DSI_FIFO_STATUS, status);
  		msm_host->err_work_state |= DSI_ERR_STATE_FIFO;
  		if (status & DSI_FIFO_STATUS_CMD_MDP_FIFO_UNDERFLOW)
-@@ -2437,37 +2457,77 @@ void msm_dsi_host_disable_irq(struct mipi_dsi_host *host)
+@@ -2439,37 +2459,77 @@ void msm_dsi_host_disable_irq(struct mipi_dsi_host *host)
  int msm_dsi_host_enable(struct mipi_dsi_host *host)
  {
  	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
@@ -233,7 +233,7 @@ index b292dfd26..82670fe28 100644
  	return 0;
  }
  
-@@ -2548,6 +2608,54 @@ unlock_ret:
+@@ -2550,6 +2610,54 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
  	return ret;
  }
  
@@ -288,7 +288,7 @@ index b292dfd26..82670fe28 100644
  int msm_dsi_host_power_off(struct mipi_dsi_host *host)
  {
  	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
-@@ -2560,6 +2668,8 @@ int msm_dsi_host_power_off(struct mipi_dsi_host *host)
+@@ -2562,6 +2670,8 @@ int msm_dsi_host_power_off(struct mipi_dsi_host *host)
  	}
  
  	dsi_ctrl_disable(msm_host);
@@ -389,7 +389,7 @@ index 959daa88b..2b9b4c9f9 100644
  	return;
  
  host1_en_fail:
-@@ -319,6 +360,58 @@ host_en_fail:
+@@ -319,6 +360,58 @@ static void dsi_mgr_bridge_pre_enable(struct drm_bridge *bridge,
  	dsi_mgr_bridge_power_off(bridge);
  }
  
@@ -910,3 +910,6 @@ index 5d805a797..52e3b53db 100644
  	},
  	.min_pll_rate = 600000000UL,
  #ifdef CONFIG_64BIT
+-- 
+2.56.1
+

@@ -67,10 +67,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 4 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 10bb21532..d9c3325c8 100644
+index 895af6224..f780f4dec 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
-@@ -10691,6 +10691,9 @@ static int ufshcd_wl_system_suspend(struct device *dev, enum ufs_pm_op pm_op)
+@@ -10717,6 +10717,9 @@ static int ufshcd_wl_system_suspend(struct device *dev, enum ufs_pm_op pm_op)
  	if (ret) {
  		dev_err(&sdev->sdev_gendev, "%s failed: %d\n", __func__,  ret);
  		up(&hba->host_sem);
@@ -80,7 +80,7 @@ index 10bb21532..d9c3325c8 100644
  	}
  
  out:
-@@ -11536,11 +11539,7 @@ EXPORT_SYMBOL_GPL(ufshcd_suspend_prepare);
+@@ -11564,11 +11567,7 @@ EXPORT_SYMBOL_GPL(ufshcd_suspend_prepare);
  #ifdef CONFIG_PM_SLEEP
  static int ufshcd_wl_poweroff(struct device *dev)
  {
@@ -93,3 +93,6 @@ index 10bb21532..d9c3325c8 100644
  }
  #endif
  
+-- 
+2.56.1
+

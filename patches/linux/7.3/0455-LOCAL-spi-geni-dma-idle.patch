@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Fri, 6 Nov 2026 17:55:13 +0800
-Subject: spi: geni-qcom: retain failed DMA transfers and support idle pins
+Subject: [PATCH] spi: geni-qcom: retain failed DMA transfers and support idle
+ pins
 
 Do not let SPI core unmap a timed-out message until both GPI channels
 acknowledge termination. Preserve the transfer and its runtime-PM
@@ -22,7 +23,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 95 insertions(+), 21 deletions(-)
 
 diff --git a/drivers/spi/spi-geni-qcom.c b/drivers/spi/spi-geni-qcom.c
-index 6c57f8309a3b2c25f19659155c854790d2f90ae9..c01dbcd92b7ac489ca3adca566a9a007d872211a 100644
+index c65c17883..1d56bccbe 100644
 --- a/drivers/spi/spi-geni-qcom.c
 +++ b/drivers/spi/spi-geni-qcom.c
 @@ -7,14 +7,17 @@
@@ -51,7 +52,7 @@ index 6c57f8309a3b2c25f19659155c854790d2f90ae9..c01dbcd92b7ac489ca3adca566a9a007
  	struct dma_chan *tx;
  	struct dma_chan *rx;
  	int cur_xfer_mode;
-@@ -242,9 +246,67 @@ reset_if_dma:
+@@ -242,9 +246,67 @@ static void handle_se_timeout(struct spi_controller *spi)
  static void handle_gpi_timeout(struct spi_controller *spi)
  {
  	struct spi_geni_master *mas = spi_controller_get_devdata(spi);
@@ -210,7 +211,7 @@ index 6c57f8309a3b2c25f19659155c854790d2f90ae9..c01dbcd92b7ac489ca3adca566a9a007
  
  	case 0:
  		mas->cur_xfer_mode = GENI_SE_FIFO;
-@@ -1117,6 +1187,10 @@ static int spi_geni_probe(struct platform_device *pdev)
+@@ -1124,6 +1194,10 @@ static int spi_geni_probe(struct platform_device *pdev)
  	spi->max_speed_hz = 50000000;
  	spi->max_dma_len = 0xffff0; /* 24 bits for tx/rx dma length */
  	spi->prepare_message = spi_geni_prepare_message;
@@ -222,5 +223,5 @@ index 6c57f8309a3b2c25f19659155c854790d2f90ae9..c01dbcd92b7ac489ca3adca566a9a007
  	spi->can_dma = geni_can_dma;
  	spi->dma_map_dev = dev->parent;
 -- 
-2.55.0
+2.56.1
 

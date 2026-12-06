@@ -97,7 +97,7 @@ index 000000000..11e054477
 +
 +#endif /* _UFSHCD_CLOCKS_H */
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index f3686adab..ca1cb47c2 100644
+index 6efdf1649..1cbc68715 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -32,6 +32,7 @@
@@ -108,7 +108,7 @@ index f3686adab..ca1cb47c2 100644
  #include <ufs/ufs_quirks.h>
  #include <ufs/unipro.h>
  #include "ufs-sysfs.h"
-@@ -9974,6 +9975,7 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
+@@ -10000,6 +10001,7 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
  	struct list_head *head = &hba->clk_list_head;
  	ktime_t start = ktime_get();
  	bool clk_state_changed = false;
@@ -116,7 +116,7 @@ index f3686adab..ca1cb47c2 100644
  
  	if (list_empty(head))
  		goto out;
-@@ -9982,30 +9984,24 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
+@@ -10008,30 +10010,24 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
  	if (ret)
  		return ret;
  
@@ -163,7 +163,7 @@ index f3686adab..ca1cb47c2 100644
  		}
  	}
  
-@@ -10016,12 +10012,7 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
+@@ -10042,12 +10038,7 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
  	if (!ufshcd_is_clkscaling_supported(hba))
  		ufshcd_pm_qos_update(hba, on);
  out:
@@ -177,3 +177,6 @@ index f3686adab..ca1cb47c2 100644
  		scoped_guard(spinlock_irqsave, &hba->clk_gating.lock)
  			hba->clk_gating.state = CLKS_ON;
  		trace_ufshcd_clk_gating(hba,
+-- 
+2.56.1
+

@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: bluseliu50 <265648257+bluseliu50@users.noreply.github.com>
 Date: Sun, 27 Sep 2026 22:27:01 +0800
-Subject: backlight: ktz8866: mirror writes to the second Piano controller
+Subject: [PATCH] backlight: ktz8866: mirror writes to the second Piano
+ controller
 
 Piano uses two KTZ8866 chips for the fixed panel. Bind the secondary
 regmap before registering the primary as the backlight device and mirror
@@ -20,7 +21,7 @@ Signed-off-by: bluseliu50 <265648257+bluseliu50@users.noreply.github.com>
  1 file changed, 77 insertions(+), 11 deletions(-)
 
 diff --git a/drivers/video/backlight/ktz8866.c b/drivers/video/backlight/ktz8866.c
-index 53c1301dbb8c5a58aec33c7f51d527705dc50dba..b1b9ecdbf2c9e739063b66a56768319e2b94de7d 100644
+index 53c1301db..b1b9ecdbf 100644
 --- a/drivers/video/backlight/ktz8866.c
 +++ b/drivers/video/backlight/ktz8866.c
 @@ -48,6 +48,9 @@ struct ktz8866 {
@@ -164,3 +165,6 @@ index 53c1301dbb8c5a58aec33c7f51d527705dc50dba..b1b9ecdbf2c9e739063b66a56768319e
  }
  
  static const struct i2c_device_id ktz8866_ids[] = {
+-- 
+2.56.1
+

@@ -46,12 +46,12 @@
     "target": "release",
     "abi_epoch": 1795652618,
     "package_epoch": 1795652618,
-    "public_baseline": "352508459733d3e6d349ea5581a8dd2fd8bb4180",
+    "public_baseline": "5c986616994475d0e5f56f22dfddd2fadcd2c07b",
     "patch_series": "patches/linux/7.3/series.json",
     "stable_source_mirrors": [
       "https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux"
     ],
-    "uapi_sha256": "5638464826c36018483e2c06f260c1bc439fc6f66b584f56c1e76ec8846c37e5",
+    "uapi_sha256": "8266198dbf1e20f5fe68594ca2e764bc316d09a88f1be8ca7e32d0ef214a44be",
     "cpu_model_overlay": "linux/dts/piano-cpu-model.dtso",
     "additional_dtb_overlays": [
       "linux/dts/piano-cma.dtso",
@@ -200,7 +200,16 @@
         "de8eee82f8340f627ca7f5aa679656a200efb0fc341f6e0c5cd46795027db52f",
         "25665816b72648d0a3951ed09aa52b33a9d34ded00c2e9747c342011a6079953"
       ],
-      "stereo_matrix": [16384, 0, 16384, 0, 0, 16384, 0, 16384],
+      "stereo_matrix": [
+        16384,
+        0,
+        16384,
+        0,
+        0,
+        16384,
+        0,
+        16384
+      ],
       "sha256": "6bb72a83662b5ee383c9f4649f9f811003929f6de3a94bd10d9a7ce0e4efc8e6"
     }
   }

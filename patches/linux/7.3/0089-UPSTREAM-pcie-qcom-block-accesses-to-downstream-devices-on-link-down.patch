@@ -53,7 +53,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 68 insertions(+)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
-index 477ee5813..9395d569b 100644
+index 13c172bf4..6eabaf025 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
 @@ -20,6 +20,7 @@
@@ -185,7 +185,7 @@ index 477ee5813..9395d569b 100644
  	/* Wait for the pending transactions to be completed */
  	ret = readl_relaxed_poll_timeout(pcie->parf + PARF_STATUS, val,
  					 val & FLUSH_COMPLETED, 10,
-@@ -1916,6 +1975,11 @@ static irqreturn_t qcom_pcie_global_irq_thread(int irq, void *data)
+@@ -1919,6 +1978,11 @@ static irqreturn_t qcom_pcie_global_irq_thread(int irq, void *data)
  
  	if (test_and_clear_bit(INT_ALL_LINK_DOWN, &status)) {
  		dev_dbg(dev, "Received Link down event\n");
@@ -197,7 +197,7 @@ index 477ee5813..9395d569b 100644
  		for_each_pci_bridge(port, pp->bridge->bus) {
  			if (pci_pcie_type(port) == PCI_EXP_TYPE_ROOT_PORT)
  				pci_host_handle_link_down(port);
-@@ -2242,6 +2306,10 @@ static int qcom_pcie_probe(struct platform_device *pdev)
+@@ -2248,6 +2312,10 @@ static int qcom_pcie_probe(struct platform_device *pdev)
  
  	INIT_LIST_HEAD(&pcie->ports);
  
@@ -208,3 +208,6 @@ index 477ee5813..9395d569b 100644
  	pci->dev = dev;
  	pci->ops = &dw_pcie_ops;
  	pp = &pci->pp;
+-- 
+2.56.1
+

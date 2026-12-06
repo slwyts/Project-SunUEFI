@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: dt-bindings: remoteproc: qcom: describe Piano PAS resources
+Subject: [PATCH] dt-bindings: remoteproc: qcom: describe Piano PAS resources
 
 Describe the resource differences for the downstream SM8750 PAS nodes.
 
@@ -17,7 +17,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  1 file changed, 7 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/remoteproc/qcom,sm8550-pas.yaml b/Documentation/devicetree/bindings/remoteproc/qcom,sm8550-pas.yaml
-index c58e8a6c7fe1063f7eb3762115e16fdd06914b21..07d88d27ad279db384b00e3e8e738fa7e57b3ca3 100644
+index c58e8a6c7..07d88d27a 100644
 --- a/Documentation/devicetree/bindings/remoteproc/qcom,sm8550-pas.yaml
 +++ b/Documentation/devicetree/bindings/remoteproc/qcom,sm8550-pas.yaml
 @@ -70,6 +70,13 @@ properties:
@@ -34,3 +34,6 @@ index c58e8a6c7fe1063f7eb3762115e16fdd06914b21..07d88d27ad279db384b00e3e8e738fa7
    memory-region:
      minItems: 2
      items:
+-- 
+2.56.1
+

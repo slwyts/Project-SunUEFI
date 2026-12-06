@@ -78,3 +78,6 @@ index 42c2db276..7dd48ddeb 100644
  	.reset_ms = 2,
  	.boot_ms = 500,
  	.wake_ms = 50,
+-- 
+2.56.1
+

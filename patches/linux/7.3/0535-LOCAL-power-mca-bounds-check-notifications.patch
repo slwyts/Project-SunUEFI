@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@tuta.io>
 Date: Wed, 18 Nov 2026 02:42:00 +0800
-Subject: power: supply: piano_mca: require a complete notification header and
- ID
+Subject: [PATCH] power: supply: piano_mca: require a complete notification
+ header and ID
 
 A PMIC notification needs the complete GLINK header and property ID.
 Check the received length before reading those fields or queuing
@@ -16,10 +16,10 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  2 files changed, 29 insertions(+)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 0719950317ea6052b45b43c57fcdb0ebf926553e..f6652d3524681d908ad4eca4e24c66b846463bae 100644
+index de58a8f69..61b9df866 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
-@@ -780,6 +780,10 @@ static void piano_mca_callback(const void *data, size_t len, void *priv)
+@@ -789,6 +789,10 @@ static void piano_mca_callback(const void *data, size_t len, void *priv)
  	struct piano_mca *mca = priv;
  	const struct mca_resp *resp = data;
  
@@ -31,7 +31,7 @@ index 0719950317ea6052b45b43c57fcdb0ebf926553e..f6652d3524681d908ad4eca4e24c66b8
  		/* notification: id at +0xc, payload from +0x10 */
  		dev_dbg(mca->dev, "notify %#x len %zu\n",
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index e45cbcd2791ad0f2ee50565834cf5286d276fd77..bafc4de27f869b3b4d7c9b064e486f3d126ee6d3 100644
+index e45cbcd27..bafc4de27 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -2994,6 +2994,30 @@ static int piano_mca_full_prepare(struct kunit *test)
@@ -73,3 +73,6 @@ index e45cbcd2791ad0f2ee50565834cf5286d276fd77..bafc4de27f869b3b4d7c9b064e486f3d
  	KUNIT_CASE(piano_mca_inhibit_does_not_create_full_test),
  	KUNIT_CASE(piano_mca_auto_preserves_real_full_test),
  	KUNIT_CASE(piano_mca_pps_conversion_selection_test),
+-- 
+2.56.1
+

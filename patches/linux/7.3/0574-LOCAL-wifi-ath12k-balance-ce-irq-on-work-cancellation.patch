@@ -24,10 +24,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/pci.c b/drivers/net/wireless/ath/ath12k/pci.c
-index 3ea95d8..e77644d 100644
+index 449a662f3..344b343f9 100644
 --- a/drivers/net/wireless/ath/ath12k/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/pci.c
-@@ -988,7 +988,9 @@ static void ath12k_pci_cancel_workqueue(struct ath12k_base *ab)
+@@ -983,7 +983,9 @@ static void ath12k_pci_cancel_workqueue(struct ath12k_base *ab)
  		if (ath12k_ce_get_attr_flags(ab, i) & CE_ATTR_DIS_INTR)
  			continue;
  
@@ -39,5 +39,5 @@ index 3ea95d8..e77644d 100644
  }
  
 -- 
-2.55.0
+2.56.1
 

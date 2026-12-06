@@ -38,5 +38,5 @@ index b250d0dde..0187d6a90 100644
 -device_initcall(psci_idle_init);
 +subsys_initcall(psci_idle_init);
 -- 
-2.55.0
+2.56.1
 

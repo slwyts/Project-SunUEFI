@@ -76,7 +76,7 @@ index 2234c4d04..d5da7d4b1 100644
  	if (!(BIT(mhi_cntrl->ee) & mhi_chan->ee_mask)) {
  		dev_dbg(dev, "Current EE: %s Required EE Mask: 0x%x\n",
  			TO_MHI_EXEC_STR(mhi_cntrl->ee), mhi_chan->ee_mask);
-@@ -1431,6 +1445,7 @@ exit_unprepare_channel:
+@@ -1431,6 +1445,7 @@ static void mhi_unprepare_channel(struct mhi_controller *mhi_cntrl,
  	}
  	dev_dbg(dev, "%d: successfully reset\n", mhi_chan->chan);
  
@@ -125,5 +125,5 @@ index d0a975f2e..a5431be73 100644
   *                  of this API that keeps the 'struct device' for channels
   *                  (useful during suspend/hibernation).
 -- 
-2.55.0
+2.56.1
 

@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jishnu Prakash <jishnu.prakash@oss.qualcomm.com>
 Date: Fri, 20 Nov 2026 14:49:41 +0530
-Subject: dt-bindings: iio: adc: Add "qcom,adc5-gen4" property for ADC channels
+Subject: [PATCH] dt-bindings: iio: adc: Add "qcom,adc5-gen4" property for ADC
+ channels
 
 PMIC5 Gen4 ADC is similar to PMIC5 Gen3 ADC, with several changes made for
 improved performance, mostly at the hardware level. The main differences
@@ -24,7 +25,7 @@ Link: https://lore.kernel.org/r/20261120-pmic5_gen4_adc-v2-1-94d0e1fd6847@oss.qu
  1 file changed, 8 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/iio/adc/qcom,spmi-adc5-gen3.yaml b/Documentation/devicetree/bindings/iio/adc/qcom,spmi-adc5-gen3.yaml
-index 149f4af8f4b8ba40b6ac88f52bb3b86c6a90fb2c..065b82c41e86ef3473003463d4e1fdce54c2507b 100644
+index 149f4af8f..065b82c41 100644
 --- a/Documentation/devicetree/bindings/iio/adc/qcom,spmi-adc5-gen3.yaml
 +++ b/Documentation/devicetree/bindings/iio/adc/qcom,spmi-adc5-gen3.yaml
 @@ -83,6 +83,14 @@ patternProperties:
@@ -42,3 +43,6 @@ index 149f4af8f4b8ba40b6ac88f52bb3b86c6a90fb2c..065b82c41e86ef3473003463d4e1fdce
  required:
    - compatible
    - reg
+-- 
+2.56.1
+

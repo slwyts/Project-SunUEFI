@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Thu, 3 Dec 2026 13:48:53 +0800
-Subject: dt-bindings: backlight: ktz8866: Allow panel-managed LCD bias
+Subject: [PATCH] dt-bindings: backlight: ktz8866: Allow panel-managed LCD bias
 
 The KTZ8866 has independent LED and LCD bias controls. On Xiaomi Piano,
 the display panel sequences both bias rails while the paired KTZ8866
@@ -24,7 +24,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 6 insertions(+), 6 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml b/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml
-index 78d0f039bd5febbc6062dc59e69b5b73d24e7eb6..765a08c0d28d0114739bf0c369a83f8775099bd2 100644
+index 78d0f039b..765a08c0d 100644
 --- a/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml
 +++ b/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml
 @@ -25,10 +25,10 @@ properties:
@@ -64,3 +64,6 @@ index 78d0f039bd5febbc6062dc59e69b5b73d24e7eb6..765a08c0d28d0114739bf0c369a83f87
              enable-gpios = <&tlmm 2 GPIO_ACTIVE_HIGH>;
              current-num-sinks = <6>;
              kinetic,secondary-backlight = <&backlight_secondary>;
+-- 
+2.56.1
+

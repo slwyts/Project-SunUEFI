@@ -13,8 +13,8 @@ Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
  drivers/gpu/drm/msm/adreno/a6xx_gmu.c | 44 +++++++++++++++++++--------
- drivers/gpu/drm/msm/adreno/a6xx_gpu.c | 20 ++++++++----
- 2 files changed, 45 insertions(+), 19 deletions(-)
+ drivers/gpu/drm/msm/adreno/a6xx_gpu.c |  8 +++--
+ 2 files changed, 36 insertions(+), 16 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
 index d5c5da622..d9e6e2be5 100644
@@ -105,43 +105,33 @@ index d5c5da622..d9e6e2be5 100644
  	return ret;
  }
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-index 2b55392c7..7b3da4e9c 100644
+index 53ab37de6..ada42056c 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-@@ -2183,13 +2183,19 @@ static int a6xx_pm_resume(struct msm_gpu *gpu)
- 		ret = PTR_ERR(opp);
- 		goto err_set_opp;
+@@ -2185,8 +2185,10 @@ static int a6xx_pm_resume(struct msm_gpu *gpu)
  	}
-+	/* Set the core clock and bus bw, having VDD scaling in mind. */
+ 
+ 	/* Set the core clock and bus bw, having VDD scaling in mind */
+-	dev_pm_opp_set_opp(&gpu->pdev->dev, opp);
 +	ret = dev_pm_opp_set_opp(&gpu->pdev->dev, opp);
  	dev_pm_opp_put(opp);
 +	if (ret)
-+		goto err_set_opp;
++		goto err_unlock;
  
--	/* Set the core clock and bus bw, having VDD scaling in mind */
--	dev_pm_opp_set_opp(&gpu->pdev->dev, opp);
-+	ret = pm_runtime_resume_and_get(gmu->dev);
-+	if (ret)
-+		goto err_clear_opp;
+ 	ret = pm_runtime_resume_and_get(gmu->dev);
+ 	if (ret < 0)
+@@ -2216,9 +2218,9 @@ static int a6xx_pm_resume(struct msm_gpu *gpu)
  
--	pm_runtime_resume_and_get(gmu->dev);
--	pm_runtime_resume_and_get(gmu->gxpd);
-+	ret = pm_runtime_resume_and_get(gmu->gxpd);
-+	if (ret)
-+		goto err_put_gmu;
- 
- 	ret = clk_bulk_prepare_enable(gpu->nr_clocks, gpu->grp_clks);
- 	if (ret)
-@@ -2207,8 +2213,10 @@ static int a6xx_pm_resume(struct msm_gpu *gpu)
  	/* If anything goes south, tear the GPU down piece by piece.. */
- 	if (ret) {
- err_bulk_clk:
--		pm_runtime_put(gmu->gxpd);
--		pm_runtime_put(gmu->dev);
-+		pm_runtime_put_sync(gmu->gxpd);
-+err_put_gmu:
-+		pm_runtime_put_sync(gmu->dev);
-+err_clear_opp:
- 		dev_pm_opp_set_opp(&gpu->pdev->dev, NULL);
- 	}
- err_set_opp:
+ err_put_gxpd:
+-	pm_runtime_put(gmu->gxpd);
++	pm_runtime_put_sync(gmu->gxpd);
+ err_put_dev:
+-	pm_runtime_put(gmu->dev);
++	pm_runtime_put_sync(gmu->dev);
+ err_opp_clear:
+ 	dev_pm_opp_set_opp(&gpu->pdev->dev, NULL);
+ err_unlock:
+-- 
+2.56.1
+

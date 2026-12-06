@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Tue, 10 Nov 2026 23:45:14 +0800
-Subject: Input: nt36532e: decode Piano finger contacts in the kernel
+Subject: [PATCH] Input: nt36532e: decode Piano finger contacts in the kernel
 
 Decode mutual-capacitance frames with integer arithmetic in the existing
 IRQ thread. Preserve line-noise filtering, multitouch and palm
@@ -31,7 +31,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  create mode 100644 drivers/input/touchscreen/nt36532e/nt36xxx-matrix.h
 
 diff --git a/drivers/input/touchscreen/nt36532e/Makefile b/drivers/input/touchscreen/nt36532e/Makefile
-index 309263303fb8b0b198569ff8217b8ca293fea1b4..d2dde267452a275707fddb0d0b344828db5fc184 100644
+index 309263303..d2dde2674 100644
 --- a/drivers/input/touchscreen/nt36532e/Makefile
 +++ b/drivers/input/touchscreen/nt36532e/Makefile
 @@ -6,4 +6,4 @@
@@ -42,7 +42,7 @@ index 309263303fb8b0b198569ff8217b8ca293fea1b4..d2dde267452a275707fddb0d0b344828
 +nt36532e_ts-y := nt36xxx.o nt36xxx_fw_update.o nt36xxx-matrix.o
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.c b/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..479efc5162329af1ec577b26613255f22e867673
+index 000000000..479efc516
 --- /dev/null
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.c
 @@ -0,0 +1,509 @@
@@ -557,7 +557,7 @@ index 0000000000000000000000000000000000000000..479efc5162329af1ec577b26613255f2
 +}
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.h b/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..771c05b5388a8d11ae2852c6330b8d7f81f27478
+index 000000000..771c05b53
 --- /dev/null
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx-matrix.h
 @@ -0,0 +1,40 @@
@@ -602,7 +602,7 @@ index 0000000000000000000000000000000000000000..771c05b5388a8d11ae2852c6330b8d7f
 +
 +#endif
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.c b/drivers/input/touchscreen/nt36532e/nt36xxx.c
-index 309d623fd61664777092523406263dee06d45baa..7caa2b68a5afff34c1b121130ea9f7144f7f01c8 100644
+index 309d623fd..7caa2b68a 100644
 --- a/drivers/input/touchscreen/nt36532e/nt36xxx.c
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx.c
 @@ -27,6 +27,7 @@
@@ -991,7 +991,7 @@ index 309d623fd61664777092523406263dee06d45baa..7caa2b68a5afff34c1b121130ea9f714
  	mutex_init(&ts->power_supply_lock);
  	ts->power_supply_status = -1;
  	INIT_WORK(&ts->power_supply_work, nvt_power_supply_work);
-@@ -2315,6 +2582,7 @@ err_int_request_failed:
+@@ -2315,6 +2582,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
  err_panelwait_failed:
  err_chipvertrim_failed:
  	nvt_panel_remove_follower(ts);
@@ -1064,7 +1064,7 @@ index 309d623fd61664777092523406263dee06d45baa..7caa2b68a5afff34c1b121130ea9f714
  
  	mutex_unlock(&ts->lock);
  
-@@ -2493,7 +2767,9 @@ return:
+@@ -2493,7 +2767,9 @@ static int32_t nvt_ts_suspend(struct device *dev)
  *******************************************************/
  static int32_t nvt_ts_resume(struct device *dev)
  {
@@ -1151,7 +1151,7 @@ index 309d623fd61664777092523406263dee06d45baa..7caa2b68a5afff34c1b121130ea9f714
  	return 0;
  }
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.h b/drivers/input/touchscreen/nt36532e/nt36xxx.h
-index 541f0a8db3a80d33656864152cda890d650616e0..7d8bf1abb7751ebeb247af471c085ea8660521f1 100644
+index 541f0a8db..7d8bf1abb 100644
 --- a/drivers/input/touchscreen/nt36532e/nt36xxx.h
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx.h
 @@ -33,8 +33,15 @@
@@ -1181,7 +1181,7 @@ index 541f0a8db3a80d33656864152cda890d650616e0..7d8bf1abb7751ebeb247af471c085ea8
  	u8 *thp_frame;
  	bool thp_capture_enabled;
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx_fw_update.c b/drivers/input/touchscreen/nt36532e/nt36xxx_fw_update.c
-index 01572b9da4e2816199192357014c1d96984c7b84..a6dc2f77e301a91ea727cec65eed38a4fee0126a 100644
+index 01572b9da..a6dc2f77e 100644
 --- a/drivers/input/touchscreen/nt36532e/nt36xxx_fw_update.c
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx_fw_update.c
 @@ -835,6 +835,7 @@ int32_t nvt_update_firmware(const char *firmware_name)
@@ -1200,3 +1200,6 @@ index 01572b9da4e2816199192357014c1d96984c7b84..a6dc2f77e301a91ea727cec65eed38a4
  
  	/* THP firmware: the frame length is only known after the download */
  	if (nvt_get_xm_htc_poll_info())
+-- 
+2.56.1
+

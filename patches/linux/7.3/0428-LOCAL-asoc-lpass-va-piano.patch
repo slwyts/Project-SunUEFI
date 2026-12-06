@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: ASoC: lpass-va-macro: carry Piano microphone clock handling
+Subject: [PATCH] ASoC: lpass-va-macro: carry Piano microphone clock handling
 
 Keep the voice-assistant macro clock sequence used by the internal microphone.
 
@@ -12,10 +12,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 41 insertions(+), 9 deletions(-)
 
 diff --git a/sound/soc/codecs/lpass-va-macro.c b/sound/soc/codecs/lpass-va-macro.c
-index dbc5795b9273f131addcb8bfe7aad15327961110..526f6646c1bd97734b7c60305c35e078b1bcb02b 100644
+index e4e3df324..224261fcb 100644
 --- a/sound/soc/codecs/lpass-va-macro.c
 +++ b/sound/soc/codecs/lpass-va-macro.c
-@@ -769,7 +769,10 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
+@@ -808,7 +808,10 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
  		snd_soc_component_update_bits(comp,
  			dec_cfg_reg, CDC_VA_ADC_MODE_MASK,
  			va->dec_mode[decimator] << CDC_VA_ADC_MODE_SHIFT);
@@ -27,7 +27,7 @@ index dbc5795b9273f131addcb8bfe7aad15327961110..526f6646c1bd97734b7c60305c35e078
  		break;
  	case SND_SOC_DAPM_POST_PMU:
  		/* Enable TX CLK */
-@@ -817,6 +820,11 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
+@@ -856,6 +859,11 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
  		snd_soc_component_write(comp, tx_gain_ctl_reg,
  			snd_soc_component_read(comp, tx_gain_ctl_reg));
  		break;
@@ -39,7 +39,7 @@ index dbc5795b9273f131addcb8bfe7aad15327961110..526f6646c1bd97734b7c60305c35e078
  	case SND_SOC_DAPM_POST_PMD:
  		/* Disable TX CLK */
  		snd_soc_component_update_bits(comp, tx_vol_ctl_reg,
-@@ -1149,35 +1157,43 @@ static const struct snd_soc_dapm_widget va_macro_dapm_widgets[] = {
+@@ -1188,35 +1196,43 @@ static const struct snd_soc_dapm_widget va_macro_dapm_widgets[] = {
  	SND_SOC_DAPM_INPUT("DMIC6 Pin"),
  	SND_SOC_DAPM_INPUT("DMIC7 Pin"),
  
@@ -91,7 +91,7 @@ index dbc5795b9273f131addcb8bfe7aad15327961110..526f6646c1bd97734b7c60305c35e078
  		va_macro_enable_dmic, SND_SOC_DAPM_PRE_PMU |
  		SND_SOC_DAPM_POST_PMD),
  
-@@ -1284,13 +1300,29 @@ static const struct snd_soc_dapm_route va_audio_map[] = {
+@@ -1323,13 +1339,29 @@ static const struct snd_soc_dapm_route va_audio_map[] = {
  	{"VA DMIC MUX3", "DMIC7", "VA DMIC7"},
  
  	{ "VA DMIC0", NULL, "DMIC0 Pin" },
@@ -121,3 +121,6 @@ index dbc5795b9273f131addcb8bfe7aad15327961110..526f6646c1bd97734b7c60305c35e078
  };
  
  static const char * const dec_mode_mux_text[] = {
+-- 
+2.56.1
+

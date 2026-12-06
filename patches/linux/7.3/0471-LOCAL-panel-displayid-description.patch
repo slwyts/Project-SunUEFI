@@ -16,7 +16,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 157 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36532.c b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
-index 74df80f81126a6606466e96c85a64ff1ac026a7b..1a3de9c97d689328093fff1bc724e1a0c244e186 100644
+index bdb788572..805e02360 100644
 --- a/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 +++ b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 @@ -13,6 +13,7 @@
@@ -46,7 +46,7 @@ index 74df80f81126a6606466e96c85a64ff1ac026a7b..1a3de9c97d689328093fff1bc724e1a0
  };
  
  static const struct regulator_bulk_data nt36532_supplies[] = {
-@@ -204,6 +210,147 @@ static int nt36532_unprepare(struct drm_panel *panel)
+@@ -214,6 +220,147 @@ static int nt36532_unprepare(struct drm_panel *panel)
  	return 0;
  }
  
@@ -194,7 +194,7 @@ index 74df80f81126a6606466e96c85a64ff1ac026a7b..1a3de9c97d689328093fff1bc724e1a0
  static int nt36532_get_modes(struct drm_panel *panel,
  			     struct drm_connector *connector)
  {
-@@ -216,6 +363,8 @@ static int nt36532_get_modes(struct drm_panel *panel,
+@@ -226,6 +373,8 @@ static int nt36532_get_modes(struct drm_panel *panel,
  		return drm_connector_helper_get_modes_fixed(connector,
  						    &panel_info->display_mode);
  
@@ -203,7 +203,7 @@ index 74df80f81126a6606466e96c85a64ff1ac026a7b..1a3de9c97d689328093fff1bc724e1a0
  	for (i = 0; i < panel_info->num_modes; i++) {
  		struct drm_display_mode *mode;
  
-@@ -233,7 +382,7 @@ static int nt36532_get_modes(struct drm_panel *panel,
+@@ -243,7 +392,7 @@ static int nt36532_get_modes(struct drm_panel *panel,
  	if (panel_info->supports_scaling && connector->scaling_mode_property) {
  		static const unsigned int sizes[][2] = {
  			{ 2560, 1708 }, { 2400, 1602 }, { 1920, 1280 },
@@ -212,7 +212,7 @@ index 74df80f81126a6606466e96c85a64ff1ac026a7b..1a3de9c97d689328093fff1bc724e1a0
  		};
  		unsigned int j;
  
-@@ -824,7 +973,7 @@ static const struct panel_info csot_panel_info = {
+@@ -834,7 +983,7 @@ static const struct panel_info csot_panel_info = {
  	.is_dual_dsi = true,
  };
  
@@ -221,7 +221,7 @@ index 74df80f81126a6606466e96c85a64ff1ac026a7b..1a3de9c97d689328093fff1bc724e1a0
  	.lanes = 4,								\
  	.format = MIPI_DSI_FMT_RGB101010,					\
  	.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_CLOCK_NON_CONTINUOUS |	\
-@@ -837,14 +986,18 @@ static const struct panel_info csot_panel_info = {
+@@ -847,14 +996,18 @@ static const struct panel_info csot_panel_info = {
  	.init_sequence = _init,							\
  	.piano_reset_sequence = true,						\
  	.supports_scaling = true,						\
@@ -242,3 +242,6 @@ index 74df80f81126a6606466e96c85a64ff1ac026a7b..1a3de9c97d689328093fff1bc724e1a0
  
  static const struct of_device_id nt36532_of_match[] = {
  	{ .compatible = "csot,ppc100hb1-1", .data = &csot_panel_info },
+-- 
+2.56.1
+

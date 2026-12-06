@@ -13,10 +13,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 4 insertions(+)
 
 diff --git a/drivers/remoteproc/qcom_q6v5_pas.c b/drivers/remoteproc/qcom_q6v5_pas.c
-index 139137b50a5..440141d4773 100644
+index 0f909d20e..08a11ccb7 100644
 --- a/drivers/remoteproc/qcom_q6v5_pas.c
 +++ b/drivers/remoteproc/qcom_q6v5_pas.c
-@@ -1921,6 +1921,10 @@ static const struct qcom_pas_data sm8750_cdsp_resource = {
+@@ -1902,6 +1902,10 @@ static const struct qcom_pas_data sm8750_cdsp_resource = {
  	.sysmon_name = "cdsp",
  	.ssctl_id = 0x17,
  	.smem_host_id = 5,
@@ -27,3 +27,6 @@ index 139137b50a5..440141d4773 100644
  };
  
  static const struct of_device_id qcom_pas_of_match[] = {
+-- 
+2.56.1
+

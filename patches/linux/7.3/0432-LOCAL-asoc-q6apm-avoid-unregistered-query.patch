@@ -19,12 +19,12 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
-index 240d4a469ba..6066f0a02a1 100644
+index 93264709c..1c31d9f11 100644
 --- a/sound/soc/qcom/qdsp6/q6apm.c
 +++ b/sound/soc/qcom/qdsp6/q6apm.c
-@@ -901,8 +901,9 @@ static int apm_probe(gpr_device_t *gdev)
- 
- 	audioreach_set_apm_src_port(gdev->svc_id);
+@@ -922,8 +922,9 @@ static int apm_probe(gpr_device_t *gdev)
+ 	g_apm = apm;
+ 	mutex_unlock(&g_apm_lock);
  
 -	q6apm_get_apm_state(apm);
 -
@@ -33,4 +33,7 @@ index 240d4a469ba..6066f0a02a1 100644
 +	 */
  	ret = snd_soc_register_component(dev, &q6apm_audio_component, NULL, 0);
  	if (ret < 0) {
- 		dev_err(dev, "failed to register q6apm: %d\n", ret);
+ 		q6apm_clear_global(apm);
+-- 
+2.56.1
+

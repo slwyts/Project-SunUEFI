@@ -32,10 +32,10 @@ Link: https://lore.kernel.org/r/20261022023531.465-2-jianping.li@oss.qualcomm.co
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
-index d4fac2caca8678c801a6891678bd17e1dce4a2f2..2c1bc2c127b925a4c9eed433fbcfd12805d10341 100644
+index adc6f850e..30215d799 100644
 --- a/drivers/misc/fastrpc.c
 +++ b/drivers/misc/fastrpc.c
-@@ -2666,6 +2666,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
+@@ -2663,6 +2663,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
  	spin_lock(&user->lock);
  	list_for_each_entry(ctx, &user->pending, node) {
  		ctx->retval = -EPIPE;
@@ -43,3 +43,6 @@ index d4fac2caca8678c801a6891678bd17e1dce4a2f2..2c1bc2c127b925a4c9eed433fbcfd128
  		complete(&ctx->work);
  	}
  	spin_unlock(&user->lock);
+-- 
+2.56.1
+

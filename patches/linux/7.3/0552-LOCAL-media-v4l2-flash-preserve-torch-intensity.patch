@@ -30,7 +30,7 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  1 file changed, 59 insertions(+), 27 deletions(-)
 
 diff --git a/drivers/media/v4l2-core/v4l2-flash-led-class.c b/drivers/media/v4l2-core/v4l2-flash-led-class.c
-index 163badeef76f2e5de05c4cf24df8857229a762f6..96bbe051566285bd98e78326609e3adb4a88d58c 100644
+index 163badeef..96bbe0515 100644
 --- a/drivers/media/v4l2-core/v4l2-flash-led-class.c
 +++ b/drivers/media/v4l2-core/v4l2-flash-led-class.c
 @@ -40,6 +40,16 @@ enum ctrl_init_data_id {
@@ -229,3 +229,6 @@ index 163badeef76f2e5de05c4cf24df8857229a762f6..96bbe051566285bd98e78326609e3adb
  	sd = &v4l2_flash->sd;
  	v4l2_flash->fled_cdev = fled_cdev;
  	v4l2_flash->iled_cdev = iled_cdev;
+-- 
+2.56.1
+

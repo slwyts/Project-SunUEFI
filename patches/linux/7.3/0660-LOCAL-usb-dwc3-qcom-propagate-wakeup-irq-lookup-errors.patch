@@ -108,3 +108,6 @@ index aee569f15..739be210f 100644
  	is_multiport = (qcom->num_ports > 1);
  
  	for (i = 0; i < qcom->num_ports; i++) {
+-- 
+2.56.1
+

@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Sat, 14 Nov 2026 04:26:52 +0800
-Subject: power: supply: match firmware charger types and selected PPS voltage
- range
+Subject: [PATCH] power: supply: match firmware charger types and selected PPS
+ voltage range
 
 Use the stock PPS=11 and PD_VERIFY=12 type values. Bind APDO reads to the active charging session, retain its minimum voltage, and clamp regulation requests to the complete selected APDO window.
 
@@ -15,7 +15,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  2 files changed, 45 insertions(+), 17 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index e044fe4cd5e8fae24c3b2e2e118cef59f72c3b12..df79d34ca916eb6376593e61352e028371e6dc43 100644
+index 7c9cfe740..f7ae46a17 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -14,13 +14,10 @@
@@ -63,7 +63,7 @@ index e044fe4cd5e8fae24c3b2e2e118cef59f72c3b12..df79d34ca916eb6376593e61352e0283
  	u32 cp_max_mv;		/* the most the source offers */
  	u32 cp_ibus_ma;		/* bus current target */
  	u32 cp_ibus_hot;	/* the target as lowered for the stage temperature */
-@@ -3082,11 +3080,12 @@ static int piano_mca_cp_request(struct piano_mca *mca, u32 mv)
+@@ -3091,11 +3089,12 @@ static int piano_mca_cp_request(struct piano_mca *mca, u32 mv)
  {
  	u32 quantum = mca->cp_real_type == MCA_TYPE_HVDCP_3_B ?
  		MCA_QC3_STEP_MV : MCA_QC3P5_STEP_MV;
@@ -77,7 +77,7 @@ index e044fe4cd5e8fae24c3b2e2e118cef59f72c3b12..df79d34ca916eb6376593e61352e0283
  		   rounddown(min_t(u32, mca->cp_max_mv, MCA_CP_PPS_MAX_MV), quantum));
  	if (piano_mca_is_qc_cp(mca->cp_real_type)) {
  		/* A lost acknowledgement can still leave the adapter at this voltage. */
-@@ -3235,23 +3234,26 @@ static int piano_mca_pause_charging(struct piano_mca *mca,
+@@ -3244,23 +3243,26 @@ static int piano_mca_pause_charging(struct piano_mca *mca,
  }
  
  /* The PPS APDO direct charging can use, 0 if none */
@@ -108,7 +108,7 @@ index e044fe4cd5e8fae24c3b2e2e118cef59f72c3b12..df79d34ca916eb6376593e61352e0283
  			*max_mv = hi_mv;
  		}
  	}
-@@ -3300,7 +3302,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -3309,7 +3311,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  	bool is_qc = piano_mca_is_qc_cp(mca->real_type);
  	bool verified;
  	int vbat, ibat, tcool, twarm, ret;
@@ -117,7 +117,7 @@ index e044fe4cd5e8fae24c3b2e2e118cef59f72c3b12..df79d34ca916eb6376593e61352e0283
  
  	if (READ_ONCE(mca->inhibit_charge) || mca->cp_errors >= MCA_CP_MAX_ERRORS)
  		return;
-@@ -3365,7 +3367,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -3374,7 +3376,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  		ma = qc.max_ibus_ma;
  		start_mv = roundup(start_mv, qc.step_mv);
  	} else {
@@ -126,7 +126,7 @@ index e044fe4cd5e8fae24c3b2e2e118cef59f72c3b12..df79d34ca916eb6376593e61352e0283
  		if (!verified) {
  			ma = min_t(u32, ma, MCA_CP_THIRD_IBUS_MA);
  			max_mv = min_t(u32, max_mv, MCA_CP_THIRD_VBUS_MV);
-@@ -3375,6 +3377,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -3384,6 +3386,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  		return;
  
  	mca->cp_ma = min_t(u32, ma, MCA_CP_PPS_MAX_MA);
@@ -135,7 +135,7 @@ index e044fe4cd5e8fae24c3b2e2e118cef59f72c3b12..df79d34ca916eb6376593e61352e0283
  	mca->cp_real_type = mca->real_type;
  	mca->cp_verified = verified;
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index 0a4115df80893ed8bb64ed88a834b94c7903fe73..f20d44acf05675652c17ed8b318a0549ad3865e8 100644
+index 0a4115df8..f20d44acf 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -139,6 +139,7 @@ struct piano_mca_test {
@@ -200,3 +200,6 @@ index 0a4115df80893ed8bb64ed88a834b94c7903fe73..f20d44acf05675652c17ed8b318a0549
  	KUNIT_CASE(piano_mca_battery_alert_current_test),
  	KUNIT_CASE(piano_mca_pps_vstep_test),
  	KUNIT_CASE(piano_mca_third_pps_limits_test),
+-- 
+2.56.1
+

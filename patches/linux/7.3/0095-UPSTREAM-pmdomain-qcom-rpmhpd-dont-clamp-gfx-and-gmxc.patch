@@ -57,3 +57,6 @@ index 907432759..86d4733e8 100644
  		to_active_sleep(pd, corner, &this_active_corner, &this_sleep_corner);
  	} else {
  		/* Clamp to highest corner if sync_state hasn't happened */
+-- 
+2.56.1
+

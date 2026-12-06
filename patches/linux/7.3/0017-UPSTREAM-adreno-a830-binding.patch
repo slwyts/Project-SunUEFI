@@ -22,7 +22,7 @@ Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/
  2 files changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/Documentation/devicetree/bindings/display/msm/gmu.yaml b/Documentation/devicetree/bindings/display/msm/gmu.yaml
-index 9e459f12ce3f57e2d239d9d8a8b90242251ad0f3..f1e609b7e1c7e7a717594a9cea53bca7b21d8d0c 100644
+index f22661447..ec4ad95c0 100644
 --- a/Documentation/devicetree/bindings/display/msm/gmu.yaml
 +++ b/Documentation/devicetree/bindings/display/msm/gmu.yaml
 @@ -305,7 +305,9 @@ allOf:
@@ -37,7 +37,7 @@ index 9e459f12ce3f57e2d239d9d8a8b90242251ad0f3..f1e609b7e1c7e7a717594a9cea53bca7
        properties:
          reg:
 diff --git a/Documentation/devicetree/bindings/display/msm/gpu.yaml b/Documentation/devicetree/bindings/display/msm/gpu.yaml
-index e5efe2d35ddcce30e83ec14f8771e79c2cb28603..1c4a6f17c1bf783bce72fe4d43aa99e3fba23d20 100644
+index e5efe2d35..1c4a6f17c 100644
 --- a/Documentation/devicetree/bindings/display/msm/gpu.yaml
 +++ b/Documentation/devicetree/bindings/display/msm/gpu.yaml
 @@ -414,6 +414,7 @@ allOf:
@@ -56,3 +56,6 @@ index e5efe2d35ddcce30e83ec14f8771e79c2cb28603..1c4a6f17c1bf783bce72fe4d43aa99e3
                - qcom,adreno-44050a01
                - qcom,adreno-44070001
  
+-- 
+2.56.1
+

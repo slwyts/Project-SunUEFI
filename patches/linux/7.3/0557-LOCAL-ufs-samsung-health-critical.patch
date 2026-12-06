@@ -24,10 +24,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 26 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index e61d6b60d588730098ca3990c925ca22ff4e6db2..42b9238a77c2ca7df5b22952d6cb826ca3854041 100644
+index 8a09b8220..6efdf1649 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
-@@ -8691,6 +8691,31 @@ static void ufshcd_temp_notif_probe(struct ufs_hba *hba, const u8 *desc_buf)
+@@ -8802,6 +8802,31 @@ static void ufshcd_temp_notif_probe(struct ufs_hba *hba, const u8 *desc_buf)
  	}
  }
  
@@ -59,7 +59,7 @@ index e61d6b60d588730098ca3990c925ca22ff4e6db2..42b9238a77c2ca7df5b22952d6cb826c
  static void ufshcd_device_lvl_exception_probe(struct ufs_hba *hba, u8 *desc_buf)
  {
  	u32 ext_ufs_feature;
-@@ -8979,10 +9004,7 @@ static int ufs_get_device_desc(struct ufs_hba *hba)
+@@ -9090,10 +9115,7 @@ static int ufs_get_device_desc(struct ufs_hba *hba)
  
  	ufshcd_temp_notif_probe(hba, desc_buf);
  
@@ -71,3 +71,6 @@ index e61d6b60d588730098ca3990c925ca22ff4e6db2..42b9238a77c2ca7df5b22952d6cb826c
  
  	ufs_init_rtc(hba, desc_buf);
  
+-- 
+2.56.1
+

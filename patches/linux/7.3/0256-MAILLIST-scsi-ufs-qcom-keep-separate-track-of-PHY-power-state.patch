@@ -56,7 +56,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 59 insertions(+), 22 deletions(-)
 
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index 5997d136a..273f3eac8 100644
+index 1cbdb84a0..2ddd5fb91 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
 @@ -516,6 +516,43 @@ static u32 ufs_qcom_get_hs_gear(struct ufs_hba *hba)
@@ -175,7 +175,7 @@ index 5997d136a..273f3eac8 100644
  
  			/* enable the device ref clock for HS mode*/
  			if (ufshcd_is_hs_mode(&hba->pwr_info))
-@@ -1700,10 +1728,17 @@ out_variant_clear:
+@@ -1700,10 +1728,17 @@ static int ufs_qcom_init(struct ufs_hba *hba)
  static void ufs_qcom_exit(struct ufs_hba *hba)
  {
  	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
@@ -208,3 +208,6 @@ index 944b2e532..625582506 100644
  
  	struct icc_path *icc_ddr;
  	struct icc_path *icc_cpu;
+-- 
+2.56.1
+

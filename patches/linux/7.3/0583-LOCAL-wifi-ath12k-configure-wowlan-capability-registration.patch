@@ -51,3 +51,6 @@ index d8789104d..47c56f592 100644
  		return 0;
  
  	ar->wow.wowlan_support = ath12k_wowlan_support;
+-- 
+2.56.1
+

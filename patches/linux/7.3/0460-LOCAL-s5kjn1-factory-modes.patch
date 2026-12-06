@@ -24,7 +24,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
 
 diff --git a/drivers/media/i2c/s5kjn1-piano.h b/drivers/media/i2c/s5kjn1-piano.h
 new file mode 100644
-index 00000000000..a374f270bf5
+index 000000000..a374f270b
 --- /dev/null
 +++ b/drivers/media/i2c/s5kjn1-piano.h
 @@ -0,0 +1,1173 @@
@@ -1202,7 +1202,7 @@ index 00000000000..a374f270bf5
 +	},
 +};
 diff --git a/drivers/media/i2c/s5kjn1.c b/drivers/media/i2c/s5kjn1.c
-index e21add5666c..d77aed92c78 100644
+index dc16bafe8..4fb5fc646 100644
 --- a/drivers/media/i2c/s5kjn1.c
 +++ b/drivers/media/i2c/s5kjn1.c
 @@ -15,7 +15,9 @@
@@ -1289,7 +1289,7 @@ index e21add5666c..d77aed92c78 100644
  				      width, height,
  				      fmt->format.width, fmt->format.height);
  
-@@ -1071,15 +1085,15 @@ static int s5kjn1_enum_frame_size(struct v4l2_subdev *sd,
+@@ -1074,15 +1088,15 @@ static int s5kjn1_enum_frame_size(struct v4l2_subdev *sd,
  {
  	struct s5kjn1 *s5kjn1 = to_s5kjn1(sd);
  
@@ -1308,7 +1308,7 @@ index e21add5666c..d77aed92c78 100644
  	fse->max_height = fse->min_height;
  
  	return 0;
-@@ -1213,6 +1227,10 @@ static int s5kjn1_check_hwcfg(struct s5kjn1 *s5kjn1)
+@@ -1216,6 +1230,10 @@ static int s5kjn1_check_hwcfg(struct s5kjn1 *s5kjn1)
  				       s5kjn1_link_freq_menu,
  				       ARRAY_SIZE(s5kjn1_link_freq_menu),
  				       &freq_bitmap);
@@ -1319,7 +1319,7 @@ index e21add5666c..d77aed92c78 100644
  
  endpoint_free:
  	v4l2_fwnode_endpoint_free(&bus_cfg);
-@@ -1336,10 +1354,26 @@ static int s5kjn1_probe(struct i2c_client *client)
+@@ -1339,10 +1357,26 @@ static int s5kjn1_probe(struct i2c_client *client)
  				     "failed to get MCLK clock\n");
  
  	freq = clk_get_rate(s5kjn1->mclk);
@@ -1347,7 +1347,7 @@ index e21add5666c..d77aed92c78 100644
  
  	ret = s5kjn1_check_hwcfg(s5kjn1);
  	if (ret)
-@@ -1407,7 +1441,7 @@ static int s5kjn1_probe(struct i2c_client *client)
+@@ -1410,7 +1444,7 @@ static int s5kjn1_probe(struct i2c_client *client)
  		goto power_off;
  	}
  
@@ -1357,5 +1357,5 @@ index e21add5666c..d77aed92c78 100644
  	if (ret) {
  		dev_err_probe(s5kjn1->dev, ret, "failed to init controls\n");
 -- 
-2.56.0
+2.56.1
 

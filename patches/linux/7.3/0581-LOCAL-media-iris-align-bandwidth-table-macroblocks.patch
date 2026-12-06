@@ -71,7 +71,7 @@ index 50306043e..a6c701072 100644
  
  static const char * const sm8250_opp_pd_table[] = { "mx", "mmcx" };
 diff --git a/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c b/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
-index 74626b35d..431e4148f 100644
+index 2c63adbc5..bed06c555 100644
 --- a/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
 +++ b/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
 @@ -9,6 +9,7 @@
@@ -119,5 +119,5 @@ index 8969982df..cceb31b80 100644
  	if (mbps == 0)
  		goto exit;
 -- 
-2.55.0
+2.56.1
 

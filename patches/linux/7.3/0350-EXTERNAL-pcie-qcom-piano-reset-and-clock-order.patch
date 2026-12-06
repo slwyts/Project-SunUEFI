@@ -27,7 +27,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 227 insertions(+), 121 deletions(-)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
-index 9d5927a5f..4b2508b7e 100644
+index 38fc29fb0..77108a883 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
 @@ -512,13 +512,13 @@ static void qcom_pcie_phy_exit(struct qcom_pcie *pcie)
@@ -389,7 +389,7 @@ index 9d5927a5f..4b2508b7e 100644
  }
  
  static void qcom_pcie_host_post_init(struct dw_pcie_rp *pp)
-@@ -2275,13 +2366,24 @@ static int qcom_pcie_parse_ports(struct qcom_pcie *pcie)
+@@ -2281,13 +2372,24 @@ static int qcom_pcie_parse_ports(struct qcom_pcie *pcie)
  			return PTR_ERR(pcie->reset);
  	}
  
@@ -415,7 +415,7 @@ index 9d5927a5f..4b2508b7e 100644
  
  	return ret;
  
-@@ -2449,17 +2551,21 @@ static int qcom_pcie_probe(struct platform_device *pdev)
+@@ -2455,17 +2557,21 @@ static int qcom_pcie_probe(struct platform_device *pdev)
  	} else {
  		/* Skip ICC init if OPP is supported as it is handled by OPP */
  		ret = qcom_pcie_icc_init(pcie);
@@ -440,7 +440,7 @@ index 9d5927a5f..4b2508b7e 100644
  	if (ret) {
  		if (ret != -ENODEV) {
  			dev_err_probe(pci->dev, ret,
-@@ -2473,10 +2579,13 @@ static int qcom_pcie_probe(struct platform_device *pdev)
+@@ -2479,10 +2585,13 @@ static int qcom_pcie_probe(struct platform_device *pdev)
  		 * node. This is to maintain DT backwards compatibility.
  		 */
  		ret = qcom_pcie_parse_legacy_binding(pcie);
@@ -643,7 +643,7 @@ index bec5678b2..e75c6f732 100644
  
  	return 0;
  }
-@@ -5841,29 +5854,13 @@ skip_serdes_start:
+@@ -5841,29 +5854,13 @@ static int qmp_pcie_power_on(struct phy *phy)
  static int qmp_pcie_power_off(struct phy *phy)
  {
  	struct qmp_pcie *qmp = phy_get_drvdata(phy);
@@ -678,3 +678,6 @@ index bec5678b2..e75c6f732 100644
  }
  
  static int qmp_pcie_set_mode(struct phy *phy, enum phy_mode mode, int submode)
+-- 
+2.56.1
+

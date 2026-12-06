@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Xilin Wu <sophon@radxa.com>
 Date: Wed, 21 Oct 2026 04:07:34 +0000
-Subject: [PATCH 4/5] media: iris: Preserve timestamps on error buffers
+Subject: [PATCH] media: iris: Preserve timestamps on error buffers
 
 Iris clears the timestamp when returning a buffer with
 V4L2_BUF_FLAG_ERROR, even if firmware supplied a valid timestamp.
@@ -24,10 +24,10 @@ Signed-off-by: Xilin Wu <sophon@radxa.com>
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/media/platform/qcom/iris/iris_buffer.c b/drivers/media/platform/qcom/iris/iris_buffer.c
-index fdcf46076f92..d0d9641ea335 100644
+index eb8de60c1..f790483d1 100644
 --- a/drivers/media/platform/qcom/iris/iris_buffer.c
 +++ b/drivers/media/platform/qcom/iris/iris_buffer.c
-@@ -965,7 +965,8 @@ int iris_vb2_buffer_done(struct iris_inst *inst, struct iris_buffer *buf)
+@@ -899,7 +899,8 @@ int iris_vb2_buffer_done(struct iris_inst *inst, struct iris_buffer *buf)
  	if (buf->flags & V4L2_BUF_FLAG_ERROR) {
  		state = VB2_BUF_STATE_ERROR;
  		vb2_set_plane_payload(vb2, 0, 0);
@@ -38,5 +38,5 @@ index fdcf46076f92..d0d9641ea335 100644
  		return 0;
  	}
 -- 
-2.56.0
+2.56.1
 

@@ -50,3 +50,6 @@ index 025e608f4..04e614377 100644
  	msm_hrtimer_queue_work(&df->idle_work, ms_to_ktime(1),
  			       HRTIMER_MODE_REL);
  }
+-- 
+2.56.1
+

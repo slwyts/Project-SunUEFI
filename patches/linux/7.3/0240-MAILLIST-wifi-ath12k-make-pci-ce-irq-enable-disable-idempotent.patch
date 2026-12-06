@@ -32,10 +32,10 @@ Signed-off-by: Vladyslav Tymoshchuk <tvlad744@gmail.com>
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/pci.c b/drivers/net/wireless/ath/ath12k/pci.c
-index 1d3e566..95cf15b 100644
+index 12bbb7557..455a01f2f 100644
 --- a/drivers/net/wireless/ath/ath12k/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/pci.c
-@@ -378,7 +378,8 @@ static void ath12k_pci_ce_irqs_disable(struct ath12k_base *ab)
+@@ -381,7 +381,8 @@ static void ath12k_pci_ce_irqs_disable(struct ath12k_base *ab)
  {
  	int i;
  
@@ -45,7 +45,7 @@ index 1d3e566..95cf15b 100644
  
  	for (i = 0; i < ab->hw_params->ce_count; i++) {
  		if (ath12k_ce_get_attr_flags(ab, i) & CE_ATTR_DIS_INTR)
-@@ -715,7 +716,8 @@ static void ath12k_pci_ce_irqs_enable(struct ath12k_base *ab)
+@@ -722,7 +723,8 @@ static void ath12k_pci_ce_irqs_enable(struct ath12k_base *ab)
  {
  	int i;
  
@@ -56,5 +56,5 @@ index 1d3e566..95cf15b 100644
  	for (i = 0; i < ab->hw_params->ce_count; i++) {
  		if (ath12k_ce_get_attr_flags(ab, i) & CE_ATTR_DIS_INTR)
 -- 
-2.55.0
+2.56.1
 

@@ -21,7 +21,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/sound/soc/qcom/common.c b/sound/soc/qcom/common.c
-index d9f256d51..f84be0689 100644
+index 83b745f61..295d51a94 100644
 --- a/sound/soc/qcom/common.c
 +++ b/sound/soc/qcom/common.c
 @@ -262,7 +262,7 @@ int qcom_snd_parse_of(struct snd_soc_card *card)
@@ -34,5 +34,5 @@ index d9f256d51..f84be0689 100644
  			dev_err_probe(dev, ret,
  				      "%s: error getting cpu dai name\n", link->name);
 -- 
-2.55.0
+2.56.1
 

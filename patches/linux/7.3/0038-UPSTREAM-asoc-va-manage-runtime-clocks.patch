@@ -25,7 +25,7 @@ Assisted-by: LLM
  1 file changed, 46 insertions(+), 28 deletions(-)
 
 diff --git a/sound/soc/codecs/lpass-va-macro.c b/sound/soc/codecs/lpass-va-macro.c
-index 526f664..224261f 100644
+index dbc5795b9..e4e3df324 100644
 --- a/sound/soc/codecs/lpass-va-macro.c
 +++ b/sound/soc/codecs/lpass-va-macro.c
 @@ -10,7 +10,6 @@
@@ -83,7 +83,7 @@ index 526f664..224261f 100644
  static bool va_is_volatile_register(struct device *dev, unsigned int reg)
  {
  	switch (reg) {
-@@ -1653,14 +1692,6 @@ static int va_macro_probe(struct platform_device *pdev)
+@@ -1621,14 +1660,6 @@ static int va_macro_probe(struct platform_device *pdev)
  			goto err;
  	}
  
@@ -98,7 +98,7 @@ index 526f664..224261f 100644
  	pm_runtime_set_autosuspend_delay(dev, 100);
  	pm_runtime_use_autosuspend(dev);
  	ret = devm_pm_runtime_enable(dev);
-@@ -1751,16 +1782,9 @@ static void va_macro_remove(struct platform_device *pdev)
+@@ -1719,16 +1750,9 @@ static void va_macro_remove(struct platform_device *pdev)
  static int va_macro_runtime_suspend(struct device *dev)
  {
  	struct va_macro *va = dev_get_drvdata(dev);
@@ -116,7 +116,7 @@ index 526f664..224261f 100644
  	regcache_mark_dirty(va->regmap);
  
  	return 0;
-@@ -1769,9 +1793,9 @@ static int va_macro_runtime_suspend(struct device *dev)
+@@ -1737,9 +1761,9 @@ static int va_macro_runtime_suspend(struct device *dev)
  static int va_macro_runtime_resume(struct device *dev)
  {
  	struct va_macro *va = dev_get_drvdata(dev);
@@ -128,7 +128,7 @@ index 526f664..224261f 100644
  	if (ret) {
  		regcache_cache_only(va->regmap, true);
  		regcache_mark_dirty(va->regmap);
-@@ -1784,21 +1808,15 @@ static int va_macro_runtime_resume(struct device *dev)
+@@ -1752,21 +1776,15 @@ static int va_macro_runtime_resume(struct device *dev)
  	if (ret) {
  		regcache_cache_only(va->regmap, true);
  		regcache_mark_dirty(va->regmap);
@@ -153,3 +153,6 @@ index 526f664..224261f 100644
  
  static const struct of_device_id va_macro_dt_match[] = {
  	{ .compatible = "qcom,sc7280-lpass-va-macro", .data = &sc7280_va_data },
+-- 
+2.56.1
+

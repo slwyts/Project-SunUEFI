@@ -37,7 +37,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  create mode 100644 drivers/media/i2c/dw9768.h
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 820537bb4dc38c066136632f0963d68c325ee469..040427003fce9d99b7595566cfb55212d62b98a9 100644
+index 9d9d53983..5d6947449 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
 @@ -7873,7 +7873,8 @@ L:	linux-media@vger.kernel.org
@@ -59,7 +59,7 @@ index 820537bb4dc38c066136632f0963d68c325ee469..040427003fce9d99b7595566cfb55212
  GIGABYTE WATERFORCE SENSOR DRIVER
  M:	Aleksa Savic <savicaleksa83@gmail.com>
 diff --git a/drivers/media/i2c/Makefile b/drivers/media/i2c/Makefile
-index 8fc3a015112a2fe4a8bf11aae2bf632d4562c150..7ce7916ab62b01291b24062ca3ae426eb6cb655a 100644
+index 8fc3a0151..7ce7916ab 100644
 --- a/drivers/media/i2c/Makefile
 +++ b/drivers/media/i2c/Makefile
 @@ -34,6 +34,7 @@ obj-$(CONFIG_VIDEO_DS90UB953) += ds90ub953.o
@@ -74,7 +74,7 @@ diff --git a/drivers/media/i2c/dw9768.c b/drivers/media/i2c/dw9768-core.c
 similarity index 80%
 rename from drivers/media/i2c/dw9768.c
 rename to drivers/media/i2c/dw9768-core.c
-index d037d3009c9a5e312372390083855d9df8fe2abe..eaa1f6533e826fefc72bcab4c2039c8b10288b29 100644
+index d037d3009..eaa1f6533 100644
 --- a/drivers/media/i2c/dw9768.c
 +++ b/drivers/media/i2c/dw9768-core.c
 @@ -12,6 +12,8 @@
@@ -396,7 +396,7 @@ index d037d3009c9a5e312372390083855d9df8fe2abe..eaa1f6533e826fefc72bcab4c2039c8b
  MODULE_LICENSE("GPL v2");
 diff --git a/drivers/media/i2c/dw9768-gt9764ba.c b/drivers/media/i2c/dw9768-gt9764ba.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..d4fcf488f6ec578ccd4ab9ef1c95def1092052c9
+index 000000000..d4fcf488f
 --- /dev/null
 +++ b/drivers/media/i2c/dw9768-gt9764ba.c
 @@ -0,0 +1,249 @@
@@ -651,7 +651,7 @@ index 0000000000000000000000000000000000000000..d4fcf488f6ec578ccd4ab9ef1c95def1
 +}
 diff --git a/drivers/media/i2c/dw9768.h b/drivers/media/i2c/dw9768.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..55d2b7123b8613002a4d467c06573d31a8c7941f
+index 000000000..55d2b7123
 --- /dev/null
 +++ b/drivers/media/i2c/dw9768.h
 @@ -0,0 +1,84 @@
@@ -739,3 +739,6 @@ index 0000000000000000000000000000000000000000..55d2b7123b8613002a4d467c06573d31
 +void gt9764_stop_on_remove(struct device *dev, struct dw9768 *lens);
 +
 +#endif
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jishnu Prakash <jishnu.prakash@oss.qualcomm.com>
 Date: Fri, 20 Nov 2026 14:49:46 +0530
-Subject: dt-bindings: iio: adc: Add support for QCOM PMIC5 Gen4 ADC
+Subject: [PATCH] dt-bindings: iio: adc: Add support for QCOM PMIC5 Gen4 ADC
 
 At present, support is present for Gen4 ADC channels under a master PMIC
 with Gen3 ADC. Add a compatible string "qcom,spmi-adc5-gen4" to support a
@@ -25,7 +25,7 @@ Link: https://lore.kernel.org/r/20261120-pmic5_gen4_adc-v2-6-94d0e1fd6847@oss.qu
  1 file changed, 38 insertions(+), 1 deletion(-)
 
 diff --git a/Documentation/devicetree/bindings/iio/adc/qcom,spmi-adc5-gen3.yaml b/Documentation/devicetree/bindings/iio/adc/qcom,spmi-adc5-gen3.yaml
-index 065b82c41e86ef3473003463d4e1fdce54c2507b..e79ddc2acca0640ca6c49971a1ceeff0666123a5 100644
+index 065b82c41..e79ddc2ac 100644
 --- a/Documentation/devicetree/bindings/iio/adc/qcom,spmi-adc5-gen3.yaml
 +++ b/Documentation/devicetree/bindings/iio/adc/qcom,spmi-adc5-gen3.yaml
 @@ -21,9 +21,14 @@ description: |
@@ -83,3 +83,6 @@ index 065b82c41e86ef3473003463d4e1fdce54c2507b..e79ddc2acca0640ca6c49971a1ceeff0
  required:
    - compatible
    - reg
+-- 
+2.56.1
+

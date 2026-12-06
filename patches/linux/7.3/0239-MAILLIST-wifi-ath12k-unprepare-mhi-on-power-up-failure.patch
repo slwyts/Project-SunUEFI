@@ -57,10 +57,10 @@ Assisted-by: LLM
  1 file changed, 14 insertions(+)
 
 diff --git a/drivers/net/wireless/ath/ath12k/mhi.c b/drivers/net/wireless/ath/ath12k/mhi.c
-index ee87f00..1b8d47e 100644
+index ee87f00bc..1b8d47eb5 100644
 --- a/drivers/net/wireless/ath/ath12k/mhi.c
 +++ b/drivers/net/wireless/ath/ath12k/mhi.c
-@@ -276,10 +276,22 @@ free_controller:
+@@ -276,10 +276,22 @@ int ath12k_mhi_register(struct ath12k_pci *ab_pci)
  	return ret;
  }
  
@@ -93,5 +93,5 @@ index ee87f00..1b8d47e 100644
  	if (ret)
  		goto out;
 -- 
-2.55.0
+2.56.1
 

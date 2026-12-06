@@ -36,7 +36,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 36 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/soc/qcom/icc-bwmon.c b/drivers/soc/qcom/icc-bwmon.c
-index 597f9025e..145130873 100644
+index e46975da7..d2e7d21f1 100644
 --- a/drivers/soc/qcom/icc-bwmon.c
 +++ b/drivers/soc/qcom/icc-bwmon.c
 @@ -190,6 +190,7 @@ struct icc_bwmon {

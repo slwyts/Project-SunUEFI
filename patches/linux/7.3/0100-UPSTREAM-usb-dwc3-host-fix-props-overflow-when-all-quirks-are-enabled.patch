@@ -39,7 +39,7 @@ diff --git a/drivers/usb/dwc3/host.c b/drivers/usb/dwc3/host.c
 index 74117cbb2..cd1e5204a 100644
 --- a/drivers/usb/dwc3/host.c
 +++ b/drivers/usb/dwc3/host.c
-@@ -130,7 +130,7 @@ out:
+@@ -130,7 +130,7 @@ static int dwc3_host_get_irq(struct dwc3 *dwc)
  
  int dwc3_host_init(struct dwc3 *dwc)
  {
@@ -48,3 +48,6 @@ index 74117cbb2..cd1e5204a 100644
  	struct platform_device	*xhci;
  	int			ret, irq;
  	int			prop_idx = 0;
+-- 
+2.56.1
+

@@ -76,3 +76,6 @@ index f1751db22..f66f25a19 100644
  #endif
  	if (!udev)
  		return USB_SPEED_UNKNOWN;
+-- 
+2.56.1
+

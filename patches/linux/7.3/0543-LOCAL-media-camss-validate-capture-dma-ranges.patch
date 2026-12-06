@@ -23,7 +23,7 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-video.c b/drivers/media/platform/qcom/camss/camss-video.c
-index 1b369fa584a7cebabe80e8b03a3c654f32c1f6bd..40869468e1adbffa76f8cc9ab04aed56a7694fc7 100644
+index 122218ae0..fa680df10 100644
 --- a/drivers/media/platform/qcom/camss/camss-video.c
 +++ b/drivers/media/platform/qcom/camss/camss-video.c
 @@ -15,6 +15,7 @@
@@ -46,3 +46,6 @@ index 1b369fa584a7cebabe80e8b03a3c654f32c1f6bd..40869468e1adbffa76f8cc9ab04aed56
  			return -EFAULT;
  
  		buffer->addr[i] = sg_dma_address(sgt->sgl);
+-- 
+2.56.1
+

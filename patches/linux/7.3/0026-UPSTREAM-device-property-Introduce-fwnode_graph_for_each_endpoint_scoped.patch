@@ -28,7 +28,7 @@ Signed-off-by: Sakari Ailus <sakari.ailus@linux.intel.com>
  1 file changed, 5 insertions(+)
 
 diff --git a/include/linux/property.h b/include/linux/property.h
-index 907c790a3f013fc8282f26e510817949f80941d7..9143fe4f5c05179e595ba875aafbcb006a740824 100644
+index 907c790a3..9143fe4f5 100644
 --- a/include/linux/property.h
 +++ b/include/linux/property.h
 @@ -547,6 +547,11 @@ unsigned int fwnode_graph_get_endpoint_count(const struct fwnode_handle *fwnode,
@@ -43,3 +43,6 @@ index 907c790a3f013fc8282f26e510817949f80941d7..9143fe4f5c05179e595ba875aafbcb00
  int fwnode_graph_parse_endpoint(const struct fwnode_handle *fwnode,
  				struct fwnode_endpoint *endpoint);
  
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: dt-bindings: power: supply: describe the Piano charge stages
+Subject: [PATCH] dt-bindings: power: supply: describe the Piano charge stages
 
 Describe the SC8541 main charging stage and SC96231 pen transmitter.
 
@@ -24,7 +24,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
 
 diff --git a/Documentation/devicetree/bindings/power/supply/southchip,sc8541.yaml b/Documentation/devicetree/bindings/power/supply/southchip,sc8541.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..097e45949bfda97dd879904d159fd49695fcfa37
+index 000000000..097e45949
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/power/supply/southchip,sc8541.yaml
 @@ -0,0 +1,49 @@
@@ -79,7 +79,7 @@ index 0000000000000000000000000000000000000000..097e45949bfda97dd879904d159fd496
 +    };
 diff --git a/Documentation/devicetree/bindings/power/supply/southchip,sc96231.yaml b/Documentation/devicetree/bindings/power/supply/southchip,sc96231.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..b505ee2a14a1256f9c85cfe18bb2fe5f95325e38
+index 000000000..b505ee2a1
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/power/supply/southchip,sc96231.yaml
 @@ -0,0 +1,67 @@
@@ -150,3 +150,6 @@ index 0000000000000000000000000000000000000000..b505ee2a14a1256f9c85cfe18bb2fe5f
 +            wakeup-source;
 +        };
 +    };
+-- 
+2.56.1
+

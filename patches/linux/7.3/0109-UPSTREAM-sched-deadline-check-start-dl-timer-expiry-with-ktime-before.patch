@@ -22,7 +22,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/kernel/sched/deadline.c b/kernel/sched/deadline.c
-index 0663c00c4..de6a361a8 100644
+index 4d502ca88..dfae08625 100644
 --- a/kernel/sched/deadline.c
 +++ b/kernel/sched/deadline.c
 @@ -1097,7 +1097,7 @@ static int start_dl_timer(struct sched_dl_entity *dl_se)
@@ -34,3 +34,6 @@ index 0663c00c4..de6a361a8 100644
  		return 0;
  
  	/*
+-- 
+2.56.1
+

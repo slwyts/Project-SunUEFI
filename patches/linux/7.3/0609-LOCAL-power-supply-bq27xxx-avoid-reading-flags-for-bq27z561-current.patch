@@ -24,10 +24,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index 163e6a22a..3f334dc4f 100644
+index 090278fcc..d60191012 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -1900,7 +1900,7 @@ static int bq27xxx_battery_current_and_status(
+@@ -1905,7 +1905,7 @@ static int bq27xxx_battery_current_and_status(
  {
  	bool single_flags = (di->opts & BQ27XXX_O_ZERO);
  	int curr;
@@ -36,7 +36,7 @@ index 163e6a22a..3f334dc4f 100644
  
  	curr = bq27xxx_read(di, current_reg, false);
  	if (curr < 0) {
-@@ -1908,9 +1908,10 @@ static int bq27xxx_battery_current_and_status(
+@@ -1913,9 +1913,10 @@ static int bq27xxx_battery_current_and_status(
  		return curr;
  	}
  

@@ -19,7 +19,7 @@ Signed-off-by: Vinod Koul <vkoul@kernel.org>
  2 files changed, 41 insertions(+)
 
 diff --git a/drivers/phy/phy-core.c b/drivers/phy/phy-core.c
-index 42c27a2b451597ca32233e66b9d9a34ca587da47..f0d2b50d1c76b90d0bbaf60e9b090611e54a45dd 100644
+index 42c27a2b4..f0d2b50d1 100644
 --- a/drivers/phy/phy-core.c
 +++ b/drivers/phy/phy-core.c
 @@ -1048,6 +1048,40 @@ struct phy *phy_get_by_of_node(struct device_node *np)
@@ -64,7 +64,7 @@ index 42c27a2b451597ca32233e66b9d9a34ca587da47..f0d2b50d1c76b90d0bbaf60e9b090611
   * phy_create() - create a new phy
   * @dev: device that is creating the new phy
 diff --git a/include/linux/phy/phy.h b/include/linux/phy/phy.h
-index 71c2e16397130b856b0156bfe5bc07369b819f6d..14b924a88411fe212d9b4b91b958ba318b93255e 100644
+index 71c2e1639..14b924a88 100644
 --- a/include/linux/phy/phy.h
 +++ b/include/linux/phy/phy.h
 @@ -285,6 +285,7 @@ struct phy *devm_of_phy_optional_get(struct device *dev, struct device_node *np,
@@ -88,3 +88,6 @@ index 71c2e16397130b856b0156bfe5bc07369b819f6d..14b924a88411fe212d9b4b91b958ba31
  static inline void of_phy_put(struct phy *phy)
  {
  }
+-- 
+2.56.1
+

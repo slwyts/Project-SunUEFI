@@ -58,7 +58,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 10 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index e34197613..1776600b7 100644
+index 4339b33c0..5d5af8b72 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -1681,11 +1681,6 @@ static int ufshcd_devfreq_get_dev_status(struct device *dev,
@@ -96,3 +96,6 @@ index e34197613..1776600b7 100644
  	ufshcd_vops_config_scaling_param(hba, &hba->vps->devfreq_profile,
  					 &hba->vps->ondemand_data);
  	devfreq = devfreq_add_device(hba->dev,
+-- 
+2.56.1
+

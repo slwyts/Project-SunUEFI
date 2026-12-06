@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: iommu: arm-smmu: retain the SM8750 firmware DMA handoff
+Subject: [PATCH] iommu: arm-smmu: retain the SM8750 firmware DMA handoff
 
 Carry the firmware DMA context and the matching IOMMU attach interfaces used on Piano.
 
@@ -31,7 +31,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
 
 diff --git a/Documentation/ABI/testing/sysfs-devices-piano-dma-route b/Documentation/ABI/testing/sysfs-devices-piano-dma-route
 new file mode 100644
-index 0000000000000000000000000000000000000000..bbe9261da7446fb2df449e93790553679fec1ae7
+index 000000000..bbe9261da
 --- /dev/null
 +++ b/Documentation/ABI/testing/sysfs-devices-piano-dma-route
 @@ -0,0 +1,46 @@
@@ -83,7 +83,7 @@ index 0000000000000000000000000000000000000000..bbe9261da7446fb2df449e9379055367
 +                cannot be detached/freed during either readback callback.
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom-handoff.h b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom-handoff.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..470fd9fb638fdd6518e08388ddb0684ea6c3c8cd
+index 000000000..470fd9fb6
 --- /dev/null
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom-handoff.h
 @@ -0,0 +1,103 @@
@@ -191,7 +191,7 @@ index 0000000000000000000000000000000000000000..470fd9fb638fdd6518e08388ddb0684e
 +
 +#endif
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
-index 795e8ec7e8faf32ecfe1ff1ed06b98b05649361e..0ae8efe8998547c664072e4f015c6e0440173900 100644
+index 795e8ec7e..0ae8efe89 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
 @@ -13,6 +13,7 @@
@@ -452,7 +452,7 @@ index 795e8ec7e8faf32ecfe1ff1ed06b98b05649361e..0ae8efe8998547c664072e4f015c6e04
  #ifdef CONFIG_ARM_SMMU_QCOM_DEBUG
  	.context_fault = qcom_smmu_context_fault,
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu.c b/drivers/iommu/arm/arm-smmu/arm-smmu.c
-index 889a0966d36cdba2c2c6478cf71a1e0894ca42a3..54a379ccf12311ed7629495fcf4e48642e79b1b1 100644
+index 889a0966d..54a379ccf 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu.c
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu.c
 @@ -39,6 +39,7 @@
@@ -839,7 +839,7 @@ index 889a0966d36cdba2c2c6478cf71a1e0894ca42a3..54a379ccf12311ed7629495fcf4e4864
  		arm_smmu_cb_write(smmu, i, ARM_SMMU_CB_FSR, ARM_SMMU_CB_FSR_FAULT);
  	}
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu.h b/drivers/iommu/arm/arm-smmu/arm-smmu.h
-index 26d2e33cd328b8278888585fc07a31485d9397e2..096b87aae0fd7d1923aff7b442691ebd7973acb7 100644
+index 26d2e33cd..096b87aae 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu.h
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu.h
 @@ -277,6 +277,8 @@ struct arm_smmu_s2cr {
@@ -869,7 +869,7 @@ index 26d2e33cd328b8278888585fc07a31485d9397e2..096b87aae0fd7d1923aff7b442691ebd
  	void (*probe_finalize)(struct arm_smmu_device *smmu, struct device *dev);
  };
 diff --git a/drivers/iommu/iommu.c b/drivers/iommu/iommu.c
-index cd1bca7ede9af63b5817ddf0d666ee138438c836..8e417d80bc4e62ed143e586c0e9839ec04d4bd7f 100644
+index cd1bca7ed..8e417d80b 100644
 --- a/drivers/iommu/iommu.c
 +++ b/drivers/iommu/iommu.c
 @@ -1389,6 +1389,20 @@ static struct device *iommu_group_first_dev(struct iommu_group *group)
@@ -941,7 +941,7 @@ index cd1bca7ede9af63b5817ddf0d666ee138438c836..8e417d80bc4e62ed143e586c0e9839ec
   * iommu_group_get - Return the group for a device and increment reference
   * @dev: get the group that this device belongs to
 diff --git a/include/linux/iommu.h b/include/linux/iommu.h
-index ac43b8b93f14aa4853e794eec5e6ca39d1eac0f1..4edd8ee58ba386755241cb9c7c87ee745ad85d76 100644
+index ac43b8b93..4edd8ee58 100644
 --- a/include/linux/iommu.h
 +++ b/include/linux/iommu.h
 @@ -987,7 +987,9 @@ extern int iommu_group_add_device(struct iommu_group *group,
@@ -957,7 +957,7 @@ index ac43b8b93f14aa4853e794eec5e6ca39d1eac0f1..4edd8ee58ba386755241cb9c7c87ee74
  extern void iommu_group_put(struct iommu_group *group);
 diff --git a/tools/testing/selftests/iommu/qcom-handoff-snapshot.c b/tools/testing/selftests/iommu/qcom-handoff-snapshot.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..80ee8421bf5defc15cad82177362acbc304ae31c
+index 000000000..80ee8421b
 --- /dev/null
 +++ b/tools/testing/selftests/iommu/qcom-handoff-snapshot.c
 @@ -0,0 +1,108 @@
@@ -1069,3 +1069,6 @@ index 0000000000000000000000000000000000000000..80ee8421bf5defc15cad82177362acbc
 +	puts("qcom SMMU handoff and real stage1 register comparator assertions passed.");
 +	return 0;
 +}
+-- 
+2.56.1
+

@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Fri, 4 Dec 2026 13:45:51 +0800
-Subject: drm/msm/dpu: vote the core clock for the allocated mixers and pipes
+Subject: [PATCH] drm/msm/dpu: vote the core clock for the allocated mixers and
+ pipes
 
 The mixers scan their parts of a wide output in parallel. Voting for
 the entire active width requests 931 MHz on Piano at 120 Hz, above the
@@ -29,7 +30,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 27 insertions(+), 39 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c
-index 9fa55904dba1a440a9e9ae22bf6fe0fedf79059c..5360a303ee85109dc102cc856d56b3279c9da54a 100644
+index 9fa55904d..5360a303e 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c
 @@ -80,28 +80,24 @@ static u64 _dpu_core_perf_calc_bw(const struct dpu_perf_cfg *perf_cfg,
@@ -81,7 +82,7 @@ index 9fa55904dba1a440a9e9ae22bf6fe0fedf79059c..5360a303ee85109dc102cc856d56b327
  		"crtc=%d clk_rate=%llu core_ib=%u core_ab=%u\n",
  			crtc->base.id, perf->core_clk_rate,
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
-index 3996e567ddf34615e5a10c0bd7552db469e34271..e4740ff55188ea29d9ee9dd9be2ab26da872cdc1 100644
+index 3996e567d..e4740ff55 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 @@ -161,28 +161,19 @@ static u64 _dpu_plane_calc_bw(const struct dpu_mdss_cfg *catalog,
@@ -187,3 +188,6 @@ index 3996e567ddf34615e5a10c0bd7552db469e34271..e4740ff55188ea29d9ee9dd9be2ab26d
  	}
  }
  
+-- 
+2.56.1
+

@@ -12,10 +12,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 9 insertions(+)
 
 diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index c1450639c79..0a7ceb5b5d0 100644
+index 4debac1ca..449c46804 100644
 --- a/drivers/usb/typec/ucsi/ucsi.c
 +++ b/drivers/usb/typec/ucsi/ucsi.c
-@@ -1804,6 +1804,15 @@ static struct fwnode_handle *ucsi_find_fwnode(struct ucsi_connector *con)
+@@ -1805,6 +1805,15 @@ static struct fwnode_handle *ucsi_find_fwnode(struct ucsi_connector *con)
  	int ret;
  	u32 port;
  
@@ -31,3 +31,6 @@ index c1450639c79..0a7ceb5b5d0 100644
  	device_for_each_child_node(con->ucsi->dev, fwnode) {
  		ret = fwnode_property_read_u32(fwnode, "reg", &port);
  		if (ret < 0) {
+-- 
+2.56.1
+

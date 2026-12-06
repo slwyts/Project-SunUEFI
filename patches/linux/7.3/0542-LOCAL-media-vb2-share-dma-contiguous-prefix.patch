@@ -25,7 +25,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  3 files changed, 45 insertions(+), 22 deletions(-)
 
 diff --git a/drivers/media/common/videobuf2/videobuf2-dma-contig.c b/drivers/media/common/videobuf2/videobuf2-dma-contig.c
-index 9ce6284cd5f266c5c6993c1f3fc68446ff1494d8..898145c5929954daac99a1c4c9c1dbad7599ada3 100644
+index 9ce6284cd..898145c59 100644
 --- a/drivers/media/common/videobuf2/videobuf2-dma-contig.c
 +++ b/drivers/media/common/videobuf2/videobuf2-dma-contig.c
 @@ -46,26 +46,6 @@ struct vb2_dc_buf {
@@ -74,7 +74,7 @@ index 9ce6284cd5f266c5c6993c1f3fc68446ff1494d8..898145c5929954daac99a1c4c9c1dbad
  		pr_err("contiguous chunk is too small %lu/%lu\n",
  		       contig_size, buf->size);
 diff --git a/drivers/media/common/videobuf2/videobuf2-memops.c b/drivers/media/common/videobuf2/videobuf2-memops.c
-index f9a4ec44422eb36ffe9c1a9758b7d71d8c9dcb9a..ea74df5cdf37ef1f6745ea9d51f7fa31c3684a92 100644
+index f9a4ec444..ea74df5cd 100644
 --- a/drivers/media/common/videobuf2/videobuf2-memops.c
 +++ b/drivers/media/common/videobuf2/videobuf2-memops.c
 @@ -18,10 +18,49 @@
@@ -128,7 +128,7 @@ index f9a4ec44422eb36ffe9c1a9758b7d71d8c9dcb9a..ea74df5cdf37ef1f6745ea9d51f7fa31
   * vb2_create_framevec() - map virtual addresses to pfns
   * @start:	Virtual user address where we start mapping
 diff --git a/include/media/videobuf2-memops.h b/include/media/videobuf2-memops.h
-index 4b5b84f93538ed4cc808dbc6cfdf18a448a5abab..2f92bebebb0f619956c4cec7413477e147275652 100644
+index 4b5b84f93..2f92bebeb 100644
 --- a/include/media/videobuf2-memops.h
 +++ b/include/media/videobuf2-memops.h
 @@ -33,6 +33,10 @@ struct vb2_vmarea_handler {
@@ -142,3 +142,6 @@ index 4b5b84f93538ed4cc808dbc6cfdf18a448a5abab..2f92bebebb0f619956c4cec7413477e1
  struct frame_vector *vb2_create_framevec(unsigned long start,
  					 unsigned long length,
  					 bool write);
+-- 
+2.56.1
+

@@ -161,3 +161,6 @@ index 805e02360..05ba93b72 100644
  	/* Stock P81_35 (CSOT) sends B2 before B3; P81_42 (BOE) does the
  	 * reverse. Keep each actual panel's command order on every modeset.
  	 */
+-- 
+2.56.1
+

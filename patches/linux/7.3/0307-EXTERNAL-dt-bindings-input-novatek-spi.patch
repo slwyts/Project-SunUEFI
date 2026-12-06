@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: dt-bindings: input: touchscreen: describe Novatek SPI panels
+Subject: [PATCH] dt-bindings: input: touchscreen: describe Novatek SPI panels
 
 Document the resources required by the Novatek SPI touch driver.
 
@@ -19,7 +19,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
 
 diff --git a/Documentation/devicetree/bindings/input/touchscreen/novatek,nvt-ts-spi.yaml b/Documentation/devicetree/bindings/input/touchscreen/novatek,nvt-ts-spi.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..eebeaa972018b4427234492f1934b430db2f4d6f
+index 000000000..eebeaa972
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/input/touchscreen/novatek,nvt-ts-spi.yaml
 @@ -0,0 +1,94 @@
@@ -117,3 +117,6 @@ index 0000000000000000000000000000000000000000..eebeaa972018b4427234492f1934b430
 +        };
 +    };
 +...
+-- 
+2.56.1
+

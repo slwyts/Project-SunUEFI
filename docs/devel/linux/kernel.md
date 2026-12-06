@@ -1,12 +1,12 @@
 # 内核来源与配置
 
 Debian GNOME、Debian KDE、Nyarch GNOME 和 SteamOS 共用同一套设备内核。
-默认构建使用稳定版 Linux 7.3.3，版本名为 `7.3.3-piano-sunuefi-cachy-optimize`。
+默认构建使用稳定版 Linux 7.3.8，版本名为 `7.3.8-piano-sunuefi-cachy-optimize`。
 桌面名称属于 root 镜像，内核名称不带 `gnome` 或构建目录的 Git 后缀。
 
 ## 源码与硬件适配
 
-Linux 基线为上游稳定版 `v7.3.3`。Piano 的公开硬件适配来自
+Linux 基线为上游稳定版 `v7.3.8`。Piano 的公开硬件适配来自
 `blu-sharky/linux-piano`，在新基线上继续保留本项目的显示、音频、输入、
 充电、睡眠和编解码修正。
 

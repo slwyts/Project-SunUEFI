@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: arm64: dts: qcom: add Xiaomi Piano board resources
+Subject: [PATCH] arm64: dts: qcom: add Xiaomi Piano board resources
 
 Describe the Piano board, integrate the needed SM8750 nodes and keep the model in the DT build list.
 
@@ -37,7 +37,7 @@ range used by its display pipeline.
  create mode 100644 arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index bda4053047429cc2f98e3d7160a7eddbec38c5fa..266c61a18f7f45e610208fda1b7b903cb42e719a 100644
+index 2fbaf2472..eeb5476f7 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
 @@ -2454,6 +2454,7 @@ S:	Maintained
@@ -63,7 +63,7 @@ index bda4053047429cc2f98e3d7160a7eddbec38c5fa..266c61a18f7f45e610208fda1b7b903c
  M:	Xu Yilun <yilun.xu@intel.com>
  R:	Tom Rix <trix@redhat.com>
 diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 1c86e7e98f55d539f5292816ce06c9a46bd4904c..622341b327f38677a1223105b8d7e4f9b5a99c84 100644
+index 1c86e7e98..622341b32 100644
 --- a/arch/arm64/boot/dts/qcom/Makefile
 +++ b/arch/arm64/boot/dts/qcom/Makefile
 @@ -408,6 +408,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8650-mtp.dtb
@@ -76,7 +76,7 @@ index 1c86e7e98f55d539f5292816ce06c9a46bd4904c..622341b327f38677a1223105b8d7e4f9
  talos-evk-el2-dtbs	:= talos-evk.dtb talos-el2.dtbo
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 new file mode 100644
-index 0000000000000000000000000000000000000000..9312b3e3cf069ee36df33b80573c50ad2da5cbdb
+index 000000000..9312b3e3c
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -0,0 +1,1433 @@
@@ -1514,10 +1514,10 @@ index 0000000000000000000000000000000000000000..9312b3e3cf069ee36df33b80573c50ad
 +	status = "okay";
 +};
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index 1a960ff855d741c1171056a34ac1731b4a1469db..90cb849046bc5d0309bccb9b2fef95d011f299fe 100644
+index ede52e703..dc994fa14 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-@@ -3383,9 +3383,11 @@
+@@ -3849,9 +3849,11 @@ &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>,
  			mdss_mdp: display-controller@ae01000 {
  				compatible = "qcom,sm8750-dpu";
  				reg = <0x0 0x0ae01000 0x0 0x93000>,
@@ -1531,3 +1531,6 @@ index 1a960ff855d741c1171056a34ac1731b4a1469db..90cb849046bc5d0309bccb9b2fef95d0
  
  				interrupts-extended = <&mdss 0>;
  
+-- 
+2.56.1
+

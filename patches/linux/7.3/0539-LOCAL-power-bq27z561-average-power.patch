@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@tuta.io>
 Date: Wed, 18 Nov 2026 04:18:12 +0800
-Subject: power: supply: bq27xxx: convert BQ27Z561 average power for known
- firmware
+Subject: [PATCH] power: supply: bq27xxx: convert BQ27Z561 average power for
+ known firmware
 
 TI SLUUC54C specifies signed milliwatts for the standard 0x22/0x23
 command. Piano vendor firmware uses different power commands, so
@@ -17,10 +17,10 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  2 files changed, 50 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index 71abf99cf4fdbe21e68be2882c5f420ab638d8ef..0726da5fb0abcad4c6278c1e675f2299631e0d1e 100644
+index beb555d3c..db92e55bd 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -2015,6 +2015,14 @@ static int bq27xxx_battery_pwr_avg(struct bq27xxx_device_info *di,
+@@ -2037,6 +2037,14 @@ static int bq27xxx_battery_pwr_avg(struct bq27xxx_device_info *di,
  {
  	int power;
  
@@ -35,7 +35,7 @@ index 71abf99cf4fdbe21e68be2882c5f420ab638d8ef..0726da5fb0abcad4c6278c1e675f2299
  	power = bq27xxx_read(di, BQ27XXX_REG_AP, false);
  	if (power < 0) {
  		dev_err(di->dev,
-@@ -2023,7 +2031,10 @@ static int bq27xxx_battery_pwr_avg(struct bq27xxx_device_info *di,
+@@ -2045,7 +2053,10 @@ static int bq27xxx_battery_pwr_avg(struct bq27xxx_device_info *di,
  		return power;
  	}
  
@@ -48,7 +48,7 @@ index 71abf99cf4fdbe21e68be2882c5f420ab638d8ef..0726da5fb0abcad4c6278c1e675f2299
  	else
  		/* Other gauges return a signed value in units of 10mW */
 diff --git a/drivers/power/supply/bq27xxx_battery_test.c b/drivers/power/supply/bq27xxx_battery_test.c
-index 3c592a9a879de310aefc8239ff01dc604a4b3a10..f18106e47e2e0f063219dfcafdd2695470b1bd46 100644
+index 3c592a9a8..f18106e47 100644
 --- a/drivers/power/supply/bq27xxx_battery_test.c
 +++ b/drivers/power/supply/bq27xxx_battery_test.c
 @@ -362,6 +362,43 @@ static void bq27xxx_health_alert_test(struct kunit *test)
@@ -103,3 +103,6 @@ index 3c592a9a879de310aefc8239ff01dc604a4b3a10..f18106e47e2e0f063219dfcafdd26954
  	KUNIT_CASE(bq27z561_current_properties_test),
  	KUNIT_CASE(bq27xxx_health_alert_test),
  #if IS_ENABLED(CONFIG_BATTERY_BQ27XXX_IIO)
+-- 
+2.56.1
+

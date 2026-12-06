@@ -21,10 +21,10 @@ Signed-off-by: Sakari Ailus <sakari.ailus@linux.intel.com>
  1 file changed, 5 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 2123f6388e3d7eafe669efd6b033e22d8eb5cf79..23f3cc30a15a5e098162bea98ba69fa636abdefb 100644
+index 68491b16d..e4d0128a3 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -4793,30 +4793,23 @@ static int camss_parse_endpoint_node(struct device *dev,
+@@ -4798,30 +4798,23 @@ static int camss_parse_endpoint_node(struct device *dev,
  static int camss_parse_ports(struct camss *camss)
  {
  	struct device *dev = camss->dev;
@@ -60,3 +60,6 @@ index 2123f6388e3d7eafe669efd6b033e22d8eb5cf79..23f3cc30a15a5e098162bea98ba69fa6
  }
  
  /*
+-- 
+2.56.1
+

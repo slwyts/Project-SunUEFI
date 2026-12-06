@@ -15,7 +15,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 73 insertions(+), 23 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/media/qcom,sm8750-camss.yaml b/Documentation/devicetree/bindings/media/qcom,sm8750-camss.yaml
-index e7ab61d71ffbdf653f8a3b92b26035a2b29093df..35ef7cd2e6b1683553dbe3150c81e217162de33b 100644
+index e7ab61d71..35ef7cd2e 100644
 --- a/Documentation/devicetree/bindings/media/qcom,sm8750-camss.yaml
 +++ b/Documentation/devicetree/bindings/media/qcom,sm8750-camss.yaml
 @@ -37,31 +37,67 @@ properties:
@@ -130,3 +130,6 @@ index e7ab61d71ffbdf653f8a3b92b26035a2b29093df..35ef7cd2e6b1683553dbe3150c81e217
  additionalProperties: false
  
  examples:
+-- 
+2.56.1
+

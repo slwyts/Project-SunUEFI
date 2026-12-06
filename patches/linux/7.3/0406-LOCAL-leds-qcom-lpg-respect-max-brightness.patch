@@ -20,8 +20,12 @@ with the common LED provider binding.
 Link: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/Documentation/devicetree/bindings/leds/common.yaml?id=d50d994bffa3c7c6db2d8bc4c5f0c55e3f46b0cd
 Link: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/leds/led-class.c?id=d50d994bffa3c7c6db2d8bc4c5f0c55e3f46b0cd
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/leds/rgb/leds-qcom-lpg.c | 41 +++++++++++++++++++++++++-------
+ 1 file changed, 32 insertions(+), 9 deletions(-)
+
 diff --git a/drivers/leds/rgb/leds-qcom-lpg.c b/drivers/leds/rgb/leds-qcom-lpg.c
-index 6eeaceb9ebe62a88891cfecd1cea19b4eabc1608..d0e91687af356230cde15b3d326b03d5e1c5268c 100644
+index 6eeaceb9e..d0e91687a 100644
 --- a/drivers/leds/rgb/leds-qcom-lpg.c
 +++ b/drivers/leds/rgb/leds-qcom-lpg.c
 @@ -876,7 +876,13 @@ static int lpg_apply(struct lpg_channel *chan)
@@ -118,3 +122,6 @@ index 6eeaceb9ebe62a88891cfecd1cea19b4eabc1608..d0e91687af356230cde15b3d326b03d5
  
  	if (!of_property_read_string(np, "default-state", &state) &&
  	    !strcmp(state, "on"))
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: power: sequencing: support the Piano Qualcomm WCN controller
+Subject: [PATCH] power: sequencing: support the Piano Qualcomm WCN controller
 
 Carry the WCN power sequence required by the PCI WLAN and UART Bluetooth functions.
 
@@ -23,7 +23,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  create mode 100644 include/linux/pwrseq/qcom_wcn.h
 
 diff --git a/drivers/power/sequencing/Kconfig b/drivers/power/sequencing/Kconfig
-index 226c62704d9bb540077294667942c34f282272fa..b0eb33ecb3a622ae48784824e9af582b6e65b0a8 100644
+index 226c62704..b0eb33ecb 100644
 --- a/drivers/power/sequencing/Kconfig
 +++ b/drivers/power/sequencing/Kconfig
 @@ -17,6 +17,7 @@ config POWER_SEQUENCING_QCOM_WCN
@@ -35,7 +35,7 @@ index 226c62704d9bb540077294667942c34f282272fa..b0eb33ecb3a622ae48784824e9af582b
  	  Say Y here to enable the power sequencing driver for Qualcomm
  	  WCN Bluetooth/WLAN chipsets.
 diff --git a/drivers/power/sequencing/pwrseq-qcom-wcn.c b/drivers/power/sequencing/pwrseq-qcom-wcn.c
-index 34146d6372f39faf309aba3661e31d4b4ed803a6..709a85c0c10bb3fffdefbd533d3e39efd272975b 100644
+index 1e893565b..fc8af0e2f 100644
 --- a/drivers/power/sequencing/pwrseq-qcom-wcn.c
 +++ b/drivers/power/sequencing/pwrseq-qcom-wcn.c
 @@ -9,26 +9,48 @@
@@ -878,7 +878,7 @@ index 34146d6372f39faf309aba3661e31d4b4ed803a6..709a85c0c10bb3fffdefbd533d3e39ef
  		.data = &pwrseq_wcn6750_of_data,
 diff --git a/include/linux/pwrseq/qcom_wcn.h b/include/linux/pwrseq/qcom_wcn.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..c3795d70e7c706dbb50c48f06a78f9fb3ebb9f6c
+index 000000000..c3795d70e
 --- /dev/null
 +++ b/include/linux/pwrseq/qcom_wcn.h
 @@ -0,0 +1,36 @@
@@ -918,3 +918,6 @@ index 0000000000000000000000000000000000000000..c3795d70e7c706dbb50c48f06a78f9fb
 +#endif
 +
 +#endif /* __POWER_SEQUENCING_QCOM_WCN_H__ */
+-- 
+2.56.1
+

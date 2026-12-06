@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Fri, 4 Dec 2026 14:16:39 +0800
-Subject: drm/msm/dpu: calculate plane fetch bandwidth during atomic check
+Subject: [PATCH] drm/msm/dpu: calculate plane fetch bandwidth during atomic
+ check
 
 The CRTC computes its bandwidth request during atomic check, but the
 plane only fills in its fetch bandwidth when programming the hardware.
@@ -29,7 +30,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 8 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c
-index 5360a303ee85109dc102cc856d56b3279c9da54a..baa74fcf814383aaacb2715deaaa6846e2fae635 100644
+index 5360a303e..baa74fcf8 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c
 @@ -65,8 +65,10 @@ static u64 _dpu_core_perf_calc_bw(const struct dpu_perf_cfg *perf_cfg,
@@ -46,7 +47,7 @@ index 5360a303ee85109dc102cc856d56b3279c9da54a..baa74fcf814383aaacb2715deaaa6846
  	bw_factor = perf_cfg->bw_inefficiency_factor;
  	if (bw_factor) {
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
-index e4740ff55188ea29d9ee9dd9be2ab26da872cdc1..9832b0321c564b06a9343b31b0066300e5793279 100644
+index e4740ff55..9832b0321 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 @@ -112,7 +112,7 @@ static struct dpu_kms *_dpu_plane_get_kms(struct drm_plane *plane)
@@ -98,3 +99,6 @@ index e4740ff55188ea29d9ee9dd9be2ab26da872cdc1..9832b0321c564b06a9343b31b0066300
  }
  
  static void _dpu_plane_atomic_disable(struct drm_plane *plane)
+-- 
+2.56.1
+

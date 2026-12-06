@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Thu, 3 Dec 2026 13:48:53 +0800
-Subject: backlight: ktz8866: Allow panel-managed LCD bias
+Subject: [PATCH] backlight: ktz8866: Allow panel-managed LCD bias
 
 The LCD bias enables on Xiaomi Piano belong to the panel supply
 sequence. The LED backlight can run with its own HWEN and without
@@ -23,7 +23,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/video/backlight/ktz8866.c b/drivers/video/backlight/ktz8866.c
-index 377d535b303bfa8ad1cde8fa3a5627347890f205..13f5478c884c7ef821173a7c1be6e651115a2d49 100644
+index 377d535b3..13f5478c8 100644
 --- a/drivers/video/backlight/ktz8866.c
 +++ b/drivers/video/backlight/ktz8866.c
 @@ -322,11 +322,11 @@ static int ktz8866_probe(struct i2c_client *client)
@@ -42,3 +42,6 @@ index 377d535b303bfa8ad1cde8fa3a5627347890f205..13f5478c884c7ef821173a7c1be6e651
  		return dev_err_probe(&client->dev, ret, "get regulator vddneg failed\n");
  
  	ktz->enable_gpio = devm_gpiod_get_optional(&client->dev, "enable", GPIOD_OUT_HIGH);
+-- 
+2.56.1
+

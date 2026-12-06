@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Fri, 4 Dec 2026 16:34:54 +0800
-Subject: arm64: dts: qcom: connect the Piano WLAN memory paths
+Subject: [PATCH] arm64: dts: qcom: connect the Piano WLAN memory paths
 
 The WCN7861 first traverses the PCIe memory fabric and then the
 memory NoC to reach DDR. Describe the two segments separately so
@@ -18,10 +18,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 5 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 0fc4ed6d54bf333b8054c88f0a223bc86fa77343..4c60afdb7e3d74ff54ee5b0e5e4911ae7624aff4 100644
+index 0fc4ed6d5..4c60afdb7 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -1372,6 +1372,11 @@
+@@ -1372,6 +1372,11 @@ &pcieport0 {
  	wifi@0 {
  		compatible = "pci17cb,110e";
  		reg = <0x10000 0x0 0x0 0x0 0x0>;
@@ -33,3 +33,6 @@ index 0fc4ed6d54bf333b8054c88f0a223bc86fa77343..4c60afdb7e3d74ff54ee5b0e5e4911ae
  		wake-gpios = <&tlmm 104 GPIO_ACTIVE_LOW>;
  
  		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
+-- 
+2.56.1
+

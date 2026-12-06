@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Thu, 19 Nov 2026 22:01:44 +0800
-Subject: dmaengine: qcom: gpi: retain rings until channel shutdown is
+Subject: [PATCH] dmaengine: qcom: gpi: retain rings until channel shutdown is
  confirmed
 
 Rebinding the Piano touchscreen can reuse freed peripheral configuration. Store each channel configuration in the channel, invalidate it on release, and fence callbacks before stopping GPI. Release rings only after the hardware has confirmed shutdown. Retain rings when restart or cleanup cannot be confirmed.
@@ -15,7 +15,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 393 insertions(+), 157 deletions(-)
 
 diff --git a/drivers/dma/qcom/gpi.c b/drivers/dma/qcom/gpi.c
-index c41bfac65ddf3fef39cf1ff61e91af45894267f6..409afde42f0ffeb12e0d1f1c1b9d72267f800555 100644
+index c41bfac65..409afde42 100644
 --- a/drivers/dma/qcom/gpi.c
 +++ b/drivers/dma/qcom/gpi.c
 @@ -6,6 +6,7 @@
@@ -1000,3 +1000,6 @@ index c41bfac65ddf3fef39cf1ff61e91af45894267f6..409afde42f0ffeb12e0d1f1c1b9d7226
  	.driver = {
  		.name = KBUILD_MODNAME,
  		.of_match_table = gpi_of_match,
+-- 
+2.56.1
+

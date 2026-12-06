@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jie Zhang <jie.zhang@oss.qualcomm.com>
 Date: Sat, 8 Aug 2026 20:23:10 +0000
-Subject: arm64: dts: qcom: sm8750: Add GPU and GMU nodes
+Subject: [PATCH] arm64: dts: qcom: sm8750: Add GPU and GMU nodes
 
 Adreno 830 GPU present in SM8750 chipset belongs to the A8x family of
 Adreno GPU. It is similar to Adreno 840 GPU with some meaningful
@@ -23,10 +23,10 @@ Link: https://github.com/torvalds/linux/commit/9e39531ce39a98a77ddcf58f838a50dbf
  1 file changed, 231 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index eb3a6990ec30ba3ca1c3fe468ffdb4e9df00174d..6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44 100644
+index eb3a6990e..6ddc8d3fd 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-@@ -2182,6 +2182,176 @@
+@@ -2182,6 +2182,176 @@ tcsr_mutex: hwlock@1f40000 {
  			#hwlock-cells = <1>;
  		};
  
@@ -203,7 +203,7 @@ index eb3a6990ec30ba3ca1c3fe468ffdb4e9df00174d..6ddc8d3fdada7b6dc74718e58a27d6d2
  		gxclkctl: clock-controller@3d64000 {
  			compatible = "qcom,sm8750-gxclkctl";
  			reg = <0x0 0x03d64000 0x0 0x6000>;
-@@ -2193,6 +2363,55 @@
+@@ -2193,6 +2363,55 @@ gxclkctl: clock-controller@3d64000 {
  			#power-domain-cells = <1>;
  		};
  
@@ -259,7 +259,7 @@ index eb3a6990ec30ba3ca1c3fe468ffdb4e9df00174d..6ddc8d3fdada7b6dc74718e58a27d6d2
  		gpucc: clock-controller@3d90000 {
  			compatible = "qcom,sm8750-gpucc";
  			reg = <0x0 0x03d90000 0x0 0x9800>;
-@@ -6019,6 +6238,18 @@
+@@ -6019,6 +6238,18 @@ cpu_scp_lpri1: scp-sram-section@200 {
  			};
  		};
  
@@ -278,3 +278,6 @@ index eb3a6990ec30ba3ca1c3fe468ffdb4e9df00174d..6ddc8d3fdada7b6dc74718e58a27d6d2
  		/* cluster0 */
  		pmu@240b3400 {
  			compatible = "qcom,sm8750-cpu-bwmon", "qcom,sdm845-bwmon";
+-- 
+2.56.1
+

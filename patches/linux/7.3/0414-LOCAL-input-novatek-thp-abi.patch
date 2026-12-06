@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: Input: document the Novatek touch control ABI
+Subject: [PATCH] Input: document the Novatek touch control ABI
 
 Document the board-local touch control interface retained by the port.
 
@@ -14,7 +14,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
 
 diff --git a/Documentation/ABI/testing/procfs-nvt-thp-control b/Documentation/ABI/testing/procfs-nvt-thp-control
 new file mode 100644
-index 0000000000000000000000000000000000000000..84487392392970a227361673e354fe4b58011a05
+index 000000000..844873923
 --- /dev/null
 +++ b/Documentation/ABI/testing/procfs-nvt-thp-control
 @@ -0,0 +1,63 @@
@@ -81,3 +81,6 @@ index 0000000000000000000000000000000000000000..84487392392970a227361673e354fe4b
 +
 +                Host verification without hardware:
 +                python3 drivers/input/touchscreen/nt36532e/test_thp_control.py
+-- 
+2.56.1
+

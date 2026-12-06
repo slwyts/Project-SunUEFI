@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Fri, 6 Nov 2026 06:45:21 +0800
-Subject: media: ir-spi: support the Piano fixed-clock transmitter
+Subject: [PATCH] media: ir-spi: support the Piano fixed-clock transmitter
 
 Expose the Piano transmitter through rc-core and LIRC. Use native MSB-first
 32-bit words and a fixed 1.92 MHz sample clock. Preserve the factory
@@ -28,7 +28,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 162 insertions(+), 29 deletions(-)
 
 diff --git a/drivers/media/rc/ir-spi.c b/drivers/media/rc/ir-spi.c
-index 31eb58b06c70e5097da41e2faf68c042e6bcd718..4e92e9dd1ddabc2a3f49698fc58936a05e0b6fa3 100644
+index 31eb58b06..4e92e9dd1 100644
 --- a/drivers/media/rc/ir-spi.c
 +++ b/drivers/media/rc/ir-spi.c
 @@ -22,9 +22,27 @@
@@ -301,3 +301,6 @@ index 31eb58b06c70e5097da41e2faf68c042e6bcd718..4e92e9dd1ddabc2a3f49698fc58936a0
  	{}
  };
  MODULE_DEVICE_TABLE(spi, ir_spi_ids);
+-- 
+2.56.1
+

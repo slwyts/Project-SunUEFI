@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@tuta.io>
 Date: Wed, 18 Nov 2026 02:42:00 +0800
-Subject: power: supply: sc8541: report the applied input current limit
+Subject: [PATCH] power: supply: sc8541: report the applied input current limit
 
 Update the reported bus overcurrent limit after verified register
 writes and retain the previous value on error. Return the register
@@ -16,7 +16,7 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  2 files changed, 56 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/power/supply/sc8541_charger.c b/drivers/power/supply/sc8541_charger.c
-index 4ef9e0d07a182eba5488560f5b5c478e9ead5b15..da90a5336231900be21735f77b4b2a1bb4f30346 100644
+index 4ef9e0d07..da90a5336 100644
 --- a/drivers/power/supply/sc8541_charger.c
 +++ b/drivers/power/supply/sc8541_charger.c
 @@ -346,7 +346,9 @@ static int sc8541_get_property(struct power_supply *psy,
@@ -52,7 +52,7 @@ index 4ef9e0d07a182eba5488560f5b5c478e9ead5b15..da90a5336231900be21735f77b4b2a1b
  		return ret;
  	}
 diff --git a/drivers/power/supply/sc8541_charger_test.c b/drivers/power/supply/sc8541_charger_test.c
-index eb49459fb986a7549c3c33d598cf5550b75cf41c..065f412c432c6ff082fb9ea143087d12c180a1ee 100644
+index eb49459fb..065f412c4 100644
 --- a/drivers/power/supply/sc8541_charger_test.c
 +++ b/drivers/power/supply/sc8541_charger_test.c
 @@ -8,6 +8,7 @@ struct sc8541_test {
@@ -122,3 +122,6 @@ index eb49459fb986a7549c3c33d598cf5550b75cf41c..065f412c432c6ff082fb9ea143087d12
  	KUNIT_CASE(sc8541_conversion_modes_test),
  	KUNIT_CASE(sc8541_mode_requires_stopped_stage_test),
  	KUNIT_CASE(sc8541_mode_readback_error_test),
+-- 
+2.56.1
+

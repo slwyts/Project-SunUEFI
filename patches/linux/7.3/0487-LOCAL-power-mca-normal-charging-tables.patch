@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Sun, 8 Nov 2026 17:07:12 +0800
-Subject: power: supply: piano_mca: apply Piano normal charging tables
+Subject: [PATCH] power: supply: piano_mca: apply Piano normal charging tables
 
 Use the Piano CN normal CC/CV and JEITA tables with an 8 A
 combined-cell ceiling, temperature recovery hysteresis and
@@ -28,7 +28,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  2 files changed, 457 insertions(+), 115 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 4fa9c70b26303dda431de87e68927edbc2f937a5..1ddf51c52cc7a4bb23216c40476fe60c259a7b82 100644
+index 4fa9c70b2..1ddf51c52 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -15,15 +15,16 @@
@@ -791,7 +791,7 @@ index 4fa9c70b26303dda431de87e68927edbc2f937a5..1ddf51c52cc7a4bb23216c40476fe60c
  		enable_delayed_work(&mca->poll);
  		mod_delayed_work(system_freezable_wq, &mca->poll, 0);
 diff --git a/drivers/power/supply/sc8541_charger.c b/drivers/power/supply/sc8541_charger.c
-index 52c1d49610753ced20fcdc952aa1568f909e868d..7aa48b927814f5fdda159e559a34495a13107f30 100644
+index 52c1d4961..7aa48b927 100644
 --- a/drivers/power/supply/sc8541_charger.c
 +++ b/drivers/power/supply/sc8541_charger.c
 @@ -65,15 +65,15 @@
@@ -818,3 +818,6 @@ index 52c1d49610753ced20fcdc952aa1568f909e868d..7aa48b927814f5fdda159e559a34495a
  #define SC8541_BUSOVP_MV	11000
  #define SC8541_BUSOVP_ALM_MV	10500
  #define SC8541_BUSOCP_MA	3500
+-- 
+2.56.1
+

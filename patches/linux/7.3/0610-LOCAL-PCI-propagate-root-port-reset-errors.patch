@@ -61,10 +61,10 @@ index 4fc52c21f..abc47727a 100644
  
  resource_size_t pcibios_default_alignment(void)
 diff --git a/drivers/pci/pci.c b/drivers/pci/pci.c
-index d79d2ee4a..da858fb16 100644
+index 7c6f2aba8..7f0507733 100644
 --- a/drivers/pci/pci.c
 +++ b/drivers/pci/pci.c
-@@ -4895,7 +4895,7 @@ void pci_reset_secondary_bus(struct pci_dev *dev)
+@@ -4921,7 +4921,7 @@ void pci_reset_secondary_bus(struct pci_dev *dev)
  	pci_write_config_word(dev, PCI_BRIDGE_CONTROL, ctrl);
  }
  
@@ -73,7 +73,7 @@ index d79d2ee4a..da858fb16 100644
  {
  	struct pci_host_bridge *host = pci_find_host_bridge(dev->bus);
  	int ret;
-@@ -4907,10 +4907,12 @@ void __weak pcibios_reset_secondary_bus(struct pci_dev *dev)
+@@ -4933,10 +4933,12 @@ void __weak pcibios_reset_secondary_bus(struct pci_dev *dev)
  		else
  			pci_restore_state(dev);
  
@@ -87,7 +87,7 @@ index d79d2ee4a..da858fb16 100644
  }
  
  /**
-@@ -4922,10 +4924,15 @@ void __weak pcibios_reset_secondary_bus(struct pci_dev *dev)
+@@ -4948,10 +4950,15 @@ void __weak pcibios_reset_secondary_bus(struct pci_dev *dev)
   */
  int pci_bridge_secondary_bus_reset(struct pci_dev *dev)
  {
@@ -105,7 +105,7 @@ index d79d2ee4a..da858fb16 100644
  	return pci_bridge_wait_for_secondary_bus(dev, "bus reset");
  }
 diff --git a/include/linux/pci.h b/include/linux/pci.h
-index 5ffcf5ce8..d22621c2f 100644
+index 97a1096d5..a7ade8166 100644
 --- a/include/linux/pci.h
 +++ b/include/linux/pci.h
 @@ -1490,7 +1490,7 @@ int pci_probe_reset_slot(struct pci_slot *slot);

@@ -33,7 +33,7 @@ Signed-off-by: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
  5 files changed, 35 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csid.h b/drivers/media/platform/qcom/camss/camss-csid.h
-index 5296b10f6bac839a3faa1039bdbf0fbbbe9456ac..2f7e593defedbbc4e550dc8f068ed662a7da91cd 100644
+index 5296b10f6..2f7e593de 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid.h
 +++ b/drivers/media/platform/qcom/camss/camss-csid.h
 @@ -137,6 +137,14 @@ struct csid_hw_ops {
@@ -52,7 +52,7 @@ index 5296b10f6bac839a3faa1039bdbf0fbbbe9456ac..2f7e593defedbbc4e550dc8f068ed662
  
  struct csid_subdev_resources {
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.c b/drivers/media/platform/qcom/camss/camss-vfe.c
-index 319d191589884777bced456867e5a2a4211a2770..235f06e1f4f6436838b93f358bc8e2f4b12bd197 100644
+index 55c0a0ee3..56fd04be8 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.c
 @@ -487,6 +487,8 @@ void vfe_buf_done(struct vfe_device *vfe, int wm)
@@ -93,7 +93,7 @@ index 319d191589884777bced456867e5a2a4211a2770..235f06e1f4f6436838b93f358bc8e2f4
  	} else {
  		vfe_buf_add_pending(output, buf);
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.h b/drivers/media/platform/qcom/camss/camss-vfe.h
-index ae9dad353a3783cc0c9945e58167573b48441067..8312e4c91e98a770b50520e03daca84715c3fe1c 100644
+index ae9dad353..8312e4c91 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.h
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.h
 @@ -99,6 +99,9 @@ struct vfe_line {
@@ -107,10 +107,10 @@ index ae9dad353a3783cc0c9945e58167573b48441067..8312e4c91e98a770b50520e03daca847
  	void (*global_reset)(struct vfe_device *vfe);
  	u32 (*hw_version)(struct vfe_device *vfe);
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 3d6402021fec869620d3135e9987ffb00793ddc6..d134c629c507df3c0b66d4e07771f525f0029c26 100644
+index b94518b45..733070625 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -5101,7 +5101,20 @@ void camss_reg_update(struct camss *camss, int hw_id, int port_id, bool is_clear
+@@ -5106,7 +5106,20 @@ void camss_reg_update(struct camss *camss, int hw_id, int port_id, bool is_clear
  	if (hw_id < camss->res->csid_num) {
  		csid = &camss->csid[hw_id];
  
@@ -133,7 +133,7 @@ index 3d6402021fec869620d3135e9987ffb00793ddc6..d134c629c507df3c0b66d4e07771f525
  }
  
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index 5d82cd6047f17da51e8b5a4a4c5ec7fdc0852300..f74002c6adf8744389d8ccdea5e523cfe92f5237 100644
+index 5d82cd604..f74002c6a 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
 @@ -181,5 +181,7 @@ void camss_delete(struct camss *camss);
@@ -144,3 +144,6 @@ index 5d82cd6047f17da51e8b5a4a4c5ec7fdc0852300..f74002c6adf8744389d8ccdea5e523cf
 +		       int port_id, bool is_clear);
  
  #endif /* QC_MSM_CAMSS_H */
+-- 
+2.56.1
+

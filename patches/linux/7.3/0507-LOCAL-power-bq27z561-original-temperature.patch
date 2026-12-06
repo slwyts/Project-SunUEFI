@@ -62,10 +62,10 @@ index 4db04f8a4..b88c8c611 100644
  config BATTERY_BQ27XXX_I2C
  	tristate "BQ27xxx I2C support"
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index f30d08c80..c48e209e7 100644
+index dbba66aed..398d7aad5 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -61,6 +61,10 @@
+@@ -62,6 +62,10 @@
  
  #include <linux/power/bq27xxx_battery.h>
  
@@ -76,7 +76,7 @@ index f30d08c80..c48e209e7 100644
  #define BQ27XXX_MANUFACTURER	"Texas Instruments"
  
  /* BQ27XXX Flags */
-@@ -2457,6 +2461,86 @@ static void bq27xxx_external_power_changed(struct power_supply *psy)
+@@ -2458,6 +2462,86 @@ static void bq27xxx_external_power_changed(struct power_supply *psy)
  	mutex_unlock(&di->lock);
  }
  
@@ -172,9 +172,9 @@ index f30d08c80..c48e209e7 100644
 +		return dev_err_probe(di->dev, ret,
 +				     "failed to register original temperature channel\n");
 +
- 	di->bat = devm_power_supply_register(di->dev, psy_desc, &psy_cfg);
- 	if (IS_ERR(di->bat))
- 		return dev_err_probe(di->dev, PTR_ERR(di->bat),
+ 	/* Cancel the poll work after the power_supply is unregistered. */
+ 	ret = devm_delayed_work_autocancel(di->dev, &di->work,
+ 					   bq27xxx_battery_poll);
 diff --git a/drivers/power/supply/bq27xxx_battery_test.c b/drivers/power/supply/bq27xxx_battery_test.c
 index eb8267223..096b76bbb 100644
 --- a/drivers/power/supply/bq27xxx_battery_test.c
@@ -404,3 +404,6 @@ index eb8267223..096b76bbb 100644
  	KUNIT_CASE(bq27xxx_suspend_command_failure_test),
  	KUNIT_CASE(bq27xxx_suspend_checksum_failure_test),
  	KUNIT_CASE(bq27xxx_suspend_disables_fast_test),
+-- 
+2.56.1
+

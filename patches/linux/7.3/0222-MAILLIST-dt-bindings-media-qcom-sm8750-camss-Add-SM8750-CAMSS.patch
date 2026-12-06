@@ -24,7 +24,7 @@ Reviewed-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
 
 diff --git a/Documentation/devicetree/bindings/media/qcom,sm8750-camss.yaml b/Documentation/devicetree/bindings/media/qcom,sm8750-camss.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..e7ab61d71ffbdf653f8a3b92b26035a2b29093df
+index 000000000..e7ab61d71
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/media/qcom,sm8750-camss.yaml
 @@ -0,0 +1,297 @@
@@ -325,3 +325,6 @@ index 0000000000000000000000000000000000000000..e7ab61d71ffbdf653f8a3b92b26035a2
 +            };
 +        };
 +    };
+-- 
+2.56.1
+

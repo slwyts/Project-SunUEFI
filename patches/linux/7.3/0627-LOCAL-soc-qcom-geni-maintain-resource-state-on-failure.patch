@@ -25,10 +25,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 9 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/soc/qcom/qcom-geni-se.c b/drivers/soc/qcom/qcom-geni-se.c
-index 873bfbd6b..f0813d37e 100644
+index 08e05ba70..259e18ad7 100644
 --- a/drivers/soc/qcom/qcom-geni-se.c
 +++ b/drivers/soc/qcom/qcom-geni-se.c
-@@ -1060,7 +1060,15 @@ int geni_se_resources_deactivate(struct geni_se *se)
+@@ -1064,7 +1064,15 @@ int geni_se_resources_deactivate(struct geni_se *se)
  
  	geni_se_clks_off(se);
  

@@ -28,10 +28,10 @@ Assisted-by: LLM
  3 files changed, 77 insertions(+), 18 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index 62363f2..8e0ef7d 100644
+index fd48aa91a..f626bf9f4 100644
 --- a/drivers/net/wireless/ath/ath12k/mac.c
 +++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -14742,6 +14742,8 @@ static void ath12k_mac_hw_unregister(struct ath12k_hw *ah)
+@@ -14763,6 +14763,8 @@ static void ath12k_mac_hw_unregister(struct ath12k_hw *ah)
  	struct ath12k *ar;
  	int i;
  
@@ -40,7 +40,7 @@ index 62363f2..8e0ef7d 100644
  	for_each_ar(ah, ar, i) {
  		cancel_work_sync(&ar->regd_channel_update_work);
  		cancel_work_sync(&ar->regd_update_work);
-@@ -15072,6 +15074,10 @@ static int ath12k_mac_hw_register(struct ath12k_hw *ah)
+@@ -15093,6 +15095,10 @@ static int ath12k_mac_hw_register(struct ath12k_hw *ah)
  		ath12k_debugfs_register(ar);
  	}
  
@@ -52,7 +52,7 @@ index 62363f2..8e0ef7d 100644
  
  err_unregister_hw:
 diff --git a/drivers/net/wireless/ath/ath12k/thermal.c b/drivers/net/wireless/ath/ath12k/thermal.c
-index 7707ae4..af4f25a 100644
+index 7707ae4eb..af4f25a98 100644
 --- a/drivers/net/wireless/ath/ath12k/thermal.c
 +++ b/drivers/net/wireless/ath/ath12k/thermal.c
 @@ -143,6 +143,14 @@ static const struct thermal_cooling_device_ops ath12k_thermal_ops = {
@@ -180,7 +180,7 @@ index 7707ae4..af4f25a 100644
  		  ar->hw_link_id);
  	sysfs_remove_link(&ar->ah->hw->wiphy->dev.kobj, pdev_name);
 diff --git a/drivers/net/wireless/ath/ath12k/thermal.h b/drivers/net/wireless/ath/ath12k/thermal.h
-index 30e7b08..7c20d42 100644
+index 30e7b0880..7c20d426a 100644
 --- a/drivers/net/wireless/ath/ath12k/thermal.h
 +++ b/drivers/net/wireless/ath/ath12k/thermal.h
 @@ -35,7 +35,11 @@ struct ath12k_thermal {
@@ -211,3 +211,6 @@ index 30e7b08..7c20d42 100644
  static inline int ath12k_thermal_register(struct ath12k_base *ab)
  {
  	return 0;
+-- 
+2.56.1
+

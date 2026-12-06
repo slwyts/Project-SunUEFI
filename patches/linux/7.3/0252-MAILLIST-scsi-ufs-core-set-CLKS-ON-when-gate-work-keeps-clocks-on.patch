@@ -34,10 +34,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 14 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 23bc075f1..a7e88746b 100644
+index 9a96793d4..0a6378f28 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
-@@ -2040,6 +2040,7 @@ static void ufshcd_gate_work(struct work_struct *work)
+@@ -2066,6 +2066,7 @@ static void ufshcd_gate_work(struct work_struct *work)
  {
  	struct ufs_hba *hba = container_of(work, struct ufs_hba,
  			clk_gating.gate_work.work);
@@ -45,7 +45,7 @@ index 23bc075f1..a7e88746b 100644
  	int ret;
  
  	scoped_guard(spinlock_irqsave, &hba->clk_gating.lock) {
-@@ -2057,14 +2058,20 @@ static void ufshcd_gate_work(struct work_struct *work)
+@@ -2083,14 +2084,20 @@ static void ufshcd_gate_work(struct work_struct *work)
  			return;
  		}
  

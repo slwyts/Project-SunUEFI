@@ -47,7 +47,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  14 files changed, 7 insertions(+), 72 deletions(-)
 
 diff --git a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
-index b93f661..ad208f7 100644
+index b93f661c3..ad208f737 100644
 --- a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.c
 @@ -607,5 +607,9 @@ void lpi_pinctrl_remove(struct platform_device *pdev)
@@ -61,7 +61,7 @@ index b93f661..ad208f7 100644
  MODULE_DESCRIPTION("QTI LPI GPIO pin control driver");
  MODULE_LICENSE("GPL");
 diff --git a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.h b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.h
-index 6ba0c4e..20737e4 100644
+index 6ba0c4eba..20737e478 100644
 --- a/drivers/pinctrl/qcom/pinctrl-lpass-lpi.h
 +++ b/drivers/pinctrl/qcom/pinctrl-lpass-lpi.h
 @@ -11,6 +11,7 @@
@@ -80,7 +80,7 @@ index 6ba0c4e..20737e4 100644
 +
  #endif /*__PINCTRL_LPASS_LPI_H__*/
 diff --git a/drivers/pinctrl/qcom/pinctrl-milos-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-milos-lpass-lpi.c
-index cb4934c..2a9f8d1 100644
+index cb4934cd6..2a9f8d1c6 100644
 --- a/drivers/pinctrl/qcom/pinctrl-milos-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-milos-lpass-lpi.c
 @@ -7,8 +7,6 @@
@@ -104,7 +104,7 @@ index cb4934c..2a9f8d1 100644
  	.driver = {
  		.name = "qcom-milos-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sc7280-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sc7280-lpass-lpi.c
-index a61df10..fd448b6 100644
+index a61df10d4..fd448b6db 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sc7280-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sc7280-lpass-lpi.c
 @@ -7,8 +7,6 @@
@@ -128,7 +128,7 @@ index a61df10..fd448b6 100644
  	.driver = {
  		.name = "qcom-sc7280-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sc8280xp-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sc8280xp-lpass-lpi.c
-index 27c4771..cd350a1 100644
+index 27c477103..cd350a1cd 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sc8280xp-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sc8280xp-lpass-lpi.c
 @@ -6,8 +6,6 @@
@@ -152,7 +152,7 @@ index 27c4771..cd350a1 100644
  	.driver = {
  		.name = "qcom-sc8280xp-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sdm660-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sdm660-lpass-lpi.c
-index 7b5aaca..9742bb5 100644
+index 7b5aacaae..9742bb5bb 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sdm660-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sdm660-lpass-lpi.c
 @@ -10,8 +10,6 @@
@@ -176,7 +176,7 @@ index 7b5aaca..9742bb5 100644
  	.driver = {
  		.name = "qcom-sdm660-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sdm670-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sdm670-lpass-lpi.c
-index 0a31f7a..2027799 100644
+index 0a31f7ad2..20277990c 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sdm670-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sdm670-lpass-lpi.c
 @@ -7,8 +7,6 @@
@@ -200,7 +200,7 @@ index 0a31f7a..2027799 100644
  	.driver = {
  		.name = "qcom-sdm670-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sm4250-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sm4250-lpass-lpi.c
-index 75bafa6..3d71aa6 100644
+index 75bafa624..3d71aa65e 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sm4250-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sm4250-lpass-lpi.c
 @@ -7,8 +7,6 @@
@@ -224,7 +224,7 @@ index 75bafa6..3d71aa6 100644
  	.driver = {
  		.name = "qcom-sm4250-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sm6115-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sm6115-lpass-lpi.c
-index 05435ea..d092bd8 100644
+index 05435ea6e..d092bd838 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sm6115-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sm6115-lpass-lpi.c
 @@ -7,8 +7,6 @@
@@ -248,7 +248,7 @@ index 05435ea..d092bd8 100644
  	.driver = {
  		.name = "qcom-sm6115-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sm6350-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sm6350-lpass-lpi.c
-index 946b230..1d009aa 100644
+index 946b23084..1d009aac8 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sm6350-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sm6350-lpass-lpi.c
 @@ -6,8 +6,6 @@
@@ -272,7 +272,7 @@ index 946b230..1d009aa 100644
  	.driver = {
  		   .name = "qcom-sm6350-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sm8250-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sm8250-lpass-lpi.c
-index 454de78..26fb78e 100644
+index 454de788b..26fb78e49 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sm8250-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sm8250-lpass-lpi.c
 @@ -7,8 +7,6 @@
@@ -296,7 +296,7 @@ index 454de78..26fb78e 100644
  	.driver = {
  		.name = "qcom-sm8250-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sm8450-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sm8450-lpass-lpi.c
-index 834eee8..76bff58 100644
+index 834eee8dc..76bff5854 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sm8450-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sm8450-lpass-lpi.c
 @@ -6,8 +6,6 @@
@@ -320,7 +320,7 @@ index 834eee8..76bff58 100644
  	.driver = {
  		.name = "qcom-sm8450-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sm8550-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sm8550-lpass-lpi.c
-index 875e04e..7a36370 100644
+index 875e04e5d..7a3637023 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sm8550-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sm8550-lpass-lpi.c
 @@ -6,8 +6,6 @@
@@ -344,7 +344,7 @@ index 875e04e..7a36370 100644
  	.driver = {
  		.name = "qcom-sm8550-lpass-lpi-pinctrl",
 diff --git a/drivers/pinctrl/qcom/pinctrl-sm8650-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sm8650-lpass-lpi.c
-index bc7889c..c98d674 100644
+index bc7889c99..c98d67485 100644
 --- a/drivers/pinctrl/qcom/pinctrl-sm8650-lpass-lpi.c
 +++ b/drivers/pinctrl/qcom/pinctrl-sm8650-lpass-lpi.c
 @@ -6,8 +6,6 @@
@@ -367,3 +367,6 @@ index bc7889c..c98d674 100644
  static struct platform_driver lpi_pinctrl_driver = {
  	.driver = {
  		.name = "qcom-sm8650-lpass-lpi-pinctrl",
+-- 
+2.56.1
+

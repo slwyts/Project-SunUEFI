@@ -229,3 +229,6 @@ index 000000000..a55b8e00a
 +kunit_test_suite(ufshcd_tm_test_suite);
 +
 +MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

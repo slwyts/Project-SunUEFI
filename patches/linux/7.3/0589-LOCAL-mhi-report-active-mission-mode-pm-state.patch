@@ -19,10 +19,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 25 insertions(+)
 
 diff --git a/drivers/bus/mhi/host/pm.c b/drivers/bus/mhi/host/pm.c
-index 832bd926e..7c16b4828 100644
+index ed7019c9b..21beb1f01 100644
 --- a/drivers/bus/mhi/host/pm.c
 +++ b/drivers/bus/mhi/host/pm.c
-@@ -1058,6 +1058,22 @@ int mhi_pm_resume_force(struct mhi_controller *mhi_cntrl)
+@@ -1047,6 +1047,22 @@ int mhi_pm_resume_force(struct mhi_controller *mhi_cntrl)
  }
  EXPORT_SYMBOL_GPL(mhi_pm_resume_force);
  
@@ -46,10 +46,10 @@ index 832bd926e..7c16b4828 100644
  {
  	return MHI_PM_IN_SUSPEND_STATE(READ_ONCE(mhi_cntrl->pm_state));
 diff --git a/include/linux/mhi.h b/include/linux/mhi.h
-index 07166ab15..50d598db6 100644
+index 55c6a128b..8497c3177 100644
 --- a/include/linux/mhi.h
 +++ b/include/linux/mhi.h
-@@ -714,6 +714,15 @@ int mhi_pm_resume(struct mhi_controller *mhi_cntrl);
+@@ -708,6 +708,15 @@ int mhi_pm_resume(struct mhi_controller *mhi_cntrl);
   */
  int mhi_pm_resume_force(struct mhi_controller *mhi_cntrl);
  
@@ -66,5 +66,5 @@ index 07166ab15..50d598db6 100644
   * mhi_pm_is_suspended - Check whether the host is entering or retaining M3
   * @mhi_cntrl: MHI controller
 -- 
-2.55.0
+2.56.1
 

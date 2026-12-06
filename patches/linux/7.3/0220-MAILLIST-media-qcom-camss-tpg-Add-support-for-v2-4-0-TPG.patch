@@ -21,7 +21,7 @@ Signed-off-by: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
  3 files changed, 32 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csid-1080.c b/drivers/media/platform/qcom/camss/camss-csid-1080.c
-index 3d90d31201fa5d0c622651256bbf8ddf59e08556..ec56ba85a0fa3ca28d69c033c4d4dcd61adde942 100644
+index 3d90d3120..ec56ba85a 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid-1080.c
 +++ b/drivers/media/platform/qcom/camss/camss-csid-1080.c
 @@ -64,6 +64,8 @@
@@ -61,7 +61,7 @@ index 3d90d31201fa5d0c622651256bbf8ddf59e08556..ec56ba85a0fa3ca28d69c033c4d4dcd6
  
  	val = CSI2_RX_CFG1_ECC_CORRECTION_EN;
 diff --git a/drivers/media/platform/qcom/camss/camss-tpg-gen1.c b/drivers/media/platform/qcom/camss/camss-tpg-gen1.c
-index d29de5f93c18ee3c1778dc0626e8c198f354eb1f..cabbb2638cf38ddfd333d2c2c6a04984f223d66b 100644
+index d29de5f93..cabbb2638 100644
 --- a/drivers/media/platform/qcom/camss/camss-tpg-gen1.c
 +++ b/drivers/media/platform/qcom/camss/camss-tpg-gen1.c
 @@ -22,6 +22,7 @@
@@ -116,7 +116,7 @@ index d29de5f93c18ee3c1778dc0626e8c198f354eb1f..cabbb2638cf38ddfd333d2c2c6a04984
  	return 0;
  }
 diff --git a/drivers/media/platform/qcom/camss/camss-tpg.c b/drivers/media/platform/qcom/camss/camss-tpg.c
-index c5b75132add44b1392806e65a1985a1e28da3b0b..b52bccdb99fe862852ac8c082820a1f4850ed709 100644
+index c5b75132a..b52bccdb9 100644
 --- a/drivers/media/platform/qcom/camss/camss-tpg.c
 +++ b/drivers/media/platform/qcom/camss/camss-tpg.c
 @@ -176,9 +176,9 @@ static int tpg_set_power(struct v4l2_subdev *sd, int on)
@@ -131,3 +131,6 @@ index c5b75132add44b1392806e65a1985a1e28da3b0b..b52bccdb99fe862852ac8c082820a1f4
  	} else {
  		camss_disable_clocks(tpg->nclocks, tpg->clock);
  
+-- 
+2.56.1
+

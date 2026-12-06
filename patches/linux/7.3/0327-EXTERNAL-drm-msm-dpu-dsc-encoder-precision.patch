@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: bluseliu50 <265648257+bluseliu50@users.noreply.github.com>
 Date: Mon, 28 Sep 2026 01:27:25 +0800
-Subject: piano: drm/msm/dpu: DSC 1.2 full ICH precision and vendor initial
- lines
+Subject: [PATCH] piano: drm/msm/dpu: DSC 1.2 full ICH precision and vendor
+ initial lines
 
 Match the vendor driver: set full ICH error precision above 8 bpc on
 DPU 10+, and compute the initial lines with its encoder latency
@@ -18,7 +18,7 @@ Link: https://github.com/blu-sharky/linux-piano/commit/5c2c95fddbe9c29720b7b4e84
  4 files changed, 42 insertions(+), 22 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-index 1f20695f81e35cc0868d981b89c4a2dd38409799..d5ea78748fcdf896a2bf4b45617f987c1b003d08 100644
+index 0a6be69a3..d17537c7d 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
 @@ -12,6 +12,7 @@
@@ -29,7 +29,7 @@ index 1f20695f81e35cc0868d981b89c4a2dd38409799..d5ea78748fcdf896a2bf4b45617f987c
  #include <drm/drm_atomic.h>
  #include <drm/drm_crtc.h>
  #include <drm/drm_file.h>
-@@ -1964,27 +1965,36 @@ int dpu_encoder_vsync_time(struct drm_encoder *drm_enc, ktime_t *wakeup_time)
+@@ -1962,27 +1963,36 @@ int dpu_encoder_vsync_time(struct drm_encoder *drm_enc, ktime_t *wakeup_time)
  
  static u32
  dpu_encoder_dsc_initial_line_calc(struct drm_dsc_config *dsc,
@@ -84,7 +84,7 @@ index 1f20695f81e35cc0868d981b89c4a2dd38409799..d5ea78748fcdf896a2bf4b45617f987c
  }
  
  static void dpu_encoder_dsc_pipe_cfg(struct dpu_hw_ctl *ctl,
-@@ -2052,7 +2062,8 @@ static void dpu_encoder_prep_dsc(struct dpu_encoder_virt *dpu_enc,
+@@ -2050,7 +2060,8 @@ static void dpu_encoder_prep_dsc(struct dpu_encoder_virt *dpu_enc,
  	intf_ip_w = this_frame_slices * dsc->slice_width;
  
  	enc_ip_w = intf_ip_w / num_dsc;
@@ -95,7 +95,7 @@ index 1f20695f81e35cc0868d981b89c4a2dd38409799..d5ea78748fcdf896a2bf4b45617f987c
  	for (i = 0; i < num_dsc; i++)
  		dpu_encoder_dsc_pipe_cfg(ctl, hw_dsc[i], hw_pp[i],
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc.h
-index 39d93b9df05150b6b63584605b48443650ab91f2..d901771005c46361870a2607662044c5ddc87999 100644
+index 39d93b9df..d90177100 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc.h
 @@ -61,6 +61,7 @@ struct dpu_hw_dsc {
@@ -117,7 +117,7 @@ index 39d93b9df05150b6b63584605b48443650ab91f2..d901771005c46361870a2607662044c5
  static inline struct dpu_hw_dsc *to_dpu_hw_dsc(struct dpu_hw_blk *hw)
  {
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c
-index b3395e9c34a19363019ec0ccfb0c87943553b4c9..19419f2f200e9f839edf375d57d663ac3c4b955a 100644
+index b3395e9c3..19419f2f2 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c
 @@ -124,6 +124,10 @@ static void dpu_hw_dsc_config_1_2(struct dpu_hw_dsc *hw_dsc,
@@ -155,7 +155,7 @@ index b3395e9c34a19363019ec0ccfb0c87943553b4c9..19419f2f200e9f839edf375d57d663ac
  
  	return c;
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c
-index 7e77d88f895920cf2b755ba22cf2cc1f69b91452..5d2d3922df104a9790a6e17f2e8f13269d746ce9 100644
+index 7e77d88f8..5d2d3922d 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c
 @@ -169,7 +169,7 @@ int dpu_rm_init(struct drm_device *dev,
@@ -167,3 +167,6 @@ index 7e77d88f895920cf2b755ba22cf2cc1f69b91452..5d2d3922df104a9790a6e17f2e8f1326
  		else
  			hw = dpu_hw_dsc_init(dev, dsc, mmio, cat->mdss_ver);
  
+-- 
+2.56.1
+

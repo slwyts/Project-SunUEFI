@@ -14,7 +14,7 @@ Signed-off-by: Wenmeng Liu <wenmeng.liu@oss.qualcomm.com>
  1 file changed, 282 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index 50c650fdaf8e6a807c1aec374420cdb2f3ee7805..e784260db96913e62a8902168a1e851ef785af68 100644
+index 50c650fda..e784260db 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
 @@ -3494,6 +3494,96 @@ camss_csiphy5_in_port: port@5 {
@@ -313,3 +313,6 @@ index 50c650fdaf8e6a807c1aec374420cdb2f3ee7805..e784260db96913e62a8902168a1e851e
  			hub_i2c0_data_clk: hub-i2c0-data-clk-state {
  				/* SDA, SCL */
  				pins = "gpio64", "gpio65";
+-- 
+2.56.1
+

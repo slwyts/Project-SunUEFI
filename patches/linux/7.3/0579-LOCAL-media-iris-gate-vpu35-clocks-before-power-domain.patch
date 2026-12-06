@@ -39,7 +39,7 @@ diff --git a/drivers/media/platform/qcom/iris/iris_vpu3x.c b/drivers/media/platf
 index 3dad47be7..baf51a33c 100644
 --- a/drivers/media/platform/qcom/iris/iris_vpu3x.c
 +++ b/drivers/media/platform/qcom/iris/iris_vpu3x.c
-@@ -71,7 +71,7 @@ disable_power:
+@@ -71,7 +71,7 @@ static void iris_vpu3_power_off_hardware(struct iris_core *core)
  	iris_vpu_power_off_hw(core);
  }
  
@@ -88,7 +88,7 @@ index 3dad47be7..baf51a33c 100644
  	iris_vpu_power_off_hw(core);
  }
  
-@@ -248,10 +251,14 @@ err_disable_power:
+@@ -248,10 +251,14 @@ static int iris_vpu35_power_on_hw(struct iris_core *core)
  
  static void iris_vpu35_power_off_hw(struct iris_core *core)
  {
@@ -105,5 +105,5 @@ index 3dad47be7..baf51a33c 100644
  
  const struct vpu_ops iris_vpu3_ops = {
 -- 
-2.55.0
+2.56.1
 

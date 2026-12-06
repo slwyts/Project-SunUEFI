@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jishnu Prakash <jishnu.prakash@oss.qualcomm.com>
 Date: Fri, 20 Nov 2026 14:49:42 +0530
-Subject: iio: adc: qcom-adc5-gen3: Explicitly assign enum values used in
- hardware
+Subject: [PATCH] iio: adc: qcom-adc5-gen3: Explicitly assign enum values used
+ in hardware
 
 Give explicit assignments for enum values meant to be written into hardware
 registers to avoid errors due to later additions in the middle of the
@@ -16,7 +16,7 @@ Link: https://lore.kernel.org/r/20261120-pmic5_gen4_adc-v2-2-94d0e1fd6847@oss.qu
  1 file changed, 6 insertions(+), 6 deletions(-)
 
 diff --git a/include/linux/iio/adc/qcom-adc5-gen3-common.h b/include/linux/iio/adc/qcom-adc5-gen3-common.h
-index 39cbfcbdb101c38631ec55bab6d55d2c165504ee..dd7c92cac1741b9900a46b380969166178df58b0 100644
+index 39cbfcbdb..dd7c92cac 100644
 --- a/include/linux/iio/adc/qcom-adc5-gen3-common.h
 +++ b/include/linux/iio/adc/qcom-adc5-gen3-common.h
 @@ -104,16 +104,16 @@
@@ -42,3 +42,6 @@ index 39cbfcbdb101c38631ec55bab6d55d2c165504ee..dd7c92cac1741b9900a46b3809691661
  	MEAS_INT_NONE,
  };
  
+-- 
+2.56.1
+

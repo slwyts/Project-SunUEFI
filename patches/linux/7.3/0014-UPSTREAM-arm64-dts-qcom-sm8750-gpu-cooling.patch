@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Gaurav Kohli <gaurav.kohli@oss.qualcomm.com>
 Date: Sat, 8 Aug 2026 20:23:11 +0000
-Subject: arm64: dts: qcom: sm8750: Add GPU cooling
+Subject: [PATCH] arm64: dts: qcom: sm8750: Add GPU cooling
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -25,10 +25,10 @@ Link: https://github.com/torvalds/linux/commit/c4dc1775c7723e9ed1ff74b649fe72d8a
  1 file changed, 80 insertions(+), 24 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index 6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44..1a960ff855d741c1171056a34ac1731b4a1469db 100644
+index 6ddc8d3fd..1a960ff85 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-@@ -6946,10 +6946,10 @@
+@@ -6946,10 +6946,10 @@ gpuss0-thermal {
  			thermal-sensors = <&tsens2 1>;
  
  			trips {
@@ -42,7 +42,7 @@ index 6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44..1a960ff855d741c1171056a34ac1731b
  				};
  
  				gpuss0-critical {
-@@ -6958,16 +6958,23 @@
+@@ -6958,16 +6958,23 @@ gpuss0-critical {
  					type = "critical";
  				};
  			};
@@ -69,7 +69,7 @@ index 6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44..1a960ff855d741c1171056a34ac1731b
  				};
  
  				gpuss1-critical {
-@@ -6976,16 +6983,23 @@
+@@ -6976,16 +6983,23 @@ gpuss1-critical {
  					type = "critical";
  				};
  			};
@@ -96,7 +96,7 @@ index 6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44..1a960ff855d741c1171056a34ac1731b
  				};
  
  				gpuss2-critical {
-@@ -6994,16 +7008,23 @@
+@@ -6994,16 +7008,23 @@ gpuss2-critical {
  					type = "critical";
  				};
  			};
@@ -123,7 +123,7 @@ index 6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44..1a960ff855d741c1171056a34ac1731b
  				};
  
  				gpuss3-critical {
-@@ -7012,16 +7033,23 @@
+@@ -7012,16 +7033,23 @@ gpuss3-critical {
  					type = "critical";
  				};
  			};
@@ -150,7 +150,7 @@ index 6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44..1a960ff855d741c1171056a34ac1731b
  				};
  
  				gpuss4-critical {
-@@ -7030,16 +7058,23 @@
+@@ -7030,16 +7058,23 @@ gpuss4-critical {
  					type = "critical";
  				};
  			};
@@ -177,7 +177,7 @@ index 6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44..1a960ff855d741c1171056a34ac1731b
  				};
  
  				gpuss5-critical {
-@@ -7048,16 +7083,23 @@
+@@ -7048,16 +7083,23 @@ gpuss5-critical {
  					type = "critical";
  				};
  			};
@@ -204,7 +204,7 @@ index 6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44..1a960ff855d741c1171056a34ac1731b
  				};
  
  				gpuss6-critical {
-@@ -7066,16 +7108,23 @@
+@@ -7066,16 +7108,23 @@ gpuss6-critical {
  					type = "critical";
  				};
  			};
@@ -231,7 +231,7 @@ index 6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44..1a960ff855d741c1171056a34ac1731b
  				};
  
  				gpuss7-critical {
-@@ -7084,6 +7133,13 @@
+@@ -7084,6 +7133,13 @@ gpuss7-critical {
  					type = "critical";
  				};
  			};
@@ -245,3 +245,6 @@ index 6ddc8d3fdada7b6dc74718e58a27d6d2f3962e44..1a960ff855d741c1171056a34ac1731b
  		};
  
  		modem0-thermal {
+-- 
+2.56.1
+

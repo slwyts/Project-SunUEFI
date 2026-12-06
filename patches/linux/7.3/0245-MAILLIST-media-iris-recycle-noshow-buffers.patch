@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Xilin Wu <sophon@radxa.com>
 Date: Mon, 26 Oct 2026 12:08:54 +0800
-Subject: [PATCH 5/5] media: iris: Recycle decoder buffers for non-display pictures
+Subject: [PATCH] media: iris: Recycle decoder buffers for non-display pictures
 
 HFI gen2 marks non-display pictures with HFI_GEN2_PICTURE_NOSHOW.
 These are normal decoding results, but Iris maps them to
@@ -92,7 +92,7 @@ index a285e6fc8..77ea153bf 100644
  
  static int iris_hfi_gen2_session_pause(struct iris_inst *inst, u32 plane)
 diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
-index a80f41f7b..0615e6f54 100644
+index f0782c4b1..a545410d1 100644
 --- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
 +++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
 @@ -101,9 +101,7 @@ static int iris_hfi_gen2_get_driver_buffer_flags(struct iris_inst *inst, u32 hfi
@@ -168,5 +168,5 @@ index a80f41f7b..0615e6f54 100644
  	}
  
 -- 
-2.55.0
+2.56.1
 

@@ -25,7 +25,7 @@ Assisted-by: LLM
  2 files changed, 14 insertions(+), 11 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/adreno/adreno_gpu.c b/drivers/gpu/drm/msm/adreno/adreno_gpu.c
-index 5832dc25d..a7ed66b4d 100644
+index f7882bb80..1793caf71 100644
 --- a/drivers/gpu/drm/msm/adreno/adreno_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/adreno_gpu.c
 @@ -13,6 +13,7 @@
@@ -36,7 +36,7 @@ index 5832dc25d..a7ed66b4d 100644
  #include <linux/slab.h>
  #include <linux/soc/qcom/mdt_loader.h>
  #include <linux/nvmem-consumer.h>
-@@ -1248,6 +1249,19 @@ int adreno_gpu_init(struct drm_device *drm, struct platform_device *pdev,
+@@ -1251,6 +1252,19 @@ int adreno_gpu_init(struct drm_device *drm, struct platform_device *pdev,
  		adreno_gpu->info->inactive_period);
  	pm_runtime_use_autosuspend(dev);
  
@@ -78,3 +78,6 @@ index 1b558777e..fc4c95d9a 100644
  	platform_set_drvdata(pdev, &gpu->adreno_smmu);
  
  	gpu->vm = gpu->funcs->create_vm(gpu, pdev);
+-- 
+2.56.1
+

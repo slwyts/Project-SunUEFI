@@ -30,7 +30,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 64 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/clk/clk.c b/drivers/clk/clk.c
-index 7fd5bc2a3..984f46fde 100644
+index d045e8d32..7ce27639a 100644
 --- a/drivers/clk/clk.c
 +++ b/drivers/clk/clk.c
 @@ -1537,19 +1537,12 @@ static void __init clk_unprepare_unused_subtree(struct clk_core *core)

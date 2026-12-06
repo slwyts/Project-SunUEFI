@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: ASoC: qcom: add the Piano sound card integration
+Subject: [PATCH] ASoC: qcom: add the Piano sound card integration
 
 Carry the machine-driver routing for the Piano DSP links and speaker codec.
 
@@ -17,7 +17,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  1 file changed, 62 insertions(+)
 
 diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
-index 4d48e1012cd4b17af536da4b410d48ffbff26ee3..7acc303d479b4c804ae92978e0047631f3a19d04 100644
+index 4d48e1012..7acc303d4 100644
 --- a/sound/soc/qcom/sc8280xp.c
 +++ b/sound/soc/qcom/sc8280xp.c
 @@ -3,6 +3,7 @@
@@ -137,3 +137,6 @@ index 4d48e1012cd4b17af536da4b410d48ffbff26ee3..7acc303d479b4c804ae92978e0047631
  	{}
  };
  
+-- 
+2.56.1
+

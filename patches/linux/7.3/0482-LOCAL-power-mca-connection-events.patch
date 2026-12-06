@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Sun, 8 Nov 2026 02:58:21 +0800
-Subject: power: supply: invalidate MCA authentication on UCSI connection
- events
+Subject: [PATCH] power: supply: invalidate MCA authentication on UCSI
+ connection events
 
 Deliver physical UCSI connection changes synchronously through the power supply notifier instead of inferring attachment from sampled VBUS. Preserve every processed connection edge even when property notifications coalesce.
 
@@ -21,7 +21,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  6 files changed, 195 insertions(+), 42 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index b26411858dbf118f3285d68c8fbb2a8c0ac1f172..808e8b8a06e7d215d8d1df007d1f60df2d1efc56 100644
+index b26411858..808e8b8a0 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -30,6 +30,7 @@
@@ -142,7 +142,7 @@ index b26411858dbf118f3285d68c8fbb2a8c0ac1f172..808e8b8a06e7d215d8d1df007d1f60df
  		ret = -ECONNRESET;
  		goto out;
  	}
-@@ -747,7 +796,8 @@ out:
+@@ -747,7 +796,8 @@ static int piano_mca_xfer(struct piano_mca *mca, u32 opcode, u32 prop,
  static int piano_mca_read(struct piano_mca *mca, u32 prop, void *buf, size_t len)
  {
  	return piano_mca_xfer(mca, MCA_OP_READ, prop, buf, len,
@@ -441,7 +441,7 @@ index b26411858dbf118f3285d68c8fbb2a8c0ac1f172..808e8b8a06e7d215d8d1df007d1f60df
  
  	if (pan_ack)
 diff --git a/drivers/power/supply/power_supply_core.c b/drivers/power/supply/power_supply_core.c
-index 1279785645fbe561e6140e845b5f024b7c17a3aa..129dfc4b396fbe2559e5648a6412317a72df82be 100644
+index eba690f1d..b6171d40e 100644
 --- a/drivers/power/supply/power_supply_core.c
 +++ b/drivers/power/supply/power_supply_core.c
 @@ -161,6 +161,24 @@ void power_supply_changed(struct power_supply *psy)
@@ -470,7 +470,7 @@ index 1279785645fbe561e6140e845b5f024b7c17a3aa..129dfc4b396fbe2559e5648a6412317a
   * Notify that power supply was registered after parent finished the probing.
   *
 diff --git a/drivers/usb/typec/ucsi/psy.c b/drivers/usb/typec/ucsi/psy.c
-index c8ebab8ba7e74a224bf9794a4e784fabe91fc842..ba8592a4e49426c2789617f9bf3e9c41fe6f1d2f 100644
+index c8ebab8ba..ba8592a4e 100644
 --- a/drivers/usb/typec/ucsi/psy.c
 +++ b/drivers/usb/typec/ucsi/psy.c
 @@ -353,3 +353,11 @@ void ucsi_port_psy_changed(struct ucsi_connector *con)
@@ -486,7 +486,7 @@ index c8ebab8ba7e74a224bf9794a4e784fabe91fc842..ba8592a4e49426c2789617f9bf3e9c41
 +	power_supply_connection_changed(con->psy);
 +}
 diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index 239693f92de358e3bd2cb31f32ba491fd85715f3..165a7cae05379a135cf4be7bfdb6446cbe837a22 100644
+index 177abe8a6..fcdb67898 100644
 --- a/drivers/usb/typec/ucsi/ucsi.c
 +++ b/drivers/usb/typec/ucsi/ucsi.c
 @@ -1390,6 +1390,9 @@ static int ucsi_check_connection(struct ucsi_connector *con)
@@ -535,7 +535,7 @@ index 239693f92de358e3bd2cb31f32ba491fd85715f3..165a7cae05379a135cf4be7bfdb6446c
  		ucsi_orientation(con);
  
 diff --git a/drivers/usb/typec/ucsi/ucsi.h b/drivers/usb/typec/ucsi/ucsi.h
-index dc594388dcd081176daa41b331c681092ad889e5..3da45fd55b0aa3ceded4d788d96b785b76678f15 100644
+index dc594388d..3da45fd55 100644
 --- a/drivers/usb/typec/ucsi/ucsi.h
 +++ b/drivers/usb/typec/ucsi/ucsi.h
 @@ -595,10 +595,12 @@ int ucsi_sync_control_common(struct ucsi *ucsi, u64 command, u32 *cci,
@@ -552,7 +552,7 @@ index dc594388dcd081176daa41b331c681092ad889e5..3da45fd55b0aa3ceded4d788d96b785b
  
  #if IS_ENABLED(CONFIG_TYPEC_DP_ALTMODE)
 diff --git a/include/linux/power_supply.h b/include/linux/power_supply.h
-index 0a4ea490d5ea8c0764694337c47d808570521efb..36edda34d00bd610559aec8dd4fd68c7a1753a5d 100644
+index 0a4ea490d..36edda34d 100644
 --- a/include/linux/power_supply.h
 +++ b/include/linux/power_supply.h
 @@ -229,6 +229,7 @@ enum power_supply_charge_behaviour {
@@ -571,3 +571,6 @@ index 0a4ea490d5ea8c0764694337c47d808570521efb..36edda34d00bd610559aec8dd4fd68c7
  extern int power_supply_am_i_supplied(struct power_supply *psy);
  int power_supply_get_property_from_supplier(struct power_supply *psy,
  					    enum power_supply_property psp,
+-- 
+2.56.1
+

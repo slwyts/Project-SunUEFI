@@ -47,10 +47,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  create mode 100644 drivers/net/wireless/ath/ath12k/fw-stats.h
 
 diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
-index 32ec3f153..f5b81a00e 100644
+index 03862cf64..6e274fe3c 100644
 --- a/drivers/net/wireless/ath/ath12k/core.c
 +++ b/drivers/net/wireless/ath/ath12k/core.c
-@@ -1401,6 +1401,7 @@ exit:
+@@ -1401,6 +1401,7 @@ int ath12k_core_qmi_firmware_ready(struct ath12k_base *ab)
  static int ath12k_core_reconfigure_on_crash(struct ath12k_base *ab)
  {
  	int ret, total_vdev;
@@ -317,10 +317,10 @@ index 000000000..93244017a
 +
 +#endif /* ATH12K_FW_STATS_H */
 diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index 4081a8e6f..649acf05a 100644
+index 99c64148e..47abb00f4 100644
 --- a/drivers/net/wireless/ath/ath12k/mac.c
 +++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -5452,21 +5452,16 @@ static int ath12k_start_scan(struct ath12k *ar,
+@@ -5470,21 +5470,16 @@ static int ath12k_start_scan(struct ath12k *ar,
  	return 0;
  }
  
@@ -347,7 +347,7 @@ index 4081a8e6f..649acf05a 100644
  
  	ret = ath12k_wmi_send_stats_request_cmd(ar, param->stats_id,
  						param->vdev_id, param->pdev_id);
-@@ -5475,6 +5470,7 @@ int ath12k_mac_get_fw_stats(struct ath12k *ar,
+@@ -5493,6 +5488,7 @@ int ath12k_mac_get_fw_stats(struct ath12k *ar,
  		return ret;
  	}
  
@@ -355,7 +355,7 @@ index 4081a8e6f..649acf05a 100644
  	ath12k_dbg(ab, ATH12K_DBG_WMI,
  		   "get fw stat pdev id %d vdev id %d stats id 0x%x\n",
  		   param->pdev_id, param->vdev_id, param->stats_id);
-@@ -5500,6 +5496,58 @@ int ath12k_mac_get_fw_stats(struct ath12k *ar,
+@@ -5518,6 +5514,58 @@ int ath12k_mac_get_fw_stats(struct ath12k *ar,
  	return 0;
  }
  
@@ -415,10 +415,10 @@ index 4081a8e6f..649acf05a 100644
  			      struct ieee80211_vif *vif,
  			      unsigned int link_id,
 diff --git a/drivers/net/wireless/ath/ath12k/wmi.c b/drivers/net/wireless/ath/ath12k/wmi.c
-index 71005da0e..6fbc07b14 100644
+index 3a9b8820e..59c5b5023 100644
 --- a/drivers/net/wireless/ath/ath12k/wmi.c
 +++ b/drivers/net/wireless/ath/ath12k/wmi.c
-@@ -8675,19 +8675,23 @@ static int ath12k_wmi_tlv_fw_stats_parse(struct ath12k_base *ab,
+@@ -8699,19 +8699,23 @@ static int ath12k_wmi_tlv_fw_stats_parse(struct ath12k_base *ab,
  }
  
  static int ath12k_wmi_pull_fw_stats(struct ath12k_base *ab, struct sk_buff *skb,
@@ -447,7 +447,7 @@ index 71005da0e..6fbc07b14 100644
  					struct ath12k_fw_stats *stats)
  {
  	struct ath12k_base *ab = ar->ab;
-@@ -8699,7 +8703,7 @@ static void ath12k_wmi_fw_stats_process(struct ath12k *ar,
+@@ -8723,7 +8727,7 @@ static void ath12k_wmi_fw_stats_process(struct ath12k *ar,
  	if (stats->stats_id == WMI_REQUEST_VDEV_STAT) {
  		if (list_empty(&stats->vdevs)) {
  			ath12k_warn(ab, "empty vdev stats");
@@ -456,7 +456,7 @@ index 71005da0e..6fbc07b14 100644
  		}
  		/* FW sends all the active VDEV stats irrespective of PDEV,
  		 * hence limit until the count of all VDEVs started
-@@ -8719,83 +8723,484 @@ static void ath12k_wmi_fw_stats_process(struct ath12k *ar,
+@@ -8743,83 +8747,484 @@ static void ath12k_wmi_fw_stats_process(struct ath12k *ar,
  		list_splice_tail_init(&stats->vdevs,
  				      &ar->fw_stats.vdevs);
  
@@ -966,3 +966,6 @@ index 71005da0e..6fbc07b14 100644
  /* PDEV_CTL_FAILSAFE_CHECK_EVENT is received from FW when the frequency scanned
   * is not part of BDF CTL(Conformance test limits) table entries.
   */
+-- 
+2.56.1
+

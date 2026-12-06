@@ -20,12 +20,12 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  4 files changed, 43 insertions(+), 2 deletions(-)
 
 diff --git a/include/linux/kexec.h b/include/linux/kexec.h
-index 0af8ae4fdd087bdf1b4a74918827236d0ef68d03..d14b7410a9bea67f912583531db22a93f54cef4f 100644
+index aeb74b47c..ac6b4a5b9 100644
 --- a/include/linux/kexec.h
 +++ b/include/linux/kexec.h
-@@ -469,6 +469,10 @@ bool kexec_load_permitted(int kexec_image_type);
- /* flag to track if kexec reboot is in progress */
+@@ -470,6 +470,10 @@ bool kexec_load_permitted(int kexec_image_type);
  extern bool kexec_in_progress;
+ bool kexec_is_in_progress(void);
  
 +/* Hold across DMA that cannot survive a jump to another kernel. */
 +bool kexec_block_for_dma(void);
@@ -34,7 +34,7 @@ index 0af8ae4fdd087bdf1b4a74918827236d0ef68d03..d14b7410a9bea67f912583531db22a93
  #ifndef page_to_boot_pfn
  static inline unsigned long page_to_boot_pfn(struct page *page)
  {
-@@ -540,6 +544,8 @@ static inline void __crash_kexec(struct pt_regs *regs) { }
+@@ -541,6 +545,8 @@ static inline void __crash_kexec(struct pt_regs *regs) { }
  static inline void crash_kexec(struct pt_regs *regs) { }
  static inline int kexec_should_crash(struct task_struct *p) { return 0; }
  static inline int kexec_crash_loaded(void) { return 0; }
@@ -44,7 +44,7 @@ index 0af8ae4fdd087bdf1b4a74918827236d0ef68d03..d14b7410a9bea67f912583531db22a93
  { return NULL; }
  static inline void kimage_unmap_segment(void *buffer) { }
 diff --git a/kernel/crash_core.c b/kernel/crash_core.c
-index 2b36aa9fade06449aac4ac20d5377c137f9a104f..2c34538c013e9c87fdcfd807966c9182a050beb3 100644
+index 2b36aa9fa..2c34538c0 100644
 --- a/kernel/crash_core.c
 +++ b/kernel/crash_core.c
 @@ -135,7 +135,7 @@ void __noclone __crash_kexec(struct pt_regs *regs)
@@ -65,10 +65,10 @@ index 2b36aa9fade06449aac4ac20d5377c137f9a104f..2c34538c013e9c87fdcfd807966c9182
  		kexec_unlock();
  	}
 diff --git a/kernel/kexec_core.c b/kernel/kexec_core.c
-index dc770b9a6d05392f36fa6411538f13512fd65195..4cf70a5c540f4afaf468e8e277286da926499cd2 100644
+index 282c7b3c6..3b807be8a 100644
 --- a/kernel/kexec_core.c
 +++ b/kernel/kexec_core.c
-@@ -1131,6 +1131,31 @@ bool kexec_load_permitted(int kexec_image_type)
+@@ -1138,6 +1138,31 @@ bool kexec_load_permitted(int kexec_image_type)
  	return true;
  }
  
@@ -100,7 +100,7 @@ index dc770b9a6d05392f36fa6411538f13512fd65195..4cf70a5c540f4afaf468e8e277286da9
  /*
   * Move into place and start executing a preloaded standalone
   * executable.  If nothing was preloaded return an error.
-@@ -1145,11 +1170,15 @@ int kernel_kexec(void)
+@@ -1152,11 +1177,15 @@ int kernel_kexec(void)
  		error = -EINVAL;
  		goto Unlock;
  	}
@@ -117,7 +117,7 @@ index dc770b9a6d05392f36fa6411538f13512fd65195..4cf70a5c540f4afaf468e8e277286da9
  	}
  
  #ifdef CONFIG_KEXEC_JUMP
-@@ -1231,6 +1260,8 @@ int kernel_kexec(void)
+@@ -1238,6 +1267,8 @@ int kernel_kexec(void)
  	}
  #endif
  
@@ -127,7 +127,7 @@ index dc770b9a6d05392f36fa6411538f13512fd65195..4cf70a5c540f4afaf468e8e277286da9
  	kexec_unlock();
  	return error;
 diff --git a/kernel/kexec_internal.h b/kernel/kexec_internal.h
-index 228bb88c018bceb52bf178cd33b890448cc48cc8..44c8848c44f652c348dccaa68c5ab7810e8c51e2 100644
+index 228bb88c0..44c8848c4 100644
 --- a/kernel/kexec_internal.h
 +++ b/kernel/kexec_internal.h
 @@ -31,6 +31,9 @@ static inline void kexec_unlock(void)
@@ -140,3 +140,6 @@ index 228bb88c018bceb52bf178cd33b890448cc48cc8..44c8848c44f652c348dccaa68c5ab781
  #ifdef CONFIG_KEXEC_FILE
  #include <linux/purgatory.h>
  void kimage_file_post_load_cleanup(struct kimage *image);
+-- 
+2.56.1
+

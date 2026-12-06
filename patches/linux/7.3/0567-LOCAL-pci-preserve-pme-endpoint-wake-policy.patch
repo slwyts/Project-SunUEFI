@@ -46,5 +46,5 @@ index a51dff91b..53c969bfe 100644
  
  void pci_configure_of_wake_gpio(struct pci_dev *dev)
 -- 
-2.55.0
+2.56.1
 

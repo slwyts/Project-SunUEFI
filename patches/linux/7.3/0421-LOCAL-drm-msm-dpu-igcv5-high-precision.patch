@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 06:59:45 +0800
-Subject: drm/msm: map uniform degamma to IGCv5 high-precision grids
+Subject: [PATCH] drm/msm: map uniform degamma to IGCv5 high-precision grids
 
 Piano factory QDCM sRGB samples match the 0..1/256 main grid and
 0..127/1024 dark grid. Export 1025 uniform DRM samples, select both
@@ -17,7 +17,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  3 files changed, 24 insertions(+), 9 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c
-index 3dbd2494b5f71b4f2940c2b5aea621c0ff8799ff..b083083ba48393d1a69367e6322238a597abfa5a 100644
+index 3dbd2494b..b083083ba 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c
 @@ -1,5 +1,5 @@
@@ -67,7 +67,7 @@ index 3dbd2494b5f71b4f2940c2b5aea621c0ff8799ff..b083083ba48393d1a69367e6322238a5
  	return n;
  }
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.h
-index 4155aa61904b9e1e63a0dabc94e85946ab10c937..d4b34e3d30cdda078fbbcb2b67e12176d7b687cc 100644
+index 4155aa619..d4b34e3d3 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.h
 @@ -6,13 +6,16 @@
@@ -92,7 +92,7 @@ index 4155aa61904b9e1e63a0dabc94e85946ab10c937..d4b34e3d30cdda078fbbcb2b67e12176
   */
  int dpu_hw_igcv5_pack_regdma(__le32 *words, size_t capacity,
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.c
-index af9f8a7e7d93605a954ff89b0eaa2c6721444b7f..29e6703354de1cfc8148f406f6b24db026ba0419 100644
+index af9f8a7e7..29e670335 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.c
 @@ -37,7 +37,7 @@
@@ -104,3 +104,6 @@ index af9f8a7e7d93605a954ff89b0eaa2c6721444b7f..29e6703354de1cfc8148f406f6b24db0
  #define REGDMA_LAST_SIZE (2 * sizeof(u32))
  
  struct dpu_lutdma {
+-- 
+2.56.1
+

@@ -35,10 +35,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 9 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-index 9b13cba35..1d9470916 100644
+index 53a7e23e0..53ab37de6 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-@@ -2307,6 +2307,7 @@ static void a6xx_destroy(struct msm_gpu *gpu)
+@@ -2311,6 +2311,7 @@ static void a6xx_destroy(struct msm_gpu *gpu)
  	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
  
  	timer_shutdown_sync(&a6xx_gpu->preempt_timer);

@@ -22,7 +22,7 @@ Assisted-by: LLM
  1 file changed, 88 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 57ab786749c08a1eef5f50947197cf0485d7c504..c6fa65a9ac66ab1a60708956a5d02cb71bbaafb4 100644
+index 57ab78674..c6fa65a9a 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -90,6 +90,8 @@ struct piano_mca_pdo {

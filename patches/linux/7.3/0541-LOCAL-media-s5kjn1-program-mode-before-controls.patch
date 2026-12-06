@@ -121,3 +121,6 @@ index 4fb5fc646..7fa76f12f 100644
  set_format:
  	*v4l2_subdev_state_get_format(state, 0) = fmt->format;
  
+-- 
+2.56.1
+

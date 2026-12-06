@@ -24,7 +24,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 8 insertions(+)
 
 diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
-index 97b42e6..ab2ea99 100644
+index d5e1fd658..b9d2dc1d9 100644
 --- a/drivers/net/wireless/ath/ath12k/core.c
 +++ b/drivers/net/wireless/ath/ath12k/core.c
 @@ -126,6 +126,8 @@ int ath12k_core_suspend(struct ath12k_base *ab)
@@ -56,7 +56,7 @@ index 97b42e6..ab2ea99 100644
  	if (ret <= 0)
  		return ret;
 diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
-index 674f7e7..27c071b 100644
+index 674f7e71b..27c071bbb 100644
 --- a/drivers/net/wireless/ath/ath12k/core.h
 +++ b/drivers/net/wireless/ath/ath12k/core.h
 @@ -1112,6 +1112,7 @@ struct ath12k_base {
@@ -68,5 +68,5 @@ index 674f7e7..27c071b 100644
  #ifdef CONFIG_ACPI
  
 -- 
-2.55.0
+2.56.1
 

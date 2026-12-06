@@ -24,7 +24,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 3 insertions(+)
 
 diff --git a/drivers/leds/flash/leds-qcom-flash.c b/drivers/leds/flash/leds-qcom-flash.c
-index a51d7662a7c35cb7d60802a5543a44b1ca324dcc..91fce899544ff6efaee4ce5d2437845b11a7322a 100644
+index a51d7662a..91fce8995 100644
 --- a/drivers/leds/flash/leds-qcom-flash.c
 +++ b/drivers/leds/flash/leds-qcom-flash.c
 @@ -398,6 +398,9 @@ static int set_flash_timeout(struct qcom_flash_led *led, u32 timeout_ms)
@@ -37,3 +37,6 @@ index a51d7662a7c35cb7d60802a5543a44b1ca324dcc..91fce899544ff6efaee4ce5d2437845b
  		timer = clamp_t(u8, timer, 0, FLASH_TIMER_VAL_MASK);
  
  		if (timeout_ms)
+-- 
+2.56.1
+

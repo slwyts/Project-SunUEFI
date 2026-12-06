@@ -16,10 +16,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  2 files changed, 22 insertions(+)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
-index 094f80af023c155ca1a98e7c0bc12d5b48e0ef45..3a72f0bcfa1faa9bc1bea147fb2c9c8a5c93c177 100644
+index 7f4e3ba95..bf908b4e6 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
-@@ -27,6 +27,7 @@
+@@ -28,6 +28,7 @@
  #include <linux/pci-pwrctrl.h>
  #include <linux/pm_opp.h>
  #include <linux/pm_runtime.h>
@@ -27,7 +27,7 @@ index 094f80af023c155ca1a98e7c0bc12d5b48e0ef45..3a72f0bcfa1faa9bc1bea147fb2c9c8a
  #include <linux/platform_device.h>
  #include <linux/phy/pcie.h>
  #include <linux/phy/phy.h>
-@@ -2588,6 +2589,9 @@ static int qcom_pcie_suspend_noirq(struct device *dev)
+@@ -2678,6 +2679,9 @@ static int qcom_pcie_suspend_noirq(struct device *dev)
  		if (pcie->use_pm_opp)
  			dev_pm_opp_set_opp(pcie->pci->dev, NULL);
  	} else {
@@ -38,7 +38,7 @@ index 094f80af023c155ca1a98e7c0bc12d5b48e0ef45..3a72f0bcfa1faa9bc1bea147fb2c9c8a
  		 * Set minimum bandwidth required to keep data path
  		 * functional during suspend.
 diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c b/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
-index e75c6f73239508ea8155404c13231b6ae02fd085..39179e3e0e09b48030c3e41a3bff00d1d44e529d 100644
+index e75c6f732..39179e3e0 100644
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
 @@ -17,6 +17,7 @@
@@ -85,3 +85,6 @@ index e75c6f73239508ea8155404c13231b6ae02fd085..39179e3e0e09b48030c3e41a3bff00d1
  	},
  };
  
+-- 
+2.56.1
+

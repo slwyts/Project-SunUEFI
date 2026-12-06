@@ -18,7 +18,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  4 files changed, 81 insertions(+), 31 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
-index 77bfbd02d49..ef6f69a485b 100644
+index a52288247..d2bdbb27f 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 @@ -831,11 +831,34 @@ static void _dpu_crtc_get_pcc_coeff(struct drm_crtc_state *state,
@@ -119,7 +119,7 @@ index 77bfbd02d49..ef6f69a485b 100644
  				ret = dspp->ops.setup_gc(dspp, gc_lut, ctl, 0);
  				kfree(gc_lut);
  			}
-@@ -2097,10 +2127,13 @@ struct drm_crtc *dpu_crtc_init(struct drm_device *dev, struct drm_plane *plane,
+@@ -2098,10 +2128,13 @@ struct drm_crtc *dpu_crtc_init(struct drm_device *dev, struct drm_plane *plane,
  		 * A GC v2 catalog entry alone does not provide gamma programming.
  		 */
  		if (dspp && dspp->ops.setup_gc) {
@@ -136,7 +136,7 @@ index 77bfbd02d49..ef6f69a485b 100644
  			drm_crtc_enable_color_mgmt(crtc, 0, true, 0);
  		}
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h
-index 635c37edc19..341444e227b 100644
+index 635c37edc..341444e22 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h
 @@ -37,22 +37,28 @@ struct dpu_hw_pcc_cfg {
@@ -174,7 +174,7 @@ index 635c37edc19..341444e227b 100644
  #endif /*_DPU_HW_DSPP_H */
 -
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.c
-index a148b0e5983..ffca335207d 100644
+index a148b0e59..ffca33520 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.c
 @@ -16,6 +16,7 @@
@@ -238,7 +238,7 @@ index a148b0e5983..ffca335207d 100644
  }
  
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.h
-index 0bc86b38285..ca118356bc7 100644
+index 0bc86b382..ca118356b 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.h
 @@ -10,7 +10,7 @@ struct dpu_hw_gc_lut;
@@ -251,5 +251,5 @@ index 0bc86b38285..ca118356bc7 100644
  /* This prepares CPU data only: no mapping, MMIO, queueing or DMA lifetime.
   * Return the command length in dwords or a negative error. The caller must
 -- 
-2.56.0
+2.56.1
 

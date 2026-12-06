@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Tue, 10 Nov 2026 19:47:33 +0800
-Subject: power: supply: preserve Piano power-off charging requests
+Subject: [PATCH] power: supply: preserve Piano power-off charging requests
 
 Mark only the stock charger power_off_mode field before a connected
 power-off. The original bootloader otherwise treats USB wakeup as a
@@ -40,7 +40,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  create mode 100644 include/linux/power/piano-poweroff.h
 
 diff --git a/arch/arm64/configs/piano_defconfig b/arch/arm64/configs/piano_defconfig
-index 443273ee20ce66342e06bb7a571526692e97444e..2a614db3e15ab365c66af6fa8888637235148bdf 100644
+index 443273ee2..2a614db3e 100644
 --- a/arch/arm64/configs/piano_defconfig
 +++ b/arch/arm64/configs/piano_defconfig
 @@ -730,6 +730,7 @@ CONFIG_POWER_RESET_GPIO=y
@@ -52,7 +52,7 @@ index 443273ee20ce66342e06bb7a571526692e97444e..2a614db3e15ab365c66af6fa88886372
  CONFIG_POWER_RESET_TORADEX_EC=m
  CONFIG_POWER_RESET_XGENE=y
 diff --git a/drivers/power/reset/Kconfig b/drivers/power/reset/Kconfig
-index bce996bbef28f551a66b652d1fe0a559b920b2bb..025ea1837e11c4834a3b872399aef6ac6d8969d6 100644
+index bce996bbe..025ea1837 100644
 --- a/drivers/power/reset/Kconfig
 +++ b/drivers/power/reset/Kconfig
 @@ -9,6 +9,23 @@ menuconfig POWER_RESET
@@ -80,7 +80,7 @@ index bce996bbef28f551a66b652d1fe0a559b920b2bb..025ea1837e11c4834a3b872399aef6ac
  	bool "ams AS3722 power-off driver"
  	depends on MFD_AS3722
 diff --git a/drivers/power/reset/Makefile b/drivers/power/reset/Makefile
-index e31cab4ba78efec556191a0ad6f6140dabcc2e7e..47a75e7a431d59a97626e95a60edbe01dde126a9 100644
+index e31cab4ba..47a75e7a4 100644
 --- a/drivers/power/reset/Makefile
 +++ b/drivers/power/reset/Makefile
 @@ -1,4 +1,5 @@
@@ -91,7 +91,7 @@ index e31cab4ba78efec556191a0ad6f6140dabcc2e7e..47a75e7a431d59a97626e95a60edbe01
  obj-$(CONFIG_POWER_RESET_AT91_RESET) += at91-reset.o
 diff --git a/drivers/power/reset/piano-poweroff-test.c b/drivers/power/reset/piano-poweroff-test.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..8967bc0467cff7318d9a31658403f4380d876740
+index 000000000..8967bc046
 --- /dev/null
 +++ b/drivers/power/reset/piano-poweroff-test.c
 @@ -0,0 +1,205 @@
@@ -302,7 +302,7 @@ index 0000000000000000000000000000000000000000..8967bc0467cff7318d9a31658403f438
 +kunit_test_suite(piano_poweroff_suite);
 diff --git a/drivers/power/reset/piano-poweroff.c b/drivers/power/reset/piano-poweroff.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..8a5ec625fe83c3a21f009cd9159eced5f5916c4b
+index 000000000..8a5ec625f
 --- /dev/null
 +++ b/drivers/power/reset/piano-poweroff.c
 @@ -0,0 +1,241 @@
@@ -548,7 +548,7 @@ index 0000000000000000000000000000000000000000..8a5ec625fe83c3a21f009cd9159eced5
 +#include "piano-poweroff-test.c"
 +#endif
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 494ead696528d8cc860632c355643f2b808cae55..e7df4da6b5e0453053f2304ddbf5e74c45099c4c 100644
+index 494ead696..e7df4da6b 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -42,6 +42,8 @@
@@ -721,7 +721,7 @@ index 494ead696528d8cc860632c355643f2b808cae55..e7df4da6b5e0453053f2304ddbf5e74c
  	mutex_unlock(&mca->policy_lock);
 diff --git a/include/linux/power/piano-poweroff.h b/include/linux/power/piano-poweroff.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a571ff2e4f104825086e9585223993448f1e67a9
+index 000000000..a571ff2e4
 --- /dev/null
 +++ b/include/linux/power/piano-poweroff.h
 @@ -0,0 +1,7 @@
@@ -732,3 +732,6 @@ index 0000000000000000000000000000000000000000..a571ff2e4f104825086e958522399344
 +int piano_poweroff_request(int (*online)(void *), void *data);
 +
 +#endif
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: leds: flash: carry the Piano QCOM flash adaptations
+Subject: [PATCH] leds: flash: carry the Piano QCOM flash adaptations
 
 Keep the flash driver resource cleanup and current handling used by the device.
 
@@ -15,7 +15,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 22 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/leds/flash/leds-qcom-flash.c b/drivers/leds/flash/leds-qcom-flash.c
-index b03a6833e3e3a076980bfcb46d5bbde4f4183a19..a51d7662a7c35cb7d60802a5543a44b1ca324dcc 100644
+index b03a6833e..a51d7662a 100644
 --- a/drivers/leds/flash/leds-qcom-flash.c
 +++ b/drivers/leds/flash/leds-qcom-flash.c
 @@ -654,16 +654,31 @@ qcom_flash_intensity_to_led_brightness(struct v4l2_flash *v4l2_flash, s32 intens
@@ -75,3 +75,6 @@ index b03a6833e3e3a076980bfcb46d5bbde4f4183a19..a51d7662a7c35cb7d60802a5543a44b1
  
  	mutex_destroy(&flash_data->lock);
  }
+-- 
+2.56.1
+

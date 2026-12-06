@@ -42,7 +42,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 3 insertions(+)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
-index 9395d569b..e9934aaa4 100644
+index 6eabaf025..214330239 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
 @@ -1166,6 +1166,9 @@ static void qcom_pcie_host_post_init_2_7_0(struct qcom_pcie *pcie)
@@ -55,3 +55,6 @@ index 9395d569b..e9934aaa4 100644
  	pci_walk_bus(pp->bridge->bus, qcom_pcie_enable_aspm, NULL);
  }
  
+-- 
+2.56.1
+

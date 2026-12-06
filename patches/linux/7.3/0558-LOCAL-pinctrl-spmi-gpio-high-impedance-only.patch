@@ -61,3 +61,6 @@ index 530d7eb7f..5d7a51e1c 100644
  	pad->is_enabled = true;
  	for (i = 0; i < nconfs; i++) {
  		param = pinconf_to_config_param(configs[i]);
+-- 
+2.56.1
+

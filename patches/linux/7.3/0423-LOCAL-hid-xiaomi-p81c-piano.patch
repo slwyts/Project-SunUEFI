@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: HID: xiaomi: support the Piano stylus reports
+Subject: [PATCH] HID: xiaomi: support the Piano stylus reports
 
 Handle the P81C Bluetooth stylus reports used by the board.
 
@@ -13,10 +13,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  2 files changed, 74 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/hid/hid-ids.h b/drivers/hid/hid-ids.h
-index 3b19b742d4dd10dedd34719caebe4e626f6ff705..4fbd4cbbe8be625586085a4734124378b9e1de2e 100644
+index 042421c83..71c98c782 100644
 --- a/drivers/hid/hid-ids.h
 +++ b/drivers/hid/hid-ids.h
-@@ -1613,6 +1613,9 @@
+@@ -1614,6 +1614,9 @@
  #define USB_VENDOR_ID_XAT	0x2505
  #define USB_DEVICE_ID_XAT_CSR	0x0220
  
@@ -27,7 +27,7 @@ index 3b19b742d4dd10dedd34719caebe4e626f6ff705..4fbd4cbbe8be625586085a4734124378
  #define USB_DEVICE_ID_MI_SILENT_MOUSE	0x5014
  
 diff --git a/drivers/hid/hid-xiaomi.c b/drivers/hid/hid-xiaomi.c
-index ef6598550a40f2a6d42b563f2388605324d9a6ca..219fcad0864e91c8c3b106b4f74525ff73af8597 100644
+index ef6598550..219fcad08 100644
 --- a/drivers/hid/hid-xiaomi.c
 +++ b/drivers/hid/hid-xiaomi.c
 @@ -1,6 +1,6 @@
@@ -128,3 +128,6 @@ index ef6598550a40f2a6d42b563f2388605324d9a6ca..219fcad0864e91c8c3b106b4f74525ff
  MODULE_AUTHOR("Ilya Skriblovsky <IlyaSkriblovsky@gmail.com>");
 -MODULE_DESCRIPTION("Fixing side buttons of Xiaomi Mi Silent Mouse");
 +MODULE_DESCRIPTION("HID quirks for Xiaomi mice and Focus Pen Pro");
+-- 
+2.56.1
+

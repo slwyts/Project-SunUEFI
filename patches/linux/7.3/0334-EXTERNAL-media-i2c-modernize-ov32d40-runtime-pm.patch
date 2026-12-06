@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ianchb <i@4t.pw>
 Date: Sat, 6 Jun 2026 20:54:09 +0800
-Subject: media: i2c: sheng cameras: modernize runtime PM handling
+Subject: [PATCH] media: i2c: sheng cameras: modernize runtime PM handling
 
   Update the sheng camera sensor drivers to follow the newer runtime PM
   lifecycle expected by current CAMSS/libcamera users.
@@ -30,7 +30,7 @@ Link: https://github.com/blu-sharky/linux-piano/commit/2042eaaf8288c496c77af6d50
  1 file changed, 45 insertions(+), 28 deletions(-)
 
 diff --git a/drivers/media/i2c/ov32d40.c b/drivers/media/i2c/ov32d40.c
-index 81016b52adc35148f853a05ad34f98dfd7035bbe..a872e8e5e28eb5900665a181fd8a501bf0467362 100644
+index 81016b52a..a872e8e5e 100644
 --- a/drivers/media/i2c/ov32d40.c
 +++ b/drivers/media/i2c/ov32d40.c
 @@ -85,6 +85,7 @@ struct ov32d40 {
@@ -183,3 +183,6 @@ index 81016b52adc35148f853a05ad34f98dfd7035bbe..a872e8e5e28eb5900665a181fd8a501b
  err_clean_entity:
  	media_entity_cleanup(&ov32d40->subdev.entity);
  err_free_handler:
+-- 
+2.56.1
+

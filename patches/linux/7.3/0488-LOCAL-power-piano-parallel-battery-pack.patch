@@ -24,7 +24,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  create mode 100644 drivers/power/supply/piano_battery.c
 
 diff --git a/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml b/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
-index bc05400186cf1c18537a04695b4ca3b65a2e0e24..a8d5cbed0cebc8025449050955962352a5fb26da 100644
+index d985ae632..c9165dcf8 100644
 --- a/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
 +++ b/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
 @@ -69,6 +69,14 @@ properties:
@@ -44,7 +44,7 @@ index bc05400186cf1c18537a04695b4ca3b65a2e0e24..a8d5cbed0cebc8025449050955962352
    - if:
 diff --git a/Documentation/devicetree/bindings/power/supply/xiaomi,piano-battery.yaml b/Documentation/devicetree/bindings/power/supply/xiaomi,piano-battery.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..5362b5db15c03aaad67d296ad91c3f6e53d08c35
+index 000000000..5362b5db1
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/power/supply/xiaomi,piano-battery.yaml
 @@ -0,0 +1,44 @@
@@ -93,7 +93,7 @@ index 0000000000000000000000000000000000000000..5362b5db15c03aaad67d296ad91c3f6e
 +      power-supplies = <&fuel_gauge_master>, <&fuel_gauge_slave>;
 +    };
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index e9873e3b2a16bb1e809f51d82b4acc327fcc6e9f..cccddfd9de06474ebdb58ffc0f00aedb074cdc37 100644
+index e9873e3b2..cccddfd9d 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -322,6 +322,15 @@ config MANAGER_SBS
@@ -113,7 +113,7 @@ index e9873e3b2a16bb1e809f51d82b4acc327fcc6e9f..cccddfd9de06474ebdb58ffc0f00aedb
  	tristate "BQ27xxx battery driver"
  	help
 diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
-index e4c42a1290d52c0fab6b023c45b614531726da21..59e068c3d3e7fbc6e40a5fedc9e9e4ace5614532 100644
+index e4c42a129..59e068c3d 100644
 --- a/drivers/power/supply/Makefile
 +++ b/drivers/power/supply/Makefile
 @@ -50,6 +50,7 @@ obj-$(CONFIG_BATTERY_WM97XX)	+= wm97xx_battery.o
@@ -125,10 +125,10 @@ index e4c42a1290d52c0fab6b023c45b614531726da21..59e068c3d3e7fbc6e40a5fedc9e9e4ac
  obj-$(CONFIG_BATTERY_BQ27XXX_I2C) += bq27xxx_battery_i2c.o
  obj-$(CONFIG_BATTERY_BQ27XXX_HDQ) += bq27xxx_battery_hdq.o
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index b952bbca0ebbb1aa03ffd6fc8caaff06d89e48f8..52473e9b5dd04047e8ce84381ea0d3c484a23b83 100644
+index 2b8274883..6515391a9 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -2256,7 +2256,11 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
+@@ -2285,7 +2285,11 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
  		return -ENOMEM;
  
  	psy_desc->name = di->name;
@@ -143,7 +143,7 @@ index b952bbca0ebbb1aa03ffd6fc8caaff06d89e48f8..52473e9b5dd04047e8ce84381ea0d3c4
  	psy_desc->get_property = bq27xxx_battery_get_property;
 diff --git a/drivers/power/supply/piano_battery.c b/drivers/power/supply/piano_battery.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..b56177dfc767d7f4ffd6004fb031d9dbb424e29c
+index 000000000..b56177dfc
 --- /dev/null
 +++ b/drivers/power/supply/piano_battery.c
 @@ -0,0 +1,256 @@

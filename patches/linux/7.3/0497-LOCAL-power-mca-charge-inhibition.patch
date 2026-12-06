@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Tue, 10 Nov 2026 17:57:45 +0800
-Subject: power: supply: preserve thermal limits during charge inhibition
+Subject: [PATCH] power: supply: preserve thermal limits during charge
+ inhibition
 
 Continue input negotiation after a successful charging pause, retain the
 low-FV voltage stop hysteresis across buck and CP operation, and update
@@ -24,7 +25,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  create mode 100644 drivers/power/supply/piano_mca_test.c
 
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index 71081a862d164ff1d7e39a1939c5c0643e6160a7..fd3caba7ccc9a228add5f5c996b94f943c1c83ae 100644
+index 71081a862..fd3caba7c 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -219,6 +219,17 @@ config BATTERY_PIANO_MCA
@@ -46,7 +47,7 @@ index 71081a862d164ff1d7e39a1939c5c0643e6160a7..fd3caba7ccc9a228add5f5c996b94f94
  	tristate "Qualcomm PMIC GLINK battery manager support"
  	depends on QCOM_PMIC_GLINK
 diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
-index 59e068c3d3e7fbc6e40a5fedc9e9e4ace5614532..158b781f54707eec84bda7e40417ef710e9d8568 100644
+index 59e068c3d..158b781f5 100644
 --- a/drivers/power/supply/Makefile
 +++ b/drivers/power/supply/Makefile
 @@ -39,6 +39,7 @@ obj-$(CONFIG_BATTERY_LENOVO_YOGA_C630) += lenovo_yoga_c630_battery.o
@@ -58,7 +59,7 @@ index 59e068c3d3e7fbc6e40a5fedc9e9e4ace5614532..158b781f54707eec84bda7e40417ef71
  obj-$(CONFIG_BATTERY_SAMSUNG_SDI)	+= samsung-sdi-battery.o
  obj-$(CONFIG_BATTERY_S2MU005)	+= s2mu005-battery.o
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index f49da46f90235af3fc8eef92d6d8fa93e083accc..494ead696528d8cc860632c355643f2b808cae55 100644
+index f49da46f9..494ead696 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -291,6 +291,9 @@ MODULE_PARM_DESC(mipps_auth,
@@ -353,7 +354,7 @@ index f49da46f90235af3fc8eef92d6d8fa93e083accc..494ead696528d8cc860632c355643f2b
  	} else if (charge_policy && piano_mca_cp_active(mca)) {
  		piano_mca_cp_step(mca);
  	} else if (charge_policy) {
-@@ -2882,6 +2967,7 @@ requeue:
+@@ -2882,6 +2967,7 @@ static void piano_mca_poll(struct work_struct *work)
  		queue_delayed_work(system_freezable_wq, &mca->poll,
  				   msecs_to_jiffies(piano_mca_cp_active(mca) ?
  						    MCA_CP_POLL_MS : MCA_POLL_MS));
@@ -604,7 +605,7 @@ index f49da46f90235af3fc8eef92d6d8fa93e083accc..494ead696528d8cc860632c355643f2b
  
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..f376ae1908dffcaa29514caf71f16b14213d53ea
+index 000000000..f376ae190
 --- /dev/null
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -0,0 +1,2192 @@
@@ -2800,3 +2801,6 @@ index 0000000000000000000000000000000000000000..f376ae1908dffcaa29514caf71f16b14
 +	.test_cases = piano_mca_test_cases,
 +};
 +kunit_test_suite(piano_mca_test_suite);
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: directorhorse <74277661+directorhorse@users.noreply.github.com>
 Date: Sun, 8 Nov 2026 21:49:25 +0800
-Subject: drm/msm/dpu: align Piano QSEED 2x sampling across pipe splits
+Subject: [PATCH] drm/msm/dpu: align Piano QSEED 2x sampling across pipe splits
 
 Use preload seven for linear unrotated RGB on Piano QSEED 3.4 and fetch the next source pixel at internal splits. Program alpha top/bottom pixel extension from the vertical configuration, and retain full modesets when desktop geometry changes.
 
@@ -18,7 +18,7 @@ Assisted-by: LLM
  3 files changed, 45 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
-index 5552744aae023793972c5a833874164a07b47360..16d22af2f14f1a264d5685286bad65c0cc18031c 100644
+index 5552744aa..16d22af2f 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 @@ -1708,6 +1708,11 @@ static bool dpu_crtc_can_update_vfp(struct drm_crtc_state *old,
@@ -34,7 +34,7 @@ index 5552744aae023793972c5a833874164a07b47360..16d22af2f14f1a264d5685286bad65c0
  	    new->active_changed || new->connectors_changed ||
  	    !!old->ctm != !!new->ctm ||
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_sspp.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_sspp.c
-index b5e50fc1916f6820360561fad96bcae284fac5ca..c1c7d3e64a2e3a663a6be3bfd22f2a5f6969c539 100644
+index b5e50fc19..c1c7d3e64 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_sspp.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_sspp.c
 @@ -422,7 +422,7 @@ static void dpu_hw_sspp_setup_pe_config(struct dpu_hw_sspp *ctx,
@@ -47,7 +47,7 @@ index b5e50fc1916f6820360561fad96bcae284fac5ca..c1c7d3e64a2e3a663a6be3bfd22f2a5f
  			tot_req_pixels[3]);
  }
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
-index 8818a8b5bef509a50bf3c3e6aa81d2cfff082c49..3996e567ddf34615e5a10c0bd7552db469e34271 100644
+index 8818a8b5b..3996e567d 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 @@ -9,6 +9,7 @@
@@ -129,3 +129,6 @@ index 8818a8b5bef509a50bf3c3e6aa81d2cfff082c49..3996e567ddf34615e5a10c0bd7552db4
  
  	if (pipe->sspp->ops.setup_multirect)
  		pipe->sspp->ops.setup_multirect(
+-- 
+2.56.1
+

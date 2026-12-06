@@ -25,10 +25,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 27 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/bus/mhi/host/pm.c b/drivers/bus/mhi/host/pm.c
-index 702c12ba2..2a983bcb0 100644
+index 079322b29..852a47702 100644
 --- a/drivers/bus/mhi/host/pm.c
 +++ b/drivers/bus/mhi/host/pm.c
-@@ -1308,14 +1308,10 @@ void mhi_power_down_keep_dev(struct mhi_controller *mhi_cntrl,
+@@ -1299,14 +1299,10 @@ void mhi_power_down_keep_dev(struct mhi_controller *mhi_cntrl,
  }
  EXPORT_SYMBOL_GPL(mhi_power_down_keep_dev);
  
@@ -44,7 +44,7 @@ index 702c12ba2..2a983bcb0 100644
  	/* Some devices need more time to set ready during power up */
  	timeout_ms = mhi_cntrl->ready_timeout_ms ?
  		mhi_cntrl->ready_timeout_ms : mhi_cntrl->timeout_ms;
-@@ -1324,7 +1320,19 @@ int mhi_sync_power_up(struct mhi_controller *mhi_cntrl)
+@@ -1315,7 +1311,19 @@ int mhi_sync_power_up(struct mhi_controller *mhi_cntrl)
  			   MHI_PM_FATAL_ERROR(mhi_cntrl->pm_state),
  			   msecs_to_jiffies(timeout_ms));
  
@@ -66,10 +66,10 @@ index 702c12ba2..2a983bcb0 100644
  		mhi_power_down(mhi_cntrl, false);
  
 diff --git a/include/linux/mhi.h b/include/linux/mhi.h
-index d26165660..bcb8fbd82 100644
+index 2078b9976..d0a975f2e 100644
 --- a/include/linux/mhi.h
 +++ b/include/linux/mhi.h
-@@ -634,6 +634,19 @@ int mhi_prepare_for_power_up(struct mhi_controller *mhi_cntrl);
+@@ -632,6 +632,19 @@ int mhi_prepare_for_power_up(struct mhi_controller *mhi_cntrl);
   */
  int mhi_async_power_up(struct mhi_controller *mhi_cntrl);
  
@@ -89,3 +89,6 @@ index d26165660..bcb8fbd82 100644
  /**
   * mhi_sync_power_up - Start MHI power up sequence and wait till the device
   *                     enters valid EE state
+-- 
+2.56.1
+

@@ -27,10 +27,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 1 insertion(+), 8 deletions(-)
 
 diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
-index 8009e29b7..56adb614c 100644
+index 616f60043..c90094cd9 100644
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
-@@ -4258,15 +4258,8 @@ static int qmp_combo_usb_power_on(struct phy *phy)
+@@ -4261,15 +4261,8 @@ static int qmp_combo_usb_power_on(struct phy *phy)
  	status = pcs + cfg->regs[QPHY_PCS_STATUS];
  	ret = readl_poll_timeout(status, val, !(val & PHYSTATUS), 200,
  			PHY_INIT_COMPLETE_TIMEOUT);

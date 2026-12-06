@@ -15,8 +15,15 @@ limit without a second brightness setting in their device nodes.
 Link: https://github.com/slwyts/Project-SunUEFI/commit/6b534c9da39d65e6e4a01c5e5e7b6df072bdddcc
 Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0dbe5039438bf76c13
 Signed-off-by: slwyts <slwyts@foxmail.com>
+---
+ drivers/media/i2c/ov32d40.c           |  61 ++++++--
+ drivers/media/i2c/s5kjn1.c            |  46 +++++-
+ drivers/media/v4l2-core/v4l2-subdev.c | 200 +++++++++++++++++++++++---
+ include/media/v4l2-subdev.h           |  26 ++++
+ 4 files changed, 296 insertions(+), 37 deletions(-)
+
 diff --git a/drivers/media/i2c/ov32d40.c b/drivers/media/i2c/ov32d40.c
-index a872e8e5e28eb5900665a181fd8a501bf0467362..0cec5294c53f6dc2c5da9f2152a652d6e627fc80 100644
+index a872e8e5e..0cec5294c 100644
 --- a/drivers/media/i2c/ov32d40.c
 +++ b/drivers/media/i2c/ov32d40.c
 @@ -85,6 +85,7 @@ struct ov32d40 {
@@ -142,7 +149,7 @@ index a872e8e5e28eb5900665a181fd8a501bf0467362..0cec5294c53f6dc2c5da9f2152a652d6
  	mutex_destroy(&ov32d40->mutex);
  }
 diff --git a/drivers/media/i2c/s5kjn1.c b/drivers/media/i2c/s5kjn1.c
-index a707cb740556c2f6c1f8ae225cacd01b69e6c7a0..bca4f0b91f743c952ed65ebb442ae860dc8ae3f3 100644
+index a707cb740..bca4f0b91 100644
 --- a/drivers/media/i2c/s5kjn1.c
 +++ b/drivers/media/i2c/s5kjn1.c
 @@ -112,6 +112,7 @@ struct s5kjn1 {
@@ -251,7 +258,7 @@ index a707cb740556c2f6c1f8ae225cacd01b69e6c7a0..bca4f0b91f743c952ed65ebb442ae860
  }
  
 diff --git a/drivers/media/v4l2-core/v4l2-subdev.c b/drivers/media/v4l2-core/v4l2-subdev.c
-index e9f81b9be9e24bac6ef51f2bf23842556aef25cb..e8332866dcef7f73d8cf8a161e972df7c36b5f9a 100644
+index e9f81b9be..e8332866d 100644
 --- a/drivers/media/v4l2-core/v4l2-subdev.c
 +++ b/drivers/media/v4l2-core/v4l2-subdev.c
 @@ -14,6 +14,7 @@
@@ -394,7 +401,7 @@ index e9f81b9be9e24bac6ef51f2bf23842556aef25cb..e8332866dcef7f73d8cf8a161e972df7
  		dev_warn(sd->dev, "disabling streaming failed (%d)\n", ret);
  		ret = 0;
  	}
-@@ -2246,6 +2334,21 @@ out:
+@@ -2246,6 +2334,21 @@ int v4l2_subdev_routing_validate(struct v4l2_subdev *sd,
  }
  EXPORT_SYMBOL_GPL(v4l2_subdev_routing_validate);
  
@@ -531,7 +538,7 @@ index e9f81b9be9e24bac6ef51f2bf23842556aef25cb..e8332866dcef7f73d8cf8a161e972df7
  }
  EXPORT_SYMBOL_GPL(v4l2_subdev_put_privacy_led);
 diff --git a/include/media/v4l2-subdev.h b/include/media/v4l2-subdev.h
-index d256b7ec8f848c51416cd1b62ff931ddc4feb4fd..fa5ba1bea8f197f7235747b1505bd36ebac45dad 100644
+index d256b7ec8..fa5ba1bea 100644
 --- a/include/media/v4l2-subdev.h
 +++ b/include/media/v4l2-subdev.h
 @@ -1032,6 +1032,8 @@ struct v4l2_subdev_platform_data {
@@ -581,3 +588,6 @@ index d256b7ec8f848c51416cd1b62ff931ddc4feb4fd..fa5ba1bea8f197f7235747b1505bd36e
  /**
   * v4l2_subdev_init - initializes the sub-device struct
   *
+-- 
+2.56.1
+

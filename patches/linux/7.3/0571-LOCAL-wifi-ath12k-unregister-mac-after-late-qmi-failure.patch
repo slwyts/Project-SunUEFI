@@ -31,10 +31,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  4 files changed, 23 insertions(+), 23 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/ahb.c b/drivers/net/wireless/ath/ath12k/ahb.c
-index d89a49c..9549be2 100644
+index 31009313e..63e9a32ef 100644
 --- a/drivers/net/wireless/ath/ath12k/ahb.c
 +++ b/drivers/net/wireless/ath/ath12k/ahb.c
-@@ -1276,8 +1276,9 @@ static void ath12k_ahb_remove_prepare(struct ath12k_base *ab)
+@@ -1309,8 +1309,9 @@ static void ath12k_ahb_remove_prepare(struct ath12k_base *ab)
  	}
  
  	set_bit(ATH12K_FLAG_UNREGISTERING, &ab->dev_flags);
@@ -45,7 +45,7 @@ index d89a49c..9549be2 100644
  }
  
  static void ath12k_ahb_free_resources(struct ath12k_base *ab)
-@@ -1300,14 +1301,8 @@ static void ath12k_ahb_remove(struct platform_device *pdev)
+@@ -1334,14 +1335,8 @@ static void ath12k_ahb_remove(struct platform_device *pdev)
  {
  	struct ath12k_base *ab = platform_get_drvdata(pdev);
  
@@ -62,7 +62,7 @@ index d89a49c..9549be2 100644
  	ath12k_ahb_free_resources(ab);
  }
 diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
-index e97c952..97b42e6 100644
+index b9a036fb8..d5e1fd658 100644
 --- a/drivers/net/wireless/ath/ath12k/core.c
 +++ b/drivers/net/wireless/ath/ath12k/core.c
 @@ -2092,9 +2092,10 @@ static void ath12k_core_hw_group_destroy(struct ath12k_hw_group *ag)
@@ -110,7 +110,7 @@ index e97c952..97b42e6 100644
  
  	mutex_unlock(&ag->mutex);
 diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
-index e008208..674f7e7 100644
+index e00820841..674f7e71b 100644
 --- a/drivers/net/wireless/ath/ath12k/core.h
 +++ b/drivers/net/wireless/ath/ath12k/core.h
 @@ -1254,7 +1254,7 @@ struct ath12k_fw_stats_pdev {
@@ -123,10 +123,10 @@ index e008208..674f7e7 100644
  int ath12k_core_init(struct ath12k_base *ath12k);
  void ath12k_core_deinit(struct ath12k_base *ath12k);
 diff --git a/drivers/net/wireless/ath/ath12k/pci.c b/drivers/net/wireless/ath/ath12k/pci.c
-index 6ba7145..40ee82d 100644
+index 772396de9..449a662f3 100644
 --- a/drivers/net/wireless/ath/ath12k/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/pci.c
-@@ -1727,18 +1727,15 @@ static void ath12k_pci_remove(struct pci_dev *pdev)
+@@ -1722,18 +1722,15 @@ static void ath12k_pci_remove(struct pci_dev *pdev)
  
  	ath12k_pci_set_irq_affinity_hint(ab_pci, NULL);
  
@@ -150,5 +150,5 @@ index 6ba7145..40ee82d 100644
  	ath12k_fw_unmap(ab);
  	ath12k_mhi_unregister(ab_pci);
 -- 
-2.55.0
+2.56.1
 

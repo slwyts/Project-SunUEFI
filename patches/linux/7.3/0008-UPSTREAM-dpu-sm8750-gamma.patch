@@ -18,7 +18,7 @@ Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/
  1 file changed, 2 insertions(+)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
-index 9a993cdfab85636c18f5b0392377c96b6f3b981b..107150a8553fe30dda78563fe80fb847ac4796d6 100644
+index 9a993cdfa..107150a85 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
 @@ -428,6 +428,8 @@ static const struct dpu_dspp_sub_blks sdm845_dspp_sblk = {
@@ -30,3 +30,6 @@ index 9a993cdfab85636c18f5b0392377c96b6f3b981b..107150a8553fe30dda78563fe80fb847
  };
  
  /*************************************************************
+-- 
+2.56.1
+

@@ -33,7 +33,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 52 insertions(+), 43 deletions(-)
 
 diff --git a/sound/soc/codecs/lpass-va-macro.c b/sound/soc/codecs/lpass-va-macro.c
-index 224261f..575b6a8 100644
+index 224261fcb..575b6a81f 100644
 --- a/sound/soc/codecs/lpass-va-macro.c
 +++ b/sound/soc/codecs/lpass-va-macro.c
 @@ -209,6 +209,7 @@ struct va_macro {
@@ -210,7 +210,7 @@ index 224261f..575b6a8 100644
  	rpm_ret = pm_runtime_put_autosuspend(dev);
  	if (rpm_ret < 0)
  		dev_warn(dev, "runtime PM put failed after probe: %d\n", rpm_ret);
-@@ -1766,19 +1785,10 @@ err_rpm_put:
+@@ -1766,19 +1785,10 @@ static int va_macro_probe(struct platform_device *pdev)
  	rpm_ret = pm_runtime_put_sync_suspend(dev);
  	if (rpm_ret < 0)
  		dev_warn(dev, "runtime PM sync suspend failed in probe unwind: %d\n", rpm_ret);
@@ -238,3 +238,6 @@ index 224261f..575b6a8 100644
  };
  
  module_platform_driver(va_macro_driver);
+-- 
+2.56.1
+

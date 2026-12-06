@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: i2c: qcom-cci: resolve camera devices within the controller node
+Subject: [PATCH] i2c: qcom-cci: resolve camera devices within the controller
+ node
 
 Use the CCI node scope when looking up the attached devices.
 
@@ -17,7 +18,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  1 file changed, 7 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/i2c/busses/i2c-qcom-cci.c b/drivers/i2c/busses/i2c-qcom-cci.c
-index bd70c6bae5dc685435bf2ad031cf7a11ec60ab4f..d55806c89c06a4a65b0f8c3eba3b4928f65b6b36 100644
+index bd70c6bae..d55806c89 100644
 --- a/drivers/i2c/busses/i2c-qcom-cci.c
 +++ b/drivers/i2c/busses/i2c-qcom-cci.c
 @@ -520,6 +520,13 @@ static int cci_probe(struct platform_device *pdev)
@@ -43,3 +44,6 @@ index bd70c6bae5dc685435bf2ad031cf7a11ec60ab4f..d55806c89c06a4a65b0f8c3eba3b4928
  	}
  
  	/* Memory */
+-- 
+2.56.1
+

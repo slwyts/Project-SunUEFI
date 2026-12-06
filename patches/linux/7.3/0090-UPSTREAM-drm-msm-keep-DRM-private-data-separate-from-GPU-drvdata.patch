@@ -136,7 +136,7 @@ diff --git a/drivers/gpu/drm/msm/dsi/dsi.c b/drivers/gpu/drm/msm/dsi/dsi.c
 index 3c9f01ed6..978e3392f 100644
 --- a/drivers/gpu/drm/msm/dsi/dsi.c
 +++ b/drivers/gpu/drm/msm/dsi/dsi.c
-@@ -117,7 +117,7 @@ destroy_dsi:
+@@ -117,7 +117,7 @@ static struct msm_dsi *dsi_init(struct platform_device *pdev)
  
  static int dsi_bind(struct device *dev, struct device *master, void *data)
  {
@@ -177,7 +177,7 @@ index 474006084..2ca769377 100644
  	if (priv->kms->hdmi) {
  		msm_hdmi_destroy(priv->kms->hdmi);
 diff --git a/drivers/gpu/drm/msm/msm_drv.c b/drivers/gpu/drm/msm/msm_drv.c
-index f3d2eaa04..e063ee877 100644
+index 0227f46a4..75923acc1 100644
 --- a/drivers/gpu/drm/msm/msm_drv.c
 +++ b/drivers/gpu/drm/msm/msm_drv.c
 @@ -66,10 +66,19 @@ bool msm_gpu_no_components(void)
@@ -211,7 +211,7 @@ index f3d2eaa04..e063ee877 100644
  	struct drm_device *ddev;
  	int ret;
  
-@@ -1064,13 +1073,14 @@ int msm_drv_probe(struct device *master_dev,
+@@ -1065,13 +1074,14 @@ int msm_drv_probe(struct device *master_dev,
  	struct component_match *match = NULL;
  	int ret;
  
@@ -228,7 +228,7 @@ index f3d2eaa04..e063ee877 100644
  
  	/* Add mdp components if we have KMS. */
  	if (kms_init) {
-@@ -1105,11 +1115,11 @@ int msm_gpu_probe(struct platform_device *pdev,
+@@ -1106,11 +1116,11 @@ int msm_gpu_probe(struct platform_device *pdev,
  	struct msm_drm_private *priv;
  	int ret;
  
@@ -288,7 +288,7 @@ index e5d0ea629..3597dc276 100644
  	struct drm_device *ddev = priv->dev;
  	struct msm_kms *kms = priv->kms;
  	struct drm_crtc *crtc;
-@@ -341,7 +339,7 @@ err_msm_uninit:
+@@ -341,7 +339,7 @@ int msm_drm_kms_init(struct device *dev, const struct drm_driver *drv)
  
  int msm_kms_pm_prepare(struct device *dev)
  {
@@ -325,3 +325,6 @@ index e5d0ea629..3597dc276 100644
  	struct drm_device *ddev = priv->dev;
  
  	drm_kms_helper_poll_init(ddev);
+-- 
+2.56.1
+

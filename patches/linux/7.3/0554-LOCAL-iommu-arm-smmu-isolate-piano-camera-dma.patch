@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Fri, 20 Nov 2026 16:38:28 +0800
-Subject: iommu/arm-smmu: Confirm isolation for Piano camera DMA
+Subject: [PATCH] iommu/arm-smmu: Confirm isolation for Piano camera DMA
 
 Use the dedicated Camera HF QTB to fence the camera SID. Keep its
 interconnect and SMMU power references, verify that the route really
@@ -26,7 +26,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  create mode 100644 include/linux/iommu/qcom-sm8750-camss.h
 
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
-index 708934f0e23926786066cf2b4e13098880375eeb..f443bf688fe34db1999808c2b2d65cf33eb86548 100644
+index 708934f0e..f443bf688 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
 @@ -6,10 +6,16 @@
@@ -374,7 +374,7 @@ index 708934f0e23926786066cf2b4e13098880375eeb..f443bf688fe34db1999808c2b2d65cf3
  	.init_context = qcom_smmu_init_context,
  	.cfg_probe = qcom_smmu_cfg_probe,
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.h b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.h
-index 8addd453f5f1c9659fbfbc68a84a3ab1267b356e..68f00fd8d1bd9b097f4fbbfd1b5f953e18d5c482 100644
+index 8addd453f..68f00fd8d 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.h
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.h
 @@ -6,12 +6,18 @@
@@ -414,7 +414,7 @@ index 8addd453f5f1c9659fbfbc68a84a3ab1267b356e..68f00fd8d1bd9b097f4fbbfd1b5f953e
  
  #ifdef CONFIG_ARM_SMMU_QCOM_DEBUG
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu.c b/drivers/iommu/arm/arm-smmu/arm-smmu.c
-index 7491bc49f8708b6ed5f5f9fa6b50b8e4fc29bf03..0d04562916b7f57bb1f3ef6332164794a2372355 100644
+index 7491bc49f..0d0456291 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu.c
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu.c
 @@ -25,6 +25,7 @@
@@ -598,7 +598,7 @@ index 7491bc49f8708b6ed5f5f9fa6b50b8e4fc29bf03..0d04562916b7f57bb1f3ef6332164794
  		goto clk_unprepare;
  
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu.h b/drivers/iommu/arm/arm-smmu/arm-smmu.h
-index 772f03d07df07ab201d151d0764d8ce7a4d7d283..818afe769a0097582c77057ec80a715bce388741 100644
+index 772f03d07..818afe769 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu.h
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu.h
 @@ -329,6 +329,7 @@ struct arm_smmu_device {
@@ -611,7 +611,7 @@ index 772f03d07df07ab201d151d0764d8ce7a4d7d283..818afe769a0097582c77057ec80a715b
  	unsigned long			ipa_size;
 diff --git a/include/linux/iommu/qcom-sm8750-camss.h b/include/linux/iommu/qcom-sm8750-camss.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..212249363055ae73fc0b0757544a21dbce2f6d5b
+index 000000000..212249363
 --- /dev/null
 +++ b/include/linux/iommu/qcom-sm8750-camss.h
 @@ -0,0 +1,25 @@
@@ -640,3 +640,6 @@ index 0000000000000000000000000000000000000000..212249363055ae73fc0b0757544a21db
 +#endif
 +
 +#endif
+-- 
+2.56.1
+

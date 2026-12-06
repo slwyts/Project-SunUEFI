@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Tue, 1 Dec 2026 13:44:25 +0800
-Subject: interconnect: qcom: sm8750: Match the Piano CN0 keepalive vote
+Subject: [PATCH] interconnect: qcom: sm8750: Match the Piano CN0 keepalive
+ vote
 
 The SM8750 CN0 BCM uses a mask to keep the configuration interconnect
 available. The stock Piano voter sets the Y field in active and wake
@@ -29,10 +30,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  3 files changed, 9 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/interconnect/qcom/bcm-voter.c b/drivers/interconnect/qcom/bcm-voter.c
-index a2d437a05..7b6109076 100644
+index b05350af0..8f96f1c4a 100644
 --- a/drivers/interconnect/qcom/bcm-voter.c
 +++ b/drivers/interconnect/qcom/bcm-voter.c
-@@ -81,8 +81,10 @@ static void bcm_aggregate_mask(struct qcom_icc_bcm *bcm)
+@@ -70,8 +70,10 @@ static void bcm_aggregate_mask(struct qcom_icc_bcm *bcm)
  	}
  
  	if (bcm->keepalive) {
@@ -81,3 +82,6 @@ index 61951bc55..e707d868f 100644
  
  	return platform_driver_register(&qnoc_driver);
  }
+-- 
+2.56.1
+

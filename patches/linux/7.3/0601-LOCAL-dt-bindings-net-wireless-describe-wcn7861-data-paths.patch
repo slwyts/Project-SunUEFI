@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Fri, 4 Dec 2026 16:34:54 +0800
-Subject: dt-bindings: net: wireless: ath12k: describe WCN7861 data paths
+Subject: [PATCH] dt-bindings: net: wireless: ath12k: describe WCN7861 data
+ paths
 
 The soldered WCN7861 has separate paths to the PCIe memory fabric and
 from that fabric to DDR. Describe their order and the endpoint GPIO
@@ -18,7 +19,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 29 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml b/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml
-index dc68dd59988fc757e8f53e809128cb4e820d66d1..cb61d99d9a2497601a782027263a02133ee18ccb 100644
+index dc68dd599..cb61d99d9 100644
 --- a/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml
 +++ b/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml
 @@ -17,10 +17,25 @@ properties:
@@ -68,3 +69,6 @@ index dc68dd59988fc757e8f53e809128cb4e820d66d1..cb61d99d9a2497601a782027263a0213
  additionalProperties: false
  
  examples:
+-- 
+2.56.1
+

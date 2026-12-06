@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 07:56:01 +0800
-Subject: media: iris: quiesce the IRQ thread before locking during deinit
+Subject: [PATCH] media: iris: quiesce the IRQ thread before locking during
+ deinit
 
 Quiesce the IRQ thread before taking core->lock. The handler also
 takes the lock, and disable_irq() waits for the handler to finish.
@@ -13,7 +14,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 6 insertions(+)
 
 diff --git a/drivers/media/platform/qcom/iris/iris_core.c b/drivers/media/platform/qcom/iris/iris_core.c
-index 8c335dbfce166848892c2b323cdcafe43af4a2d9..6a72885757aa3a036c35acc68941688bde4c0312 100644
+index 8c335dbfc..6a7288575 100644
 --- a/drivers/media/platform/qcom/iris/iris_core.c
 +++ b/drivers/media/platform/qcom/iris/iris_core.c
 @@ -16,6 +16,11 @@ void iris_core_deinit(struct iris_core *core)
@@ -36,3 +37,6 @@ index 8c335dbfce166848892c2b323cdcafe43af4a2d9..6a72885757aa3a036c35acc68941688b
  
  	if (!ret)
  		pm_runtime_put_sync(core->dev);
+-- 
+2.56.1
+

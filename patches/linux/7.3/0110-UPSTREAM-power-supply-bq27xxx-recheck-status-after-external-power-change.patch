@@ -47,10 +47,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 35 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index 4d4809a70..8404ba6f1 100644
+index cd30993b8..ded3fdb20 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -1143,6 +1143,10 @@ module_param_cb(poll_interval, &param_ops_poll_interval, &poll_interval, 0644);
+@@ -1144,6 +1144,10 @@ module_param_cb(poll_interval, &param_ops_poll_interval, &poll_interval, 0644);
  MODULE_PARM_DESC(poll_interval,
  		 "battery poll interval in seconds - 0 disables polling");
  
@@ -61,7 +61,7 @@ index 4d4809a70..8404ba6f1 100644
  /*
   * Common code for BQ27xxx devices
   */
-@@ -1917,6 +1921,7 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -1918,6 +1922,7 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  	union power_supply_propval status = di->last_status;
  	struct bq27xxx_reg_cache cache = {0, };
  	bool has_singe_flag = di->opts & BQ27XXX_O_ZERO;
@@ -69,7 +69,7 @@ index 4d4809a70..8404ba6f1 100644
  
  	cache.flags = bq27xxx_read(di, BQ27XXX_REG_FLAGS, has_singe_flag);
  	if (di->chip == BQ27000 && (cache.flags & 0xff) == 0xff)
-@@ -1932,9 +1937,10 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -1933,9 +1938,10 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  			bq27xxx_battery_current_and_status(di, NULL, &status, &cache);
  	}
  
@@ -82,7 +82,7 @@ index 4d4809a70..8404ba6f1 100644
  		di->last_status.intval = status.intval;
  		power_supply_changed(di->bat);
  	}
-@@ -1944,7 +1950,22 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -1945,7 +1951,22 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  
  	di->last_update = jiffies;
  
@@ -106,7 +106,7 @@ index 4d4809a70..8404ba6f1 100644
  		mod_delayed_work(system_percpu_wq, &di->work, poll_interval * HZ);
  }
  
-@@ -2220,8 +2241,16 @@ static void bq27xxx_external_power_changed(struct power_supply *psy)
+@@ -2221,8 +2242,16 @@ static void bq27xxx_external_power_changed(struct power_supply *psy)
  {
  	struct bq27xxx_device_info *di = power_supply_get_drvdata(psy);
  
@@ -137,3 +137,6 @@ index d56e1276a..71d887fff 100644
  	struct delayed_work work;
  	struct power_supply *bat;
  	struct list_head list;
+-- 
+2.56.1
+

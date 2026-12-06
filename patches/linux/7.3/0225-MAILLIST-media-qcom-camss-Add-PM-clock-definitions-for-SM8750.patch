@@ -16,10 +16,10 @@ Reviewed-by: Bryan O'Donoghue <bryan.odonoghue@linaro.org>
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index fe6165030c1872cdacbc73297cc787b8ddef9f94..44b2c97111151da136bfcd63ee14d63377962fd5 100644
+index eca672950..7695bc3a9 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -6094,6 +6094,7 @@ static const struct camss_resources sm8650_resources = {
+@@ -6099,6 +6099,7 @@ static const struct camss_resources sm8650_resources = {
  static const struct camss_resources sm8750_resources = {
  	.version = CAMSS_8750,
  	.pd_name = "top",
@@ -27,3 +27,6 @@ index fe6165030c1872cdacbc73297cc787b8ddef9f94..44b2c97111151da136bfcd63ee14d633
  	.icc_res = icc_res_sm8750,
  	.icc_path_num = ARRAY_SIZE(icc_res_sm8750),
  	.csiphy_num = 6,
+-- 
+2.56.1
+

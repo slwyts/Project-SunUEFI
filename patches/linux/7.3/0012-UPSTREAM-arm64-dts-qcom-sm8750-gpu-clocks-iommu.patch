@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
 Date: Tue, 14 Jul 2026 11:10:01 +0000
-Subject: arm64: dts: qcom: sm8750: Add GPU clock & IOMMU nodes
+Subject: [PATCH] arm64: dts: qcom: sm8750: Add GPU clock & IOMMU nodes
 
 Add the GPU_CC and GX_CC (brand new! as far as we're concerned, this
 is simply a separate block housing the GX GDSC) nodes, required to
@@ -23,7 +23,7 @@ Link: https://github.com/torvalds/linux/commit/f695831a7af1f8d39203357572683981e
  1 file changed, 68 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index dd738d13df8e04b0302c4b4d7ab21e318a9560a0..eb3a6990ec30ba3ca1c3fe468ffdb4e9df00174d 100644
+index dd738d13d..eb3a6990e 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
 @@ -5,10 +5,12 @@
@@ -39,7 +39,7 @@ index dd738d13df8e04b0302c4b4d7ab21e318a9560a0..eb3a6990ec30ba3ca1c3fe468ffdb4e9
  #include <dt-bindings/clock/qcom,sm8750-tcsr.h>
  #include <dt-bindings/clock/qcom,sm8750-videocc.h>
  #include <dt-bindings/dma/qcom-gpi.h>
-@@ -2180,6 +2182,72 @@
+@@ -2180,6 +2182,72 @@ tcsr_mutex: hwlock@1f40000 {
  			#hwlock-cells = <1>;
  		};
  
@@ -112,3 +112,6 @@ index dd738d13df8e04b0302c4b4d7ab21e318a9560a0..eb3a6990ec30ba3ca1c3fe468ffdb4e9
  		remoteproc_mpss: remoteproc@4080000 {
  			compatible = "qcom,sm8750-mpss-pas";
  			reg = <0x0 0x04080000 0x0 0x10000>;
+-- 
+2.56.1
+

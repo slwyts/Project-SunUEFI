@@ -20,10 +20,10 @@ Signed-off-by: Wenmeng Liu <wenmeng.liu@oss.qualcomm.com>
  2 files changed, 24 insertions(+)
 
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 8ef1e11607d89eb92efe25ca105a3196540a97e7..fe6165030c1872cdacbc73297cc787b8ddef9f94 100644
+index c0dcf8b77..eca672950 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -4393,6 +4393,20 @@ static const struct resources_icc icc_res_sa8775p[] = {
+@@ -4398,6 +4398,20 @@ static const struct resources_icc icc_res_sa8775p[] = {
  	},
  };
  
@@ -44,7 +44,7 @@ index 8ef1e11607d89eb92efe25ca105a3196540a97e7..fe6165030c1872cdacbc73297cc787b8
  static const struct camss_subdev_resources csiphy_res_x1e80100[] = {
  	/* CSIPHY0 */
  	{
-@@ -6077,6 +6091,14 @@ static const struct camss_resources sm8650_resources = {
+@@ -6082,6 +6096,14 @@ static const struct camss_resources sm8650_resources = {
  	.vfe_num = ARRAY_SIZE(vfe_res_sm8650),
  };
  
@@ -59,7 +59,7 @@ index 8ef1e11607d89eb92efe25ca105a3196540a97e7..fe6165030c1872cdacbc73297cc787b8
  static const struct camss_resources x1e80100_resources = {
  	.version = CAMSS_X1E80100,
  	.pd_name = "top",
-@@ -6112,6 +6134,7 @@ static const struct of_device_id camss_dt_match[] = {
+@@ -6117,6 +6139,7 @@ static const struct of_device_id camss_dt_match[] = {
  	{ .compatible = "qcom,sm8250-camss", .data = &sm8250_resources },
  	{ .compatible = "qcom,sm8550-camss", .data = &sm8550_resources },
  	{ .compatible = "qcom,sm8650-camss", .data = &sm8650_resources },
@@ -68,7 +68,7 @@ index 8ef1e11607d89eb92efe25ca105a3196540a97e7..fe6165030c1872cdacbc73297cc787b8
  	{ }
  };
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index b4641e6d0e0c610a804355278e0c689e2b45e25d..d9212e3ef99e04630ed776eab1390bb17b6a97da 100644
+index b4641e6d0..d9212e3ef 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
 @@ -95,6 +95,7 @@ enum camss_version {
@@ -79,3 +79,6 @@ index b4641e6d0e0c610a804355278e0c689e2b45e25d..d9212e3ef99e04630ed776eab1390bb1
  	CAMSS_8775P,
  	CAMSS_KAANAPALI,
  	CAMSS_X1E80100,
+-- 
+2.56.1
+

@@ -26,7 +26,7 @@ Link: https://lore.kernel.org/r/20260915-align_pcie_init_sequence_0916-v1-2-0b21
  1 file changed, 16 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom-ep.c b/drivers/pci/controller/dwc/pcie-qcom-ep.c
-index 56184e6ca6e690e0eba5bf6b564e7476bb817412..c4c1e2c4f3bafdc2db4bf14fbd40c673a7fa1ab1 100644
+index 28949386b..53126d4d9 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom-ep.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom-ep.c
 @@ -227,7 +227,7 @@ struct qcom_pcie_ep {
@@ -106,3 +106,6 @@ index 56184e6ca6e690e0eba5bf6b564e7476bb817412..c4c1e2c4f3bafdc2db4bf14fbd40c673
  }
  
  static int qcom_pcie_perst_deassert(struct dw_pcie *pci)
+-- 
+2.56.1
+

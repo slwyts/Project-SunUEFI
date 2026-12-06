@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: wifi: ath12k: support the Piano wireless device
+Subject: [PATCH] wifi: ath12k: support the Piano wireless device
 
 Carry the PCI device, firmware capability and radio handling used by the board.
 
@@ -34,7 +34,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  10 files changed, 898 insertions(+), 13 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
-index b25202effb0021b5bcad42eb048e1369bc046cef..e97c952db24dee879434b28142f259ac2a9ed9b9 100644
+index e83a194b3..b9a036fb8 100644
 --- a/drivers/net/wireless/ath/ath12k/core.c
 +++ b/drivers/net/wireless/ath/ath12k/core.c
 @@ -538,6 +538,9 @@ int ath12k_core_fetch_bdf(struct ath12k_base *ab, struct ath12k_board_data *bd)
@@ -102,7 +102,7 @@ index b25202effb0021b5bcad42eb048e1369bc046cef..e97c952db24dee879434b28142f259ac
  	return ret;
  }
 diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
-index 99d71dab7c04cc5e686485f1b520171047d0f6c4..4d859b41df3d122367d6f14a2819945c4d83ce16 100644
+index b931230e5..e00820841 100644
 --- a/drivers/net/wireless/ath/ath12k/core.h
 +++ b/drivers/net/wireless/ath/ath12k/core.h
 @@ -157,6 +157,7 @@ enum ath12k_hw_rev {
@@ -114,7 +114,7 @@ index 99d71dab7c04cc5e686485f1b520171047d0f6c4..4d859b41df3d122367d6f14a2819945c
  };
  
 diff --git a/drivers/net/wireless/ath/ath12k/hw.h b/drivers/net/wireless/ath/ath12k/hw.h
-index 011bb22e21c7b00711bdd2700f60477e8e4b4cb3..6c6d9b4cb040fc14c2db917b886a359a08283495 100644
+index 011bb22e2..6c6d9b4cb 100644
 --- a/drivers/net/wireless/ath/ath12k/hw.h
 +++ b/drivers/net/wireless/ath/ath12k/hw.h
 @@ -97,6 +97,7 @@ struct ieee80211_rx_status;
@@ -135,10 +135,10 @@ index 011bb22e21c7b00711bdd2700f60477e8e4b4cb3..6c6d9b4cb040fc14c2db917b886a359a
  
  	u8 max_radios;
 diff --git a/drivers/net/wireless/ath/ath12k/pci.c b/drivers/net/wireless/ath/ath12k/pci.c
-index 8978edb44ceca051931f04cf51a032338859ea7d..27cdaed7bf4ba3595ef5c70aecd108b44b8afd4f 100644
+index 455a01f2f..305e5a7e9 100644
 --- a/drivers/net/wireless/ath/ath12k/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/pci.c
-@@ -861,8 +861,11 @@ static int ath12k_pci_claim(struct ath12k_pci *ab_pci, struct pci_dev *pdev)
+@@ -872,8 +872,11 @@ static int ath12k_pci_claim(struct ath12k_pci *ab_pci, struct pci_dev *pdev)
  	}
  
  	ab_pci->dma_mask = DMA_BIT_MASK(ATH12K_PCI_DMA_MASK);
@@ -152,13 +152,13 @@ index 8978edb44ceca051931f04cf51a032338859ea7d..27cdaed7bf4ba3595ef5c70aecd108b4
  
  	pci_set_master(pdev);
  
-@@ -1853,3 +1856,4 @@ EXPORT_SYMBOL(ath12k_pci_unregister_driver);
+@@ -1864,3 +1867,4 @@ EXPORT_SYMBOL(ath12k_pci_unregister_driver);
  /* firmware files */
  MODULE_FIRMWARE(ATH12K_FW_DIR "/QCN9274/hw2.0/*");
  MODULE_FIRMWARE(ATH12K_FW_DIR "/WCN7850/hw2.0/*");
 +MODULE_FIRMWARE(ATH12K_FW_DIR "/PEACH/hw2.0/*");
 diff --git a/drivers/net/wireless/ath/ath12k/qmi.c b/drivers/net/wireless/ath/ath12k/qmi.c
-index 280e50a1f31d89e2bef94225b8bceeae6e0b1113..2e5284993bd3f0a89d49101048fa5b93589188ee 100644
+index 280e50a1f..2e5284993 100644
 --- a/drivers/net/wireless/ath/ath12k/qmi.c
 +++ b/drivers/net/wireless/ath/ath12k/qmi.c
 @@ -5,6 +5,7 @@
@@ -538,7 +538,7 @@ index 280e50a1f31d89e2bef94225b8bceeae6e0b1113..2e5284993bd3f0a89d49101048fa5b93
  	}
  
  	/* BRINGUP: here we are piggybacking a lot of stuff using
-@@ -2877,6 +3196,47 @@ out:
+@@ -2877,6 +3196,47 @@ static int ath12k_qmi_assign_target_mem_chunk(struct ath12k_base *ab)
  }
  
  /* clang stack usage explodes if this is inlined */
@@ -621,7 +621,7 @@ index 280e50a1f31d89e2bef94225b8bceeae6e0b1113..2e5284993bd3f0a89d49101048fa5b93
  
  	r = ath12k_core_check_smbios(ab);
  	if (r)
-@@ -3305,6 +3679,136 @@ out:
+@@ -3305,6 +3679,136 @@ int ath12k_qmi_wlanfw_m3_info_send(struct ath12k_base *ab)
  	return ret;
  }
  
@@ -983,7 +983,7 @@ index 280e50a1f31d89e2bef94225b8bceeae6e0b1113..2e5284993bd3f0a89d49101048fa5b93
  	ath12k_qmi_m3_free(ab);
  }
 diff --git a/drivers/net/wireless/ath/ath12k/qmi.h b/drivers/net/wireless/ath/ath12k/qmi.h
-index 6da10f3cb597c3533070bc8cf30b86af2e0f17a3..df40ef10a3248f2f9de317c5a0a434aa849a8783 100644
+index 6da10f3cb..df40ef10a 100644
 --- a/drivers/net/wireless/ath/ath12k/qmi.h
 +++ b/drivers/net/wireless/ath/ath12k/qmi.h
 @@ -26,12 +26,18 @@
@@ -1137,7 +1137,7 @@ index 6da10f3cb597c3533070bc8cf30b86af2e0f17a3..df40ef10a3248f2f9de317c5a0a434aa
  #define QMI_WLANFW_WLAN_CFG_REQ_MSG_V01_MAX_LEN		803
  #define QMI_WLANFW_WLAN_MODE_REQ_V01			0x0022
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hal.c b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
-index a0a1902fb49152c35df3b6a9aff4cfa3a529bb9d..708592a5c2dac1343fddb85be6ef01d967a1e93a 100644
+index a0a1902fb..708592a5c 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/hal.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
 @@ -50,6 +50,13 @@ static const struct ath12k_hw_version_map ath12k_wifi7_hw_ver_map[] = {
@@ -1155,7 +1155,7 @@ index a0a1902fb49152c35df3b6a9aff4cfa3a529bb9d..708592a5c2dac1343fddb85be6ef01d9
  		.hal_ops = &hal_qcn9274_ops,
  		.hal_desc_sz = sizeof(struct hal_rx_desc_qcn9274_compact),
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hw.c b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
-index 7b86f324b2e682a631d6b11b90a524ebbbf9120e..a148d57c9d079bbd0c4f25f5fe47e56e3901381d 100644
+index 7b86f324b..a148d57c9 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
 @@ -808,6 +808,102 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
@@ -1262,7 +1262,7 @@ index 7b86f324b2e682a631d6b11b90a524ebbbf9120e..a148d57c9d079bbd0c4f25f5fe47e56e
  		.name = "ipq5424 hw1.0",
  		.hw_rev = ATH12K_HW_IPQ5424_HW10,
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/pci.c b/drivers/net/wireless/ath/ath12k/wifi7/pci.c
-index 6c96b52dec13155fd63439d4dcde82083f78e21a..311a10815957bbd7b9d3c2abd53db4a459a37c62 100644
+index 6c96b52de..311a10815 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/pci.c
 @@ -19,6 +19,7 @@
@@ -1328,7 +1328,7 @@ index 6c96b52dec13155fd63439d4dcde82083f78e21a..311a10815957bbd7b9d3c2abd53db4a4
  		ab->id.bdf_search = ATH12K_BDF_SEARCH_BUS_AND_BOARD;
  		ab_pci->msi_config = &ath12k_wifi7_msi_config[0];
 diff --git a/drivers/net/wireless/ath/ath12k/wmi.c b/drivers/net/wireless/ath/ath12k/wmi.c
-index d5160af60e00d115131c548dbf17f55de2abffd6..0de82510b3db7ec0b444e26233230b946bbb0bc9 100644
+index b0610ce7d..6c06a46d9 100644
 --- a/drivers/net/wireless/ath/ath12k/wmi.c
 +++ b/drivers/net/wireless/ath/ath12k/wmi.c
 @@ -8,12 +8,14 @@
@@ -1346,7 +1346,7 @@ index d5160af60e00d115131c548dbf17f55de2abffd6..0de82510b3db7ec0b444e26233230b94
  #include <linux/cleanup.h>
  #include <linux/percpu.h>
  #include <linux/refcount.h>
-@@ -7100,6 +7102,25 @@ static int ath12k_ready_event(struct ath12k_base *ab, struct sk_buff *skb)
+@@ -7124,6 +7126,25 @@ static int ath12k_ready_event(struct ath12k_base *ab, struct sk_buff *skb)
  		return ret;
  	}
  
@@ -1372,3 +1372,6 @@ index d5160af60e00d115131c548dbf17f55de2abffd6..0de82510b3db7ec0b444e26233230b94
  	complete(&ab->wmi_ab.unified_ready);
  	return 0;
  }
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: ci: build the Piano device tree
+Subject: [PATCH] ci: build the Piano device tree
 
 Carry the native device-tree build workflow from linux-piano.
 
@@ -19,7 +19,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
 
 diff --git a/.github/workflows/piano-dtb.yml b/.github/workflows/piano-dtb.yml
 new file mode 100644
-index 0000000000000000000000000000000000000000..d2f092d8fb44c1b18c680850dbaed201a7030ef2
+index 000000000..d2f092d8f
 --- /dev/null
 +++ b/.github/workflows/piano-dtb.yml
 @@ -0,0 +1,58 @@
@@ -81,3 +81,6 @@ index 0000000000000000000000000000000000000000..d2f092d8fb44c1b18c680850dbaed201
 +            out/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dtb
 +          retention-days: 7
 +          if-no-files-found: error
+-- 
+2.56.1
+

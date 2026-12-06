@@ -32,10 +32,10 @@ index cccddfd9d..71081a862 100644
  	  Say Y here to enable support for batteries with BQ27xxx chips.
  
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index d8baff779..f3cdae258 100644
+index 6515391a9..77452f854 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -53,6 +53,11 @@
+@@ -54,6 +54,11 @@
  #include <linux/power_supply.h>
  #include <linux/slab.h>
  #include <linux/of.h>
@@ -47,7 +47,7 @@ index d8baff779..f3cdae258 100644
  
  #include <linux/power/bq27xxx_battery.h>
  
-@@ -81,6 +86,14 @@
+@@ -82,6 +87,14 @@
  #define BQ27Z561_FLAG_FC	BIT(5) /* Battery fully charged */
  #define BQ27Z561_FLAG_DIS_CH	BIT(6) /* Battery is discharging */
  
@@ -62,7 +62,7 @@ index d8baff779..f3cdae258 100644
  /* control register params */
  #define BQ27XXX_SEALED			0x20
  #define BQ27XXX_SET_CFGUPDATE		0x13
-@@ -1938,6 +1951,9 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -1939,6 +1952,9 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  		if (!(di->opts & BQ27XXX_O_ZERO))
  			bq27xxx_battery_current_and_status(di, BQ27XXX_REG_AI, NULL,
  							   &status, &cache);
@@ -72,7 +72,7 @@ index d8baff779..f3cdae258 100644
  	}
  
  	status_changed = di->last_status.intval != status.intval;
-@@ -2142,6 +2158,183 @@ static int bq27xxx_simple_value(int value,
+@@ -2143,6 +2159,183 @@ static int bq27xxx_simple_value(int value,
  	return 0;
  }
  
@@ -256,7 +256,7 @@ index d8baff779..f3cdae258 100644
  static int bq27xxx_battery_get_property(struct power_supply *psy,
  					enum power_supply_property psp,
  					union power_supply_propval *val)
-@@ -2150,6 +2343,10 @@ static int bq27xxx_battery_get_property(struct power_supply *psy,
+@@ -2151,6 +2344,10 @@ static int bq27xxx_battery_get_property(struct power_supply *psy,
  	struct bq27xxx_device_info *di = power_supply_get_drvdata(psy);
  	enum bq27xxx_reg_index current_reg = BQ27XXX_REG_AI;
  
@@ -279,9 +279,9 @@ index d8baff779..f3cdae258 100644
 +		return dev_err_probe(di->dev, ret,
 +				     "invalid battery authentication configuration\n");
  
- 	di->bat = devm_power_supply_register(di->dev, psy_desc, &psy_cfg);
- 	if (IS_ERR(di->bat))
-@@ -2319,6 +2522,8 @@ void bq27xxx_battery_teardown(struct bq27xxx_device_info *di)
+ 	/* Cancel the poll work after the power_supply is unregistered. */
+ 	ret = devm_delayed_work_autocancel(di->dev, &di->work,
+@@ -2325,6 +2528,8 @@ void bq27xxx_battery_teardown(struct bq27xxx_device_info *di)
  
  	/* Set removed to avoid bq27xxx_battery_update() re-queuing the work */
  	mutex_lock(&di->lock);
@@ -289,8 +289,8 @@ index d8baff779..f3cdae258 100644
 +		dev_warn(di->dev, "could not disable gauge fast-charge mode\n");
  	di->removed = true;
  	mutex_unlock(&di->lock);
- 
-@@ -2330,15 +2535,28 @@ EXPORT_SYMBOL_GPL(bq27xxx_battery_teardown);
+ }
+@@ -2334,15 +2539,28 @@ EXPORT_SYMBOL_GPL(bq27xxx_battery_teardown);
  static int bq27xxx_battery_suspend(struct device *dev)
  {
  	struct bq27xxx_device_info *di = dev_get_drvdata(dev);
@@ -384,3 +384,6 @@ index 71d887fff..dc015930f 100644
  	unsigned long last_update;
  	union power_supply_propval last_status;
  	unsigned int status_checks;
+-- 
+2.56.1
+

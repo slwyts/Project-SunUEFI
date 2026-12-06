@@ -16,7 +16,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  2 files changed, 84 insertions(+), 46 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 6eeaf779e9..9a14c854d4 100644
+index 35fe6dd9d..cef5a1188 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
 @@ -21,7 +21,6 @@
@@ -27,7 +27,7 @@ index 6eeaf779e9..9a14c854d4 100644
  #include <linux/slab.h>
  #include <linux/videodev2.h>
  
-@@ -6051,37 +6050,54 @@ static void camss_genpd_cleanup(struct camss *camss)
+@@ -6056,37 +6055,54 @@ static void camss_genpd_cleanup(struct camss *camss)
  	dev_pm_domain_detach(camss->genpd, true);
  }
  
@@ -103,7 +103,7 @@ index 6eeaf779e9..9a14c854d4 100644
  	return 0;
  }
  
-@@ -6631,49 +6647,67 @@ static const struct of_device_id camss_dt_match[] = {
+@@ -6636,49 +6652,67 @@ static const struct of_device_id camss_dt_match[] = {
  
  MODULE_DEVICE_TABLE(of, camss_dt_match);
  
@@ -196,7 +196,7 @@ index 6eeaf779e9..9a14c854d4 100644
  {
  	struct camss *camss = dev_get_drvdata(dev);
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index 78cf32c895..115c50cd56 100644
+index 78cf32c89..115c50cd5 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
 @@ -10,6 +10,7 @@
@@ -218,5 +218,5 @@ index 78cf32c895..115c50cd56 100644
  	const struct camss_resources *res;
  	bool legacy_phy;
 -- 
-2.55.0
+2.56.1
 

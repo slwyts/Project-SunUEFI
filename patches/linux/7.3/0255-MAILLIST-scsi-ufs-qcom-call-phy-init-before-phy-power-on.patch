@@ -96,7 +96,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 15 insertions(+), 16 deletions(-)
 
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index a132b2f99..5997d136a 100644
+index 725992470..1cbdb84a0 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
 @@ -544,39 +544,27 @@ static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
@@ -162,3 +162,6 @@ index a132b2f99..5997d136a 100644
  
  	ufs_qcom_get_default_testbus_cfg(host);
  	err = ufs_qcom_testbus_config(host);
+-- 
+2.56.1
+

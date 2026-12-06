@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Nitin Rawat <nitin.rawat@oss.qualcomm.com>
 Date: Wed, 9 Sep 2026 11:09:44 +0530
-Subject: scsi: ufs: ufs-qcom: Enable only lane clocks in lane clock APIs
+Subject: [PATCH] scsi: ufs: ufs-qcom: Enable only lane clocks in lane clock
+ APIs
 
 ufs_qcom_enable_lane_clks() and ufs_qcom_disable_lane_clks() currently
 use clk_bulk_prepare_enable()/clk_bulk_disable_unprepare() on the entire
@@ -45,7 +46,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 42 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index 954be9343..a132b2f99 100644
+index 08f83d789..725992470 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
 @@ -347,7 +347,9 @@ static void ufs_qcom_disable_lane_clks(struct ufs_qcom_host *host)
@@ -140,3 +141,6 @@ index a5ad5ce44..944b2e532 100644
  	bool is_lane_clks_enabled;
  
  	struct icc_path *icc_ddr;
+-- 
+2.56.1
+

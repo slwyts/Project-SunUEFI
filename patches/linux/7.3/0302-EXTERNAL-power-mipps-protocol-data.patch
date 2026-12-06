@@ -16,7 +16,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
 
 diff --git a/drivers/power/supply/piano_mca_mipps.h b/drivers/power/supply/piano_mca_mipps.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..b286fc322f92eaf1cf8c71f65cff211460040d83
+index 000000000..b286fc322
 --- /dev/null
 +++ b/drivers/power/supply/piano_mca_mipps.h
 @@ -0,0 +1,132 @@
@@ -152,3 +152,6 @@ index 0000000000000000000000000000000000000000..b286fc322f92eaf1cf8c71f65cff2114
 +		},
 +	},
 +};
+-- 
+2.56.1
+

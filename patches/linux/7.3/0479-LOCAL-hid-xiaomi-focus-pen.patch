@@ -17,10 +17,10 @@ Assisted-by: LLM
  2 files changed, 20 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/hid/hid-ids.h b/drivers/hid/hid-ids.h
-index 4fbd4cbbe..3fa465b9c 100644
+index 71c98c782..27df017c9 100644
 --- a/drivers/hid/hid-ids.h
 +++ b/drivers/hid/hid-ids.h
-@@ -1615,6 +1615,7 @@
+@@ -1616,6 +1616,7 @@
  
  #define BT_VENDOR_ID_XIAOMI_P81C		0x0022
  #define BT_DEVICE_ID_XIAOMI_P81C		0x5081
@@ -97,3 +97,6 @@ index be97fd664..d7f096740 100644
  MODULE_AUTHOR("Ilya Skriblovsky <IlyaSkriblovsky@gmail.com>");
 -MODULE_DESCRIPTION("HID quirks for Xiaomi mice and Focus Pen Pro");
 +MODULE_DESCRIPTION("HID quirks for Xiaomi mice and Focus Pens");
+-- 
+2.56.1
+

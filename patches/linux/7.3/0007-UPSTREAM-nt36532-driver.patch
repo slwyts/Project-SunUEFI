@@ -25,7 +25,7 @@ Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/
  create mode 100644 drivers/gpu/drm/panel/panel-novatek-nt36532.c
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 782389bd5cd3d9e0117ebdfae707e1f61cb3e772..bda4053047429cc2f98e3d7160a7eddbec38c5fa 100644
+index 782389bd5..bda405304 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
 @@ -8342,6 +8342,13 @@ T:	git https://gitlab.freedesktop.org/drm/misc/kernel.git
@@ -43,7 +43,7 @@ index 782389bd5cd3d9e0117ebdfae707e1f61cb3e772..bda4053047429cc2f98e3d7160a7eddb
  M:	Sumit Semwal <sumit.semwal@linaro.org>
  S:	Maintained
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index cbdf7b8f7f7afc7f8aa3a9cefd2258ca81ac9673..f368eb4a4f5834c11c5fb7874dc2247b836f5606 100644
+index 67fc67134..d4497dfe6 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
 @@ -664,6 +664,20 @@ config DRM_PANEL_NOVATEK_NT36523
@@ -68,7 +68,7 @@ index cbdf7b8f7f7afc7f8aa3a9cefd2258ca81ac9673..f368eb4a4f5834c11c5fb7874dc2247b
  	tristate "Novatek NT36536 panel driver"
  	depends on OF
 diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index 3b523cf37833067c3b0b02ffd90694c3558f0741..0f920cff7c2ae2327cecfe3b312e9482603ed44b 100644
+index 3b523cf37..0f920cff7 100644
 --- a/drivers/gpu/drm/panel/Makefile
 +++ b/drivers/gpu/drm/panel/Makefile
 @@ -64,6 +64,7 @@ obj-$(CONFIG_DRM_PANEL_NOVATEK_NT35532) += panel-novatek-nt35532.o
@@ -81,7 +81,7 @@ index 3b523cf37833067c3b0b02ffd90694c3558f0741..0f920cff7c2ae2327cecfe3b312e9482
  obj-$(CONFIG_DRM_PANEL_NOVATEK_NT36672E) += panel-novatek-nt36672e.o
 diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36532.c b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..41d2721e0513f042844ed0ecfac32e8aaf94d304
+index 000000000..41d2721e0
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 @@ -0,0 +1,431 @@
@@ -516,3 +516,6 @@ index 0000000000000000000000000000000000000000..41d2721e0513f042844ed0ecfac32e8a
 +MODULE_AUTHOR("Junjie Cao <junjie.cao@linux.dev>");
 +MODULE_DESCRIPTION("DRM driver for Novatek NT36532 based MIPI DSI panels");
 +MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

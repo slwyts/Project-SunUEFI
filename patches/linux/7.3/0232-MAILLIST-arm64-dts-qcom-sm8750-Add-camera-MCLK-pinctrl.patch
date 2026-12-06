@@ -14,7 +14,7 @@ Signed-off-by: Wenmeng Liu <wenmeng.liu@oss.qualcomm.com>
  1 file changed, 56 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index e784260db96913e62a8902168a1e851ef785af68..8f7e8ca517af6f37bbccb5b258324d783bbb90a1 100644
+index e784260db..8f7e8ca51 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
 @@ -4385,6 +4385,62 @@ tlmm: pinctrl@f100000 {
@@ -80,3 +80,6 @@ index e784260db96913e62a8902168a1e851ef785af68..8f7e8ca517af6f37bbccb5b258324d78
  			cci0_0_default: cci0-0-default-state {
  				sda-pins {
  					pins = "gpio113";
+-- 
+2.56.1
+

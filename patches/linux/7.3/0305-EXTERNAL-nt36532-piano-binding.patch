@@ -19,7 +19,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  1 file changed, 24 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml b/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
-index c1ab793dd718d0b0d7eca652c082a68e10d11390..493c5f907c858202b79aa9fe2f9f8e50be57117a 100644
+index c1ab793dd..493c5f907 100644
 --- a/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
 +++ b/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
 @@ -20,6 +20,8 @@ properties:
@@ -67,3 +67,6 @@ index c1ab793dd718d0b0d7eca652c082a68e10d11390..493c5f907c858202b79aa9fe2f9f8e50
  unevaluatedProperties: false
  
  examples:
+-- 
+2.56.1
+

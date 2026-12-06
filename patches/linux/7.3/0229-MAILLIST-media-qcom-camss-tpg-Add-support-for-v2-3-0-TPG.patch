@@ -22,7 +22,7 @@ Signed-off-by: Wenmeng Liu <wenmeng.liu@oss.qualcomm.com>
  3 files changed, 19 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csid-980.c b/drivers/media/platform/qcom/camss/camss-csid-980.c
-index 713db25cd8c65ed7e991bffbb8b19d66c662e708..38cbd67d355d0e7bc683cf5a9e521d082c479d58 100644
+index 713db25cd..38cbd67d3 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid-980.c
 +++ b/drivers/media/platform/qcom/camss/camss-csid-980.c
 @@ -6,6 +6,7 @@
@@ -67,7 +67,7 @@ index 713db25cd8c65ed7e991bffbb8b19d66c662e708..38cbd67d355d0e7bc683cf5a9e521d08
  
  	val = CSI2_RX_CFG1_ECC_CORRECTION_EN;
 diff --git a/drivers/media/platform/qcom/camss/camss-tpg-gen1.c b/drivers/media/platform/qcom/camss/camss-tpg-gen1.c
-index cabbb2638cf38ddfd333d2c2c6a04984f223d66b..1972423ba41d9d30f5b00a08c1b4a07ed2a0e51f 100644
+index cabbb2638..1972423ba 100644
 --- a/drivers/media/platform/qcom/camss/camss-tpg-gen1.c
 +++ b/drivers/media/platform/qcom/camss/camss-tpg-gen1.c
 @@ -22,6 +22,7 @@
@@ -97,10 +97,10 @@ index cabbb2638cf38ddfd333d2c2c6a04984f223d66b..1972423ba41d9d30f5b00a08c1b4a07e
  
  	writel(TPG_CTRL_CMD_HW_RESET, tpg->base + TPG_CTRL_CMD);
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index bab4ed6418a64cf0d3df2ba036c0f787ba626dac..83fa569545032e653eed421fb4e8df082ccb4c41 100644
+index 85d401c12..58b3da36f 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -6281,8 +6281,10 @@ static const struct camss_resources sm8750_resources = {
+@@ -6286,8 +6286,10 @@ static const struct camss_resources sm8750_resources = {
  	.csid_res = csid_res_sm8750,
  	.vfe_res = vfe_res_sm8750,
  	.icc_res = icc_res_sm8750,
@@ -111,3 +111,6 @@ index bab4ed6418a64cf0d3df2ba036c0f787ba626dac..83fa569545032e653eed421fb4e8df08
  	.csid_num = ARRAY_SIZE(csid_res_sm8750),
  	.vfe_num = ARRAY_SIZE(vfe_res_sm8750),
  };
+-- 
+2.56.1
+

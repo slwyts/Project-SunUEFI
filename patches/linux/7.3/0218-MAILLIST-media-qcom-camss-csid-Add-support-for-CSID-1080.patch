@@ -33,7 +33,7 @@ Signed-off-by: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
  create mode 100644 drivers/media/platform/qcom/camss/camss-csid-1080.c
 
 diff --git a/drivers/media/platform/qcom/camss/Makefile b/drivers/media/platform/qcom/camss/Makefile
-index 27898b3cc7d3c8f275567f81f0952e2a0e18f189..218ba3a959394c85abb789220133f12ed9ecaf59 100644
+index 27898b3cc..218ba3a95 100644
 --- a/drivers/media/platform/qcom/camss/Makefile
 +++ b/drivers/media/platform/qcom/camss/Makefile
 @@ -8,6 +8,7 @@ qcom-camss-objs += \
@@ -46,7 +46,7 @@ index 27898b3cc7d3c8f275567f81f0952e2a0e18f189..218ba3a959394c85abb789220133f12e
  		camss-csiphy.o \
 diff --git a/drivers/media/platform/qcom/camss/camss-csid-1080.c b/drivers/media/platform/qcom/camss/camss-csid-1080.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..3d90d31201fa5d0c622651256bbf8ddf59e08556
+index 000000000..3d90d3120
 --- /dev/null
 +++ b/drivers/media/platform/qcom/camss/camss-csid-1080.c
 @@ -0,0 +1,402 @@
@@ -453,7 +453,7 @@ index 0000000000000000000000000000000000000000..3d90d31201fa5d0c622651256bbf8ddf
 +	.addr_update = csid_subdev_addr_update,
 +};
 diff --git a/drivers/media/platform/qcom/camss/camss-csid.h b/drivers/media/platform/qcom/camss/camss-csid.h
-index 2f7e593defedbbc4e550dc8f068ed662a7da91cd..a3ab2a384bb49ac24955e86c8452a8ce36ce71b2 100644
+index 2f7e593de..a3ab2a384 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid.h
 +++ b/drivers/media/platform/qcom/camss/camss-csid.h
 @@ -163,6 +163,7 @@ struct csid_device {
@@ -473,7 +473,7 @@ index 2f7e593defedbbc4e550dc8f068ed662a7da91cd..a3ab2a384bb49ac24955e86c8452a8ce
  extern const struct csid_hw_ops csid_ops_gen3;
  
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 41b5935c7baccc29e9516489ef7927f1afaa1f26..bad824119049a0c12e6b6e7f4b92a3ad9e39ede2 100644
+index c5fdaa980..803aade88 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
 @@ -35,6 +35,76 @@
@@ -553,7 +553,7 @@ index 41b5935c7baccc29e9516489ef7927f1afaa1f26..bad824119049a0c12e6b6e7f4b92a3ad
  static const struct resources_icc icc_res_kaanapali[] = {
  	{
  		.name = "ahb",
-@@ -5659,11 +5729,13 @@ static const struct camss_resources kaanapali_resources = {
+@@ -5664,11 +5734,13 @@ static const struct camss_resources kaanapali_resources = {
  	.version = CAMSS_KAANAPALI,
  	.pd_name = "top",
  	.pm_clks = { "cpas_fast_ahb", "cpas_ahb", "gcc_axi_hf" },
@@ -567,3 +567,6 @@ index 41b5935c7baccc29e9516489ef7927f1afaa1f26..bad824119049a0c12e6b6e7f4b92a3ad
  };
  
  static const struct camss_resources msm8916_resources = {
+-- 
+2.56.1
+

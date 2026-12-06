@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Wed, 11 Nov 2026 00:18:30 +0800
-Subject: iio: adc: qcom-vadc: use millidegrees at the thermistor API
+Subject: [PATCH] iio: adc: qcom-vadc: use millidegrees at the thermistor API
 
 The PM7 thermistor resistance table stores temperature in 1/1024
 degrees. Convert forward Gen3 and Gen4 readings to millidegrees and
@@ -19,7 +19,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  create mode 100644 drivers/iio/adc/qcom-vadc-common-test.c
 
 diff --git a/drivers/iio/adc/Kconfig b/drivers/iio/adc/Kconfig
-index 415e519ad4eb48c136174e7faf35a1fe6d46d80a..3989f27227b832c0b85715ce0afbf057576e452b 100644
+index 415e519ad..3989f2722 100644
 --- a/drivers/iio/adc/Kconfig
 +++ b/drivers/iio/adc/Kconfig
 @@ -1352,6 +1352,13 @@ config PALMAS_GPADC
@@ -38,7 +38,7 @@ index 415e519ad4eb48c136174e7faf35a1fe6d46d80a..3989f27227b832c0b85715ce0afbf057
  
 diff --git a/drivers/iio/adc/qcom-vadc-common-test.c b/drivers/iio/adc/qcom-vadc-common-test.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..36312dd2c7a52653c1dbdff99cd0385488eafddd
+index 000000000..36312dd2c
 --- /dev/null
 +++ b/drivers/iio/adc/qcom-vadc-common-test.c
 @@ -0,0 +1,71 @@
@@ -114,7 +114,7 @@ index 0000000000000000000000000000000000000000..36312dd2c7a52653c1dbdff99cd03854
 +};
 +kunit_test_suite(qcom_vadc_gen4_suite);
 diff --git a/drivers/iio/adc/qcom-vadc-common.c b/drivers/iio/adc/qcom-vadc-common.c
-index 779c2a66a85877ebd138e88e1bcd4c404a0c8b38..a3a5ea3284db73bcd3a97879d944fae956da758a 100644
+index 779c2a66a..a3a5ea328 100644
 --- a/drivers/iio/adc/qcom-vadc-common.c
 +++ b/drivers/iio/adc/qcom-vadc-common.c
 @@ -556,7 +556,8 @@ static int qcom_vadc7_scale_hw_calib_therm(
@@ -165,3 +165,6 @@ index 779c2a66a85877ebd138e88e1bcd4c404a0c8b38..a3a5ea3284db73bcd3a97879d944fae9
 +#if IS_ENABLED(CONFIG_QCOM_VADC_COMMON_KUNIT_TEST)
 +#include "qcom-vadc-common-test.c"
 +#endif
+-- 
+2.56.1
+

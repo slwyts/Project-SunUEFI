@@ -11,7 +11,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 7 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c
-index b083083ba48..5f1bc673338 100644
+index b083083ba..5f1bc6733 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c
 @@ -12,6 +12,8 @@
@@ -36,3 +36,6 @@ index b083083ba48..5f1bc673338 100644
 +				IGC_DITHER_ENABLE | IGC_DITHER_STRENGTH : 0);
  	return n;
  }
+-- 
+2.56.1
+

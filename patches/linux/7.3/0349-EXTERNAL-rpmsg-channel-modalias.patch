@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Sun, 8 Nov 2026 01:57:31 +0800
-Subject: rpmsg: use channel aliases for nodes without compatible
+Subject: [PATCH] rpmsg: use channel aliases for nodes without compatible
 
 Source: Cryolitia/xiaomi-piano-nixos, packages/kernel/patches/rpmsg-channel-modalias-fallback.patch
 
@@ -11,7 +11,7 @@ Link: https://github.com/Cryolitia/xiaomi-piano-nixos/commit/b06301d14f50ee09e99
  1 file changed, 5 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/rpmsg/rpmsg_core.c b/drivers/rpmsg/rpmsg_core.c
-index 04bfcc75f05b4ae93381587b1447163ed17ee734..e48217bead29c03addaecade617e61c5aaafb284 100644
+index 04bfcc75f..e48217bea 100644
 --- a/drivers/rpmsg/rpmsg_core.c
 +++ b/drivers/rpmsg/rpmsg_core.c
 @@ -417,9 +417,11 @@ static int rpmsg_uevent(const struct device *dev, struct kobj_uevent_env *env)
@@ -29,3 +29,6 @@ index 04bfcc75f05b4ae93381587b1447163ed17ee734..e48217bead29c03addaecade617e61c5
  
  	return add_uevent_var(env, "MODALIAS=" RPMSG_DEVICE_MODALIAS_FMT,
  					rpdev->id.name);
+-- 
+2.56.1
+

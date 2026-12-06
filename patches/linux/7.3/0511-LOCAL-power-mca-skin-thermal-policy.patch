@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Wed, 11 Nov 2026 00:25:30 +0800
-Subject: power: supply: piano_mca: apply the factory high-load thermal policy
+Subject: [PATCH] power: supply: piano_mca: apply the factory high-load thermal
+ policy
 
 Read both original battery temperatures and four board thermistors through
 IIO. Preserve the factory calibration units and high-load trigger/clear
@@ -26,7 +27,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  4 files changed, 556 insertions(+), 10 deletions(-)
 
 diff --git a/arch/arm64/configs/piano_defconfig b/arch/arm64/configs/piano_defconfig
-index 2a614db3e15ab365c66af6fa8888637235148bdf..8200a72c55b5eca881ff70c1b386ceb802930819 100644
+index 2a614db3e..8200a72c5 100644
 --- a/arch/arm64/configs/piano_defconfig
 +++ b/arch/arm64/configs/piano_defconfig
 @@ -744,6 +744,7 @@ CONFIG_POWER_SEQUENCING_QCOM_WCN=m
@@ -46,7 +47,7 @@ index 2a614db3e15ab365c66af6fa8888637235148bdf..8200a72c55b5eca881ff70c1b386ceb8
  CONFIG_RZG2L_ADC=m
  CONFIG_RZT2H_ADC=m
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index b88c8c611beb56f267ecaf37eb8ef6ac10bd6dac..2e6dd6637ede3a9a7ed75cee4f42d39eb8444d16 100644
+index b88c8c611..2e6dd6637 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -210,7 +210,7 @@ config BATTERY_PMU
@@ -68,7 +69,7 @@ index b88c8c611beb56f267ecaf37eb8ef6ac10bd6dac..2e6dd6637ede3a9a7ed75cee4f42d39e
  	default KUNIT_ALL_TESTS
  	help
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 8c4a11f135e7be4dcb4cb506b6a74460540a2dae..018847e67895558396d665f9d35ecde492a2d8e1 100644
+index 035dcb693..b9bf31ae9 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -37,6 +37,7 @@
@@ -120,7 +121,7 @@ index 8c4a11f135e7be4dcb4cb506b6a74460540a2dae..018847e67895558396d665f9d35ecde4
  	return ua / 1000;
  }
  
-@@ -2355,6 +2368,7 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
+@@ -2364,6 +2377,7 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
  	fv = min(piano_mca_jeita[cool].fv, piano_mca_jeita[warm].fv);
  	ma = min3(ma, piano_mca_jeita[cool].ma, piano_mca_jeita[warm].ma);
  	ma = min_t(u32, ma, piano_mca_charge_limit(mca));
@@ -128,7 +129,7 @@ index 8c4a11f135e7be4dcb4cb506b6a74460540a2dae..018847e67895558396d665f9d35ecde4
  	ret = piano_mca_normal_termination(mca, vbat, ibat, fv, generation, connection);
  	pause = piano_mca_normal_voltage_stop(mca, vbat, fv) ||
  		ret || mca->normal_full ||
-@@ -2461,7 +2475,8 @@ static int piano_mca_cp_set_buck(struct piano_mca *mca, u32 icl_ma,
+@@ -2470,7 +2484,8 @@ static int piano_mca_cp_set_buck(struct piano_mca *mca, u32 icl_ma,
  {
  	int ret;
  
@@ -138,7 +139,7 @@ index 8c4a11f135e7be4dcb4cb506b6a74460540a2dae..018847e67895558396d665f9d35ecde4
  	if (fcc_ma < MCA_FCC_MIN_MA)
  		return -ERANGE;
  	ret = piano_mca_write_u32_session(mca, MCA_PROP_ICL, icl_ma,
-@@ -3092,6 +3107,8 @@ static void piano_mca_poll(struct work_struct *work)
+@@ -3101,6 +3116,8 @@ static void piano_mca_poll(struct work_struct *work)
  	}
  	mca->online = online;
  	mca->real_type = real_type;
@@ -147,7 +148,7 @@ index 8c4a11f135e7be4dcb4cb506b6a74460540a2dae..018847e67895558396d665f9d35ecde4
  
  	/* Restore an in-use pen rail after ADSP restarts. Its consumer will
  	 * stop the transmitter on a communication error in the meantime.
-@@ -3176,12 +3193,16 @@ source_error:
+@@ -3185,12 +3202,16 @@ static void piano_mca_poll(struct work_struct *work)
  				       mca->polled_connection_generation);
  
  requeue:
@@ -169,7 +170,7 @@ index 8c4a11f135e7be4dcb4cb506b6a74460540a2dae..018847e67895558396d665f9d35ecde4
  unlock:
  	mutex_unlock(&mca->policy_lock);
  }
-@@ -3246,6 +3267,188 @@ static int piano_mca_update_charge_limit(struct piano_mca *mca, u32 old_ma)
+@@ -3255,6 +3276,188 @@ static int piano_mca_update_charge_limit(struct piano_mca *mca, u32 old_ma)
  	return ret;
  }
  
@@ -358,7 +359,7 @@ index 8c4a11f135e7be4dcb4cb506b6a74460540a2dae..018847e67895558396d665f9d35ecde4
  static int piano_mca_usb_get_property(struct power_supply *psy,
  				      enum power_supply_property psp,
  				      union power_supply_propval *val)
-@@ -4027,7 +4230,10 @@ static int piano_mca_probe(struct auxiliary_device *adev,
+@@ -4036,7 +4239,10 @@ static int piano_mca_probe(struct auxiliary_device *adev,
  	ret = piano_mca_register_cooling(mca);
  	if (ret)
  		return dev_err_probe(dev, ret, "failed to register charger cooling\n");
@@ -370,13 +371,13 @@ index 8c4a11f135e7be4dcb4cb506b6a74460540a2dae..018847e67895558396d665f9d35ecde4
  	ret = devm_add_action_or_reset(dev, piano_mca_stop, mca);
  	if (ret)
  		return ret;
-@@ -4089,3 +4295,4 @@ module_auxiliary_driver(piano_mca_driver);
+@@ -4098,3 +4304,4 @@ module_auxiliary_driver(piano_mca_driver);
  
  MODULE_DESCRIPTION("Xiaomi MCA ADSP property transport (piano)");
  MODULE_LICENSE("GPL");
 +MODULE_IMPORT_NS("IIO_CONSUMER");
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index 1d0832e5967c43dca9d678f92ea0e3e063560893..8166a37fabe7a5b4a96115181c2f4efb07d8d3eb 100644
+index 1d0832e59..8166a37fa 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -5,6 +5,7 @@
@@ -763,3 +764,6 @@ index 1d0832e5967c43dca9d678f92ea0e3e063560893..8166a37fabe7a5b4a96115181c2f4efb
  	KUNIT_CASE(piano_mca_unsampled_session_only_returns_to_five_volts_test),
  	KUNIT_CASE(piano_mca_new_session_reapplies_cached_input_test),
  	KUNIT_CASE(piano_mca_new_connection_reapplies_cached_input_test),
+-- 
+2.56.1
+

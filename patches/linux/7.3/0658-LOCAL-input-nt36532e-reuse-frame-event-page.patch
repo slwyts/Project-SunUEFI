@@ -125,7 +125,7 @@ index 70f5148a1..276f1519b 100644
  
  	buf[0] = SPI_READ_MASK(buf[0]);
  
-@@ -1399,12 +1409,12 @@ Description:
+@@ -1399,12 +1409,12 @@ int32_t CTP_SPI_READ(struct spi_device *client, uint8_t *buf, uint16_t len)
  return:
  	Executive outcomes. 1---succeed. -5---I/O error
  *******************************************************/
@@ -250,3 +250,6 @@ index 6f6d4cb6b..469af3d83 100644
  	bool irq_enabled;
  	uint8_t debug_flag;
  	int result_type;
+-- 
+2.56.1
+

@@ -241,7 +241,7 @@ index a58fb6884..bbdffa2b1 100644
  
  put_rearm:
  	dev_pm_opp_put(target_opp);
-@@ -735,9 +802,33 @@ rearm:
+@@ -735,9 +802,33 @@ static irqreturn_t bwmon_intr_thread(int irq, void *dev_id)
  	bwmon_clear_irq(bwmon);
  	bwmon_enable(bwmon, bwmon->irq_enable);
  
@@ -309,3 +309,6 @@ index a58fb6884..bbdffa2b1 100644
  }
  
  static const struct icc_bwmon_data msm8998_bwmon_data = {
+-- 
+2.56.1
+

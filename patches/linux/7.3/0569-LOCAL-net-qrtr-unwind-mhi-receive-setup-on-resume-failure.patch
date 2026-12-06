@@ -24,7 +24,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/net/qrtr/mhi.c b/net/qrtr/mhi.c
-index e9a4bb9..c55705d 100644
+index e9a4bb92c..c55705d77 100644
 --- a/net/qrtr/mhi.c
 +++ b/net/qrtr/mhi.c
 @@ -99,6 +99,7 @@ static int qcom_mhi_qrtr_queue_dl_buffers(struct mhi_device *mhi_dev)
@@ -48,5 +48,5 @@ index e9a4bb9..c55705d 100644
  	qrtr_endpoint_hello(&qdev->ep);
  
 -- 
-2.55.0
+2.56.1
 

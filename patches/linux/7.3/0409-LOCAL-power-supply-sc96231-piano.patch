@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: power: supply: add the Piano SC96231 pen charger
+Subject: [PATCH] power: supply: add the Piano SC96231 pen charger
 
 Provide the pen transmitter power, input and charging interfaces.
 
@@ -15,7 +15,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  create mode 100644 drivers/power/supply/sc96231_charger.c
 
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index d782a2eb73d29acfce05fc5d5e911792e7ddfdf9..0e21baccdc4ce53f0a4046fc88a745826f99d991 100644
+index d782a2eb7..0e21baccd 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -1221,4 +1221,13 @@ config MACSMC_POWER
@@ -33,7 +33,7 @@ index d782a2eb73d29acfce05fc5d5e911792e7ddfdf9..0e21baccdc4ce53f0a4046fc88a74582
 +
  endif # POWER_SUPPLY
 diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
-index 5c75760d2931d0ea8ab22697f25447539fdfeb98..e4c42a1290d52c0fab6b023c45b614531726da21 100644
+index 5c75760d2..e4c42a129 100644
 --- a/drivers/power/supply/Makefile
 +++ b/drivers/power/supply/Makefile
 @@ -137,3 +137,4 @@ obj-$(CONFIG_CHARGER_QCOM_SMB2)	+= qcom_smbx.o
@@ -43,7 +43,7 @@ index 5c75760d2931d0ea8ab22697f25447539fdfeb98..e4c42a1290d52c0fab6b023c45b61453
 +obj-$(CONFIG_CHARGER_SC96231)	+= sc96231_charger.o
 diff --git a/drivers/power/supply/sc96231_charger.c b/drivers/power/supply/sc96231_charger.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..562286c95d650278f9c1113aeaccb7372bf8f5fe
+index 000000000..562286c95
 --- /dev/null
 +++ b/drivers/power/supply/sc96231_charger.c
 @@ -0,0 +1,578 @@
@@ -625,3 +625,6 @@ index 0000000000000000000000000000000000000000..562286c95d650278f9c1113aeaccb737
 +MODULE_DESCRIPTION("Southchip SC96231 wireless pen charger");
 +MODULE_AUTHOR("slwyts <slwyts@foxmail.com>");
 +MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

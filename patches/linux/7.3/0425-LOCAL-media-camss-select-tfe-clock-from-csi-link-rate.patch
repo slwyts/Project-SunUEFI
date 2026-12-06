@@ -18,10 +18,10 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  3 files changed, 60 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.c b/drivers/media/platform/qcom/camss/camss-vfe.c
-index 6040b82b53..ef211402bb 100644
+index 146e00258..6124c5ae4 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.c
-@@ -976,6 +976,28 @@ static bool vfe_check_clock_levels(struct camss_clock *clock)
+@@ -972,6 +972,28 @@ static bool vfe_check_clock_levels(struct camss_clock *clock)
  	return false;
  }
  
@@ -50,7 +50,7 @@ index 6040b82b53..ef211402bb 100644
  /*
   * vfe_set_clock_rates - Calculate and set clock rates on VFE module
   * @vfe: VFE device
-@@ -990,8 +1012,7 @@ static int vfe_set_clock_rates(struct vfe_device *vfe)
+@@ -986,8 +1008,7 @@ static int vfe_set_clock_rates(struct vfe_device *vfe)
  	int ret;
  
  	for (i = VFE_LINE_RDI0; i < vfe->res->line_num; i++) {
@@ -60,7 +60,7 @@ index 6040b82b53..ef211402bb 100644
  		if (ret)
  			pixel_clock[i] = 0;
  	}
-@@ -1075,8 +1096,7 @@ static int vfe_check_clock_rates(struct vfe_device *vfe)
+@@ -1071,8 +1092,7 @@ static int vfe_check_clock_rates(struct vfe_device *vfe)
  	int ret;
  
  	for (i = VFE_LINE_RDI0; i < vfe->res->line_num; i++) {
@@ -71,7 +71,7 @@ index 6040b82b53..ef211402bb 100644
  			pixel_clock[i] = 0;
  	}
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 610a34ccff..47b9518aea 100644
+index fd0cf645a..b7c79575e 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
 @@ -16,6 +16,7 @@
@@ -82,7 +82,7 @@ index 610a34ccff..47b9518aea 100644
  #include <linux/pm_runtime.h>
  #include <linux/pm_domain.h>
  #include <linux/pm_clock.h>
-@@ -5185,6 +5186,39 @@ s64 camss_get_link_freq(struct media_entity *entity, unsigned int bpp,
+@@ -5190,6 +5191,39 @@ s64 camss_get_link_freq(struct media_entity *entity, unsigned int bpp,
  	return v4l2_get_link_freq(sensor_pad, bpp, 2 * lanes);
  }
  
@@ -123,7 +123,7 @@ index 610a34ccff..47b9518aea 100644
   * camss_get_pixel_clock - Get pixel clock rate from sensor
   * @entity: Media entity in the current pipeline
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index 5c9eb1bca8..a8b070a429 100644
+index 5c9eb1bca..a8b070a42 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
 @@ -175,6 +175,8 @@ void camss_disable_clocks(int nclocks, struct camss_clock *clock);
@@ -136,5 +136,5 @@ index 5c9eb1bca8..a8b070a429 100644
  int camss_pm_domain_on(struct camss *camss, int id);
  void camss_pm_domain_off(struct camss *camss, int id);
 -- 
-2.55.0
+2.56.1
 

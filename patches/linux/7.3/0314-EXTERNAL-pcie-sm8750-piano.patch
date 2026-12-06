@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: PCI: retain the Piano bridge and power sequencing support
+Subject: [PATCH] PCI: retain the Piano bridge and power sequencing support
 
 Carry the PCI bridge and power sequencing paths used during board startup.
 
@@ -20,7 +20,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  2 files changed, 25 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/pci/controller/dwc/pcie-designware-host.c b/drivers/pci/controller/dwc/pcie-designware-host.c
-index f5a38e6fd8d799d8b1acb7dad016576f7e3cc66b..77a8a19e919783499ec8be061baff0ad40373071 100644
+index f5a38e6fd..77a8a19e9 100644
 --- a/drivers/pci/controller/dwc/pcie-designware-host.c
 +++ b/drivers/pci/controller/dwc/pcie-designware-host.c
 @@ -588,9 +588,17 @@ int dw_pcie_host_init(struct dw_pcie_rp *pp)
@@ -92,7 +92,7 @@ index f5a38e6fd8d799d8b1acb7dad016576f7e3cc66b..77a8a19e919783499ec8be061baff0ad
  	if (ret)
  		goto err_stop_link;
 diff --git a/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c b/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c
-index c5ced87944b6ca3dc642692311ff504a650acec7..a7df7df1c920b103c091ea054f894db330bffa10 100644
+index c5ced8794..a7df7df1c 100644
 --- a/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c
 +++ b/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c
 @@ -122,6 +122,11 @@ static const struct of_device_id pwrseq_pwrctrl_of_match[] = {
@@ -107,3 +107,6 @@ index c5ced87944b6ca3dc642692311ff504a650acec7..a7df7df1c920b103c091ea054f894db3
  	{ }
  };
  MODULE_DEVICE_TABLE(of, pwrseq_pwrctrl_of_match);
+-- 
+2.56.1
+

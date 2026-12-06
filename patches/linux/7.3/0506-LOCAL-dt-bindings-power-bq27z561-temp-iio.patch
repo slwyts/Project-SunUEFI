@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Wed, 11 Nov 2026 00:25:30 +0800
-Subject: dt-bindings: power: supply: bq27xxx: describe original temperature
- IIO
+Subject: [PATCH] dt-bindings: power: supply: bq27xxx: describe original
+ temperature IIO
 
 Describe the BQ27Z561 original temperature as channel 0 of an optional
 IIO provider. Leave the standard power-supply temperature unchanged.
@@ -15,7 +15,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/097c92ce69e530138a2afacb2
  1 file changed, 7 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml b/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
-index 547ef2a662f603ebd4311432a0cf507c2b1aa62a..8e51cac14a0fd4c5fdebecefe43ac9f2f5c6fe4c 100644
+index d1866689f..adbf2c059 100644
 --- a/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
 +++ b/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
 @@ -69,6 +69,12 @@ properties:
@@ -39,3 +39,6 @@ index 547ef2a662f603ebd4311432a0cf507c2b1aa62a..8e51cac14a0fd4c5fdebecefe43ac9f2
    - if:
        properties:
          compatible:
+-- 
+2.56.1
+

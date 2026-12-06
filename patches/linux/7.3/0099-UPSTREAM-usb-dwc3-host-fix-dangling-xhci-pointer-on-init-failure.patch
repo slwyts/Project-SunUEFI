@@ -55,3 +55,6 @@ index c5674161b..74117cbb2 100644
  	if (dwc->sys_wakeup)
  		device_init_wakeup(&dwc->xhci->dev, false);
  
+-- 
+2.56.1
+

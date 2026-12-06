@@ -26,18 +26,18 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- drivers/power/supply/bq27xxx_battery.c      | 56 +++++++++++++--------
+ drivers/power/supply/bq27xxx_battery.c      | 54 ++++++++++++--------
  drivers/power/supply/bq27xxx_battery_i2c.c  |  9 ++++
  drivers/power/supply/bq27xxx_battery_test.c | 48 +++++++++++++++---
- drivers/power/supply/piano_mca.c            | 55 ++++++++++++++++++--
+ drivers/power/supply/piano_mca.c            | 55 +++++++++++++++++++--
  include/linux/power/bq27xxx_battery.h       |  1 +
- 5 files changed, 136 insertions(+), 33 deletions(-)
+ 5 files changed, 136 insertions(+), 31 deletions(-)
 
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index 94bb1b6de..8536c2f7f 100644
+index db92e55bd..090278fcc 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -1853,10 +1853,8 @@ static int bq27xxx_battery_read_health(struct bq27xxx_device_info *di,
+@@ -1854,10 +1854,8 @@ static int bq27xxx_battery_read_health(struct bq27xxx_device_info *di,
  
  	/* Vendor firmware exposes read-only SOA and ISC alerts as byte registers. */
  	if (di->health_alerts) {
@@ -49,7 +49,7 @@ index 94bb1b6de..8536c2f7f 100644
  		if (soa < 0)
  			return soa;
  		if (isc > 3)
-@@ -1960,6 +1958,9 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -1961,6 +1959,9 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  	bool has_singe_flag = di->opts & BQ27XXX_O_ZERO;
  	bool status_changed;
  
@@ -59,7 +59,7 @@ index 94bb1b6de..8536c2f7f 100644
  	cache.flags = bq27xxx_read(di, BQ27XXX_REG_FLAGS, has_singe_flag);
  	if (di->chip == BQ27000 && (cache.flags & 0xff) == 0xff)
  		cache.flags = -ENODEV; /* bq27000 hdq read error */
-@@ -1991,9 +1992,6 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -1992,9 +1993,6 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  
  	di->last_update = jiffies;
  
@@ -69,7 +69,7 @@ index 94bb1b6de..8536c2f7f 100644
  	/*
  	 * Once the status reflects an external power change, stop checking for
  	 * it; otherwise use up the remaining checks before going back to polling.
-@@ -2312,14 +2310,13 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
+@@ -2313,14 +2311,13 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
  				      enum power_supply_property property,
  				      union power_supply_propval *value)
  {
@@ -87,7 +87,7 @@ index 94bb1b6de..8536c2f7f 100644
  	}
  	ret = 0;
  	if (property == POWER_SUPPLY_PROP_AUTHENTIC && !di->authentic &&
-@@ -2336,8 +2333,6 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
+@@ -2337,8 +2334,6 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
  	else if (!ret)
  		value->intval = di->fast_charge ? POWER_SUPPLY_CHARGE_TYPE_FAST :
  			POWER_SUPPLY_CHARGE_TYPE_STANDARD;
@@ -96,7 +96,7 @@ index 94bb1b6de..8536c2f7f 100644
  	return ret;
  }
  
-@@ -2376,14 +2371,16 @@ static int bq27xxx_battery_get_property(struct power_supply *psy,
+@@ -2377,14 +2372,16 @@ static int bq27xxx_battery_get_property(struct power_supply *psy,
  	struct bq27xxx_device_info *di = power_supply_get_drvdata(psy);
  	enum bq27xxx_reg_index current_reg = BQ27XXX_REG_AI;
  
@@ -115,7 +115,7 @@ index 94bb1b6de..8536c2f7f 100644
  
  	if (psp != POWER_SUPPLY_PROP_PRESENT && di->cache.flags < 0)
  		return di->cache.flags;
-@@ -2635,20 +2632,35 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
+@@ -2641,18 +2638,35 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
  }
  EXPORT_SYMBOL_GPL(bq27xxx_battery_setup);
  
@@ -153,8 +153,6 @@ index 94bb1b6de..8536c2f7f 100644
 -		dev_warn(di->dev, "could not disable gauge fast-charge mode\n");
 -	di->removed = true;
 -	mutex_unlock(&di->lock);
--
--	cancel_delayed_work_sync(&di->work);
 +	bq27xxx_battery_stop(di, true);
  }
  EXPORT_SYMBOL_GPL(bq27xxx_battery_teardown);
@@ -398,3 +396,6 @@ index a2a09d450..b9ba77c86 100644
  extern const struct dev_pm_ops bq27xxx_battery_battery_pm_ops;
  
  #endif
+-- 
+2.56.1
+

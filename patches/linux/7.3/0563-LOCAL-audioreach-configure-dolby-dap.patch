@@ -13,7 +13,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 58 insertions(+), 6 deletions(-)
 
 diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
-index 4f9e896d93912a55e2ac29e04461f89c4289eebe..bdf6c8642e85bfb4e5246d81a40b7b42091ecf3c 100644
+index e09526c23..aeb393c41 100644
 --- a/sound/soc/qcom/qdsp6/audioreach.c
 +++ b/sound/soc/qcom/qdsp6/audioreach.c
 @@ -4,6 +4,7 @@
@@ -94,7 +94,7 @@ index 4f9e896d93912a55e2ac29e04461f89c4289eebe..bdf6c8642e85bfb4e5246d81a40b7b42
  static int audioreach_mfc_set_media_format(struct q6apm_graph *graph,
  					   const struct audioreach_module *module,
  					   const struct audioreach_module_config *cfg)
-@@ -1583,7 +1625,16 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+@@ -1589,7 +1631,16 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
  		rc = audioreach_display_port_set_media_format(graph, module, cfg);
  		break;
  	case  MODULE_ID_SMECNS_V2:
@@ -113,7 +113,7 @@ index 4f9e896d93912a55e2ac29e04461f89c4289eebe..bdf6c8642e85bfb4e5246d81a40b7b42
  	case MODULE_ID_I2S_SOURCE:
  	case MODULE_ID_I2S_SINK:
 diff --git a/sound/soc/qcom/qdsp6/audioreach.h b/sound/soc/qcom/qdsp6/audioreach.h
-index 26d93fac477700f39702a99730b0bd4077e73f62..c34639a47c44684c50302c6238f902068f0d719d 100644
+index 26d93fac4..c34639a47 100644
 --- a/sound/soc/qcom/qdsp6/audioreach.h
 +++ b/sound/soc/qcom/qdsp6/audioreach.h
 @@ -37,6 +37,7 @@ struct q6apm_graph;
@@ -125,5 +125,5 @@ index 26d93fac477700f39702a99730b0bd4077e73f62..c34639a47c44684c50302c6238f90206
  #define MODULE_ID_AUDIO_IF_SINK		0x0700117C
  #define MODULE_ID_AUDIO_IF_SOURCE	0x0700117D
 -- 
-2.55.0
+2.56.1
 

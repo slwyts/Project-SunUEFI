@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Date: Fri, 4 Dec 2026 16:34:54 +0800
-Subject: wifi: ath12k: scale Piano WLAN data bandwidth with traffic
+Subject: [PATCH] wifi: ath12k: scale Piano WLAN data bandwidth with traffic
 
 Piano supplies separate PCIe-to-fabric and fabric-to-DDR paths for
 its soldered WCN7861. The root port's link vote cannot distinguish
@@ -38,7 +38,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  create mode 100644 drivers/net/wireless/ath/ath12k/pci_bw.h
 
 diff --git a/drivers/net/wireless/ath/ath12k/Kconfig b/drivers/net/wireless/ath/ath12k/Kconfig
-index 18198134a337ab0dae4c4331ae4a772046533c6e..4a91361a056d16a9e3d2ef6ae453a47a2113fd4c 100644
+index 18198134a..4a91361a0 100644
 --- a/drivers/net/wireless/ath/ath12k/Kconfig
 +++ b/drivers/net/wireless/ath/ath12k/Kconfig
 @@ -2,6 +2,7 @@
@@ -50,7 +50,7 @@ index 18198134a337ab0dae4c4331ae4a772046533c6e..4a91361a056d16a9e3d2ef6ae453a47a
  	select MHI_BUS
  	select QRTR
 diff --git a/drivers/net/wireless/ath/ath12k/Makefile b/drivers/net/wireless/ath/ath12k/Makefile
-index 3b39b2c3330761f1e13e9a55da1c1b9605957f7c..dba81da3d5b577af455a5381fd482d3dcb90b7d7 100644
+index 3b39b2c33..dba81da3d 100644
 --- a/drivers/net/wireless/ath/ath12k/Makefile
 +++ b/drivers/net/wireless/ath/ath12k/Makefile
 @@ -18,6 +18,7 @@ ath12k-y += core.o \
@@ -62,7 +62,7 @@ index 3b39b2c3330761f1e13e9a55da1c1b9605957f7c..dba81da3d5b577af455a5381fd482d3d
  	    fw.o \
  	    p2p.o
 diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
-index 059e859d47b79b781fc3dafaba0afdb8b8a97d80..32ec3f153c88cec6ac78add20e97b4e92f23b137 100644
+index 0185d107b..03862cf64 100644
 --- a/drivers/net/wireless/ath/ath12k/core.c
 +++ b/drivers/net/wireless/ath/ath12k/core.c
 @@ -13,6 +13,7 @@
@@ -81,7 +81,7 @@ index 059e859d47b79b781fc3dafaba0afdb8b8a97d80..32ec3f153c88cec6ac78add20e97b4e9
  
  	return 0;
  
-@@ -1742,6 +1744,7 @@ static void ath12k_core_reset(struct work_struct *work)
+@@ -1741,6 +1743,7 @@ static void ath12k_core_reset(struct work_struct *work)
  	ab->is_reset = true;
  	atomic_set(&ab->recovery_count, 0);
  
@@ -90,7 +90,7 @@ index 059e859d47b79b781fc3dafaba0afdb8b8a97d80..32ec3f153c88cec6ac78add20e97b4e9
  	ath12k_core_pre_reconfigure_recovery(ab);
  
 diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
-index 1e1b8381e3a20620195f898384c862ccdde52f6b..081d97b211aa937f94560a7d0c271619493c3b7e 100644
+index 1e1b8381e..081d97b21 100644
 --- a/drivers/net/wireless/ath/ath12k/core.h
 +++ b/drivers/net/wireless/ath/ath12k/core.h
 @@ -953,6 +953,7 @@ enum ath12k_device_family {
@@ -102,7 +102,7 @@ index 1e1b8381e3a20620195f898384c862ccdde52f6b..081d97b211aa937f94560a7d0c271619
  	struct platform_device *pdev;
  	struct device *dev;
 diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index 914d8c6ab55298d7411b4004eb41ea960c3b222c..d772a6f67096a6cf407e73fbe8eccca8f684e4f6 100644
+index 4b5dd746b..69a084469 100644
 --- a/drivers/net/wireless/ath/ath12k/mac.c
 +++ b/drivers/net/wireless/ath/ath12k/mac.c
 @@ -10,6 +10,7 @@
@@ -113,7 +113,7 @@ index 914d8c6ab55298d7411b4004eb41ea960c3b222c..d772a6f67096a6cf407e73fbe8eccca8
  #include "debug.h"
  #include "wmi.h"
  #include "hw.h"
-@@ -1579,6 +1580,8 @@ err:
+@@ -1586,6 +1587,8 @@ int ath12k_mac_vdev_stop(struct ath12k_link_vif *arvif)
  
  int ath12k_mac_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
  {
@@ -122,7 +122,7 @@ index 914d8c6ab55298d7411b4004eb41ea960c3b222c..d772a6f67096a6cf407e73fbe8eccca8
  	return 0;
  }
  EXPORT_SYMBOL(ath12k_mac_op_config);
-@@ -4381,6 +4384,7 @@ ath12k_mac_op_change_vif_links(struct ieee80211_hw *hw,
+@@ -4399,6 +4402,7 @@ ath12k_mac_op_change_vif_links(struct ieee80211_hw *hw,
  		ath12k_mac_unassign_link_vif(arvif);
  	}
  
@@ -130,7 +130,7 @@ index 914d8c6ab55298d7411b4004eb41ea960c3b222c..d772a6f67096a6cf407e73fbe8eccca8
  	return 0;
  }
  EXPORT_SYMBOL(ath12k_mac_op_change_vif_links);
-@@ -4502,6 +4506,7 @@ void ath12k_mac_op_vif_cfg_changed(struct ieee80211_hw *hw,
+@@ -4520,6 +4524,7 @@ void ath12k_mac_op_vif_cfg_changed(struct ieee80211_hw *hw,
  				ath12k_bss_disassoc(ar, arvif);
  			}
  		}
@@ -138,7 +138,7 @@ index 914d8c6ab55298d7411b4004eb41ea960c3b222c..d772a6f67096a6cf407e73fbe8eccca8
  	}
  }
  EXPORT_SYMBOL(ath12k_mac_op_vif_cfg_changed);
-@@ -10069,6 +10074,7 @@ void ath12k_mac_op_stop(struct ieee80211_hw *hw, bool suspend)
+@@ -10091,6 +10096,7 @@ void ath12k_mac_op_stop(struct ieee80211_hw *hw, bool suspend)
  		ath12k_mac_stop(ar);
  
  	mutex_unlock(&ah->hw_mutex);
@@ -146,7 +146,7 @@ index 914d8c6ab55298d7411b4004eb41ea960c3b222c..d772a6f67096a6cf407e73fbe8eccca8
  }
  EXPORT_SYMBOL(ath12k_mac_op_stop);
  
-@@ -10862,7 +10868,7 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
+@@ -10884,7 +10890,7 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
  	struct ath12k_link_vif *arvif;
  	struct ath12k_base *ab;
  	struct ath12k *ar;
@@ -155,7 +155,7 @@ index 914d8c6ab55298d7411b4004eb41ea960c3b222c..d772a6f67096a6cf407e73fbe8eccca8
  
  	lockdep_assert_wiphy(hw->wiphy);
  
-@@ -10899,7 +10905,10 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
+@@ -10921,7 +10927,10 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
  	/* Defer vdev creation until assign_chanctx or hw_scan is initiated as driver
  	 * will not know if this interface is an ML vif at this point.
  	 */
@@ -167,7 +167,7 @@ index 914d8c6ab55298d7411b4004eb41ea960c3b222c..d772a6f67096a6cf407e73fbe8eccca8
  }
  EXPORT_SYMBOL(ath12k_mac_op_add_interface);
  
-@@ -11040,6 +11049,7 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
+@@ -11061,6 +11070,7 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
  		ath12k_mac_remove_link_interface(hw, arvif);
  		ath12k_mac_unassign_link_vif(arvif);
  	}
@@ -176,7 +176,7 @@ index 914d8c6ab55298d7411b4004eb41ea960c3b222c..d772a6f67096a6cf407e73fbe8eccca8
  EXPORT_SYMBOL(ath12k_mac_op_remove_interface);
  
 diff --git a/drivers/net/wireless/ath/ath12k/pci.c b/drivers/net/wireless/ath/ath12k/pci.c
-index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8790e880c 100644
+index 2fd271f57..6780e3774 100644
 --- a/drivers/net/wireless/ath/ath12k/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/pci.c
 @@ -17,6 +17,7 @@
@@ -187,7 +187,7 @@ index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8
  #include "acpi.h"
  #include "hif.h"
  #include "mhi.h"
-@@ -509,6 +510,9 @@ static int ath12k_pci_ext_grp_napi_poll(struct napi_struct *napi, int budget)
+@@ -514,6 +515,9 @@ static int ath12k_pci_ext_grp_napi_poll(struct napi_struct *napi, int budget)
  	int i;
  
  	work_done = ath12k_dp_service_srng(dp, irq_grp, budget);
@@ -197,7 +197,7 @@ index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8
  	if (work_done < budget) {
  		napi_complete_done(napi, work_done);
  		for (i = 0; i < irq_grp->num_irq; i++)
-@@ -1621,6 +1625,10 @@ int ath12k_pci_power_up(struct ath12k_base *ab)
+@@ -1630,6 +1634,10 @@ int ath12k_pci_power_up(struct ath12k_base *ab)
  	bool master_enabled = false;
  	int ret;
  
@@ -208,7 +208,7 @@ index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8
  	if (piano_wlan) {
  		ret = ath12k_pci_fence_master(pdev, NULL);
  		if (ret) {
-@@ -1702,6 +1710,7 @@ void ath12k_pci_power_down(struct ath12k_base *ab, bool is_suspend)
+@@ -1711,6 +1719,7 @@ void ath12k_pci_power_down(struct ath12k_base *ab, bool is_suspend)
  	ath12k_mhi_stop(ab_pci, is_suspend);
  	clear_bit(ATH12K_PCI_FLAG_INIT_DONE, &ab_pci->flags);
  	ath12k_pci_sw_reset(ab, false);
@@ -216,7 +216,7 @@ index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8
  }
  
  static const struct ath12k_hif_ops ath12k_pci_hif_ops = {
-@@ -1772,6 +1781,13 @@ static int ath12k_pci_probe(struct pci_dev *pdev,
+@@ -1781,6 +1790,13 @@ static int ath12k_pci_probe(struct pci_dev *pdev,
  	pci_set_drvdata(pdev, ab);
  	spin_lock_init(&ab_pci->window_lock);
  
@@ -230,7 +230,7 @@ index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8
  	ret = ath12k_pci_claim(ab_pci, pdev);
  	if (ret) {
  		ath12k_err(ab, "failed to claim device: %d\n", ret);
-@@ -1903,6 +1919,7 @@ err_pci_free_region:
+@@ -1912,6 +1928,7 @@ static int ath12k_pci_probe(struct pci_dev *pdev,
  	ath12k_pci_free_region(ab_pci);
  
  err_free_core:
@@ -238,7 +238,7 @@ index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8
  	ath12k_core_free(ab);
  
  	return ret;
-@@ -1937,6 +1954,7 @@ static void ath12k_pci_remove(struct pci_dev *pdev)
+@@ -1946,6 +1963,7 @@ static void ath12k_pci_remove(struct pci_dev *pdev)
  
  	ab_pci->device_family_ops->arch_deinit(ab);
  
@@ -246,7 +246,7 @@ index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8
  	ath12k_core_free(ab);
  }
  
-@@ -2126,6 +2144,10 @@ static int ath12k_pci_pdev_resume_warm(struct ath12k_pci *ab_pci)
+@@ -2150,6 +2168,10 @@ static int ath12k_pci_pdev_resume_warm(struct ath12k_pci *ab_pci)
  	if (test_bit(ATH12K_FLAG_PDEV_RDDM, &ab->dev_flags))
  		return -EIO;
  
@@ -257,7 +257,7 @@ index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8
  	ret = ath12k_pci_pdev_restore_master(ab_pci);
  	if (ret)
  		return ret;
-@@ -2152,7 +2174,10 @@ static int ath12k_pci_pdev_resume_warm(struct ath12k_pci *ab_pci)
+@@ -2176,7 +2198,10 @@ static int ath12k_pci_pdev_resume_warm(struct ath12k_pci *ab_pci)
  	if (ab_pci->pdev_pm.restore_ext_irq)
  		ath12k_hif_irq_enable(ab);
  
@@ -269,7 +269,7 @@ index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8
  }
  
  static int ath12k_pci_pdev_suspend(struct ath12k_pci *ab_pci)
-@@ -2209,6 +2234,7 @@ static int ath12k_pci_pdev_suspend(struct ath12k_pci *ab_pci)
+@@ -2235,6 +2260,7 @@ static int ath12k_pci_pdev_suspend(struct ath12k_pci *ab_pci)
  		goto recover_cold;
  	}
  
@@ -279,7 +279,7 @@ index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8
  
 diff --git a/drivers/net/wireless/ath/ath12k/pci_bw.c b/drivers/net/wireless/ath/ath12k/pci_bw.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..a47fc7b1a948ccc2fcfe7c14814cdf5b5361b051
+index 000000000..a47fc7b1a
 --- /dev/null
 +++ b/drivers/net/wireless/ath/ath12k/pci_bw.c
 @@ -0,0 +1,335 @@
@@ -620,7 +620,7 @@ index 0000000000000000000000000000000000000000..a47fc7b1a948ccc2fcfe7c14814cdf5b
 +}
 diff --git a/drivers/net/wireless/ath/ath12k/pci_bw.h b/drivers/net/wireless/ath/ath12k/pci_bw.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..9deae4d63fed2e7748294d9de55372797ba7ce43
+index 000000000..9deae4d63
 --- /dev/null
 +++ b/drivers/net/wireless/ath/ath12k/pci_bw.h
 @@ -0,0 +1,18 @@
@@ -642,3 +642,6 @@ index 0000000000000000000000000000000000000000..9deae4d63fed2e7748294d9de5537279
 +int ath12k_pci_bw_interfaces(struct ieee80211_hw *hw, struct ieee80211_vif *add,
 +			     struct ieee80211_vif *remove);
 +#endif
+-- 
+2.56.1
+

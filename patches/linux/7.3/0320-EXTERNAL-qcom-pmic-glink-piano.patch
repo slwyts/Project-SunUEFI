@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: soc: qcom: select Piano PMIC GLINK support
+Subject: [PATCH] soc: qcom: select Piano PMIC GLINK support
 
 Connect the Piano device compatible to the PMIC GLINK transport.
 
@@ -17,10 +17,10 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  1 file changed, 2 insertions(+)
 
 diff --git a/drivers/soc/qcom/pmic_glink.c b/drivers/soc/qcom/pmic_glink.c
-index 3042261578aad8dcb45e8803fd2ffb249aeace26..0cbc55d799e3aeb98021234c7c25df1bd932c9e8 100644
+index 84fd0c82c..20d62e14b 100644
 --- a/drivers/soc/qcom/pmic_glink.c
 +++ b/drivers/soc/qcom/pmic_glink.c
-@@ -407,6 +407,8 @@ static const struct of_device_id pmic_glink_of_match[] = {
+@@ -408,6 +408,8 @@ static const struct of_device_id pmic_glink_of_match[] = {
  	{ .compatible = "qcom,glymur-pmic-glink", .data = &pmic_glink_soccp_data },
  	{ .compatible = "qcom,kaanapali-pmic-glink", .data = &pmic_glink_soccp_data },
  	{ .compatible = "qcom,pmic-glink", .data = &pmic_glink_adsp_data },
@@ -29,3 +29,6 @@ index 3042261578aad8dcb45e8803fd2ffb249aeace26..0cbc55d799e3aeb98021234c7c25df1b
  	{}
  };
  MODULE_DEVICE_TABLE(of, pmic_glink_of_match);
+-- 
+2.56.1
+

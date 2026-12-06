@@ -22,7 +22,7 @@ Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/
  3 files changed, 340 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
-index 90a0c7ffb3c8339f6ec8963514f3376d8baed99e..418edde9104ead8b44ea8ddbe8b3c53e8303f1fc 100644
+index 90a0c7ffb..418edde91 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
 @@ -1693,6 +1693,294 @@ static const struct adreno_info a7xx_gpus[] = {
@@ -379,10 +379,10 @@ index 90a0c7ffb3c8339f6ec8963514f3376d8baed99e..418edde9104ead8b44ea8ddbe8b3c53e
 +	BUILD_BUG_ON(a830_protect.count > a830_protect.count_max);
  }
 diff --git a/drivers/gpu/drm/msm/adreno/a8xx_gpu.c b/drivers/gpu/drm/msm/adreno/a8xx_gpu.c
-index add93c1fa0391f3ba0bf226fb79d23194631d7e9..62df0569c62bee8a86541616b4b1015d45667fcb 100644
+index 2f6f36fb8..06cbbeb64 100644
 --- a/drivers/gpu/drm/msm/adreno/a8xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a8xx_gpu.c
-@@ -200,7 +200,7 @@ static void a8xx_set_hwcg(struct msm_gpu *gpu, bool state)
+@@ -203,7 +203,7 @@ static void a8xx_set_hwcg(struct msm_gpu *gpu, bool state)
  	struct a6xx_gmu *gmu = &a6xx_gpu->gmu;
  	u32 val;
  
@@ -392,10 +392,10 @@ index add93c1fa0391f3ba0bf226fb79d23194631d7e9..62df0569c62bee8a86541616b4b1015d
  
  	gmu_write(gmu, REG_A6XX_GPU_GMU_AO_GMU_CGC_MODE_CNTL,
 diff --git a/drivers/gpu/drm/msm/adreno/adreno_gpu.h b/drivers/gpu/drm/msm/adreno/adreno_gpu.h
-index 114a40f79ef3ad647bff2c7ab3bb4db4504a474e..338e02271fcc2bf27f1c36864f37edd36aa05d29 100644
+index e0d0043cd..d14161546 100644
 --- a/drivers/gpu/drm/msm/adreno/adreno_gpu.h
 +++ b/drivers/gpu/drm/msm/adreno/adreno_gpu.h
-@@ -602,6 +602,11 @@ static inline int adreno_is_x285(struct adreno_gpu *gpu)
+@@ -609,6 +609,11 @@ static inline int adreno_is_x285(struct adreno_gpu *gpu)
  	return gpu->info->chip_ids[0] == 0x44070001;
  }
  
@@ -407,3 +407,6 @@ index 114a40f79ef3ad647bff2c7ab3bb4db4504a474e..338e02271fcc2bf27f1c36864f37edd3
  static inline int adreno_is_a840(struct adreno_gpu *gpu)
  {
  	return gpu->info->chip_ids[0] == 0x44050a01;
+-- 
+2.56.1
+

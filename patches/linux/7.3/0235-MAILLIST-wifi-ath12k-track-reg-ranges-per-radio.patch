@@ -72,7 +72,7 @@ Link: https://lore.kernel.org/r/20261027015919.277156-1-mrmrmidoessam@gmail.com
  3 files changed, 56 insertions(+), 37 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
-index 99d71dab7c04cc5e686485f1b520171047d0f6c4..b931230e5802416a5694534443c5d694fff06c15 100644
+index 99d71dab7..b931230e5 100644
 --- a/drivers/net/wireless/ath/ath12k/core.h
 +++ b/drivers/net/wireless/ath/ath12k/core.h
 @@ -850,6 +850,11 @@ struct mlo_timestamp {
@@ -124,10 +124,10 @@ index 99d71dab7c04cc5e686485f1b520171047d0f6c4..b931230e5802416a5694534443c5d694
  	enum ath12k_qmi_mem_mode target_mem_mode;
  
 diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index a997e888feb5656d912384af46befc8239717297..62363f29826ae06b1845f976d903194e7eed66d2 100644
+index beccf11eb..fd48aa91a 100644
 --- a/drivers/net/wireless/ath/ath12k/mac.c
 +++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -14264,9 +14264,9 @@ static int ath12k_mac_setup_channels_rates(struct ath12k *ar,
+@@ -14285,9 +14285,9 @@ static int ath12k_mac_setup_channels_rates(struct ath12k *ar,
  		}
  
  		freq_low = max(reg_cap->low_2ghz_chan,
@@ -139,7 +139,7 @@ index a997e888feb5656d912384af46befc8239717297..62363f29826ae06b1845f976d903194e
  
  		ath12k_mac_update_ch_list(ar, band,
  					  reg_cap->low_2ghz_chan,
-@@ -14309,9 +14309,9 @@ static int ath12k_mac_setup_channels_rates(struct ath12k *ar,
+@@ -14330,9 +14330,9 @@ static int ath12k_mac_setup_channels_rates(struct ath12k *ar,
  			band->bitrates = ath12k_a_rates;
  
  			freq_low = max(reg_cap->low_5ghz_chan,
@@ -151,7 +151,7 @@ index a997e888feb5656d912384af46befc8239717297..62363f29826ae06b1845f976d903194e
  
  			ath12k_mac_update_ch_list(ar, band,
  						  reg_cap->low_5ghz_chan,
-@@ -14366,9 +14366,9 @@ static int ath12k_mac_setup_channels_rates(struct ath12k *ar,
+@@ -14387,9 +14387,9 @@ static int ath12k_mac_setup_channels_rates(struct ath12k *ar,
  			}
  
  			freq_low = max(reg_cap->low_5ghz_chan,
@@ -164,7 +164,7 @@ index a997e888feb5656d912384af46befc8239717297..62363f29826ae06b1845f976d903194e
  			ath12k_mac_update_ch_list(ar, band,
  						  reg_cap->low_5ghz_chan,
 diff --git a/drivers/net/wireless/ath/ath12k/reg.c b/drivers/net/wireless/ath/ath12k/reg.c
-index 89abf2e87ad1012f04af3862be882fd6a966d174..17232392071aa8989286f49163c3d08ac43ddbf7 100644
+index 89abf2e87..172323920 100644
 --- a/drivers/net/wireless/ath/ath12k/reg.c
 +++ b/drivers/net/wireless/ath/ath12k/reg.c
 @@ -269,10 +269,11 @@ static void ath12k_copy_regd(struct ieee80211_regdomain *regd_orig,
@@ -306,3 +306,6 @@ index 89abf2e87ad1012f04af3862be882fd6a966d174..17232392071aa8989286f49163c3d08a
  		} else {
  			break;
  		}
+-- 
+2.56.1
+

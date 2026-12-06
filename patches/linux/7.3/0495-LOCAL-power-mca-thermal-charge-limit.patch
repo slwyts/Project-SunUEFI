@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 10 Nov 2026 02:13:47 +0800
-Subject: power: supply: piano_mca: share standard thermal charge limits
+Subject: [PATCH] power: supply: piano_mca: share standard thermal charge
+ limits
 
 Expose charge_control_limit and a thermal cooling device with
 descending DT-supplied current limits. Use one total battery-current
@@ -28,7 +29,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 227 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 864e3e6f49db56dc2c67b61aee09917aa092d5c0..f49da46f90235af3fc8eef92d6d8fa93e083accc 100644
+index 864e3e6f4..f49da46f9 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -47,6 +47,7 @@
@@ -218,7 +219,7 @@ index 864e3e6f49db56dc2c67b61aee09917aa092d5c0..f49da46f90235af3fc8eef92d6d8fa93
  
  	if (!online) {
  		/* UCSI ONLINE follows the connector, not VBUS. Preserve an
-@@ -2826,6 +2882,7 @@ requeue:
+@@ -2826,6 +2882,7 @@ static void piano_mca_poll(struct work_struct *work)
  		queue_delayed_work(system_freezable_wq, &mca->poll,
  				   msecs_to_jiffies(piano_mca_cp_active(mca) ?
  						    MCA_CP_POLL_MS : MCA_POLL_MS));
@@ -472,3 +473,6 @@ index 864e3e6f49db56dc2c67b61aee09917aa092d5c0..f49da46f90235af3fc8eef92d6d8fa93
  	pmic_glink_client_register(mca->client);
  
  	if (pan_ack)
+-- 
+2.56.1
+

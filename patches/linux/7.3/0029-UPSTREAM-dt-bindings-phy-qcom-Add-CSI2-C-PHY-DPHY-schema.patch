@@ -23,7 +23,7 @@ Signed-off-by: Vinod Koul <vkoul@kernel.org>
 
 diff --git a/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..dc64af97da6c659628729a758316353798aa98db
+index 000000000..dc64af97d
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
 @@ -0,0 +1,209 @@
@@ -236,3 +236,6 @@ index 0000000000000000000000000000000000000000..dc64af97da6c659628729a7583163537
 +            };
 +        };
 +    };
+-- 
+2.56.1
+

@@ -29,7 +29,7 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  1 file changed, 36 insertions(+), 37 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/iris/iris_venc.c b/drivers/media/platform/qcom/iris/iris_venc.c
-index a945992f63aa8a0c40b8d6bc473d0bc90270e6cd..a4d5e9c1c65f3b854a3c079529df08b2146d56b5 100644
+index a945992f6..a4d5e9c1c 100644
 --- a/drivers/media/platform/qcom/iris/iris_venc.c
 +++ b/drivers/media/platform/qcom/iris/iris_venc.c
 @@ -380,65 +380,62 @@ int iris_venc_s_param(struct iris_inst *inst, struct v4l2_streamparm *s_parm)
@@ -148,3 +148,6 @@ index a945992f63aa8a0c40b8d6bc473d0bc90270e6cd..a4d5e9c1c65f3b854a3c079529df08b2
  
  	return 0;
  }
+-- 
+2.56.1
+

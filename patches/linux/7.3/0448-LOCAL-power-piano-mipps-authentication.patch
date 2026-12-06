@@ -26,7 +26,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  2 files changed, 262 insertions(+), 143 deletions(-)
 
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index 0e21baccdc4ce53f0a4046fc88a745826f99d991..e9873e3b2a16bb1e809f51d82b4acc327fcc6e9f 100644
+index 0e21baccd..e9873e3b2 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -211,6 +211,7 @@ config BATTERY_PMU
@@ -38,7 +38,7 @@ index 0e21baccdc4ce53f0a4046fc88a745826f99d991..e9873e3b2a16bb1e809f51d82b4acc32
  	  Say Y here to enable telemetry from the Xiaomi Pad 8 Pro charger
  	  stack, which the ADSP firmware exposes through Xiaomi's MCA property
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index c6fa65a9ac66ab1a60708956a5d02cb71bbaafb4..7cc53e9b630199994011a19f418839069bb6a504 100644
+index c6fa65a9a..7cc53e9b6 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -21,8 +21,8 @@
@@ -650,3 +650,6 @@ index c6fa65a9ac66ab1a60708956a5d02cb71bbaafb4..7cc53e9b630199994011a19f41883906
  }
  
  static const struct attribute_group piano_mca_xiaomi_group = {
+-- 
+2.56.1
+

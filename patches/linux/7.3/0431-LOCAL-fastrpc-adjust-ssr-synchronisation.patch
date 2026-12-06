@@ -21,10 +21,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 11 insertions(+), 38 deletions(-)
 
 diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
-index bb6403383d80f3078961b0f4686d3a5c801c0e5b..5fe8253f3588269137ba15619adde9f70b688c79 100644
+index f3d233199..a0803e798 100644
 --- a/drivers/misc/fastrpc.c
 +++ b/drivers/misc/fastrpc.c
-@@ -312,6 +312,9 @@ struct fastrpc_channel_ctx {
+@@ -310,6 +310,9 @@ struct fastrpc_channel_ctx {
  	struct idr ctx_idr;
  	struct list_head users;
  	struct kref refcount;
@@ -33,8 +33,8 @@ index bb6403383d80f3078961b0f4686d3a5c801c0e5b..5fe8253f3588269137ba15619adde9f7
 +	wait_queue_head_t ssr_wait_queue;
  	/* Flag if dsp attributes are cached */
  	bool valid_attributes;
- 	u32 dsp_attributes[FASTRPC_MAX_DSP_ATTRIBUTES];
-@@ -326,15 +329,6 @@ struct fastrpc_channel_ctx {
+ 	/* Flag if audio PD init mem was allocated */
+@@ -328,15 +331,6 @@ struct fastrpc_channel_ctx {
  	atomic_t ctx_seq;
  	u64 dma_mask;
  	const struct fastrpc_soc_data *soc_data;
@@ -50,7 +50,7 @@ index bb6403383d80f3078961b0f4686d3a5c801c0e5b..5fe8253f3588269137ba15619adde9f7
  };
  
  struct fastrpc_device {
-@@ -1366,16 +1360,6 @@ static int fastrpc_wait_for_completion(struct fastrpc_invoke_ctx *ctx,
+@@ -1368,16 +1362,6 @@ static int fastrpc_wait_for_completion(struct fastrpc_invoke_ctx *ctx,
  	return fastrpc_wait_for_response(ctx, kernel);
  }
  
@@ -67,7 +67,7 @@ index bb6403383d80f3078961b0f4686d3a5c801c0e5b..5fe8253f3588269137ba15619adde9f7
  static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
  				   u32 handle, u32 sc,
  				   struct fastrpc_invoke_args *args)
-@@ -1389,15 +1373,12 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
+@@ -1391,15 +1375,12 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
  	if (!fl->sctx)
  		return -EINVAL;
  
@@ -85,7 +85,7 @@ index bb6403383d80f3078961b0f4686d3a5c801c0e5b..5fe8253f3588269137ba15619adde9f7
  	spin_unlock_irqrestore(&fl->cctx->lock, flags);
  
  	if (handle == FASTRPC_INIT_HANDLE && !kernel) {
-@@ -1466,9 +1447,11 @@ bail:
+@@ -1468,9 +1449,11 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
  
  	if (err)
  		dev_dbg(fl->sctx->dev, "Error: Invoke Failed %d\n", err);
@@ -98,7 +98,7 @@ index bb6403383d80f3078961b0f4686d3a5c801c0e5b..5fe8253f3588269137ba15619adde9f7
  	spin_unlock_irqrestore(&fl->cctx->lock, flags);
  
  	return err;
-@@ -2712,7 +2695,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
+@@ -2709,7 +2692,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
  	spin_lock(&user->lock);
  	list_for_each_entry(ctx, &user->pending, node) {
  		ctx->retval = -EPIPE;
@@ -107,7 +107,7 @@ index bb6403383d80f3078961b0f4686d3a5c801c0e5b..5fe8253f3588269137ba15619adde9f7
  		complete(&ctx->work);
  	}
  	spin_unlock(&user->lock);
-@@ -2732,19 +2715,9 @@ static void fastrpc_rpmsg_remove(struct rpmsg_device *rpdev)
+@@ -2729,19 +2712,9 @@ static void fastrpc_rpmsg_remove(struct rpmsg_device *rpdev)
  		fastrpc_notify_users(user);
  	spin_unlock_irqrestore(&cctx->lock, flags);
  
@@ -129,3 +129,6 @@ index bb6403383d80f3078961b0f4686d3a5c801c0e5b..5fe8253f3588269137ba15619adde9f7
  
  	if (cctx->fdevice)
  		misc_deregister(&cctx->fdevice->miscdev);
+-- 
+2.56.1
+

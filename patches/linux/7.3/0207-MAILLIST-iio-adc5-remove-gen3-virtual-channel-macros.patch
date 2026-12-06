@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Jishnu Prakash <jishnu.prakash@oss.qualcomm.com>
 Date: Fri, 20 Nov 2026 14:49:45 +0530
-Subject: iio: adc: qcom-spmi-adc5-gen3: Remove Gen3 virtual channel macros
+Subject: [PATCH] iio: adc: qcom-spmi-adc5-gen3: Remove Gen3 virtual channel
+ macros
 
 Now that the Gen3 virtual channel macros have been replaced with Gen4
 macros in both main IIO ADC driver and auxiliary ADC_TM driver, remove
@@ -14,7 +15,7 @@ Link: https://lore.kernel.org/r/20261120-pmic5_gen4_adc-v2-5-94d0e1fd6847@oss.qu
  1 file changed, 5 deletions(-)
 
 diff --git a/include/linux/iio/adc/qcom-adc5-gen3-common.h b/include/linux/iio/adc/qcom-adc5-gen3-common.h
-index 05bd9c8f9dc777663e053db0b71b48a5131530da..562180e8b8fad27046e219aa541d0dc9419a3e01 100644
+index 05bd9c8f9..562180e8b 100644
 --- a/include/linux/iio/adc/qcom-adc5-gen3-common.h
 +++ b/include/linux/iio/adc/qcom-adc5-gen3-common.h
 @@ -40,7 +40,6 @@
@@ -36,3 +37,6 @@ index 05bd9c8f9dc777663e053db0b71b48a5131530da..562180e8b8fad27046e219aa541d0dc9
  #define ADC5_GEN4_V_CHAN_BUS_INDEX_MASK		GENMASK(14, 13)
  #define ADC5_GEN4_V_CHAN_SID_MASK		GENMASK(12, 8)
  #define ADC5_GEN4_V_CHAN_CHANNEL_MASK		GENMASK(7, 0)
+-- 
+2.56.1
+

@@ -36,7 +36,7 @@ Signed-off-by: Bryan O'Donoghue <bod@kernel.org>
  2 files changed, 50 insertions(+)
 
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 23f3cc30a15a5e098162bea98ba69fa636abdefb..bcf7e5834e9f6263dbed42bfb4dc97eb749e1a41 100644
+index e4d0128a3..d1969a7fd 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
 @@ -18,6 +18,7 @@
@@ -47,7 +47,7 @@ index 23f3cc30a15a5e098162bea98ba69fa636abdefb..bcf7e5834e9f6263dbed42bfb4dc97eb
  #include <linux/slab.h>
  #include <linux/videodev2.h>
  
-@@ -5339,6 +5340,40 @@ static void camss_genpd_cleanup(struct camss *camss)
+@@ -5344,6 +5345,40 @@ static void camss_genpd_cleanup(struct camss *camss)
  	dev_pm_domain_detach(camss->genpd, true);
  }
  
@@ -88,7 +88,7 @@ index 23f3cc30a15a5e098162bea98ba69fa636abdefb..bcf7e5834e9f6263dbed42bfb4dc97eb
  /*
   * camss_probe - Probe CAMSS platform device
   * @pdev: Pointer to CAMSS platform device
-@@ -5427,6 +5462,10 @@ static int camss_probe(struct platform_device *pdev)
+@@ -5432,6 +5467,10 @@ static int camss_probe(struct platform_device *pdev)
  
  	pm_runtime_enable(dev);
  
@@ -99,7 +99,7 @@ index 23f3cc30a15a5e098162bea98ba69fa636abdefb..bcf7e5834e9f6263dbed42bfb4dc97eb
  	ret = camss_parse_ports(camss);
  	if (ret < 0)
  		goto err_v4l2_device_unregister;
-@@ -5768,7 +5807,11 @@ static int __maybe_unused camss_runtime_suspend(struct device *dev)
+@@ -5773,7 +5812,11 @@ static int __maybe_unused camss_runtime_suspend(struct device *dev)
  			return ret;
  	}
  
@@ -111,7 +111,7 @@ index 23f3cc30a15a5e098162bea98ba69fa636abdefb..bcf7e5834e9f6263dbed42bfb4dc97eb
  }
  
  static int __maybe_unused camss_runtime_resume(struct device *dev)
-@@ -5778,6 +5821,12 @@ static int __maybe_unused camss_runtime_resume(struct device *dev)
+@@ -5783,6 +5826,12 @@ static int __maybe_unused camss_runtime_resume(struct device *dev)
  	int i;
  	int ret;
  
@@ -125,7 +125,7 @@ index 23f3cc30a15a5e098162bea98ba69fa636abdefb..bcf7e5834e9f6263dbed42bfb4dc97eb
  		ret = icc_set_bw(camss->icc_path[i],
  				 icc_res[i].icc_bw_tbl.avg,
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index 93d691c8ac63b2a47dbb234856b627d8911a1851..fe5fe25d5f18d8a3ce35b48077a975f1453c341f 100644
+index 93d691c8a..fe5fe25d5 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
 @@ -107,6 +107,7 @@ enum icc_count {
@@ -136,3 +136,6 @@ index 93d691c8ac63b2a47dbb234856b627d8911a1851..fe5fe25d5f18d8a3ce35b48077a975f1
  	const struct camss_subdev_resources *csiphy_res;
  	const struct camss_subdev_resources *tpg_res;
  	const struct camss_subdev_resources *csid_res;
+-- 
+2.56.1
+

@@ -22,10 +22,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 3 insertions(+)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csid.c b/drivers/media/platform/qcom/camss/camss-csid.c
-index 48459b46a..b55cf8a9b 100644
+index 0e6433940..487c0e381 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid.c
 +++ b/drivers/media/platform/qcom/camss/camss-csid.c
-@@ -843,6 +843,9 @@ static void csid_try_format(struct csid_device *csid,
+@@ -967,6 +967,9 @@ static void csid_try_format(struct csid_device *csid,
  		break;
  
  	case MSM_CSID_PAD_SRC:

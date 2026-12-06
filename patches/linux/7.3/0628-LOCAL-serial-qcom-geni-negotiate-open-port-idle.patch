@@ -26,7 +26,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 217 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/tty/serial/qcom_geni_serial.c b/drivers/tty/serial/qcom_geni_serial.c
-index a851b8f0e..44dfdc7c8 100644
+index dbb1bb716..5633d1071 100644
 --- a/drivers/tty/serial/qcom_geni_serial.c
 +++ b/drivers/tty/serial/qcom_geni_serial.c
 @@ -20,6 +20,8 @@
@@ -328,7 +328,9 @@ index a851b8f0e..44dfdc7c8 100644
 +				ret = qcom_geni_serial_secondary_active(uport) ?
 +				      -EBUSY : 0;
 +			}
-+
+ 
+-	return port->dev_data->power_off ?
+-	       port->dev_data->power_off(&port->se) : 0;
 +			/*
 +			 * Allow the peer to signal wake by its first WAKE_IND.
 +			 * Return RFR to hardware control.
@@ -353,9 +355,7 @@ index a851b8f0e..44dfdc7c8 100644
 +			dev_pm_opp_set_rate(dev, port->clk_rate);
 +		qcom_geni_serial_resume_idle_rx(port);
 +	}
- 
--	return port->dev_data->power_off ?
--	       port->dev_data->power_off(&port->se) : 0;
++
 +	return ret;
  }
  

@@ -12,7 +12,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 6 insertions(+)
 
 diff --git a/drivers/soc/qcom/pmic_glink_altmode.c b/drivers/soc/qcom/pmic_glink_altmode.c
-index 13c434f8d03..c06c0906872 100644
+index 465e5d231..ae71cb114 100644
 --- a/drivers/soc/qcom/pmic_glink_altmode.c
 +++ b/drivers/soc/qcom/pmic_glink_altmode.c
 @@ -594,6 +594,12 @@ static int pmic_glink_altmode_probe(struct auxiliary_device *adev,
@@ -28,3 +28,6 @@ index 13c434f8d03..c06c0906872 100644
  		ret = fwnode_property_read_u32(fwnode, "reg", &port);
  		if (ret < 0) {
  			dev_err(dev, "missing reg property of %pOFn\n", fwnode);
+-- 
+2.56.1
+

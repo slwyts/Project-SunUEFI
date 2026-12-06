@@ -57,10 +57,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 31 insertions(+), 13 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index d772a6f67..4081a8e6f 100644
+index 69a084469..99c64148e 100644
 --- a/drivers/net/wireless/ath/ath12k/mac.c
 +++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -4438,6 +4438,9 @@ static int ath12k_mac_fils_discovery(struct ath12k_link_vif *arvif,
+@@ -4456,6 +4456,9 @@ static int ath12k_mac_fils_discovery(struct ath12k_link_vif *arvif,
  	return ret;
  }
  
@@ -70,7 +70,7 @@ index d772a6f67..4081a8e6f 100644
  void ath12k_mac_op_vif_cfg_changed(struct ieee80211_hw *hw,
  				   struct ieee80211_vif *vif,
  				   u64 changed)
-@@ -4508,10 +4511,28 @@ void ath12k_mac_op_vif_cfg_changed(struct ieee80211_hw *hw,
+@@ -4526,10 +4529,28 @@ void ath12k_mac_op_vif_cfg_changed(struct ieee80211_hw *hw,
  		}
  		ath12k_pci_bw_interfaces(hw, vif, NULL);
  	}
@@ -100,7 +100,7 @@ index d772a6f67..4081a8e6f 100644
  {
  	struct ath12k *ar = arvif->ar;
  	struct ieee80211_vif *vif = arvif->ahvif->vif;
-@@ -4521,14 +4542,12 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
+@@ -4539,14 +4560,12 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
  	enum wmi_sta_ps_mode psmode;
  	int ret;
  	int timeout;
@@ -116,7 +116,7 @@ index d772a6f67..4081a8e6f 100644
  	if (enable_ps) {
  		psmode = WMI_STA_PS_MODE_ENABLED;
  		param = WMI_STA_PS_PARAM_INACTIVITY_TIME;
-@@ -4539,11 +4558,13 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
+@@ -4557,11 +4576,13 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
  			if (!info) {
  				ath12k_warn(ar->ab, "unable to access bss link conf in setup ps for vif %pM link %u\n",
  					    vif->addr, arvif->link_id);
@@ -131,7 +131,7 @@ index d772a6f67..4081a8e6f 100644
  		}
  
  		ret = ath12k_wmi_set_sta_ps_param(ar, arvif->vdev_id, param,
-@@ -4551,7 +4572,7 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
+@@ -4569,7 +4590,7 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
  		if (ret) {
  			ath12k_warn(ar->ab, "failed to set inactivity time for vdev %d: %i\n",
  				    arvif->vdev_id, ret);
@@ -140,7 +140,7 @@ index d772a6f67..4081a8e6f 100644
  		}
  	} else {
  		psmode = WMI_STA_PS_MODE_DISABLED;
-@@ -4564,6 +4585,8 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
+@@ -4582,6 +4603,8 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
  	if (ret)
  		ath12k_warn(ar->ab, "failed to set sta power save mode %d for vdev %d: %d\n",
  			    psmode, arvif->vdev_id, ret);
@@ -149,7 +149,7 @@ index d772a6f67..4081a8e6f 100644
  }
  
  static bool ath12k_mac_supports_tpc(struct ath12k *ar, struct ath12k_vif *ahvif,
-@@ -4769,7 +4792,6 @@ static void ath12k_mac_bss_info_changed(struct ath12k *ar,
+@@ -4787,7 +4810,6 @@ static void ath12k_mac_bss_info_changed(struct ath12k *ar,
  {
  	struct ath12k_vif *ahvif = arvif->ahvif;
  	struct ieee80211_vif *vif = ath12k_ahvif_to_vif(ahvif);
@@ -157,7 +157,7 @@ index d772a6f67..4081a8e6f 100644
  	struct ath12k_link_vif *tx_arvif;
  	struct cfg80211_chan_def def;
  	u32 param_id, param_value;
-@@ -5107,12 +5129,6 @@ skip_vdev_up:
+@@ -5125,12 +5147,6 @@ static void ath12k_mac_bss_info_changed(struct ath12k *ar,
  	}
  
  	ath12k_mac_fils_discovery(arvif, info);
@@ -170,7 +170,7 @@ index d772a6f67..4081a8e6f 100644
  }
  
  static struct ath12k_vif_cache *ath12k_ahvif_get_link_cache(struct ath12k_vif *ahvif,
-@@ -10598,6 +10614,8 @@ int ath12k_mac_vdev_create(struct ath12k *ar, struct ath12k_link_vif *arvif)
+@@ -10620,6 +10636,8 @@ int ath12k_mac_vdev_create(struct ath12k *ar, struct ath12k_link_vif *arvif)
  				    arvif->vdev_id, ret);
  			goto err_peer_del;
  		}
@@ -179,3 +179,6 @@ index d772a6f67..4081a8e6f 100644
  
  		/*
  		 * There could be race condition in firmware for the station
+-- 
+2.56.1
+

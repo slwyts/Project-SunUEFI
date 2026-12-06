@@ -1076,3 +1076,6 @@ index f25b31e50..64106ebcd 100644
  	/* cleanup: */
  	void (*destroy)(struct msm_kms *kms);
  
+-- 
+2.56.1
+

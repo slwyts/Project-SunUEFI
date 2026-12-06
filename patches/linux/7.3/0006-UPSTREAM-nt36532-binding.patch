@@ -18,7 +18,7 @@ Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/
 
 diff --git a/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml b/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..c1ab793dd718d0b0d7eca652c082a68e10d11390
+index 000000000..c1ab793dd
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
 @@ -0,0 +1,83 @@
@@ -105,3 +105,6 @@ index 0000000000000000000000000000000000000000..c1ab793dd718d0b0d7eca652c082a68e
 +    };
 +
 +...
+-- 
+2.56.1
+

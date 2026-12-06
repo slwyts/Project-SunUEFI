@@ -591,7 +591,7 @@ index f881c4c75..1e4dc34c9 100644
  }
  EXPORT_SYMBOL_GPL(rpmh_write_async);
  
-@@ -435,6 +439,83 @@ exit:
+@@ -435,6 +439,83 @@ int rpmh_write_batch(const struct device *dev, enum rpmh_state state,
  }
  EXPORT_SYMBOL_GPL(rpmh_write_batch);
  

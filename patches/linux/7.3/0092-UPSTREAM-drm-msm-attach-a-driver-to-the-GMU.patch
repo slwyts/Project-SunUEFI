@@ -120,7 +120,7 @@ index 557240c5e..ac60cda15 100644
  	gmu->initialized = true;
  
  	return 0;
-@@ -2291,16 +2283,12 @@ detach_cxpd:
+@@ -2291,16 +2283,12 @@ int a6xx_gmu_wrapper_init(struct a6xx_gpu *a6xx_gpu, struct device_node *node)
  err_mmio:
  	iounmap(gmu->mmio);
  
@@ -177,7 +177,7 @@ index 557240c5e..ac60cda15 100644
  	gmu->initialized = true;
  
  	return 0;
-@@ -2511,9 +2493,68 @@ err_mmio:
+@@ -2511,9 +2493,68 @@ int a6xx_gmu_init(struct a6xx_gpu *a6xx_gpu, struct device_node *node)
  
  err_memory:
  	a6xx_gmu_memory_free(gmu);
@@ -250,10 +250,10 @@ index 557240c5e..ac60cda15 100644
 +	platform_driver_unregister(&adreno_gmu_driver);
 +}
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-index 081e79ea4..e9aa85c13 100644
+index 1f04503f7..d1bab3c9b 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-@@ -2323,8 +2323,6 @@ static void a6xx_destroy(struct msm_gpu *gpu)
+@@ -2327,8 +2327,6 @@ static void a6xx_destroy(struct msm_gpu *gpu)
  
  	a6xx_llc_slices_destroy(a6xx_gpu);
  
@@ -262,7 +262,7 @@ index 081e79ea4..e9aa85c13 100644
  	adreno_gpu_cleanup(adreno_gpu);
  
  	kfree(a6xx_gpu);
-@@ -2680,6 +2678,11 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+@@ -2684,6 +2682,11 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
  	bool is_a7xx;
  	int ret, nr_rings = 1;
  
@@ -274,7 +274,7 @@ index 081e79ea4..e9aa85c13 100644
  	a6xx_gpu = kzalloc_obj(*a6xx_gpu);
  	if (!a6xx_gpu)
  		return ERR_PTR(-ENOMEM);
-@@ -2701,18 +2704,12 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+@@ -2705,18 +2708,12 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
  		gpu->num_perfcntr_groups = a8xx_num_perfcntr_groups;
  	}
  
@@ -295,7 +295,7 @@ index 081e79ea4..e9aa85c13 100644
  
  	adreno_gpu->base.hw_apriv =
  		!!(info->quirks & ADRENO_QUIRK_HAS_HW_APRIV);
-@@ -2765,15 +2762,6 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+@@ -2769,15 +2766,6 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
  	if (adreno_is_a618(adreno_gpu) || adreno_is_7c3(adreno_gpu))
  		priv->gpu_clamp_to_idle = true;
  
@@ -362,10 +362,10 @@ index 8f4f1784f..1cee982ba 100644
  	platform_driver_unregister(&adreno_driver);
  }
 diff --git a/drivers/gpu/drm/msm/adreno/adreno_gpu.h b/drivers/gpu/drm/msm/adreno/adreno_gpu.h
-index 32412a9ee..57a0476e5 100644
+index d14161546..6736e4700 100644
 --- a/drivers/gpu/drm/msm/adreno/adreno_gpu.h
 +++ b/drivers/gpu/drm/msm/adreno/adreno_gpu.h
-@@ -657,6 +657,8 @@ int adreno_gpu_state_get(struct msm_gpu *gpu, struct msm_gpu_state *state);
+@@ -659,6 +659,8 @@ int adreno_gpu_state_get(struct msm_gpu *gpu, struct msm_gpu_state *state);
  int adreno_gpu_state_put(struct msm_gpu_state *state);
  void adreno_show_object(struct drm_printer *p, void **ptr, int len,
  		bool *encoded);
@@ -375,7 +375,7 @@ index 32412a9ee..57a0476e5 100644
  /*
   * Common helper function to initialize the default address space for arm-smmu
 diff --git a/drivers/gpu/drm/msm/msm_drv.c b/drivers/gpu/drm/msm/msm_drv.c
-index 4e566d4f4..c0167c60f 100644
+index 59cd262bd..836e3ea7f 100644
 --- a/drivers/gpu/drm/msm/msm_drv.c
 +++ b/drivers/gpu/drm/msm/msm_drv.c
 @@ -5,6 +5,7 @@
@@ -412,7 +412,7 @@ index 4e566d4f4..c0167c60f 100644
  	ret = msm_gem_shrinker_init(ddev);
  	if (ret)
  		goto err_msm_uninit;
-@@ -1030,18 +1043,22 @@ static const struct of_device_id msm_gpu_match[] = {
+@@ -1031,18 +1044,22 @@ static const struct of_device_id msm_gpu_match[] = {
  };
  
  static int add_gpu_components(struct device *dev,
@@ -441,7 +441,7 @@ index 4e566d4f4..c0167c60f 100644
  
  	return 0;
  }
-@@ -1090,7 +1107,7 @@ int msm_drv_probe(struct device *master_dev,
+@@ -1091,7 +1108,7 @@ int msm_drv_probe(struct device *master_dev,
  	}
  
  	if (!msm_gpu_no_components()) {
@@ -450,7 +450,7 @@ index 4e566d4f4..c0167c60f 100644
  		if (ret)
  			return ret;
  	}
-@@ -1143,13 +1160,9 @@ int msm_gpu_probe(struct platform_device *pdev)
+@@ -1144,13 +1161,9 @@ int msm_gpu_probe(struct platform_device *pdev)
  	if (ret)
  		return ret;
  
@@ -518,3 +518,6 @@ index 2e1d5c343..025e608f4 100644
  }
  
  void msm_devfreq_resume(struct msm_gpu *gpu)
+-- 
+2.56.1
+

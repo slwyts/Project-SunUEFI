@@ -37,7 +37,7 @@ Signed-off-by: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
  create mode 100644 drivers/media/platform/qcom/camss/camss-vfe-1080.c
 
 diff --git a/drivers/media/platform/qcom/camss/Makefile b/drivers/media/platform/qcom/camss/Makefile
-index 218ba3a959394c85abb789220133f12ed9ecaf59..42a14e8fe1b7f28ba5ffcbe59769093b08db4d6b 100644
+index 218ba3a95..42a14e8fe 100644
 --- a/drivers/media/platform/qcom/camss/Makefile
 +++ b/drivers/media/platform/qcom/camss/Makefile
 @@ -26,6 +26,7 @@ qcom-camss-objs += \
@@ -50,7 +50,7 @@ index 218ba3a959394c85abb789220133f12ed9ecaf59..42a14e8fe1b7f28ba5ffcbe59769093b
  		camss-vfe-vbif.o \
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe-1080.c b/drivers/media/platform/qcom/camss/camss-vfe-1080.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..68798f13fbea892d1e37f396a57c7b7f5f8d22a2
+index 000000000..68798f13f
 --- /dev/null
 +++ b/drivers/media/platform/qcom/camss/camss-vfe-1080.c
 @@ -0,0 +1,213 @@
@@ -268,7 +268,7 @@ index 0000000000000000000000000000000000000000..68798f13fbea892d1e37f396a57c7b7f
 +	.vfe_wm_update = vfe_wm_update,
 +};
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.c b/drivers/media/platform/qcom/camss/camss-vfe.c
-index 235f06e1f4f6436838b93f358bc8e2f4b12bd197..7fd609e663320528c1d7d61ba6133f4a3a222c46 100644
+index 56fd04be8..468371a0f 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.c
 @@ -353,6 +353,7 @@ static u32 vfe_src_pad_code(struct vfe_line *line, u32 sink_code,
@@ -279,7 +279,7 @@ index 235f06e1f4f6436838b93f358bc8e2f4b12bd197..7fd609e663320528c1d7d61ba6133f4a
  	case CAMSS_X1E80100:
  		switch (sink_code) {
  		case MEDIA_BUS_FMT_YUYV8_1X16:
-@@ -2020,6 +2021,7 @@ static int vfe_bpl_align_rdi(struct vfe_device *vfe)
+@@ -2016,6 +2017,7 @@ static int vfe_bpl_align_rdi(struct vfe_device *vfe)
  	case CAMSS_8550:
  	case CAMSS_8650:
  	case CAMSS_8775P:
@@ -288,7 +288,7 @@ index 235f06e1f4f6436838b93f358bc8e2f4b12bd197..7fd609e663320528c1d7d61ba6133f4a
  		ret = 16;
  		break;
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.h b/drivers/media/platform/qcom/camss/camss-vfe.h
-index 8312e4c91e98a770b50520e03daca84715c3fe1c..0a91440cfe438625f7f1b71b60186491b3d24d5d 100644
+index 8312e4c91..0a91440cf 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.h
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.h
 @@ -251,6 +251,7 @@ extern const struct vfe_hw_ops vfe_ops_170;
@@ -300,7 +300,7 @@ index 8312e4c91e98a770b50520e03daca84715c3fe1c..0a91440cfe438625f7f1b71b60186491
  
  int vfe_get(struct vfe_device *vfe);
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index bad824119049a0c12e6b6e7f4b92a3ad9e39ede2..8ef1e11607d89eb92efe25ca105a3196540a97e7 100644
+index 803aade88..c0dcf8b77 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
 @@ -105,6 +105,127 @@ static const struct camss_subdev_resources csid_res_kaanapali[] = {
@@ -431,7 +431,7 @@ index bad824119049a0c12e6b6e7f4b92a3ad9e39ede2..8ef1e11607d89eb92efe25ca105a3196
  static const struct resources_icc icc_res_kaanapali[] = {
  	{
  		.name = "ahb",
-@@ -5730,12 +5851,14 @@ static const struct camss_resources kaanapali_resources = {
+@@ -5735,12 +5856,14 @@ static const struct camss_resources kaanapali_resources = {
  	.pd_name = "top",
  	.pm_clks = { "cpas_fast_ahb", "cpas_ahb", "gcc_axi_hf" },
  	.csid_res = csid_res_kaanapali,
@@ -446,3 +446,6 @@ index bad824119049a0c12e6b6e7f4b92a3ad9e39ede2..8ef1e11607d89eb92efe25ca105a3196
  };
  
  static const struct camss_resources msm8916_resources = {
+-- 
+2.56.1
+

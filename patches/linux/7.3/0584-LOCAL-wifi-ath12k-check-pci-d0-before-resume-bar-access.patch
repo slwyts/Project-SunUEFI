@@ -28,7 +28,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  3 files changed, 44 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
-index 64edcd2de..5b6c69d52 100644
+index bd962d49d..eb4945faf 100644
 --- a/drivers/net/wireless/ath/ath12k/core.c
 +++ b/drivers/net/wireless/ath/ath12k/core.c
 @@ -185,7 +185,8 @@ int ath12k_core_suspend_late(struct ath12k_base *ab)
@@ -69,10 +69,10 @@ index 27c071bbb..5b8a177a4 100644
  int ath12k_core_suspend(struct ath12k_base *ab);
  int ath12k_core_suspend_late(struct ath12k_base *ab);
 diff --git a/drivers/net/wireless/ath/ath12k/pci.c b/drivers/net/wireless/ath/ath12k/pci.c
-index 9ab955179..e27d0220d 100644
+index 28af9b5f3..4df98013b 100644
 --- a/drivers/net/wireless/ath/ath12k/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/pci.c
-@@ -1828,12 +1828,45 @@ static __maybe_unused int ath12k_pci_pm_suspend_late(struct device *dev)
+@@ -1823,12 +1823,45 @@ static __maybe_unused int ath12k_pci_pm_suspend_late(struct device *dev)
  	return ret;
  }
  
@@ -119,3 +119,6 @@ index 9ab955179..e27d0220d 100644
  	if (ret)
  		ath12k_warn(ab, "failed to early resume core: %d\n", ret);
  
+-- 
+2.56.1
+

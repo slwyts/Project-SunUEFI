@@ -21,7 +21,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  3 files changed, 162 insertions(+), 9 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe-980.c b/drivers/media/platform/qcom/camss/camss-vfe-980.c
-index 998c19c1cc..5df860a438 100644
+index 998c19c1c..5df860a43 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe-980.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe-980.c
 @@ -9,11 +9,26 @@
@@ -220,7 +220,7 @@ index 998c19c1cc..5df860a438 100644
  	.vfe_isp_update = vfe_isp_update,
  };
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.c b/drivers/media/platform/qcom/camss/camss-vfe.c
-index 8804851a10..7ba863de3a 100644
+index 058e2baad..a0fea8471 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.c
 @@ -610,7 +610,7 @@ void vfe_frame_sync(struct vfe_device *vfe, int port_id, bool start,
@@ -250,7 +250,7 @@ index 8804851a10..7ba863de3a 100644
  
  	ready_buf = output->buf[0];
  	if (!ready_buf) {
-@@ -2068,6 +2077,14 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
+@@ -2064,6 +2073,14 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
  		}
  	}
  
@@ -265,7 +265,7 @@ index 8804851a10..7ba863de3a 100644
  	/* Interrupt */
  
  	ret = platform_get_irq_byname(pdev, res->interrupt[0]);
-@@ -2130,10 +2147,6 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
+@@ -2126,10 +2143,6 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
  	mutex_init(&vfe->stream_lock);
  	vfe->stream_count = 0;
  
@@ -277,7 +277,7 @@ index 8804851a10..7ba863de3a 100644
  
  	for (i = VFE_LINE_RDI0; i < vfe->res->line_num; i++) {
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.h b/drivers/media/platform/qcom/camss/camss-vfe.h
-index 61e1f0254e..7238cb2edb 100644
+index 61e1f0254..7238cb2ed 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.h
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.h
 @@ -148,6 +148,8 @@ struct vfe_hw_ops {
@@ -299,5 +299,5 @@ index 61e1f0254e..7238cb2edb 100644
  	struct vfe_line line[VFE_LINE_NUM_MAX];
  	u32 reg_update;
 -- 
-2.55.0
+2.56.1
 

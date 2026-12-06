@@ -25,7 +25,7 @@ Signed-off-by: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
 
 diff --git a/Documentation/devicetree/bindings/media/qcom,kaanapali-camss.yaml b/Documentation/devicetree/bindings/media/qcom,kaanapali-camss.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..f64eb925b641b06bd6b68380a1509d88e4cefcae
+index 000000000..f64eb925b
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/media/qcom,kaanapali-camss.yaml
 @@ -0,0 +1,303 @@
@@ -332,3 +332,6 @@ index 0000000000000000000000000000000000000000..f64eb925b641b06bd6b68380a1509d88
 +            };
 +        };
 +    };
+-- 
+2.56.1
+

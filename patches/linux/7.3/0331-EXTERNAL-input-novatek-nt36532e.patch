@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: Input: add the Novatek NT36532E SPI touchscreen driver
+Subject: [PATCH] Input: add the Novatek NT36532E SPI touchscreen driver
 
 Carry the touchscreen, firmware and panel-event integration required by Piano.
 
@@ -37,7 +37,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  create mode 100644 drivers/input/touchscreen/nt36532e/test_thp_control.py
 
 diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
-index 9b9ae8ac3f7fd3b9e948083fcd05afabdcd69bca..064b877d50858530f566761c29235b00c305591b 100644
+index 9b9ae8ac3..064b877d5 100644
 --- a/drivers/input/touchscreen/Kconfig
 +++ b/drivers/input/touchscreen/Kconfig
 @@ -1414,4 +1414,6 @@ config TOUCHSCREEN_HIMAX_HX83112B
@@ -48,7 +48,7 @@ index 9b9ae8ac3f7fd3b9e948083fcd05afabdcd69bca..064b877d50858530f566761c29235b00
 +
  endif
 diff --git a/drivers/input/touchscreen/Makefile b/drivers/input/touchscreen/Makefile
-index bfd9de83389d8833dbe7cc2641cb24493cdf3807..aff20104466527061dd01dd2d57626f967403bb3 100644
+index bfd9de833..aff201044 100644
 --- a/drivers/input/touchscreen/Makefile
 +++ b/drivers/input/touchscreen/Makefile
 @@ -119,3 +119,4 @@ obj-$(CONFIG_TOUCHSCREEN_IQS5XX)	+= iqs5xx.o
@@ -58,7 +58,7 @@ index bfd9de83389d8833dbe7cc2641cb24493cdf3807..aff20104466527061dd01dd2d57626f9
 +obj-$(CONFIG_TOUCHSCREEN_NT36532E_SPI)	+= nt36532e/
 diff --git a/drivers/input/touchscreen/nt36532e/Kconfig b/drivers/input/touchscreen/nt36532e/Kconfig
 new file mode 100644
-index 0000000000000000000000000000000000000000..a0e0f16b38058d6df849adebfa311166bf72e7fe
+index 000000000..a0e0f16b3
 --- /dev/null
 +++ b/drivers/input/touchscreen/nt36532e/Kconfig
 @@ -0,0 +1,13 @@
@@ -77,7 +77,7 @@ index 0000000000000000000000000000000000000000..a0e0f16b38058d6df849adebfa311166
 +	  If unsure, say N.
 diff --git a/drivers/input/touchscreen/nt36532e/Makefile b/drivers/input/touchscreen/nt36532e/Makefile
 new file mode 100644
-index 0000000000000000000000000000000000000000..309263303fb8b0b198569ff8217b8ca293fea1b4
+index 000000000..309263303
 --- /dev/null
 +++ b/drivers/input/touchscreen/nt36532e/Makefile
 @@ -0,0 +1,9 @@
@@ -92,7 +92,7 @@ index 0000000000000000000000000000000000000000..309263303fb8b0b198569ff8217b8ca2
 +nt36532e_ts-y := nt36xxx.o nt36xxx_fw_update.o
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.c b/drivers/input/touchscreen/nt36532e/nt36xxx.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..309d623fd61664777092523406263dee06d45baa
+index 000000000..309d623fd
 --- /dev/null
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx.c
 @@ -0,0 +1,2646 @@
@@ -2744,7 +2744,7 @@ index 0000000000000000000000000000000000000000..309d623fd61664777092523406263dee
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.h b/drivers/input/touchscreen/nt36532e/nt36xxx.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..541f0a8db3a80d33656864152cda890d650616e0
+index 000000000..541f0a8db
 --- /dev/null
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx.h
 @@ -0,0 +1,249 @@
@@ -2999,7 +2999,7 @@ index 0000000000000000000000000000000000000000..541f0a8db3a80d33656864152cda890d
 +#endif /* _LINUX_NVT_TOUCH_H */
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx_fw_update.c b/drivers/input/touchscreen/nt36532e/nt36xxx_fw_update.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..01572b9da4e2816199192357014c1d96984c7b84
+index 000000000..01572b9da
 --- /dev/null
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx_fw_update.c
 @@ -0,0 +1,925 @@
@@ -3930,7 +3930,7 @@ index 0000000000000000000000000000000000000000..01572b9da4e2816199192357014c1d96
 +#endif /* BOOT_UPDATE_FIRMWARE */
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx_mem_map.h b/drivers/input/touchscreen/nt36532e/nt36xxx_mem_map.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..f141d42fee6263eb440666cd05d8ff119ae07557
+index 000000000..f141d42fe
 --- /dev/null
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx_mem_map.h
 @@ -0,0 +1,733 @@
@@ -4669,7 +4669,7 @@ index 0000000000000000000000000000000000000000..f141d42fee6263eb440666cd05d8ff11
 +};
 diff --git a/drivers/input/touchscreen/nt36532e/test_thp_control.py b/drivers/input/touchscreen/nt36532e/test_thp_control.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..52c11349b630cdec6c02d958f39a8c83f7b3e004
+index 000000000..52c11349b
 --- /dev/null
 +++ b/drivers/input/touchscreen/nt36532e/test_thp_control.py
 @@ -0,0 +1,325 @@
@@ -4998,3 +4998,6 @@ index 0000000000000000000000000000000000000000..52c11349b630cdec6c02d958f39a8c83
 +
 +if __name__ == "__main__":
 +    main()
+-- 
+2.56.1
+

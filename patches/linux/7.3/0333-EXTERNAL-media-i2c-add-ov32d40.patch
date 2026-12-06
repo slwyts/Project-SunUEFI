@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: map220v <map220v300@gmail.com>
 Date: Sat, 15 Feb 2025 12:50:28 +0000
-Subject: media: i2c: Add OV32D40 image sensor driver
+Subject: [PATCH] media: i2c: Add OV32D40 image sensor driver
 
 (cherry picked from commit 95d63f921e24c5a4b21b31fccbf9e9c390065ea8)
 [piano: taken from the sheng tree (ianchb/sm8550-mainline); the original
@@ -18,7 +18,7 @@ Link: https://github.com/blu-sharky/linux-piano/commit/6bacfd50d5227a913f83495bb
  create mode 100644 drivers/media/i2c/ov32d40.c
 
 diff --git a/drivers/media/i2c/Kconfig b/drivers/media/i2c/Kconfig
-index 5c52007f9cbeb77fa3adf3008428f4d1dc529203..39f98e89eb3d01d3793a43c1f7895ccafe40762e 100644
+index 5c52007f9..39f98e89e 100644
 --- a/drivers/media/i2c/Kconfig
 +++ b/drivers/media/i2c/Kconfig
 @@ -475,6 +475,16 @@ config VIDEO_OV13B10
@@ -39,7 +39,7 @@ index 5c52007f9cbeb77fa3adf3008428f4d1dc529203..39f98e89eb3d01d3793a43c1f7895cca
  	tristate "OmniVision OV2640 sensor support"
  	help
 diff --git a/drivers/media/i2c/Makefile b/drivers/media/i2c/Makefile
-index d04bd5724552e88fc2ad39f9bbaf9b4ce1763939..8fc3a015112a2fe4a8bf11aae2bf632d4562c150 100644
+index d04bd5724..8fc3a0151 100644
 --- a/drivers/media/i2c/Makefile
 +++ b/drivers/media/i2c/Makefile
 @@ -95,6 +95,7 @@ obj-$(CONFIG_VIDEO_OV08D10) += ov08d10.o
@@ -52,7 +52,7 @@ index d04bd5724552e88fc2ad39f9bbaf9b4ce1763939..8fc3a015112a2fe4a8bf11aae2bf632d
  obj-$(CONFIG_VIDEO_OV2680) += ov2680.o
 diff --git a/drivers/media/i2c/ov32d40.c b/drivers/media/i2c/ov32d40.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..81016b52adc35148f853a05ad34f98dfd7035bbe
+index 000000000..81016b52a
 --- /dev/null
 +++ b/drivers/media/i2c/ov32d40.c
 @@ -0,0 +1,1841 @@
@@ -1897,3 +1897,6 @@ index 0000000000000000000000000000000000000000..81016b52adc35148f853a05ad34f98df
 +MODULE_AUTHOR("map220v <map220v300@gmail.com>");
 +MODULE_DESCRIPTION("OmniVision OV32D40 camera sensor driver");
 +MODULE_LICENSE("GPL v2");
+-- 
+2.56.1
+

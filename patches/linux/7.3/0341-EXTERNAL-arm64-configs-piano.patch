@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Tue, 20 Oct 2026 12:00:00 +0000
-Subject: arm64: configs: provide the Piano kernel configuration
+Subject: [PATCH] arm64: configs: provide the Piano kernel configuration
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -50,7 +50,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
 
 diff --git a/arch/arm64/configs/piano_defconfig b/arch/arm64/configs/piano_defconfig
 new file mode 100644
-index 0000000000000000000000000000000000000000..443273ee20ce66342e06bb7a571526692e97444e
+index 000000000..443273ee2
 --- /dev/null
 +++ b/arch/arm64/configs/piano_defconfig
 @@ -0,0 +1,1972 @@
@@ -2028,7 +2028,7 @@ index 0000000000000000000000000000000000000000..443273ee20ce66342e06bb7a57152669
 +# CONFIG_STRICT_DEVMEM is not set
 diff --git a/arch/arm64/configs/piano_rootfs.config b/arch/arm64/configs/piano_rootfs.config
 new file mode 100644
-index 0000000000000000000000000000000000000000..53479be163038be53c6aced42678c4d29050bd98
+index 000000000..53479be16
 --- /dev/null
 +++ b/arch/arm64/configs/piano_rootfs.config
 @@ -0,0 +1,52 @@
@@ -2084,3 +2084,6 @@ index 0000000000000000000000000000000000000000..53479be163038be53c6aced42678c4d2
 +CONFIG_ZRAM_BACKEND_LZ4=y
 +CONFIG_ZRAM_BACKEND_ZSTD=y
 +CONFIG_ZRAM_DEF_COMP_ZSTD=y
+-- 
+2.56.1
+

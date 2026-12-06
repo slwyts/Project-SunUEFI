@@ -100,3 +100,6 @@ index edec139b6..e35113343 100644
  	if (dev_fwnode(&sw->dev))
  		component_del(&sw->dev, &connector_ops);
  	device_unregister(&sw->dev);
+-- 
+2.56.1
+

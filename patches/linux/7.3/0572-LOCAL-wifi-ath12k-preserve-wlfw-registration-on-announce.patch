@@ -27,10 +27,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 17 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/qmi.c b/drivers/net/wireless/ath/ath12k/qmi.c
-index 2e52849..c3d457c 100644
+index 2e5284993..c3d457c76 100644
 --- a/drivers/net/wireless/ath/ath12k/qmi.c
 +++ b/drivers/net/wireless/ath/ath12k/qmi.c
-@@ -2707,7 +2707,10 @@ out:
+@@ -2707,7 +2707,10 @@ static void ath12k_qmi_phy_cap_send(struct ath12k_base *ab)
  		   ab->qmi.num_radios);
  }
  
@@ -80,5 +80,5 @@ index 2e52849..c3d457c 100644
  
  	ath12k_qmi_set_event_block(qmi, true);
 -- 
-2.55.0
+2.56.1
 

@@ -33,7 +33,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  create mode 100644 drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.h
 
 diff --git a/drivers/gpu/drm/msm/Makefile b/drivers/gpu/drm/msm/Makefile
-index 9fb576a0c0a8e0727330cddfc2f8c151532babf3..89c61b0313ee3ebef147e462bbf31a7e9f863b9d 100644
+index 9fb576a0c..89c61b031 100644
 --- a/drivers/gpu/drm/msm/Makefile
 +++ b/drivers/gpu/drm/msm/Makefile
 @@ -90,6 +90,7 @@ msm-display-$(CONFIG_DRM_MSM_DPU) += \
@@ -45,7 +45,7 @@ index 9fb576a0c0a8e0727330cddfc2f8c151532babf3..89c61b0313ee3ebef147e462bbf31a7e
  	disp/dpu1/dpu_hw_merge3d.o \
  	disp/dpu1/dpu_hw_top.o \
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
-index 8e9baec875f5372627d1f37c75aadc9530c7ffaa..d669602e9d5bff2981d30b1f5e8b524a6026c6c7 100644
+index 8e9baec87..d669602e9 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 @@ -25,6 +25,7 @@
@@ -198,7 +198,7 @@ index 8e9baec875f5372627d1f37c75aadc9530c7ffaa..d669602e9d5bff2981d30b1f5e8b524a
  			drm_crtc_enable_color_mgmt(crtc, 0, true, 0);
  		}
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
-index f3f415228e21b27bda6106c7a52794708e5ccd13..d0a1d5d6170cf17a19ddcad4c4afd555a38c20b6 100644
+index f3f415228..d0a1d5d61 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
 @@ -437,6 +437,8 @@ static const struct dpu_dspp_sub_blks sm8750_regdma_dspp_sblk = {
@@ -211,7 +211,7 @@ index f3f415228e21b27bda6106c7a52794708e5ccd13..d0a1d5d6170cf17a19ddcad4c4afd555
  
  /*************************************************************
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
-index 9b4ce6fd5762c201546be7060086ec0647c1f137..e41983a49413c1815c5ff042f764592632514bac 100644
+index 9b4ce6fd5..e41983a49 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
 @@ -78,10 +78,12 @@ enum {
@@ -241,7 +241,7 @@ index 9b4ce6fd5762c201546be7060086ec0647c1f137..e41983a49413c1815c5ff042f7645926
  
  struct dpu_pingpong_sub_blks {
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_ctl.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_ctl.c
-index e8729fe1cfefa9050c19f4ff9dac25c3481825cd..548f51e54d7e4e23ec7332343093bc3d56bd1eed 100644
+index e8729fe1c..548f51e54 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_ctl.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_ctl.c
 @@ -403,6 +403,9 @@ static void dpu_hw_ctl_update_pending_flush_dspp_sub_blocks(
@@ -255,7 +255,7 @@ index e8729fe1cfefa9050c19f4ff9dac25c3481825cd..548f51e54d7e4e23ec7332343093bc3d
  		return;
  	}
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.c
-index c9f216fbc1b231fedf955e4a695e9fd0b42ddd17..3631b256b95272ae8f3972e4d574a6d43967fc58 100644
+index c9f216fbc..3631b256b 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.c
 @@ -124,6 +124,13 @@ static int dpu_setup_dspp_gcv2(struct dpu_hw_dspp *ctx,
@@ -283,7 +283,7 @@ index c9f216fbc1b231fedf955e4a695e9fd0b42ddd17..3631b256b95272ae8f3972e4d574a6d4
  
  /**
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h
-index ac7762c824a043a534d92a0b4e8636281566e992..635c37edc19914a24d61df73bf353078be9dcc0f 100644
+index ac7762c82..635c37edc 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dspp.h
 @@ -8,6 +8,7 @@
@@ -307,7 +307,7 @@ index ac7762c824a043a534d92a0b4e8636281566e992..635c37edc19914a24d61df73bf353078
  
  /**
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.c
-index f5d9abffe1360382d85340fe7b4c1db08d2ad81e..a148b0e598364e2a6187b8ca36960e900613e1ce 100644
+index f5d9abffe..a148b0e59 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.c
 @@ -75,3 +75,19 @@ int dpu_hw_gcv2_pack_regdma(__le32 *words, size_t capacity,
@@ -331,7 +331,7 @@ index f5d9abffe1360382d85340fe7b4c1db08d2ad81e..a148b0e598364e2a6187b8ca36960e90
 +	return 0;
 +}
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.h
-index b627e9dd4761996ffc5d653c87b6283d2b8b2061..0bc86b382855b087cfbbcd29454e6c931a2062e6 100644
+index b627e9dd4..0bc86b382 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_gcv2.h
 @@ -19,4 +19,7 @@ struct dpu_hw_gc_lut;
@@ -344,7 +344,7 @@ index b627e9dd4761996ffc5d653c87b6283d2b8b2061..0bc86b382855b087cfbbcd29454e6c93
  #endif
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..3dbd2494b5f71b4f2940c2b5aea621c0ff8799ff
+index 000000000..3dbd2494b
 --- /dev/null
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.c
 @@ -0,0 +1,68 @@
@@ -418,7 +418,7 @@ index 0000000000000000000000000000000000000000..3dbd2494b5f71b4f2940c2b5aea621c0
 +}
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..4155aa61904b9e1e63a0dabc94e85946ab10c937
+index 000000000..4155aa619
 --- /dev/null
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_igcv5.h
 @@ -0,0 +1,21 @@
@@ -444,7 +444,7 @@ index 0000000000000000000000000000000000000000..4155aa61904b9e1e63a0dabc94e85946
 +
 +#endif
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.c
-index e899dedb56214c0a8b65392c5294bf0c27d60da8..af9f8a7e7d93605a954ff89b0eaa2c6721444b7f 100644
+index e899dedb5..af9f8a7e7 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.c
 @@ -14,6 +14,7 @@
@@ -556,7 +556,7 @@ index e899dedb56214c0a8b65392c5294bf0c27d60da8..af9f8a7e7d93605a954ff89b0eaa2c67
  	}
  	retire_reference(dma);
  unlock:
-@@ -218,6 +238,12 @@ unlock:
+@@ -218,6 +238,12 @@ int dpu_lutdma_submit_gc(struct dpu_lutdma *dma, struct dpu_hw_ctl *ctl,
  	return ret;
  }
  
@@ -570,7 +570,7 @@ index e899dedb56214c0a8b65392c5294bf0c27d60da8..af9f8a7e7d93605a954ff89b0eaa2c67
  {
  	const struct dpu_lutdma_cfg *cfg = kms->catalog->lutdma;
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.h
-index fbd94229c46495fffc9d8fa6604f864673ec4b1c..8eaa3209219ee8bee490ba0507fc8c322ba54961 100644
+index fbd94229c..8eaa32092 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_lutdma.h
 @@ -6,12 +6,17 @@
@@ -591,3 +591,6 @@ index fbd94229c46495fffc9d8fa6604f864673ec4b1c..8eaa3209219ee8bee490ba0507fc8c32
  void dpu_lutdma_quiesce(struct dpu_lutdma *dma);
  int dpu_lutdma_submit_gc(struct dpu_lutdma *dma, struct dpu_hw_ctl *ctl,
  			u32 dspp_mask, const struct dpu_hw_gc_lut *lut);
+-- 
+2.56.1
+

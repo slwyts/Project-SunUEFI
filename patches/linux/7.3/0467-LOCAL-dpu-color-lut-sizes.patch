@@ -11,7 +11,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 18 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
-index ef6f69a485b..5e19d649b0a 100644
+index d2bdbb27f..4a49382e9 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 @@ -835,20 +835,27 @@ static u32 dpu_crtc_gc_component(const struct drm_color_lut *lut,
@@ -61,5 +61,5 @@ index ef6f69a485b..5e19d649b0a 100644
  	 * later gamma update as though its transport were still initialized.
  	 */
 -- 
-2.56.0
+2.56.1
 

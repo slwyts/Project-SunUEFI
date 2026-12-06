@@ -33,10 +33,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  3 files changed, 14 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-index 081e79ea4..9b13cba35 100644
+index d1bab3c9b..53a7e23e0 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-@@ -2306,6 +2306,8 @@ static void a6xx_destroy(struct msm_gpu *gpu)
+@@ -2310,6 +2310,8 @@ static void a6xx_destroy(struct msm_gpu *gpu)
  	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
  	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
  
@@ -45,7 +45,7 @@ index 081e79ea4..9b13cba35 100644
  	if (a6xx_gpu->sqe_bo) {
  		msm_gem_unpin_iova(a6xx_gpu->sqe_bo, gpu->vm);
  		drm_gem_object_put(a6xx_gpu->sqe_bo);
-@@ -2747,6 +2749,8 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+@@ -2748,6 +2750,8 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
  	    (info->quirks & ADRENO_QUIRK_PREEMPTION)))
  		nr_rings = 4;
  
@@ -55,10 +55,10 @@ index 081e79ea4..9b13cba35 100644
  	if (ret) {
  		a6xx_destroy(&(a6xx_gpu->base.base));
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.h b/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
-index b50c57f42..7e5a53b06 100644
+index cb53de26a..87d531b6b 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
-@@ -284,6 +284,7 @@ void a6xx_gmu_remove(struct a6xx_gpu *a6xx_gpu);
+@@ -281,6 +281,7 @@ void a6xx_gmu_clear_oob(struct a6xx_gmu *gmu, enum a6xx_gmu_oob_state state);
  void a6xx_gmu_sysprof_setup(struct msm_gpu *gpu, bool force_on);
  
  void a6xx_preempt_init(struct msm_gpu *gpu);

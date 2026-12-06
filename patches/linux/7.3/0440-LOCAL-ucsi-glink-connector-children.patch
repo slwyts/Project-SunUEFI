@@ -11,7 +11,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 3 insertions(+)
 
 diff --git a/drivers/usb/typec/ucsi/ucsi_glink.c b/drivers/usb/typec/ucsi/ucsi_glink.c
-index 1db0c88d817..fa7c2534b3a 100644
+index 1db0c88d8..fa7c2534b 100644
 --- a/drivers/usb/typec/ucsi/ucsi_glink.c
 +++ b/drivers/usb/typec/ucsi/ucsi_glink.c
 @@ -431,6 +431,9 @@ static int pmic_glink_ucsi_probe(struct auxiliary_device *adev,
@@ -24,3 +24,6 @@ index 1db0c88d817..fa7c2534b3a 100644
  		ret = fwnode_property_read_u32(fwnode, "reg", &port);
  		if (ret < 0) {
  			dev_err(dev, "missing reg property of %pOFn\n", fwnode);
+-- 
+2.56.1
+

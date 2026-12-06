@@ -31,7 +31,7 @@ Signed-off-by: Wenmeng Liu <wenmeng.liu@oss.qualcomm.com>
  1 file changed, 169 insertions(+), 39 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csid.c b/drivers/media/platform/qcom/camss/camss-csid.c
-index 48459b46a981bc7504cdde7d6f39fcc4a1e273de..22b8910c91043797e44c8c3ccc13e49d6e9fa197 100644
+index 48459b46a..22b8910c9 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid.c
 +++ b/drivers/media/platform/qcom/camss/camss-csid.c
 @@ -16,6 +16,7 @@
@@ -311,3 +311,6 @@ index 48459b46a981bc7504cdde7d6f39fcc4a1e273de..22b8910c91043797e44c8c3ccc13e49d
  		regulator_bulk_disable(csid->num_supplies,
  				       csid->supplies);
  		pm_runtime_put_sync(dev);
+-- 
+2.56.1
+

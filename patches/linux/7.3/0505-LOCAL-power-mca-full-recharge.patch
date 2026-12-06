@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Date: Wed, 11 Nov 2026 00:18:30 +0800
-Subject: power: supply: piano_mca: implement ordinary full and recharge votes
+Subject: [PATCH] power: supply: piano_mca: implement ordinary full and
+ recharge votes
 
 Complete the ordinary whole-pack termination path after the pump hands
 over to the PMIC. Honor hardware termination and five distinct tail-current
@@ -28,7 +29,7 @@ Signed-off-by: slwyts <slwyts@tuta.io>
  2 files changed, 477 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460540a2dae 100644
+index b0e316db8..035dcb693 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -38,6 +38,7 @@
@@ -71,7 +72,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  	int battery_direction;	/* sign of the last combined gauge current */
  	u8 normal_cool_zone, normal_hot_zone;	/* previous JEITA indices + 1 */
  	bool cp_retry;	/* only a policy pause may restart this connection */
-@@ -2124,7 +2136,7 @@ static int piano_mca_normal_enable(struct piano_mca *mca, bool enable,
+@@ -2133,7 +2145,7 @@ static int piano_mca_normal_enable(struct piano_mca *mca, bool enable,
  	u8 requested = enable, actual;
  	int ret;
  
@@ -80,7 +81,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  		return -EPERM;
  
  	ret = piano_mca_xfer(mca, MCA_OP_READ, MCA_PROP_CHARGE_ENABLE,
-@@ -2194,6 +2206,110 @@ static int piano_mca_normal_pause(struct piano_mca *mca,
+@@ -2203,6 +2215,110 @@ static int piano_mca_normal_pause(struct piano_mca *mca,
  	return ret ?: fcc_ret;
  }
  
@@ -191,7 +192,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
  				 unsigned int generation,
  				 unsigned int connection)
-@@ -2205,6 +2321,7 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
+@@ -2214,6 +2330,7 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
  
  	ret = piano_mca_cp_gauges(mca, &vbat, &ibat, &tcool, &twarm);
  	if (ret) {
@@ -199,7 +200,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  		piano_mca_normal_pause(mca, generation, connection);
  		return ret;
  	}
-@@ -2238,7 +2355,9 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
+@@ -2247,7 +2364,9 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
  	fv = min(piano_mca_jeita[cool].fv, piano_mca_jeita[warm].fv);
  	ma = min3(ma, piano_mca_jeita[cool].ma, piano_mca_jeita[warm].ma);
  	ma = min_t(u32, ma, piano_mca_charge_limit(mca));
@@ -209,7 +210,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  		mca->normal_cold || mca->cp_hot || ma < MCA_FCC_MIN_MA ||
  		READ_ONCE(mca->inhibit_charge);
  	if (pause) {
-@@ -2512,6 +2631,11 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -2521,6 +2640,11 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  				    mca->cp_generation,
  				    mca->cp_connection_generation))
  		return;
@@ -221,7 +222,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  	/* PD requests in the middle of the authentication break it */
  	if (mipps_auth && !piano_mca_authenticated(mca) &&
  	    time_before(jiffies, mca->cp_on_at +
-@@ -2541,6 +2665,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -2550,6 +2674,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  	mca->cp_psy = power_supply_get_by_name("sc8541");
  	if (!mca->cp_psy)
  		return;
@@ -229,7 +230,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  	/* This is a new attempt; an earlier policy pause cannot own its faults. */
  	mca->cp_retry = false;
  	mca->cp = MCA_CP_STOPPING;
-@@ -2847,6 +2972,8 @@ static int piano_mca_sync_connection(struct piano_mca *mca)
+@@ -2856,6 +2981,8 @@ static int piano_mca_sync_connection(struct piano_mca *mca)
  	mca->cp_profile = 0;
  	mca->cp_retry = false;
  	mca->cp_errors = 0;
@@ -238,7 +239,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  	mca->hv = MCA_HV_OFF;
  	mca->hv_renegs = 0;
  	mca->icl_set_ma = 0;
-@@ -2980,6 +3107,8 @@ static void piano_mca_poll(struct work_struct *work)
+@@ -2989,6 +3116,8 @@ static void piano_mca_poll(struct work_struct *work)
  	if (!online) {
  		bool auth_reset = piano_mca_auth_pending(mca);
  
@@ -247,7 +248,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  		/* UCSI ONLINE follows the connector, not VBUS. Preserve an
  		 * authentication reset only while its cable remains connected.
  		 * A physical replug needs a fresh challenge even within 10 s.
-@@ -3016,6 +3145,7 @@ static void piano_mca_poll(struct work_struct *work)
+@@ -3025,6 +3154,7 @@ static void piano_mca_poll(struct work_struct *work)
  			piano_mca_apply_policy(mca, generation,
  					       mca->polled_connection_generation);
  	} else if (charge_policy && piano_mca_cp_active(mca)) {
@@ -255,7 +256,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  		piano_mca_cp_step(mca);
  		if (!piano_mca_cp_active(mca) &&
  		    piano_mca_session_valid(mca, generation,
-@@ -3039,6 +3169,7 @@ static void piano_mca_poll(struct work_struct *work)
+@@ -3048,6 +3178,7 @@ static void piano_mca_poll(struct work_struct *work)
  	goto requeue;
  
  source_error:
@@ -263,7 +264,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  	/* A transport failure is not a measured disconnect or a new source. */
  	if (!piano_mca_cp_stop_io(mca, "source read failed"))
  		piano_mca_normal_pause(mca, generation,
-@@ -3048,7 +3179,9 @@ requeue:
+@@ -3057,7 +3188,9 @@ static void piano_mca_poll(struct work_struct *work)
  	if (mca->service_up || mca->cp == MCA_CP_STOPPING)
  		queue_delayed_work(system_freezable_wq, &mca->poll,
  				   msecs_to_jiffies(piano_mca_cp_active(mca) ?
@@ -274,7 +275,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  unlock:
  	mutex_unlock(&mca->policy_lock);
  }
-@@ -3725,6 +3858,7 @@ static int piano_mca_suspend(struct device *dev)
+@@ -3734,6 +3867,7 @@ static int piano_mca_suspend(struct device *dev)
  	if (mca->policy_stopped || mca->policy_suspended)
  		goto unlock;
  	mca->policy_suspended = true;
@@ -283,7 +284,7 @@ index 49664d12529c2ae2201f8417cf77e6c94c710608..8c4a11f135e7be4dcb4cb506b6a74460
  	/* A queued poll sees the suspended flag and exits without requeueing. */
  	disable_delayed_work_sync(&mca->poll);
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index dd42f5a56ca2c09b997448ff65cf3e17d2dbd38c..1d0832e5967c43dca9d678f92ea0e3e063560893 100644
+index dd42f5a56..1d0832e59 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -32,6 +32,9 @@ struct piano_mca_test_gauge {
@@ -692,3 +693,6 @@ index dd42f5a56ca2c09b997448ff65cf3e17d2dbd38c..1d0832e5967c43dca9d678f92ea0e3e0
  	KUNIT_CASE(piano_mca_unsampled_session_only_returns_to_five_volts_test),
  	KUNIT_CASE(piano_mca_new_session_reapplies_cached_input_test),
  	KUNIT_CASE(piano_mca_new_connection_reapplies_cached_input_test),
+-- 
+2.56.1
+

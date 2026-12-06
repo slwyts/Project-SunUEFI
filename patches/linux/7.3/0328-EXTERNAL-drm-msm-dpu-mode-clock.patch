@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: bluseliu50 <265648257+bluseliu50@users.noreply.github.com>
 Date: Mon, 28 Sep 2026 01:27:25 +0800
-Subject: piano: drm/msm/dpu: validate modes against the voted core clock
+Subject: [PATCH] piano: drm/msm/dpu: validate modes against the voted core
+ clock
 
 mode_valid checked mode->clock, which includes the horizontal
 blanking, while the core clock is voted for vtotal * hdisplay *
@@ -16,7 +17,7 @@ Link: https://github.com/blu-sharky/linux-piano/commit/5c2c95fddbe9c29720b7b4e84
  1 file changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
-index 42d0a529b4d515712de3ac2e6e46873406b61adc..950df3d66b1d6a3b4103a985c21bbe85c0cac84a 100644
+index 42d0a529b..950df3d66 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 @@ -1609,8 +1609,15 @@ static enum drm_mode_status dpu_crtc_mode_valid(struct drm_crtc *crtc,
@@ -37,3 +38,6 @@ index 42d0a529b4d515712de3ac2e6e46873406b61adc..950df3d66b1d6a3b4103a985c21bbe85
  
  	if (dpu_kms->catalog->caps->has_3d_merge)
  		adjusted_mode_clk /= 2;
+-- 
+2.56.1
+

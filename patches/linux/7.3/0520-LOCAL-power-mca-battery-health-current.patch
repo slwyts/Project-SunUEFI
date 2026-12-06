@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: slwyts <slwyts@foxmail.com>
 Date: Sat, 14 Nov 2026 03:57:05 +0800
-Subject: power: supply: expose gauge health alerts and reduce direct-charge
- current
+Subject: [PATCH] power: supply: expose gauge health alerts and reduce
+ direct-charge current
 
 Describe the vendor BQ27Z561 SOA/ISC registers in the board binding and report their alerts through standard power-supply health. Read both gauges before charging and retain a stop on read errors.
 
@@ -19,7 +19,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  6 files changed, 161 insertions(+), 1 deletion(-)
 
 diff --git a/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml b/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
-index 8e51cac14a0fd4c5fdebecefe43ac9f2f5c6fe4c..000210da27786e0e5ef78eae6383f03540333044 100644
+index adbf2c059..6d812dc42 100644
 --- a/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
 +++ b/Documentation/devicetree/bindings/power/supply/bq27xxx.yaml
 @@ -93,6 +93,14 @@ properties:
@@ -46,10 +46,10 @@ index 8e51cac14a0fd4c5fdebecefe43ac9f2f5c6fe4c..000210da27786e0e5ef78eae6383f035
    - if:
        properties:
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index ff5fe0d2269ecb6f37319b5ec108e0b6769820e5..71abf99cf4fdbe21e68be2882c5f420ab638d8ef 100644
+index 398d7aad5..beb555d3c 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -97,6 +97,8 @@
+@@ -98,6 +98,8 @@
  #define BQ27Z561_FAST_ENABLE	0x003e
  #define BQ27Z561_FAST_DISABLE	0x003f
  #define BQ27Z561_AUTH_RETRY	(30 * HZ)
@@ -58,7 +58,7 @@ index ff5fe0d2269ecb6f37319b5ec108e0b6769820e5..71abf99cf4fdbe21e68be2882c5f420a
  
  /* control register params */
  #define BQ27XXX_SEALED			0x20
-@@ -1843,7 +1845,23 @@ static bool bq27xxx_battery_capacity_inaccurate(struct bq27xxx_device_info *di,
+@@ -1848,7 +1850,23 @@ static bool bq27xxx_battery_capacity_inaccurate(struct bq27xxx_device_info *di,
  static int bq27xxx_battery_read_health(struct bq27xxx_device_info *di,
  				       union power_supply_propval *val)
  {
@@ -83,7 +83,7 @@ index ff5fe0d2269ecb6f37319b5ec108e0b6769820e5..71abf99cf4fdbe21e68be2882c5f420a
  
  	/* Unlikely but important to return first */
  	if (unlikely(bq27xxx_battery_overtemp(di, di->cache.flags)))
-@@ -2531,6 +2549,9 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
+@@ -2560,6 +2578,9 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
  	di->unseal_key = bq27xxx_chip_data[di->chip].unseal_key;
  	di->dm_regs    = bq27xxx_chip_data[di->chip].dm_regs;
  	di->opts       = bq27xxx_chip_data[di->chip].opts;
@@ -94,7 +94,7 @@ index ff5fe0d2269ecb6f37319b5ec108e0b6769820e5..71abf99cf4fdbe21e68be2882c5f420a
  	psy_desc = devm_kzalloc(di->dev, sizeof(*psy_desc), GFP_KERNEL);
  	if (!psy_desc)
 diff --git a/drivers/power/supply/bq27xxx_battery_test.c b/drivers/power/supply/bq27xxx_battery_test.c
-index 096b76bbb58e048d173bb723c3fe2f96edcbc4a0..3c592a9a879de310aefc8239ff01dc604a4b3a10 100644
+index 096b76bbb..3c592a9a8 100644
 --- a/drivers/power/supply/bq27xxx_battery_test.c
 +++ b/drivers/power/supply/bq27xxx_battery_test.c
 @@ -11,6 +11,8 @@ struct bq27xxx_suspend_test {
@@ -174,7 +174,7 @@ index 096b76bbb58e048d173bb723c3fe2f96edcbc4a0..3c592a9a879de310aefc8239ff01dc60
  	KUNIT_CASE(bq27xxx_original_iio_values_test),
  	KUNIT_CASE(bq27xxx_original_iio_range_test),
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index d7ba64a6d25b59fa53a36d3a215896b71fb7433b..e044fe4cd5e8fae24c3b2e2e118cef59f72c3b12 100644
+index dd885384e..7c9cfe740 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -471,6 +471,7 @@ static const struct piano_mca_jeita piano_mca_jeita[] = {
@@ -193,7 +193,7 @@ index d7ba64a6d25b59fa53a36d3a215896b71fb7433b..e044fe4cd5e8fae24c3b2e2e118cef59
  	int battery_soc;
  	int battery_cycles;
  	u32 battery_fcc_derate_ma;
-@@ -2248,6 +2250,32 @@ static void piano_mca_apply_policy(struct piano_mca *mca, unsigned int generatio
+@@ -2257,6 +2259,32 @@ static void piano_mca_apply_policy(struct piano_mca *mca, unsigned int generatio
  
  static char *piano_mca_supplied_to[] = { "bq27z561-0", "bq27z561-1" };
  
@@ -226,7 +226,7 @@ index d7ba64a6d25b59fa53a36d3a215896b71fb7433b..e044fe4cd5e8fae24c3b2e2e118cef59
  /*
   * Both fuel gauges: the higher cell voltage (mV), the sum of the average
   * currents (mA, positive while charging), and both temperature extremes (degC).
-@@ -2289,6 +2317,7 @@ static int piano_mca_cp_gauges(struct piano_mca *mca, int *vbat, int *ibat,
+@@ -2298,6 +2326,7 @@ static int piano_mca_cp_gauges(struct piano_mca *mca, int *vbat, int *ibat,
  	int ret, temp, direction;
  
  	ret = piano_mca_gauges(vbat, ibat, tcool, twarm);
@@ -234,7 +234,7 @@ index d7ba64a6d25b59fa53a36d3a215896b71fb7433b..e044fe4cd5e8fae24c3b2e2e118cef59
  	ret = ret ?: piano_mca_read(mca, MCA_PROP_PACK_TBAT, &pack, sizeof(pack));
  	if (ret)
  		return ret;
-@@ -2617,6 +2646,11 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
+@@ -2626,6 +2655,11 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
  		}
  	}
  	ma = min(ma, (u32)voltage->max_ma);
@@ -247,7 +247,7 @@ index d7ba64a6d25b59fa53a36d3a215896b71fb7433b..e044fe4cd5e8fae24c3b2e2e118cef59
  		ma -= min(ma, mca->battery_fcc_derate_ma);
  	else
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index 90c898bf33938d7fab379955a705e1929d267186..0a4115df80893ed8bb64ed88a834b94c7903fe73 100644
+index 90c898bf3..0a4115df8 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -51,6 +51,7 @@ struct piano_mca_test_gauge {
@@ -333,7 +333,7 @@ index 90c898bf33938d7fab379955a705e1929d267186..0a4115df80893ed8bb64ed88a834b94c
  	KUNIT_CASE(piano_mca_third_pps_limits_test),
  	KUNIT_CASE(piano_mca_qc_limits_test),
 diff --git a/include/linux/power/bq27xxx_battery.h b/include/linux/power/bq27xxx_battery.h
-index b1be969b9b8f6c1ff72461f34ceae9424f291859..64b0e9e8c8147dd8e576cc4ec64317b61e8fb390 100644
+index dc015930f..a2a09d450 100644
 --- a/include/linux/power/bq27xxx_battery.h
 +++ b/include/linux/power/bq27xxx_battery.h
 @@ -64,6 +64,7 @@ struct bq27xxx_device_info {
@@ -344,3 +344,6 @@ index b1be969b9b8f6c1ff72461f34ceae9424f291859..64b0e9e8c8147dd8e576cc4ec64317b6
  	u8 *auth_key;
  	bool authentic;
  	bool fast_charge;
+-- 
+2.56.1
+
