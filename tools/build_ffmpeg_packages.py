@@ -90,7 +90,7 @@ def build(output, jobs, install_dependencies=False, resume=False, sysroot=None):
         if install_dependencies and not dependencies_satisfied:
             debian.command(root, build_env, work,
                            ['mk-build-deps', '--install', '--remove',
-                             '--tool=apt-get -y --no-remove --no-install-recommends', 'debian/control'], log)
+                             '--tool=apt-get -y --no-install-recommends', 'debian/control'], log)
         if env.get('CC') == 'clang':
             libraries = sorted((root / 'usr/lib').glob('llvm-*/lib/libomp.so'))
             if not libraries and install_dependencies:
