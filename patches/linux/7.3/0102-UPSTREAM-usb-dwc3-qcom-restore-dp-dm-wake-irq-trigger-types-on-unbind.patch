@@ -1,0 +1,130 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Felipe Infante de Castro <felipe.infante.de.castro@gmail.com>
+Date: Fri, 27 Nov 2026 00:09:38 -0500
+Subject: [PATCH] usb: dwc3: qcom: Restore DP/DM wake IRQ trigger types on
+ unbind
+
+On suspend, dwc3_qcom_enable_wakeup_irq() sets the DP and DM high-speed
+PHY interrupts to a single edge, chosen from the speed of the attached
+device. The IRQ mapping outlives the driver, so after an unbind the
+mapping keeps that single-edge type.
+
+On the next probe the interrupt is looked up again from the device tree,
+which describes it as IRQ_TYPE_EDGE_BOTH. The lookup fails with a
+trigger type mismatch against the existing mapping. Because the wake
+interrupts are optional, probe still succeeds, but without the DP/DM
+wake handlers, and USB wakeup is lost until the next boot.
+
+Record the trigger type of each DP/DM interrupt when it is requested and
+restore it from a devres action. The action is registered after the
+interrupts, so it runs while the driver still owns them. Unmapped
+interrupts, unspecified types and types that already match are left
+alone.
+
+Seen on a Microsoft Surface Laptop 7 (x1e80100-microsoft-romulus15) on a
+7.3 kernel: after unbinding and rebinding a controller the dp_hs_phy_irq
+and dm_hs_phy_irq handlers were absent from /proc/interrupts. With this
+change they return on every rebind.
+
+Backport to Linux 7.3.3: apply the accepted code without logical
+changes. The upstream reproduction is on x1e80100. Piano uses its existing
+SM8750 eUSB2 wake configuration; this fix preserves whichever trigger
+types firmware specified rather than changing them.
+
+OpenAI Codex compared the upstream and downstream source and
+verified the combined original patches on the exact 431-patch
+Piano source. Built drivers/usb/dwc3/dwc3-qcom.o
+using the actual normal ARM64 configuration and native GCC 16.2.
+This is target-object validation, not a hardware fault injection
+or a measured power saving.
+
+Fixes: 6895ea55c385 ("usb: dwc3: qcom: Configure wakeup interrupts during suspend")
+Cc: stable@kernel.org
+Signed-off-by: Felipe Infante de Castro <felipe.infante.de.castro@gmail.com>
+Reviewed-by: Peter Chen <peter.chen@oss.qualcomm.com>
+Link: https://patch.msgid.link/20261127050938.2150497-1-felipe.infante.de.castro@gmail.com
+Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=32ed6aeb8644071d3db438d4bcc1c3732fbc9773
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/usb/dwc3/dwc3-qcom.c | 38 +++++++++++++++++++++++++++++++++++-
+ 1 file changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/usb/dwc3/dwc3-qcom.c b/drivers/usb/dwc3/dwc3-qcom.c
+index f66f25a19..5de6c1a76 100644
+--- a/drivers/usb/dwc3/dwc3-qcom.c
++++ b/drivers/usb/dwc3/dwc3-qcom.c
+@@ -65,6 +65,8 @@ struct dwc3_qcom_port {
+ 	int			dp_hs_phy_irq;
+ 	int			dm_hs_phy_irq;
+ 	int			ss_phy_irq;
++	unsigned int		dp_hs_phy_irq_type;
++	unsigned int		dm_hs_phy_irq_type;
+ 	enum usb_device_speed	usb2_speed;
+ };
+ 
+@@ -501,6 +503,7 @@ static int dwc3_qcom_setup_port_irq(struct dwc3_qcom *qcom,
+ 		if (ret)
+ 			return ret;
+ 		qcom->ports[port_index].dp_hs_phy_irq = irq;
++		qcom->ports[port_index].dp_hs_phy_irq_type = irq_get_trigger_type(irq);
+ 	}
+ 
+ 	if (is_multiport)
+@@ -516,6 +519,7 @@ static int dwc3_qcom_setup_port_irq(struct dwc3_qcom *qcom,
+ 		if (ret)
+ 			return ret;
+ 		qcom->ports[port_index].dm_hs_phy_irq = irq;
++		qcom->ports[port_index].dm_hs_phy_irq_type = irq_get_trigger_type(irq);
+ 	}
+ 
+ 	if (is_multiport)
+@@ -568,6 +572,38 @@ static int dwc3_qcom_find_num_ports(struct platform_device *pdev)
+ 	return DWC3_QCOM_MAX_PORTS;
+ }
+ 
++static void dwc3_qcom_restore_irq_type(struct device *dev, int irq, unsigned int type)
++{
++	int ret;
++
++	if (!irq || !type || irq_get_trigger_type(irq) == type)
++		return;
++
++	ret = irq_set_irq_type(irq, type);
++	if (ret)
++		dev_warn(dev, "failed to restore IRQ %d trigger type %#x: %d\n",
++			 irq, type, ret);
++}
++
++static void dwc3_qcom_restore_wake_irq_types(void *data)
++{
++	struct dwc3_qcom *qcom = data;
++	int i;
++
++	/*
++	 * The IRQ mappings survive unbind. Put their firmware triggers back
++	 * before devres frees the handlers or the next probe can lose them.
++	 */
++	for (i = 0; i < qcom->num_ports; i++) {
++		struct dwc3_qcom_port *port = &qcom->ports[i];
++
++		dwc3_qcom_restore_irq_type(qcom->dev, port->dp_hs_phy_irq,
++					   port->dp_hs_phy_irq_type);
++		dwc3_qcom_restore_irq_type(qcom->dev, port->dm_hs_phy_irq,
++					   port->dm_hs_phy_irq_type);
++	}
++}
++
+ static int dwc3_qcom_setup_irq(struct dwc3_qcom *qcom, struct platform_device *pdev)
+ {
+ 	bool is_multiport;
+@@ -583,7 +619,7 @@ static int dwc3_qcom_setup_irq(struct dwc3_qcom *qcom, struct platform_device *p
+ 			return ret;
+ 	}
+ 
+-	return 0;
++	return devm_add_action_or_reset(qcom->dev, dwc3_qcom_restore_wake_irq_types, qcom);
+ }
+ 
+ static void dwc3_qcom_set_role_notifier(struct dwc3 *dwc, enum usb_role next_role)

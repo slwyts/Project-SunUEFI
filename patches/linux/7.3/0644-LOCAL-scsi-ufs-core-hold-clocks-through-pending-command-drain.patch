@@ -1,0 +1,107 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 04:23:00 +0800
+Subject: [PATCH] scsi: ufs: core: Hold clocks while draining commands for
+ scaling
+
+The pending-command wait currently drops its clock hold before the
+scaling prepare function obtains another hold. A gate worker may start
+in that window when there are no other references, needlessly stopping
+clocks or entering Hibern8 immediately before scaling.
+
+Move the hold to the scaling caller so it covers the wait and scaling
+with a single reference. The TX equalization caller already holds the
+clocks across its pause and resume. Keep the existing tagset and lock
+ordering, including unquiescing and releasing the hold on error.
+
+OpenAI Codex assisted in source analysis, implementation and validation.
+The affected ARM64 ufshcd object builds with the target configuration.
+An isolated fixture using the actual five control-flow function bodies
+checks the reference ordering, errors and TX equalization paths. No
+physical UFS device was used for fault injection.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd.c | 26 ++++++++++++++------------
+ 1 file changed, 14 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index c54e5924f..86de8d2fe 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -1285,7 +1285,7 @@ static u32 ufshcd_pending_cmds(struct ufs_hba *hba)
+ 
+ /*
+  * Wait until all pending SCSI commands and TMFs have finished or the timeout
+- * has expired.
++ * has expired. The caller must hold the clocks.
+  *
+  * Return: 0 upon success; -EBUSY upon timeout.
+  */
+@@ -1298,7 +1298,6 @@ static int ufshcd_wait_for_pending_cmds(struct ufs_hba *hba,
+ 	bool timeout = false, do_last_check = false;
+ 	ktime_t start;
+ 
+-	ufshcd_hold(hba);
+ 	/*
+ 	 * Wait for all the outstanding tasks/transfer requests.
+ 	 * Verify by checking the doorbell registers are clear.
+@@ -1340,7 +1339,6 @@ static int ufshcd_wait_for_pending_cmds(struct ufs_hba *hba,
+ 		ret = -EBUSY;
+ 	}
+ out:
+-	ufshcd_release(hba);
+ 	return ret;
+ }
+ 
+@@ -1350,7 +1348,8 @@ out:
+  * @timeout_us: timeout in microseconds to wait for pending commands to finish
+  *
+  * This function stops new command submissions and waits for existing commands
+- * to complete.
++ * to complete. The caller must hold the clocks until command processing
++ * is resumed.
+  *
+  * Return: 0 on success, %-EBUSY if commands did not finish within @timeout_us.
+  * On failure, all acquired locks are released and the tagset is unquiesced.
+@@ -1457,7 +1456,7 @@ static int ufshcd_clock_scaling_prepare(struct ufs_hba *hba, u64 timeout_us)
+ 	__cond_acquires(0, &hba->wb_mutex)
+ 	__cond_acquires(0, &hba->clk_scaling_lock)
+ {
+-	int ret = 0;
++	int ret;
+ 	/*
+ 	 * make sure that there are no outstanding requests when
+ 	 * clock scaling is in progress
+@@ -1467,20 +1466,23 @@ static int ufshcd_clock_scaling_prepare(struct ufs_hba *hba, u64 timeout_us)
+ 	down_write(&hba->clk_scaling_lock);
+ 	blk_mq_quiesce_tagset(&hba->host->tag_set);
+ 
+-	if (!hba->clk_scaling.is_allowed ||
+-	    ufshcd_wait_for_pending_cmds(hba, timeout_us)) {
++	if (!hba->clk_scaling.is_allowed) {
+ 		ret = -EBUSY;
+-		blk_mq_unquiesce_tagset(&hba->host->tag_set);
+-		up_write(&hba->clk_scaling_lock);
+-		mutex_unlock(&hba->wb_mutex);
+-		mutex_unlock(&hba->host->scan_mutex);
+ 		goto out;
+ 	}
+ 
+-	/* let's not get into low power until clock scaling is completed */
++	/* Hold the clocks while waiting for pending commands and scaling. */
+ 	ufshcd_hold(hba);
++	ret = ufshcd_wait_for_pending_cmds(hba, timeout_us);
++	if (!ret)
++		return 0;
+ 
++	ufshcd_release(hba);
+ out:
++	blk_mq_unquiesce_tagset(&hba->host->tag_set);
++	up_write(&hba->clk_scaling_lock);
++	mutex_unlock(&hba->wb_mutex);
++	mutex_unlock(&hba->host->scan_mutex);
+ 	return ret;
+ }
+ 

@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 21:32:27 +0800
+Subject: [PATCH] drm/msm/a6xx: Unwind GMU buffer allocation failures
+
+The GMU buffer allocator could retain a failed virtual mapping or leave a freed object in its bookkeeping. Clear the object pointer and release the pin on a failed CPU mapping, and detach and destroy the allocated MMU when VM creation fails. This keeps partially initialized firmware memory out of the later cleanup path.
+
+OpenAI Codex inspected the affected call paths and implemented the failure
+unwind. Source-derived error-path tests, ARM64 MSM module build and the
+combined GMU candidate's cold binding, pixel render and deep resume passed
+on Piano. No claim of fault-injection hardware testing is made.
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gmu.c | 21 ++++++++++++++++-----
+ 1 file changed, 16 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+index 74be33c75..af183ba97 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+@@ -1571,17 +1571,25 @@ static int a6xx_gmu_memory_alloc(struct a6xx_gmu *gmu, struct a6xx_gmu_bo *bo,
+ 
+ 	ret = msm_gem_get_and_pin_iova_range(bo->obj, gmu->vm, &bo->iova,
+ 					     range_start, range_end);
+-	if (ret) {
+-		drm_gem_object_put(bo->obj);
+-		return ret;
+-	}
++	if (ret)
++		goto err_put_obj;
+ 
+ 	bo->virt = msm_gem_get_vaddr(bo->obj);
++	if (IS_ERR(bo->virt)) {
++		ret = PTR_ERR(bo->virt);
++		msm_gem_unpin_iova(bo->obj, gmu->vm);
++		goto err_put_obj;
++	}
+ 	bo->size = size;
+ 
+ 	msm_gem_object_set_name(bo->obj, "%s", name);
+ 
+ 	return 0;
++
++err_put_obj:
++	drm_gem_object_put(bo->obj);
++	bo->obj = NULL;
++	return ret;
+ }
+ 
+ static int a6xx_gmu_memory_probe(struct drm_device *drm, struct a6xx_gmu *gmu)
+@@ -1593,8 +1601,11 @@ static int a6xx_gmu_memory_probe(struct drm_device *drm, struct a6xx_gmu *gmu)
+ 		return PTR_ERR(mmu);
+ 
+ 	gmu->vm = msm_gem_vm_create(drm, mmu, "gmu", 0x0, 0x80000000, true);
+-	if (IS_ERR(gmu->vm))
++	if (IS_ERR(gmu->vm)) {
++		mmu->funcs->detach(mmu);
++		mmu->funcs->destroy(mmu);
+ 		return PTR_ERR(gmu->vm);
++	}
+ 
+ 	return 0;
+ }

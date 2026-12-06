@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Thu, 3 Dec 2026 13:48:53 +0800
+Subject: dt-bindings: backlight: ktz8866: Allow panel-managed LCD bias
+
+The KTZ8866 has independent LED and LCD bias controls. On Xiaomi Piano,
+the display panel sequences both bias rails while the paired KTZ8866
+backlight uses HWEN and the LED current sinks. Requiring the panel bias
+supplies on the backlight as well describes an additional consumer and
+prevents the panel from turning the GPIO-controlled rails off.
+
+Allow omitting both supplies and keep the requirement that they occur
+as a pair. Use the two-chip example to show panel-managed bias. The
+single-chip example still covers a backlight that controls both rails.
+
+OpenAI Codex compared the stock and Linux descriptions and helped
+prepare and validate the binding and examples.
+
+Link: https://kinet-ic.com/display-power/led-backlight-drivers-ics/ktz8866/
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../bindings/leds/backlight/kinetic,ktz8866.yaml     | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml b/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml
+index 78d0f039bd5febbc6062dc59e69b5b73d24e7eb6..765a08c0d28d0114739bf0c369a83f8775099bd2 100644
+--- a/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml
++++ b/Documentation/devicetree/bindings/leds/backlight/kinetic,ktz8866.yaml
+@@ -25,10 +25,10 @@ properties:
+     maxItems: 1
+ 
+   vddpos-supply:
+-    description: positive boost supply regulator.
++    description: Positive LCD bias supply controlled by the backlight driver.
+ 
+   vddneg-supply:
+-    description: negative boost supply regulator.
++    description: Negative LCD bias supply controlled by the backlight driver.
+ 
+   enable-gpios:
+     description: GPIO to use to enable/disable the backlight (HWEN pin).
+@@ -83,10 +83,12 @@ then:
+     kinetic,secondary-backlight: false
+ else:
+   required:
+-    - vddpos-supply
+-    - vddneg-supply
+     - enable-gpios
+ 
++dependencies:
++  vddpos-supply: [ vddneg-supply ]
++  vddneg-supply: [ vddpos-supply ]
++
+ unevaluatedProperties: false
+ 
+ examples:
+@@ -119,8 +121,6 @@ examples:
+         backlight@11 {
+             compatible = "kinetic,ktz8866";
+             reg = <0x11>;
+-            vddpos-supply = <&bl_vddpos>;
+-            vddneg-supply = <&bl_vddneg>;
+             enable-gpios = <&tlmm 2 GPIO_ACTIVE_HIGH>;
+             current-num-sinks = <6>;
+             kinetic,secondary-backlight = <&backlight_secondary>;

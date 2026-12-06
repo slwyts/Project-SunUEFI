@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/soc/qcom,rpmh-rsc.h>
+
+&{/soc/rsc@16500000} {
+	qcom,tcs-config = <ACTIVE_TCS 3>, <SLEEP_TCS 2>, <WAKE_TCS 2>,
+			  <CONTROL_TCS 0>, <FAST_PATH_TCS 1>;
+
+	memory-frequency-voter {
+		compatible = "qcom,sm8750-memory-frequency-voter";
+
+		ddr {
+			compatible = "qcom,sm8750-ddr-frequency-vote";
+			operating-points-v2 = <&piano_ddr_vote_opps>;
+
+			piano_ddr_vote_opps: opp-table {
+				compatible = "operating-points-v2";
+
+				opp-547000000 {
+					opp-hz = /bits/ 64 <547000000>;
+				};
+
+				opp-1353000000 {
+					opp-hz = /bits/ 64 <1353000000>;
+				};
+
+				opp-1555000000 {
+					opp-hz = /bits/ 64 <1555000000>;
+				};
+
+				opp-1708000000 {
+					opp-hz = /bits/ 64 <1708000000>;
+				};
+
+				opp-2092000000 {
+					opp-hz = /bits/ 64 <2092000000>;
+				};
+
+				opp-2736000000 {
+					opp-hz = /bits/ 64 <2736000000>;
+				};
+
+				opp-3187000000 {
+					opp-hz = /bits/ 64 <3187000000>;
+				};
+
+				opp-3686000000 {
+					opp-hz = /bits/ 64 <3686000000>;
+				};
+
+				opp-4224000000 {
+					opp-hz = /bits/ 64 <4224000000>;
+				};
+
+				opp-4761000000 {
+					opp-hz = /bits/ 64 <4761000000>;
+				};
+			};
+		};
+
+		llcc {
+			compatible = "qcom,sm8750-llcc-frequency-vote";
+			operating-points-v2 = <&piano_llcc_vote_opps>;
+
+			piano_llcc_vote_opps: opp-table {
+				compatible = "operating-points-v2";
+
+				opp-350000000 {
+					opp-hz = /bits/ 64 <350000000>;
+				};
+
+				opp-533000000 {
+					opp-hz = /bits/ 64 <533000000>;
+				};
+
+				opp-600000000 {
+					opp-hz = /bits/ 64 <600000000>;
+				};
+
+				opp-806000000 {
+					opp-hz = /bits/ 64 <806000000>;
+				};
+
+				opp-933000000 {
+					opp-hz = /bits/ 64 <933000000>;
+				};
+
+				opp-1066000000 {
+					opp-hz = /bits/ 64 <1066000000>;
+				};
+
+				opp-1211000000 {
+					opp-hz = /bits/ 64 <1211000000>;
+				};
+			};
+		};
+	};
+};

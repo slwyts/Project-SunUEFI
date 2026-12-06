@@ -1,0 +1,168 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 02:02:49 +0800
+Subject: [PATCH] scsi: ufs: core: Propagate task management completion errors
+
+A task management request can complete at the transport level while
+the controller reports a failed overall command status (OCS). Both
+the internal TM helper and the raw BSG TASK_REQ branch currently return
+the successful transport result in that case, leaving an old or
+uninitialized response in the caller's buffer.
+
+Use one result check for both wrappers. Propagate transport errors
+unchanged and convert non-successful OCS to -EIO before either wrapper
+consumes the response UPIU. This avoids reusing an earlier QUERY_TASK
+service response in the abort path and reporting the BSG job as
+successful when no valid reply was returned.
+
+Keep result checks and response copying in a private header. The
+helpers do not change the task submission, host hold, or hardware
+recovery semantics and do not add exported interfaces.
+
+OpenAI Codex assisted in source analysis, implementation and
+validation. An identical isolated UML KUnit fixture executing the
+two actual wrappers before and after this change shows the two
+invalid-OCS cases failing on the original implementation and passing
+here. Normal success and transport failures pass in both. The
+target ARM64 ufshcd.o builds with the real kernel configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd-tm.h | 60 ++++++++++++++++++++++++++++++++++++
+ drivers/ufs/core/ufshcd.c    | 27 ++--------------
+ 2 files changed, 63 insertions(+), 24 deletions(-)
+ create mode 100644 drivers/ufs/core/ufshcd-tm.h
+
+diff --git a/drivers/ufs/core/ufshcd-tm.h b/drivers/ufs/core/ufshcd-tm.h
+new file mode 100644
+index 000000000..776c7d940
+--- /dev/null
++++ b/drivers/ufs/core/ufshcd-tm.h
+@@ -0,0 +1,60 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#ifndef _UFSHCD_TM_H
++#define _UFSHCD_TM_H
++
++#include <linux/device.h>
++#include <linux/errno.h>
++#include <linux/string.h>
++#include <ufs/ufshci.h>
++
++/*
++ * A completed transfer is not necessarily a successful task management
++ * command. Do not consume the response UPIU on a transport or OCS error.
++ */
++static inline int ufshcd_tm_cmd_result(struct device *dev,
++				      const struct utp_task_req_desc *treq,
++				      int err)
++{
++	enum utp_ocs ocs;
++
++	if (err)
++		return err;
++
++	ocs = treq->header.ocs & MASK_OCS;
++	if (ocs != OCS_SUCCESS) {
++		dev_err(dev, "task management command failed, ocs = 0x%x\n", ocs);
++		return -EIO;
++	}
++
++	return 0;
++}
++
++static inline int ufshcd_tm_service_response(struct device *dev,
++					    const struct utp_task_req_desc *treq,
++					    int err, u8 *response)
++{
++	err = ufshcd_tm_cmd_result(dev, treq, err);
++	if (err)
++		return err;
++
++	if (response)
++		*response = be32_to_cpu(treq->upiu_rsp.output_param1) &
++			    MASK_TM_SERVICE_RESP;
++
++	return 0;
++}
++
++static inline int ufshcd_tm_raw_response(struct device *dev,
++					const struct utp_task_req_desc *treq,
++					int err, struct utp_upiu_req *response)
++{
++	err = ufshcd_tm_cmd_result(dev, treq, err);
++	if (err)
++		return err;
++
++	memcpy(response, &treq->upiu_rsp, sizeof(*response));
++
++	return 0;
++}
++
++#endif /* _UFSHCD_TM_H */
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index ca1cb47c2..c54e5924f 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -33,6 +33,7 @@
+ #include <scsi/scsi_tcq.h>
+ #include "ufshcd-priv.h"
+ #include "ufshcd-clocks.h"
++#include "ufshcd-tm.h"
+ #include <ufs/ufs_quirks.h>
+ #include <ufs/unipro.h>
+ #include "ufs-sysfs.h"
+@@ -7726,7 +7727,6 @@ static int ufshcd_issue_tm_cmd(struct ufs_hba *hba, int lun_id, int task_id,
+ 		u8 tm_function, u8 *tm_response)
+ {
+ 	struct utp_task_req_desc treq = { };
+-	enum utp_ocs ocs_value;
+ 	int err;
+ 
+ 	/* Configure task request descriptor */
+@@ -7746,17 +7746,7 @@ static int ufshcd_issue_tm_cmd(struct ufs_hba *hba, int lun_id, int task_id,
+ 	treq.upiu_req.input_param2 = cpu_to_be32(task_id);
+ 
+ 	err = __ufshcd_issue_tm_cmd(hba, &treq, tm_function);
+-	if (err == -ETIMEDOUT)
+-		return err;
+-
+-	ocs_value = treq.header.ocs & MASK_OCS;
+-	if (ocs_value != OCS_SUCCESS)
+-		dev_err(hba->dev, "%s: failed, ocs = 0x%x\n",
+-				__func__, ocs_value);
+-	else if (tm_response)
+-		*tm_response = be32_to_cpu(treq.upiu_rsp.output_param1) &
+-				MASK_TM_SERVICE_RESP;
+-	return err;
++	return ufshcd_tm_service_response(hba->dev, &treq, err, tm_response);
+ }
+ 
+ /**
+@@ -7876,7 +7866,6 @@ int ufshcd_exec_raw_upiu_cmd(struct ufs_hba *hba,
+ 	int err;
+ 	enum dev_cmd_type cmd_type = DEV_CMD_TYPE_QUERY;
+ 	struct utp_task_req_desc treq = { };
+-	enum utp_ocs ocs_value;
+ 	u8 tm_f = req_upiu->header.tm_function;
+ 
+ 	switch (msgcode) {
+@@ -7898,17 +7887,7 @@ int ufshcd_exec_raw_upiu_cmd(struct ufs_hba *hba,
+ 		memcpy(&treq.upiu_req, req_upiu, sizeof(*req_upiu));
+ 
+ 		err = __ufshcd_issue_tm_cmd(hba, &treq, tm_f);
+-		if (err == -ETIMEDOUT)
+-			break;
+-
+-		ocs_value = treq.header.ocs & MASK_OCS;
+-		if (ocs_value != OCS_SUCCESS) {
+-			dev_err(hba->dev, "%s: failed, ocs = 0x%x\n", __func__,
+-				ocs_value);
+-			break;
+-		}
+-
+-		memcpy(rsp_upiu, &treq.upiu_rsp, sizeof(*rsp_upiu));
++		err = ufshcd_tm_raw_response(hba->dev, &treq, err, rsp_upiu);
+ 
+ 		break;
+ 	default:

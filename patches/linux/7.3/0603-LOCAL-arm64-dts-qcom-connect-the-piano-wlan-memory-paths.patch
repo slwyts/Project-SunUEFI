@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Fri, 4 Dec 2026 16:34:54 +0800
+Subject: arm64: dts: qcom: connect the Piano WLAN memory paths
+
+The WCN7861 first traverses the PCIe memory fabric and then the
+memory NoC to reach DDR. Describe the two segments separately so
+the wireless driver can request their distinct peak rates.
+
+OpenAI Codex helped compare the paths against the vendor board data
+and verify the interconnect phandles in the compiled Piano tree.
+
+Link: https://github.com/MiCode/vendor_qcom_opensource_wlan/blob/130c020d4fc8912b3119b169270cccd4d496680c/wlan-devicetree/sun-peach-cnss-v8.dtsi
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 0fc4ed6d54bf333b8054c88f0a223bc86fa77343..4c60afdb7e3d74ff54ee5b0e5e4911ae7624aff4 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -1372,6 +1372,11 @@
+ 	wifi@0 {
+ 		compatible = "pci17cb,110e";
+ 		reg = <0x10000 0x0 0x0 0x0 0x0>;
++		interconnects = <&pcie_noc MASTER_PCIE_0 QCOM_ICC_TAG_ALWAYS
++				 &pcie_noc SLAVE_ANOC_PCIE_GEM_NOC QCOM_ICC_TAG_ALWAYS>,
++				<&gem_noc MASTER_ANOC_PCIE_GEM_NOC QCOM_ICC_TAG_ALWAYS
++				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
++		interconnect-names = "pcie-memnoc", "memnoc-ddr";
+ 		wake-gpios = <&tlmm 104 GPIO_ACTIVE_LOW>;
+ 
+ 		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;

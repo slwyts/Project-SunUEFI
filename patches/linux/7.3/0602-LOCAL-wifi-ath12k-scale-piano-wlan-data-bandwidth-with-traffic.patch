@@ -1,0 +1,644 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Fri, 4 Dec 2026 16:34:54 +0800
+Subject: wifi: ath12k: scale Piano WLAN data bandwidth with traffic
+
+Piano supplies separate PCIe-to-fabric and fabric-to-DDR paths for
+its soldered WCN7861. The root port's link vote cannot distinguish
+an idle station from an active one. Request the endpoint's own
+bandwidth on both paths before enabling DMA.
+
+For a single associated station, select the vendor bandwidth levels
+from packet counts already maintained by mac80211. Keep the idle
+level during unassociated scans and withdraw the endpoint requests
+when the interfaces stop. Reserve bandwidth for firmware startup
+and recovery. Keep the ordinary root-port policy intact.
+
+OpenAI Codex helped compare the factory table and traffic thresholds,
+implement the driver, and check transfers of 32 MiB in each direction
+on Piano. The endpoint requests reached average bandwidths of 2250,
+30000 and 100000 kB/s. After RTC deep suspend the same boot restored
+connectivity and both idle requests, with the root vote unchanged.
+
+Link: https://github.com/MiCode/vendor_qcom_opensource_wlan/blob/130c020d4fc8912b3119b169270cccd4d496680c/qcacld-3.0/components/dp/core/src/wlan_dp_bus_bandwidth.c
+Link: https://github.com/MiCode/vendor_qcom_opensource_wlan/blob/130c020d4fc8912b3119b169270cccd4d496680c/wlan-devicetree/sun-peach-cnss-v8.dtsi
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/net/wireless/ath/ath12k/Kconfig  |   1 +
+ drivers/net/wireless/ath/ath12k/Makefile |   1 +
+ drivers/net/wireless/ath/ath12k/core.c   |   3 +
+ drivers/net/wireless/ath/ath12k/core.h   |   1 +
+ drivers/net/wireless/ath/ath12k/mac.c    |  14 +-
+ drivers/net/wireless/ath/ath12k/pci.c    |  28 +-
+ drivers/net/wireless/ath/ath12k/pci_bw.c | 335 +++++++++++++++++++++++
+ drivers/net/wireless/ath/ath12k/pci_bw.h |  18 ++
+ 8 files changed, 398 insertions(+), 3 deletions(-)
+ create mode 100644 drivers/net/wireless/ath/ath12k/pci_bw.c
+ create mode 100644 drivers/net/wireless/ath/ath12k/pci_bw.h
+
+diff --git a/drivers/net/wireless/ath/ath12k/Kconfig b/drivers/net/wireless/ath/ath12k/Kconfig
+index 18198134a337ab0dae4c4331ae4a772046533c6e..4a91361a056d16a9e3d2ef6ae453a47a2113fd4c 100644
+--- a/drivers/net/wireless/ath/ath12k/Kconfig
++++ b/drivers/net/wireless/ath/ath12k/Kconfig
+@@ -2,6 +2,7 @@
+ config ATH12K
+ 	tristate "Qualcomm Wi-Fi 7 support (ath12k)"
+ 	depends on MAC80211 && HAS_DMA && PCI
++	depends on INTERCONNECT || !INTERCONNECT
+ 	select QCOM_QMI_HELPERS
+ 	select MHI_BUS
+ 	select QRTR
+diff --git a/drivers/net/wireless/ath/ath12k/Makefile b/drivers/net/wireless/ath/ath12k/Makefile
+index 3b39b2c3330761f1e13e9a55da1c1b9605957f7c..dba81da3d5b577af455a5381fd482d3dcb90b7d7 100644
+--- a/drivers/net/wireless/ath/ath12k/Makefile
++++ b/drivers/net/wireless/ath/ath12k/Makefile
+@@ -18,6 +18,7 @@ ath12k-y += core.o \
+ 	    dbring.o \
+ 	    mhi.o \
+ 	    pci.o \
++	    pci_bw.o \
+ 	    dp_mon.o \
+ 	    fw.o \
+ 	    p2p.o
+diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
+index 059e859d47b79b781fc3dafaba0afdb8b8a97d80..32ec3f153c88cec6ac78add20e97b4e92f23b137 100644
+--- a/drivers/net/wireless/ath/ath12k/core.c
++++ b/drivers/net/wireless/ath/ath12k/core.c
+@@ -13,6 +13,7 @@
+ #include <linux/of_graph.h>
+ #include "ahb.h"
+ #include "core.h"
++#include "pci_bw.h"
+ #include "dp_tx.h"
+ #include "dp_rx.h"
+ #include "debug.h"
+@@ -1367,6 +1368,7 @@ int ath12k_core_qmi_firmware_ready(struct ath12k_base *ab)
+ 	}
+ 
+ 	mutex_unlock(&ag->mutex);
++	ath12k_pci_bw_phase(ab, ATH12K_BW_READY);
+ 
+ 	return 0;
+ 
+@@ -1742,6 +1744,7 @@ static void ath12k_core_reset(struct work_struct *work)
+ 	ab->is_reset = true;
+ 	atomic_set(&ab->recovery_count, 0);
+ 
++	ath12k_pci_bw_phase(ab, ATH12K_BW_BOOT);
+ 	ath12k_coredump_collect(ab);
+ 	ath12k_core_pre_reconfigure_recovery(ab);
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
+index 1e1b8381e3a20620195f898384c862ccdde52f6b..081d97b211aa937f94560a7d0c271619493c3b7e 100644
+--- a/drivers/net/wireless/ath/ath12k/core.h
++++ b/drivers/net/wireless/ath/ath12k/core.h
+@@ -953,6 +953,7 @@ enum ath12k_device_family {
+ 
+ /* Master structure to hold the hw data which may be used in core module */
+ struct ath12k_base {
++	struct ath12k_pci_bw *pci_bw;
+ 	enum ath12k_hw_rev hw_rev;
+ 	struct platform_device *pdev;
+ 	struct device *dev;
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+index 914d8c6ab55298d7411b4004eb41ea960c3b222c..d772a6f67096a6cf407e73fbe8eccca8f684e4f6 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -10,6 +10,7 @@
+ 
+ #include "mac.h"
+ #include "core.h"
++#include "pci_bw.h"
+ #include "debug.h"
+ #include "wmi.h"
+ #include "hw.h"
+@@ -1579,6 +1580,8 @@ err:
+ 
+ int ath12k_mac_op_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
+ {
++	if (changed & IEEE80211_CONF_CHANGE_MONITOR)
++		return ath12k_pci_bw_interfaces(hw, NULL, NULL);
+ 	return 0;
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_config);
+@@ -4381,6 +4384,7 @@ ath12k_mac_op_change_vif_links(struct ieee80211_hw *hw,
+ 		ath12k_mac_unassign_link_vif(arvif);
+ 	}
+ 
++	ath12k_pci_bw_interfaces(hw, vif, NULL);
+ 	return 0;
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_change_vif_links);
+@@ -4502,6 +4506,7 @@ void ath12k_mac_op_vif_cfg_changed(struct ieee80211_hw *hw,
+ 				ath12k_bss_disassoc(ar, arvif);
+ 			}
+ 		}
++		ath12k_pci_bw_interfaces(hw, vif, NULL);
+ 	}
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_vif_cfg_changed);
+@@ -10069,6 +10074,7 @@ void ath12k_mac_op_stop(struct ieee80211_hw *hw, bool suspend)
+ 		ath12k_mac_stop(ar);
+ 
+ 	mutex_unlock(&ah->hw_mutex);
++	ath12k_pci_bw_radio_stopped(hw);
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_stop);
+ 
+@@ -10862,7 +10868,7 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
+ 	struct ath12k_link_vif *arvif;
+ 	struct ath12k_base *ab;
+ 	struct ath12k *ar;
+-	int i;
++	int i, ret;
+ 
+ 	lockdep_assert_wiphy(hw->wiphy);
+ 
+@@ -10899,7 +10905,10 @@ int ath12k_mac_op_add_interface(struct ieee80211_hw *hw,
+ 	/* Defer vdev creation until assign_chanctx or hw_scan is initiated as driver
+ 	 * will not know if this interface is an ML vif at this point.
+ 	 */
+-	return 0;
++	ret = ath12k_pci_bw_interfaces(hw, vif, NULL);
++	if (ret)
++		ath12k_pci_bw_interfaces(hw, NULL, vif);
++	return ret;
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_add_interface);
+ 
+@@ -11040,6 +11049,7 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
+ 		ath12k_mac_remove_link_interface(hw, arvif);
+ 		ath12k_mac_unassign_link_vif(arvif);
+ 	}
++	ath12k_pci_bw_interfaces(hw, NULL, vif);
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_remove_interface);
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/pci.c b/drivers/net/wireless/ath/ath12k/pci.c
+index fb8160ed5efcc99ffa46fc2758cf4310b2b1bb4d..dee2c4c21ad4d432cf0022e67379d3f8790e880c 100644
+--- a/drivers/net/wireless/ath/ath12k/pci.c
++++ b/drivers/net/wireless/ath/ath12k/pci.c
+@@ -17,6 +17,7 @@
+ 
+ #include "pci.h"
+ #include "core.h"
++#include "pci_bw.h"
+ #include "acpi.h"
+ #include "hif.h"
+ #include "mhi.h"
+@@ -509,6 +510,9 @@ static int ath12k_pci_ext_grp_napi_poll(struct napi_struct *napi, int budget)
+ 	int i;
+ 
+ 	work_done = ath12k_dp_service_srng(dp, irq_grp, budget);
++	/* TX completions do not consume the RX NAPI budget. */
++	if (ab->pci_bw && (work_done || dp->hw_params->ring_mask->tx[irq_grp->grp_id]))
++		ath12k_pci_bw_activity(ab);
+ 	if (work_done < budget) {
+ 		napi_complete_done(napi, work_done);
+ 		for (i = 0; i < irq_grp->num_irq; i++)
+@@ -1621,6 +1625,10 @@ int ath12k_pci_power_up(struct ath12k_base *ab)
+ 	bool master_enabled = false;
+ 	int ret;
+ 
++	ret = ath12k_pci_bw_phase(ab, ATH12K_BW_BOOT);
++	if (ret)
++		return ret;
++
+ 	if (piano_wlan) {
+ 		ret = ath12k_pci_fence_master(pdev, NULL);
+ 		if (ret) {
+@@ -1702,6 +1710,7 @@ void ath12k_pci_power_down(struct ath12k_base *ab, bool is_suspend)
+ 	ath12k_mhi_stop(ab_pci, is_suspend);
+ 	clear_bit(ATH12K_PCI_FLAG_INIT_DONE, &ab_pci->flags);
+ 	ath12k_pci_sw_reset(ab, false);
++	ath12k_pci_bw_phase(ab, ATH12K_BW_DOWN);
+ }
+ 
+ static const struct ath12k_hif_ops ath12k_pci_hif_ops = {
+@@ -1772,6 +1781,13 @@ static int ath12k_pci_probe(struct pci_dev *pdev,
+ 	pci_set_drvdata(pdev, ab);
+ 	spin_lock_init(&ab_pci->window_lock);
+ 
++	ret = ath12k_pci_bw_init(ab);
++	if (ret)
++		goto err_free_core;
++	ret = ath12k_pci_bw_phase(ab, ATH12K_BW_BOOT);
++	if (ret)
++		goto err_free_core;
++
+ 	ret = ath12k_pci_claim(ab_pci, pdev);
+ 	if (ret) {
+ 		ath12k_err(ab, "failed to claim device: %d\n", ret);
+@@ -1903,6 +1919,7 @@ err_pci_free_region:
+ 	ath12k_pci_free_region(ab_pci);
+ 
+ err_free_core:
++	ath12k_pci_bw_free(ab);
+ 	ath12k_core_free(ab);
+ 
+ 	return ret;
+@@ -1937,6 +1954,7 @@ static void ath12k_pci_remove(struct pci_dev *pdev)
+ 
+ 	ab_pci->device_family_ops->arch_deinit(ab);
+ 
++	ath12k_pci_bw_free(ab);
+ 	ath12k_core_free(ab);
+ }
+ 
+@@ -2126,6 +2144,10 @@ static int ath12k_pci_pdev_resume_warm(struct ath12k_pci *ab_pci)
+ 	if (test_bit(ATH12K_FLAG_PDEV_RDDM, &ab->dev_flags))
+ 		return -EIO;
+ 
++	ret = ath12k_pci_bw_phase(ab, ATH12K_BW_BOOT);
++	if (ret)
++		return ret;
++
+ 	ret = ath12k_pci_pdev_restore_master(ab_pci);
+ 	if (ret)
+ 		return ret;
+@@ -2152,7 +2174,10 @@ static int ath12k_pci_pdev_resume_warm(struct ath12k_pci *ab_pci)
+ 	if (ab_pci->pdev_pm.restore_ext_irq)
+ 		ath12k_hif_irq_enable(ab);
+ 
+-	return ath12k_pci_pdev_pm_finish(ab_pci);
++	ret = ath12k_pci_pdev_pm_finish(ab_pci);
++	if (!ret)
++		ath12k_pci_bw_phase(ab, ATH12K_BW_READY);
++	return ret;
+ }
+ 
+ static int ath12k_pci_pdev_suspend(struct ath12k_pci *ab_pci)
+@@ -2209,6 +2234,7 @@ static int ath12k_pci_pdev_suspend(struct ath12k_pci *ab_pci)
+ 		goto recover_cold;
+ 	}
+ 
++	ath12k_pci_bw_phase(ab, ATH12K_BW_DOWN);
+ 	/* The PCI core now saves the endpoint state and selects its power state. */
+ 	return 0;
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/pci_bw.c b/drivers/net/wireless/ath/ath12k/pci_bw.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..a47fc7b1a948ccc2fcfe7c14814cdf5b5361b051
+--- /dev/null
++++ b/drivers/net/wireless/ath/ath12k/pci_bw.c
+@@ -0,0 +1,335 @@
++// SPDX-License-Identifier: BSD-3-Clause-Clear AND BSD-3-Clause
++/*
++ * Bandwidth values from Xiaomi's sun-peach-cnss-v8.dtsi (BSD-3-Clause).
++ * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
++ */
++#include <linux/interconnect.h>
++#include <linux/math64.h>
++#include <linux/netdevice.h>
++#include <linux/of.h>
++#include "core.h"
++#include "pci_bw.h"
++
++/* Xiaomi Piano CNSS PCIe-to-MEMNOC and MEMNOC-to-DDR operating points, kB/s. */
++enum ath12k_bw_level {
++	BW_NONE, BW_IDLE, BW_LOW, BW_MEDIUM, BW_HIGH, BW_VERY_HIGH,
++	BW_ULTRA_HIGH, BW_SUPER_HIGH, BW_LOW_LATENCY,
++};
++
++static const struct {
++	u32 avg, pcie_peak, ddr_peak;
++	unsigned int packets;
++} piano_bw[] = {
++	[BW_NONE] = { 0, 0, 0 },
++	[BW_IDLE] = { 2250, 800000, 2188800 },
++	[BW_LOW] = { 7500, 800000, 2188800, 150 },
++	[BW_MEDIUM] = { 30000, 800000, 2188800, 500 },
++	[BW_HIGH] = { 100000, 800000, 2188800, 2000 },
++	[BW_VERY_HIGH] = { 175000, 3224000, 6220800, 10000 },
++	[BW_ULTRA_HIGH] = { 312500, 3224000, 8368000, 12000 },
++	[BW_SUPER_HIGH] = { 587500, 4264000, 12800000, 22000 },
++	[BW_LOW_LATENCY] = { 7500, 1600000, 2188800 },
++};
++
++#define BW_SAMPLE_MS 100
++
++struct ath12k_pci_bw {
++	struct device *dev;
++	struct icc_path *pcie, *ddr;
++	/* Serialize PM and mac80211 updates. The sampling worker never takes this lock. */
++	struct mutex config_lock;
++	/* Protect NAPI's sampling window and its start time. */
++	spinlock_t window_lock;
++	struct delayed_work work;
++	bool sampling, window_open, vote_failed;
++	ktime_t start;
++	struct net_device *netdev;
++	u64 last_tx, last_rx;
++	enum ath12k_bw_level pcie_level, ddr_level, floor;
++	enum ath12k_bw_phase phase;
++};
++
++/* Record each successful request separately, including rollback failure. */
++static int ath12k_bw_vote(struct ath12k_pci_bw *bw, enum ath12k_bw_level level)
++{
++	enum ath12k_bw_level old = bw->pcie_level;
++	int ret;
++
++	if (old != level) {
++		ret = icc_set_bw(bw->pcie, piano_bw[level].avg, piano_bw[level].pcie_peak);
++		if (ret)
++			goto fail;
++		bw->pcie_level = level;
++	}
++	if (bw->ddr_level == level) {
++		WRITE_ONCE(bw->vote_failed, false);
++		return 0;
++	}
++	ret = icc_set_bw(bw->ddr, piano_bw[level].avg, piano_bw[level].ddr_peak);
++	if (!ret) {
++		bw->ddr_level = level;
++		WRITE_ONCE(bw->vote_failed, false);
++		return 0;
++	}
++	if (old != level) {
++		int err = icc_set_bw(bw->pcie, piano_bw[old].avg, piano_bw[old].pcie_peak);
++
++		if (err)
++			dev_err_ratelimited(bw->dev,
++					    "WLAN PCIe bandwidth rollback failed: %d\n", err);
++		else
++			bw->pcie_level = old;
++	}
++fail:
++	WRITE_ONCE(bw->vote_failed, true);
++	dev_err_ratelimited(bw->dev, "WLAN bandwidth level %d failed: %d\n", level, ret);
++	return ret;
++}
++
++static void ath12k_bw_arm(struct ath12k_pci_bw *bw)
++{
++	if (!READ_ONCE(bw->sampling) || READ_ONCE(bw->window_open))
++		return;
++	spin_lock_bh(&bw->window_lock);
++	if (bw->sampling && !bw->window_open) {
++		WRITE_ONCE(bw->window_open, true);
++		bw->start = ktime_get();
++		queue_delayed_work(system_freezable_wq, &bw->work, msecs_to_jiffies(BW_SAMPLE_MS));
++	}
++	spin_unlock_bh(&bw->window_lock);
++}
++
++void ath12k_pci_bw_activity(struct ath12k_base *ab)
++{
++	if (ab->pci_bw)
++		ath12k_bw_arm(ab->pci_bw);
++}
++
++static void ath12k_bw_sample(struct work_struct *work)
++{
++	struct ath12k_pci_bw *bw = container_of(to_delayed_work(work), struct ath12k_pci_bw, work);
++	struct rtnl_link_stats64 buf;
++	const struct rtnl_link_stats64 *stats;
++	enum ath12k_bw_level level;
++	u64 elapsed, packets;
++	ktime_t start;
++
++	spin_lock_bh(&bw->window_lock);
++	start = bw->start;
++	WRITE_ONCE(bw->window_open, false);
++	spin_unlock_bh(&bw->window_lock);
++	stats = dev_get_stats(bw->netdev, &buf);
++	elapsed = max_t(s64, 1, ktime_us_delta(ktime_get(), start));
++	if (stats->tx_packets < bw->last_tx || stats->rx_packets < bw->last_rx) {
++		level = BW_SUPER_HIGH;
++	} else {
++		packets = mul_u64_u64_div_u64(stats->tx_packets - bw->last_tx,
++					      BW_SAMPLE_MS * USEC_PER_MSEC, elapsed);
++		packets += mul_u64_u64_div_u64(stats->rx_packets - bw->last_rx,
++					       BW_SAMPLE_MS * USEC_PER_MSEC, elapsed);
++		for (level = BW_SUPER_HIGH; level > BW_IDLE; level--)
++			if (packets > piano_bw[level].packets)
++				break;
++	}
++	bw->last_tx = stats->tx_packets;
++	bw->last_rx = stats->rx_packets;
++	ath12k_bw_vote(bw, level);
++	/* An empty trailing window releases a burst's request. */
++	if (level > BW_IDLE)
++		ath12k_bw_arm(bw);
++}
++
++static void ath12k_bw_cancel(struct ath12k_pci_bw *bw)
++{
++	spin_lock_bh(&bw->window_lock);
++	WRITE_ONCE(bw->sampling, false);
++	spin_unlock_bh(&bw->window_lock);
++	cancel_delayed_work_sync(&bw->work);
++	WRITE_ONCE(bw->window_open, false);
++}
++
++static int ath12k_bw_apply(struct ath12k_pci_bw *bw)
++{
++	const struct rtnl_link_stats64 *stats;
++	struct rtnl_link_stats64 buf;
++	enum ath12k_bw_level level = bw->floor;
++	int ret;
++
++	if (bw->phase == ATH12K_BW_BOOT)
++		level = BW_SUPER_HIGH;
++	else if (bw->phase == ATH12K_BW_DOWN)
++		level = BW_NONE;
++	ret = ath12k_bw_vote(bw, level);
++	if (bw->phase == ATH12K_BW_READY && bw->netdev) {
++		stats = dev_get_stats(bw->netdev, &buf);
++		bw->last_tx = stats->tx_packets;
++		bw->last_rx = stats->rx_packets;
++		WRITE_ONCE(bw->sampling, true);
++		ath12k_bw_arm(bw);
++	}
++	return ret;
++}
++
++int ath12k_pci_bw_phase(struct ath12k_base *ab, enum ath12k_bw_phase phase)
++{
++	struct ath12k_pci_bw *bw = ab->pci_bw;
++
++	if (!bw)
++		return 0;
++	guard(mutex)(&bw->config_lock);
++	ath12k_bw_cancel(bw);
++	bw->phase = phase;
++	return ath12k_bw_apply(bw);
++}
++
++struct ath12k_bw_interfaces {
++	struct ieee80211_vif *changed;
++	struct net_device *netdev;
++	enum ath12k_bw_level floor;
++	unsigned int count;
++};
++
++static void ath12k_bw_add_vif(struct ath12k_bw_interfaces *ctx, struct ieee80211_vif *vif)
++{
++	struct ieee80211_link_sta *link;
++	struct ieee80211_sta *sta;
++	struct wireless_dev *wdev;
++
++	/* A P2P discovery device can scan without carrying network data. */
++	if (vif->type == NL80211_IFTYPE_P2P_DEVICE ||
++	    (vif->type == NL80211_IFTYPE_STATION && !vif->cfg.assoc)) {
++		if (ctx->floor == BW_NONE)
++			ctx->floor = BW_IDLE;
++		return;
++	}
++	if (++ctx->count > 1 || vif->type != NL80211_IFTYPE_STATION || vif->p2p) {
++		ctx->floor = BW_SUPER_HIGH;
++		ctx->netdev = NULL;
++		return;
++	}
++	ctx->floor = BW_IDLE;
++	sta = ieee80211_find_sta(vif, vif->cfg.ap_addr);
++	wdev = ieee80211_vif_to_wdev(vif);
++	if (!sta || !wdev || !wdev->netdev || hweight16(vif->valid_links) > 1 ||
++	    hweight16(sta->valid_links) > 1) {
++		ctx->floor = BW_SUPER_HIGH;
++		return;
++	}
++	link = sta->valid_links ? rcu_dereference(sta->link[__ffs(sta->valid_links)]) :
++				  &sta->deflink;
++	if (!link) {
++		ctx->floor = BW_SUPER_HIGH;
++		return;
++	}
++	/* This also provides sufficient capacity for an 11b-only peer. */
++	if (!link->ht_cap.ht_supported && !link->vht_cap.vht_supported &&
++	    !link->he_cap.has_he && !link->eht_cap.has_eht) {
++		ctx->floor = BW_LOW_LATENCY;
++		return;
++	}
++	ctx->netdev = wdev->netdev;
++}
++
++static void ath12k_bw_iter(void *data, u8 *mac, struct ieee80211_vif *vif)
++{
++	struct ath12k_bw_interfaces *ctx = data;
++
++	if (vif != ctx->changed)
++		ath12k_bw_add_vif(ctx, vif);
++}
++
++static int ath12k_bw_set_interfaces(struct ath12k_pci_bw *bw, struct ath12k_bw_interfaces ctx)
++{
++	struct net_device *old;
++	int ret;
++
++	guard(mutex)(&bw->config_lock);
++	if (bw->netdev == ctx.netdev && bw->floor == ctx.floor && !READ_ONCE(bw->vote_failed)) {
++		if (ctx.netdev)
++			dev_put(ctx.netdev);
++		return 0;
++	}
++	ath12k_bw_cancel(bw);
++	old = bw->netdev;
++	bw->netdev = ctx.netdev;
++	bw->floor = ctx.floor;
++	ret = ath12k_bw_apply(bw);
++	if (old)
++		dev_put(old);
++	return ret;
++}
++
++int ath12k_pci_bw_interfaces(struct ieee80211_hw *hw, struct ieee80211_vif *add,
++			     struct ieee80211_vif *remove)
++{
++	struct ath12k_hw *ah = ath12k_hw_to_ah(hw);
++	struct ath12k_pci_bw *bw;
++	struct ath12k_bw_interfaces ctx = { .changed = add ?: remove };
++
++	if (!ah->num_radio)
++		return 0;
++	bw = ah->radio[0].ab->pci_bw;
++	if (!bw)
++		return 0;
++	lockdep_assert_wiphy(hw->wiphy);
++	rcu_read_lock();
++	ieee80211_iterate_active_interfaces_atomic(hw, IEEE80211_IFACE_SKIP_SDATA_NOT_IN_DRIVER,
++						   ath12k_bw_iter, &ctx);
++	if (add)
++		ath12k_bw_add_vif(&ctx, add);
++	if ((hw->conf.flags & IEEE80211_CONF_MONITOR) || ah->radio[0].ab->ag->num_devices > 1) {
++		ctx.netdev = NULL;
++		ctx.floor = BW_SUPER_HIGH;
++	}
++	if (ctx.netdev)
++		dev_hold(ctx.netdev);
++	rcu_read_unlock();
++
++	return ath12k_bw_set_interfaces(bw, ctx);
++}
++
++void ath12k_pci_bw_radio_stopped(struct ieee80211_hw *hw)
++{
++	struct ath12k_hw *ah = ath12k_hw_to_ah(hw);
++	struct ath12k_bw_interfaces ctx = {};
++
++	if (ah->num_radio && ah->radio[0].ab->pci_bw)
++		ath12k_bw_set_interfaces(ah->radio[0].ab->pci_bw, ctx);
++}
++
++int ath12k_pci_bw_init(struct ath12k_base *ab)
++{
++	struct device *dev = ab->dev;
++	struct ath12k_pci_bw *bw;
++
++	if (!of_machine_is_compatible("xiaomi,piano") ||
++	    !of_device_is_compatible(dev->of_node, "pci17cb,110e") ||
++	    !of_property_present(dev->of_node, "interconnects"))
++		return 0;
++	bw = devm_kzalloc(dev, sizeof(*bw), GFP_KERNEL);
++	if (!bw)
++		return -ENOMEM;
++	bw->pcie = devm_of_icc_get(dev, "pcie-memnoc");
++	if (IS_ERR_OR_NULL(bw->pcie))
++		return dev_err_probe(dev, PTR_ERR(bw->pcie) ?: -ENODEV, "WLAN PCIe bandwidth\n");
++	bw->ddr = devm_of_icc_get(dev, "memnoc-ddr");
++	if (IS_ERR_OR_NULL(bw->ddr))
++		return dev_err_probe(dev, PTR_ERR(bw->ddr) ?: -ENODEV, "WLAN DDR bandwidth\n");
++	bw->dev = dev;
++	mutex_init(&bw->config_lock);
++	spin_lock_init(&bw->window_lock);
++	INIT_DELAYED_WORK(&bw->work, ath12k_bw_sample);
++	ab->pci_bw = bw;
++	return 0;
++}
++
++void ath12k_pci_bw_free(struct ath12k_base *ab)
++{
++	struct ath12k_pci_bw *bw = ab->pci_bw;
++
++	if (!bw)
++		return;
++	ath12k_pci_bw_phase(ab, ATH12K_BW_DOWN);
++	if (bw->netdev)
++		dev_put(bw->netdev);
++}
+diff --git a/drivers/net/wireless/ath/ath12k/pci_bw.h b/drivers/net/wireless/ath/ath12k/pci_bw.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..9deae4d63fed2e7748294d9de55372797ba7ce43
+--- /dev/null
++++ b/drivers/net/wireless/ath/ath12k/pci_bw.h
+@@ -0,0 +1,18 @@
++/* SPDX-License-Identifier: BSD-3-Clause-Clear */
++#ifndef ATH12K_PCI_BW_H
++#define ATH12K_PCI_BW_H
++
++struct ath12k_base;
++struct ieee80211_hw;
++struct ieee80211_vif;
++
++enum ath12k_bw_phase { ATH12K_BW_DOWN, ATH12K_BW_BOOT, ATH12K_BW_READY };
++
++int ath12k_pci_bw_init(struct ath12k_base *ab);
++void ath12k_pci_bw_free(struct ath12k_base *ab);
++int ath12k_pci_bw_phase(struct ath12k_base *ab, enum ath12k_bw_phase phase);
++void ath12k_pci_bw_radio_stopped(struct ieee80211_hw *hw);
++void ath12k_pci_bw_activity(struct ath12k_base *ab);
++int ath12k_pci_bw_interfaces(struct ieee80211_hw *hw, struct ieee80211_vif *add,
++			     struct ieee80211_vif *remove);
++#endif

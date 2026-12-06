@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:29:47 +0800
+Subject: [PATCH] clk: qcom: gcc-sm8750: Release unused Piano boot clock votes
+
+The Piano boot firmware leaves AP enable votes on the boot ROM AHB
+gate and the gate of an unused debug UART. Neither has an enabled
+device-tree consumer. Both are off in the stock operating system.
+
+Release these two leaf gates after GCC registration, using the
+clock framework's explicit unused-gate operation. Do not change
+the parent clocks, other boot gates, or the provider's genpd
+synchronization callback. Limit the handoff to Piano.
+
+LLM assistance was used for the stock and folded device-tree
+comparison, clock-register and CCF readback, and ARM64 build.
+On Piano both gates changed from hardware-enabled with zero
+references to hardware-disabled. Standard backlight and speaker
+operations worked, and a 35-second deep suspend restored Wi-Fi and
+the DDR and LLCC frequency requests.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/clk/qcom/gcc-sm8750.c | 24 +++++++++++++++++++++++-
+ 1 file changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/clk/qcom/gcc-sm8750.c b/drivers/clk/qcom/gcc-sm8750.c
+index 7a52d55ad..10939ed1e 100644
+--- a/drivers/clk/qcom/gcc-sm8750.c
++++ b/drivers/clk/qcom/gcc-sm8750.c
+@@ -5,6 +5,7 @@
+ 
+ #include <linux/clk-provider.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
+ 
+@@ -3250,7 +3251,28 @@ static int gcc_sm8750_probe(struct platform_device *pdev)
+ 	qcom_branch_set_force_mem_core(regmap, gcc_ufs_phy_ice_core_clk, true);
+ 	qcom_branch_set_force_mem_core(regmap, gcc_ufs_phy_axi_clk, true);
+ 
+-	return qcom_cc_really_probe(&pdev->dev, &gcc_sm8750_desc, regmap);
++	ret = qcom_cc_really_probe(&pdev->dev, &gcc_sm8750_desc, regmap);
++	if (ret)
++		return ret;
++
++	/*
++	 * Piano inherits AP votes for the boot ROM AHB clock and an
++	 * unused debug UART.  Neither gate has an enabled DT consumer.
++	 * Do not wait for unrelated GCC consumers before releasing them.
++	 */
++	if (of_machine_is_compatible("xiaomi,piano")) {
++		ret = clk_hw_disable_unused(&gcc_boot_rom_ahb_clk.clkr.hw);
++		if (ret)
++			dev_warn(&pdev->dev, "Failed to release boot ROM clock vote: %d\n",
++				 ret);
++
++		ret = clk_hw_disable_unused(&gcc_qupv3_wrap1_s7_clk.clkr.hw);
++		if (ret)
++			dev_warn(&pdev->dev, "Failed to release debug UART clock vote: %d\n",
++				 ret);
++	}
++
++	return 0;
+ }
+ 
+ static struct platform_driver gcc_sm8750_driver = {
+-- 
+2.56.1
+

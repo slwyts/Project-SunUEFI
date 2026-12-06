@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 13:44:16 +0800
+Subject: [PATCH] usb: dwc3: Check runtime resume before processing a role
+ change
+
+The role switch worker already defers glue notification until after
+system sleep, but does not check whether runtime resume succeeds.
+It may then access the controller with unavailable clocks and discard
+the pending role notification.
+
+Use pm_runtime_resume_and_get() before consuming the pending request.
+If resume fails, leave the request available for the next role event
+and return without touching the controller. The helper also balances
+its PM reference on the error path.
+
+Build-tested the DWC3 ARM64 core object against the role notification
+v3 patch. LLM assistance was used for the failure path analysis,
+implementation and object compilation.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/usb/dwc3/core.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/dwc3/core.c b/drivers/usb/dwc3/core.c
+index 2557f8fe9..8d433e97d 100644
+--- a/drivers/usb/dwc3/core.c
++++ b/drivers/usb/dwc3/core.c
+@@ -174,6 +174,14 @@ static void __dwc3_set_mode(struct work_struct *work)
+ 	int i;
+ 
+ 	mutex_lock(&dwc->mutex);
++
++	ret = pm_runtime_resume_and_get(dwc->dev);
++	if (ret < 0) {
++		dev_err(dwc->dev, "Failed to resume for role switch: %d\n", ret);
++		mutex_unlock(&dwc->mutex);
++		return;
++	}
++
+ 	spin_lock_irqsave(&dwc->lock, flags);
+ 	desired_dr_role = dwc->desired_dr_role;
+ 	requested_role = dwc->requested_role;
+@@ -181,8 +189,6 @@ static void __dwc3_set_mode(struct work_struct *work)
+ 	dwc->requested_role_pending = false;
+ 	spin_unlock_irqrestore(&dwc->lock, flags);
+ 
+-	pm_runtime_get_sync(dwc->dev);
+-
+ 	if (notify_glue)
+ 		dwc3_pre_set_role(dwc, requested_role);
+ 
+-- 
+2.56.1
+

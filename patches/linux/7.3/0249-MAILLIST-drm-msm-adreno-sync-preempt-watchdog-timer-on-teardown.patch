@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Fan Wu <fanwu01@zju.edu.cn>
+Date: Wed, 17 Jun 2026 13:20:05 +0000
+Subject: [PATCH] drm/msm/adreno: sync preempt watchdog timer on teardown
+
+Shut down the A6xx preemption watchdog before destroying the GPU. The
+timer may still be armed when the GPU is removed, so synchronize the
+callback and prevent rearming after teardown.
+
+Initialize the timer before adreno_gpu_init() so that all destruction
+paths, including early initialization failures and single-ring GPUs,
+can shut it down.
+
+Backport only the A6xx portion of Fan Wu's mailing-list patch to the
+7.3.3-based kernel. The A5xx changes are independent and are not needed
+for this backport. Adapt the context and shorten the explanatory
+comment without changing the timer lifecycle.
+
+OpenAI Codex identified the matching upstream proposal, checked all
+A6xx destroy callers, built the affected A6xx objects for ARM64 and
+checked that timer initialization precedes the first destroy path.
+
+Fixes: e7ae83da4a28 ("drm/msm/a6xx: Implement preemption for a7xx targets")
+Link: https://lore.kernel.org/all/20260617132007.131079-2-fanwu01@zju.edu.cn/
+Cc: stable@vger.kernel.org
+Signed-off-by: Fan Wu <fanwu01@zju.edu.cn>
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gpu.c     |  4 ++++
+ drivers/gpu/drm/msm/adreno/a6xx_gpu.h     |  1 +
+ drivers/gpu/drm/msm/adreno/a6xx_preempt.c | 11 +++++++++--
+ 3 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+index 081e79ea4..9b13cba35 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -2306,6 +2306,8 @@ static void a6xx_destroy(struct msm_gpu *gpu)
+ 	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
+ 	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
+ 
++	timer_shutdown_sync(&a6xx_gpu->preempt_timer);
++
+ 	if (a6xx_gpu->sqe_bo) {
+ 		msm_gem_unpin_iova(a6xx_gpu->sqe_bo, gpu->vm);
+ 		drm_gem_object_put(a6xx_gpu->sqe_bo);
+@@ -2747,6 +2749,8 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+ 	    (info->quirks & ADRENO_QUIRK_PREEMPTION)))
+ 		nr_rings = 4;
+ 
++	a6xx_preempt_init_timer(gpu);
++
+ 	ret = adreno_gpu_init(dev, pdev, adreno_gpu, info->funcs, nr_rings);
+ 	if (ret) {
+ 		a6xx_destroy(&(a6xx_gpu->base.base));
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.h b/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
+index b50c57f42..7e5a53b06 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
+@@ -284,6 +284,7 @@ void a6xx_gmu_remove(struct a6xx_gpu *a6xx_gpu);
+ void a6xx_gmu_sysprof_setup(struct msm_gpu *gpu, bool force_on);
+ 
+ void a6xx_preempt_init(struct msm_gpu *gpu);
++void a6xx_preempt_init_timer(struct msm_gpu *gpu);
+ void a6xx_preempt_hw_init(struct msm_gpu *gpu);
+ void a6xx_preempt_trigger(struct msm_gpu *gpu);
+ void a6xx_preempt_irq(struct msm_gpu *gpu);
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_preempt.c b/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
+index 1e599d4dd..e0318e104 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
+@@ -353,6 +353,15 @@ void a6xx_preempt_fini(struct msm_gpu *gpu)
+ 		msm_gem_kernel_put(a6xx_gpu->preempt_bo[i], gpu->vm);
+ }
+ 
++/* Keep the watchdog valid on early GPU initialization failure paths. */
++void a6xx_preempt_init_timer(struct msm_gpu *gpu)
++{
++	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
++	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
++
++	timer_setup(&a6xx_gpu->preempt_timer, a6xx_preempt_timer, 0);
++}
++
+ void a6xx_preempt_init(struct msm_gpu *gpu)
+ {
+ 	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
+@@ -384,8 +393,6 @@ void a6xx_preempt_init(struct msm_gpu *gpu)
+ 
+ 	preempt_prepare_postamble(a6xx_gpu);
+ 
+-	timer_setup(&a6xx_gpu->preempt_timer, a6xx_preempt_timer, 0);
+-
+ 	return;
+ fail:
+ 	/*
+-- 
+2.56.1
+

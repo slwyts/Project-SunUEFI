@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Fri, 4 Dec 2026 16:34:54 +0800
+Subject: dt-bindings: net: wireless: ath12k: describe WCN7861 data paths
+
+The soldered WCN7861 has separate paths to the PCIe memory fabric and
+from that fabric to DDR. Describe their order and the endpoint GPIO
+used for wake-up.
+
+OpenAI Codex helped compare the binding with the booted device tree
+and validate the compiled nodes against the ath12k schema.
+
+Link: https://github.com/MiCode/vendor_qcom_opensource_wlan/blob/130c020d4fc8912b3119b169270cccd4d496680c/wlan-devicetree/sun-peach-cnss-v8.dtsi
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../bindings/net/wireless/qcom,ath12k.yaml    | 29 +++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml b/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml
+index dc68dd59988fc757e8f53e809128cb4e820d66d1..cb61d99d9a2497601a782027263a02133ee18ccb 100644
+--- a/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml
++++ b/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml
+@@ -17,10 +17,25 @@ properties:
+   compatible:
+     enum:
+       - pci17cb,1107  # WCN7850
++      - pci17cb,110e  # WCN7861
+ 
+   reg:
+     maxItems: 1
+ 
++  interconnects:
++    items:
++      - description: Path from the WLAN PCIe controller to the memory NoC
++      - description: Path from the PCIe bridge in the memory NoC to DDR
++
++  interconnect-names:
++    items:
++      - const: pcie-memnoc
++      - const: memnoc-ddr
++
++  wake-gpios:
++    maxItems: 1
++    description: PCIe endpoint wake signal
++
+   firmware-name:
+     maxItems: 1
+     description:
+@@ -67,6 +82,20 @@ required:
+   - vddpcie0p9-supply
+   - vddpcie1p8-supply
+ 
++dependencies:
++  interconnects: [interconnect-names]
++  interconnect-names: [interconnects]
++
++allOf:
++  - if:
++      properties:
++        compatible:
++          const: pci17cb,1107
++    then:
++      properties:
++        interconnects: false
++        interconnect-names: false
++
+ additionalProperties: false
+ 
+ examples:

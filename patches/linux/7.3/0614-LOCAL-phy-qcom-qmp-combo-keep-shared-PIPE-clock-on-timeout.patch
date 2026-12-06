@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 13:44:15 +0800
+Subject: [PATCH] phy: qcom: qmp-combo: Do not release the shared PIPE clock on
+ timeout
+
+The common resource init and exit functions now own the PIPE clock.
+The USB PHY initialization timeout still disables this clock itself,
+although the caller already unwinds the common reference on failure.
+This can disable it twice or disable it while a DisplayPort consumer
+still needs the shared resources.
+
+Remove only the redundant clock disable from the timeout path. Return
+the original error so the caller can unwind its common reference.
+
+The issue is also identified in the upstream discussion of the
+DP-only lane handling; the successful initialization path is unchanged.
+Build-tested the QMP combo ARM64 object in the target kernel. LLM
+assistance was used for upstream comparison and verification.
+
+Fixes: f546912bcac6 ("phy: qcom: qmp-combo: Move pipe_clk on/off to common")
+Link: https://lkml.iu.edu/2610.2/18605.html
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-combo.c | 9 +--------
+ 1 file changed, 1 insertion(+), 8 deletions(-)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+index 8009e29b7..56adb614c 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+@@ -4258,15 +4258,8 @@ static int qmp_combo_usb_power_on(struct phy *phy)
+ 	status = pcs + cfg->regs[QPHY_PCS_STATUS];
+ 	ret = readl_poll_timeout(status, val, !(val & PHYSTATUS), 200,
+ 			PHY_INIT_COMPLETE_TIMEOUT);
+-	if (ret) {
++	if (ret)
+ 		dev_err(qmp->dev, "phy initialization timed-out\n");
+-		goto err_disable_pipe_clk;
+-	}
+-
+-	return 0;
+-
+-err_disable_pipe_clk:
+-	clk_disable_unprepare(qmp->pipe_clk);
+ 
+ 	return ret;
+ }
+-- 
+2.56.1
+

@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 06:13:52 +0800
+Subject: [PATCH] HID: nanosic: distinguish Piano keyboard power from physical
+ detach
+
+The original external WN8030 Piano variant treats only a status byte
+whose low two bits are both clear as a keyboard removal. The production
+Piano ROM4 driver distinguishes physical attachment bit 0 from keyboard
+power bit 1. A report with bit 0 clear and bit 1 set can therefore leave
+the Linux driver's software attachment and its periodic keepalive
+active despite physical removal.
+
+Use a variant-specific disconnect mask. Piano tests physical attachment
+independently of power; keep the original combined condition on Sheng,
+where this protocol distinction has not been confirmed. Preserve the
+existing attach condition and all normal keepalive, device enumeration,
+GPIO and sleep/wake behavior.
+
+OpenAI Codex compared the actual production module's status branch
+and the original external Linux port, tested the source status
+handling over all byte values and both variants, and built exact
+ARM64 candidate modules with matching imports and base BTF. Physical
+removal/reconnection and first real HID input still need device
+acceptance.
+
+Link: https://github.com/blu-sharky/linux-piano/commit/f8afe7ff7127f46f5339fdaf5c24ecbffbfbb92b
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/hid/hid-nanosic-wn8030.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
+index 42c2db276..7dd48ddeb 100644
+--- a/drivers/hid/hid-nanosic-wn8030.c
++++ b/drivers/hid/hid-nanosic-wn8030.c
+@@ -44,6 +44,7 @@
+  * @touchpad_len: length of a touchpad report (0x19)
+  * @caps_led_mask: LED output report bits that light the Caps Lock LED
+  * @packed_reports: a read frame carries several reports back to back
++ * @disconnect_mask: status bits that must be clear for keyboard removal
+  * @reset_ms: reset pulse after power-up, 0 to leave reset released
+  * @boot_ms: wait for the bootrom after reset release
+  * @wake_ms: wait after the sleep pin is released
+@@ -60,6 +61,7 @@ struct nanosic_wn8030_variant {
+ 	u8 touchpad_len;
+ 	u8 caps_led_mask;
+ 	bool packed_reports;
++	u8 disconnect_mask;
+ 	unsigned int reset_ms;
+ 	unsigned int boot_ms;
+ 	unsigned int wake_ms;
+@@ -1128,7 +1130,8 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+ 			schedule_delayed_work(&nanosic->wake_worker, msecs_to_jiffies(12000));
+ 			notify_plugin = true;
+ 			plugin_attached = true;
+-		} else if (((p[9] & 0x3) == 0x0) && nanosic->keyboard_attached) {
++		} else if (!(p[9] & nanosic->variant->disconnect_mask) &&
++			   nanosic->keyboard_attached) {
+ 			cancel_delayed_work_sync(&nanosic->wake_worker);
+ 			nanosic->micmute_key_down = false;
+ 			if (nanosic->hid_keyboard) {
+@@ -2177,6 +2180,7 @@ static const struct nanosic_wn8030_variant nanosic_wn8030_sheng = {
+ 	.consumer_len = 3,
+ 	.touchpad_len = 21,
+ 	.caps_led_mask = 0xff,
++	.disconnect_mask = BIT(0) | BIT(1),
+ 	.boot_ms = 20, /* On Pad 6S Pro we only wait for WN8030 bootrom start */
+ };
+ 
+@@ -2195,6 +2199,8 @@ static const struct nanosic_wn8030_variant nanosic_wn8030_piano = {
+ 	.touchpad_len = 27,
+ 	.caps_led_mask = BIT(1),
+ 	.packed_reports = true,
++	/* Physical attachment and keyboard power are separate status bits. */
++	.disconnect_mask = BIT(0),
+ 	.reset_ms = 2,
+ 	.boot_ms = 500,
+ 	.wake_ms = 50,

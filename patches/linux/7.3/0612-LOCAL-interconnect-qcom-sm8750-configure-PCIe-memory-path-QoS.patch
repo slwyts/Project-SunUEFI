@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 13:20:03 +0800
+Subject: [PATCH] interconnect: qcom: sm8750: Configure QoS on the PCIe memory
+ path
+
+Piano's wireless PCIe memory path lacks the static priority and urgency
+configuration found in the SM8750 vendor driver. With an active Gen3
+link and the required interconnect resources and clocks enabled, the
+PCIe ANOC and GEM NoC QoS register fields read back as 0x0 and 0x8,
+where the vendor configuration specifies 0x01000030 and 0x28.
+
+Use the existing RPMh interconnect QoS mechanism for both initiators.
+The PCIe ANOC register interface requires its clocks during programming.
+The initial interconnect votes established before QoS programming also
+enable the SH1 resource required by the GEM NoC provider. Preserve all
+unrelated register fields and release the temporary clock references.
+
+The field settings come from the Qualcomm vendor SM8750 interconnect
+driver. They do not change link speed or bandwidth requests by
+themselves. The absence of QoS programming is independently verified;
+whether it accounts for the observed link failures at low bandwidth
+remains a separate issue.
+
+Build-tested on ARM64 against the downstream kernel configuration.
+LLM assistance was used for source comparison, live register readback,
+implementation and compilation checks.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/interconnect/qcom/sun.c#L620-L641
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/interconnect/qcom/sun.c#L987-L1007
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/interconnect/qcom/icc-rpmh.c#L263-L355
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/interconnect/qcom/sm8750.c | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/drivers/interconnect/qcom/sm8750.c b/drivers/interconnect/qcom/sm8750.c
+index e707d868f..3b5004429 100644
+--- a/drivers/interconnect/qcom/sm8750.c
++++ b/drivers/interconnect/qcom/sm8750.c
+@@ -10,11 +10,19 @@
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
++#include <linux/regmap.h>
+ #include <dt-bindings/interconnect/qcom,sm8750-rpmh.h>
+ 
+ #include "bcm-voter.h"
+ #include "icc-rpmh.h"
+ 
++static const struct regmap_config icc_regmap_config = {
++	.reg_bits = 32,
++	.reg_stride = 4,
++	.val_bits = 32,
++	.fast_io = true,
++};
++
+ static struct qcom_icc_node qhm_qspi;
+ static struct qcom_icc_node qhm_qup1;
+ static struct qcom_icc_node qxm_qup02;
+@@ -401,10 +409,19 @@ static struct qcom_icc_node qnm_nsp_gemnoc = {
+ 			&qns_pcie },
+ };
+ 
++static const struct qcom_icc_qosbox qnm_pcie_qos = {
++	.num_ports = 1,
++	.port_offsets = { 0x143000 },
++	.prio = 2,
++	.urg_fwd = 1,
++	.prio_fwd_disable = 0,
++};
++
+ static struct qcom_icc_node qnm_pcie = {
+ 	.name = "qnm_pcie",
+ 	.channels = 1,
+ 	.buswidth = 8,
++	.qosbox = &qnm_pcie_qos,
+ 	.num_links = 2,
+ 	.link_nodes = { &qns_gem_noc_cnoc, &qns_llcc },
+ };
+@@ -570,10 +587,19 @@ static struct qcom_icc_node qsm_pcie_anoc_cfg = {
+ 	.link_nodes = { &srvc_pcie_aggre_noc },
+ };
+ 
++static const struct qcom_icc_qosbox xm_pcie3_qos = {
++	.num_ports = 1,
++	.port_offsets = { 0xb000 },
++	.prio = 3,
++	.urg_fwd = 0,
++	.prio_fwd_disable = 1,
++};
++
+ static struct qcom_icc_node xm_pcie3 = {
+ 	.name = "xm_pcie3",
+ 	.channels = 1,
+ 	.buswidth = 8,
++	.qosbox = &xm_pcie3_qos,
+ 	.num_links = 1,
+ 	.link_nodes = { &qns_pcie_mem_noc },
+ };
+@@ -1350,6 +1376,7 @@ static struct qcom_icc_node * const gem_noc_nodes[] = {
+ };
+ 
+ static const struct qcom_icc_desc sm8750_gem_noc = {
++	.config = &icc_regmap_config,
+ 	.nodes = gem_noc_nodes,
+ 	.num_nodes = ARRAY_SIZE(gem_noc_nodes),
+ 	.bcms = gem_noc_bcms,
+@@ -1466,6 +1493,8 @@ static struct qcom_icc_node * const pcie_anoc_nodes[] = {
+ };
+ 
+ static const struct qcom_icc_desc sm8750_pcie_anoc = {
++	.config = &icc_regmap_config,
++	.qos_requires_clocks = true,
+ 	.nodes = pcie_anoc_nodes,
+ 	.num_nodes = ARRAY_SIZE(pcie_anoc_nodes),
+ 	.bcms = pcie_anoc_bcms,
+-- 
+2.56.1
+

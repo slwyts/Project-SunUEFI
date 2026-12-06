@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:29:46 +0800
+Subject: [PATCH] interconnect: qcom: sm8750: Drop Piano QUP0 keepalive
+
+Piano's stock interconnect configuration does not keep QUP0 alive
+when all serial-engine clients have withdrawn their requests. Linux
+currently retains an unconditional minimum active and wake vote even
+after the devices suspend.
+
+Disable that keepalive for Piano only. The interconnect core's
+initialization floor and all explicit client votes remain unchanged.
+
+LLM assistance was used to compare the stock and mainline aggregate
+functions, compile the ARM64 object and exercise 6561 vote combinations.
+On Piano the QUP0 hardware vote changed from 0x20004001 to zero while
+idle and the speaker playback and battery-gauge paths could still
+request and release bandwidth. A 35-second deep suspend and Wi-Fi
+recovery also completed successfully.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/interconnect/qcom/sun.c#L2664-L2686
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/interconnect/qcom/sm8750.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/interconnect/qcom/sm8750.c b/drivers/interconnect/qcom/sm8750.c
+index 3b5004429..a04caad29 100644
+--- a/drivers/interconnect/qcom/sm8750.c
++++ b/drivers/interconnect/qcom/sm8750.c
+@@ -1552,6 +1552,7 @@ static struct platform_driver qnoc_driver = {
+ static int __init qnoc_driver_init(void)
+ {
+ 	if (of_machine_is_compatible("xiaomi,piano")) {
++		bcm_qup0.keepalive = false;
+ 		bcm_qup2.keepalive = false;
+ 		bcm_cn0.keepalive_y_only = true;
+ 	}
+-- 
+2.56.1
+

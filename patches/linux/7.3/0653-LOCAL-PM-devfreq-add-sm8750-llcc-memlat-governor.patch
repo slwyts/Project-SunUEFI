@@ -1,0 +1,839 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 23:14:08 +0800
+Subject: [PATCH] PM / devfreq: Add an SM8750 LLCC memory latency governor
+
+The AP's dedicated RPMh frequency voters expose separate DDR and LLCC
+requests, but a static LLCC request cannot follow CPU cache pressure.
+Use the stock Piano policy's CPU-rate thresholds and LLCC frequency table
+with the standard ARM CPU cycle, instruction and L2 data refill counters.
+Do not use the LLCC miss counter for DDR, which does not reliably recover
+after deep sleep on this board.
+
+Sample each CPU locally using a pinned deferrable timer. Use the most
+recent measured vote from each CPU, and arrange a single expiry check
+for the earliest measured above-minimum vote. A low sample on another
+CPU must not postpone that check. Drop an expired high vote on an idle
+CPU; retain a busy CPU's measured vote until its next sample or check.
+Do not manufacture a maximum request merely because a CPU briefly wakes.
+If a PMU read fails, retain the conservative frequency bound. Release
+PMU events and drain timers/work on governor stop and system suspend.
+Perform devfreq updates from the workqueue rather than a timer callback.
+
+Restrict the governor to the matching LLCC devfreq device and verified
+Piano CPU topology. Keep the existing userspace governor and its default
+frequency request unchanged, so this adds a selectable policy, not an
+automatic DDR or LLCC policy change.
+
+The factory policy and 8 ms sample configuration were checked against
+Piano's running firmware device tree and Xiaomi's memlat implementation.
+The Linux implementation uses the standard perf and devfreq APIs rather
+than the vendor DCVS framework.
+
+OpenAI Codex developed the governor and per-CPU expiry logic, compiled
+its ARM64 object and the complete kernel, exercised source-derived
+expiry, wrap, PMU fallback and lifecycle cases, and replayed the old
+physical trace that exposed spurious maximum requests. The independent
+ARM64 image (build ID a79c5d2abc575a692a66a6d54a2d8dcaec58922b) was
+booted on Piano. CPU0 and CPU6 each ran 64 KiB, 8 MiB and 64 MiB dependent
+memory loads before and after deep sleep. The bursts returned to the
+350 MHz request; a separate expired 533 MHz CPU4 vote was released by
+the expiry worker. All samples in both 12 second idle windows remained
+at 350 MHz with zero expiry checks. The 35 second RTC suspend accumulated
+29.201/29.203 seconds in CXSD/DDR and resumed on the same boot with Wi-Fi
+connected. STOP under load drained governor activity and restored the
+original request. DDR stayed on its original userspace request throughout.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/soc/qcom/dcvs/memlat.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/devfreq/Kconfig                     |   9 +
+ drivers/devfreq/Makefile                    |   1 +
+ drivers/devfreq/qcom-sm8750-memlat-policy.h |  61 ++
+ drivers/devfreq/qcom-sm8750-memlat.c        | 602 ++++++++++++++++++++
+ include/trace/events/qcom_memlat.h          |  66 +++
+ 5 files changed, 739 insertions(+)
+ create mode 100644 drivers/devfreq/qcom-sm8750-memlat-policy.h
+ create mode 100644 drivers/devfreq/qcom-sm8750-memlat.c
+ create mode 100644 include/trace/events/qcom_memlat.h
+
+diff --git a/drivers/devfreq/Kconfig b/drivers/devfreq/Kconfig
+index b76dd6602..d6ec0ec96 100644
+--- a/drivers/devfreq/Kconfig
++++ b/drivers/devfreq/Kconfig
+@@ -140,6 +140,15 @@ config ARM_MEDIATEK_CCI_DEVFREQ
+ 	  buck voltages and update a proper CCI frequency. Use the notification
+ 	  to get the regulator status.
+ 
++config QCOM_SM8750_MEMLAT
++	bool "Qualcomm SM8750 CPU LLCC memory-latency governor"
++	depends on ARM64 && OF && PERF_EVENTS && CPU_PM && PM_DEVFREQ=y
++	help
++	  Scale the CPU's system cache frequency request using local ARM
++	  CPU PMU cycle, instruction and L2 refill events on Xiaomi Piano.
++	  This governor is selectable only on the LLCC devfreq device and
++	  does not control the DDR frequency request.
++
+ config ARM_QCOM_RPMH_MEMORY_DEVFREQ
+ 	tristate "Qualcomm RPMh DDR and LLCC frequency voting"
+ 	depends on QCOM_RPMH && QCOM_COMMAND_DB && OF && 64BIT
+diff --git a/drivers/devfreq/Makefile b/drivers/devfreq/Makefile
+index 4a1d9d885..e6c80b8ee 100644
+--- a/drivers/devfreq/Makefile
++++ b/drivers/devfreq/Makefile
+@@ -13,6 +13,7 @@ obj-$(CONFIG_ARM_HISI_UNCORE_DEVFREQ)	+= hisi_uncore_freq.o
+ obj-$(CONFIG_ARM_IMX_BUS_DEVFREQ)	+= imx-bus.o
+ obj-$(CONFIG_ARM_IMX8M_DDRC_DEVFREQ)	+= imx8m-ddrc.o
+ obj-$(CONFIG_ARM_MEDIATEK_CCI_DEVFREQ)	+= mtk-cci-devfreq.o
++obj-$(CONFIG_QCOM_SM8750_MEMLAT)	+= qcom-sm8750-memlat.o
+ obj-$(CONFIG_ARM_QCOM_RPMH_MEMORY_DEVFREQ) += qcom-rpmh-memory.o
+ obj-$(CONFIG_ARM_RK3399_DMC_DEVFREQ)	+= rk3399_dmc.o
+ obj-$(CONFIG_ARM_SUN8I_A33_MBUS_DEVFREQ)	+= sun8i-a33-mbus.o
+diff --git a/drivers/devfreq/qcom-sm8750-memlat-policy.h b/drivers/devfreq/qcom-sm8750-memlat-policy.h
+new file mode 100644
+index 000000000..76665b35b
+--- /dev/null
++++ b/drivers/devfreq/qcom-sm8750-memlat-policy.h
+@@ -0,0 +1,61 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __QCOM_SM8750_MEMLAT_POLICY_H
++#define __QCOM_SM8750_MEMLAT_POLICY_H
++
++#include <linux/kernel.h>
++#include <linux/math64.h>
++
++#define LLCC_MIN_MHZ	350U
++#define LLCC_MAX_MHZ	1211U
++
++struct memlat_step {
++	u16 cpu_mhz;
++	u16 memory_mhz;
++};
++
++/* CPU thresholds and LLCC OPPs (MHz) from the Piano firmware DT. */
++static const struct memlat_step llcc_gold[] = {
++	{ 960, 350 }, { 1785, 533 }, { 2572, 806 }, { 3072, 933 },
++};
++static const struct memlat_step llcc_prime[] = {
++	{ 1017, 350 }, { 1689, 533 }, { 2246, 806 }, { 2841, 933 },
++	{ 3513, 1066 }, { 4185, 1211 },
++};
++
++static unsigned int memlat_lookup(const struct memlat_step *table,
++				  size_t size, unsigned int mhz)
++{
++	size_t i;
++
++	for (i = 0; i < size - 1 && mhz > table[i].cpu_mhz; i++)
++		;
++	return table[i].memory_mhz;
++}
++
++static unsigned int memlat_cpu_vote(bool prime, u32 mhz, u64 instructions,
++				    u64 misses)
++{
++	u32 vote = mhz > 2227 ? 533 : LLCC_MIN_MHZ;
++	u32 latency;
++	u64 ipm;
++
++	/* The stock monitor retains the instruction delta in a zero-miss interval. */
++	ipm = misses ? div64_u64(instructions, misses) : instructions;
++	if (ipm > 400)
++		return vote;
++
++	if (prime)
++		latency = memlat_lookup(llcc_prime, ARRAY_SIZE(llcc_prime), mhz);
++	else
++		latency = memlat_lookup(llcc_gold, ARRAY_SIZE(llcc_gold), mhz);
++
++	return max(vote, latency);
++}
++
++/* All possible LLCC votes at this CPU rate are bounded by this value. */
++static unsigned int memlat_upper_vote(bool prime, u32 mhz)
++{
++	return memlat_cpu_vote(prime, mhz, 0, 1);
++}
++
++#endif
+diff --git a/drivers/devfreq/qcom-sm8750-memlat.c b/drivers/devfreq/qcom-sm8750-memlat.c
+new file mode 100644
+index 000000000..30b9ba959
+--- /dev/null
++++ b/drivers/devfreq/qcom-sm8750-memlat.c
+@@ -0,0 +1,602 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* CPU memory-latency governor for the Xiaomi Piano system cache. */
++#include <linux/cpu.h>
++#include <linux/cpuhotplug.h>
++#include <linux/devfreq-governor.h>
++#include <linux/init.h>
++#include <linux/jiffies.h>
++#include <linux/ktime.h>
++#include <linux/of.h>
++#include <linux/perf_event.h>
++#include <linux/sched.h>
++#include <linux/sched/stat.h>
++#include <linux/timer.h>
++#include <linux/units.h>
++#include <linux/workqueue.h>
++
++#include "qcom-sm8750-memlat-policy.h"
++
++#define CREATE_TRACE_POINTS
++#include <trace/events/qcom_memlat.h>
++
++#define SAMPLE_MS	8
++#define L2D_REFILL	0x17
++
++enum counter_id { CYCLES, INST, L2_REFILL, NUM_COUNTERS };
++
++struct count {
++	u64 value;
++	u64 enabled;
++	u64 running;
++};
++
++struct cpu_sample {
++	struct perf_event *event[NUM_COUNTERS];
++	struct count prev[NUM_COUNTERS];
++	bool baseline[NUM_COUNTERS];
++	u64 prev_ns;
++	struct timer_list timer;
++	unsigned long high_deadline;
++	unsigned int vote_mhz;
++	bool armed;
++	bool prime;
++};
++
++static DEFINE_PER_CPU(struct cpu_sample, cpu_sample);
++static DEFINE_MUTEX(control);
++static DEFINE_RAW_SPINLOCK(samples_lock);
++static struct hlist_node hp_node;
++static struct devfreq *llcc;
++static unsigned int goal_mhz;
++static unsigned int applied_mhz;
++static unsigned int commit_mhz;
++static bool active;
++static struct delayed_work expiry_work;
++static struct work_struct apply_work;
++static bool expiry_armed;
++static unsigned long expiry_deadline;
++static int hp_state;
++static bool topology_valid;
++
++static bool monitor_pending(void)
++{
++	return active && goal_mhz != READ_ONCE(applied_mhz);
++}
++
++static unsigned long high_vote_ttl(void)
++{
++	return 2 * msecs_to_jiffies(SAMPLE_MS) + 1;
++}
++
++/* Only the owning CPU's sampled vote describes its workload. */
++static bool aggregate(void)
++{
++	unsigned int vote = LLCC_MIN_MHZ;
++	struct cpu_sample *s;
++	int cpu;
++
++	lockdep_assert_held(&samples_lock);
++
++	for_each_possible_cpu(cpu) {
++		s = per_cpu_ptr(&cpu_sample, cpu);
++		if (s->armed)
++			vote = max(vote, s->vote_mhz);
++	}
++
++	if (active)
++		goal_mhz = vote;
++	return monitor_pending();
++}
++
++/* Schedule a check only while there is an actual high vote to expire. */
++static void refresh_expiry(unsigned long now)
++{
++	struct cpu_sample *s;
++	unsigned long deadline = 0, delay;
++	bool found = false;
++	int cpu;
++
++	lockdep_assert_held(&samples_lock);
++
++	if (active) {
++		for_each_possible_cpu(cpu) {
++			s = per_cpu_ptr(&cpu_sample, cpu);
++			if (!s->armed || s->vote_mhz <= LLCC_MIN_MHZ)
++				continue;
++
++			if (!found || time_before(s->high_deadline, deadline)) {
++				deadline = s->high_deadline;
++				found = true;
++			}
++		}
++	}
++
++	if (!found) {
++		if (expiry_armed) {
++			expiry_armed = false;
++			cancel_delayed_work(&expiry_work);
++		}
++		return;
++	}
++
++	/* A sibling's low sample cannot move this deadline. */
++	if (expiry_armed && deadline == expiry_deadline)
++		return;
++
++	delay = time_before(now, deadline) ? deadline - now : 0;
++	expiry_deadline = deadline;
++	expiry_armed = true;
++	mod_delayed_work(system_percpu_wq, &expiry_work, delay);
++}
++
++static void expire_vote(struct work_struct *work)
++{
++	struct cpu_sample *s;
++	unsigned long flags, now;
++	unsigned int goal;
++	int cpu, own_idle = -1;
++	bool again;
++
++	raw_spin_lock_irqsave(&samples_lock, flags);
++	now = jiffies;
++	if (!active || !expiry_armed) {
++		raw_spin_unlock_irqrestore(&samples_lock, flags);
++		return;
++	}
++
++	/* Handle a previous invocation racing with a later deadline update. */
++	expiry_armed = false;
++	if (time_before(now, expiry_deadline)) {
++		refresh_expiry(now);
++		raw_spin_unlock_irqrestore(&samples_lock, flags);
++		return;
++	}
++
++	/* Do not count the check itself as demand on an otherwise idle CPU. */
++	if (single_task_running())
++		own_idle = raw_smp_processor_id();
++
++	for_each_possible_cpu(cpu) {
++		s = per_cpu_ptr(&cpu_sample, cpu);
++		if (!s->armed || s->vote_mhz <= LLCC_MIN_MHZ ||
++		    time_before(now, s->high_deadline))
++			continue;
++
++		/*
++		 * The deferrable sampler may have stopped on an idle CPU.
++		 * Release its own stale high vote. A busy CPU retains its last
++		 * measured vote until its next local sample, or the next check;
++		 * do not invent a higher request from its scheduler state.
++		 */
++		if (cpu == own_idle || idle_cpu(cpu))
++			s->vote_mhz = LLCC_MIN_MHZ;
++		else
++			s->high_deadline = now + high_vote_ttl();
++	}
++
++	if (aggregate())
++		queue_work(system_percpu_wq, &apply_work);
++	refresh_expiry(now);
++	goal = goal_mhz;
++	again = expiry_armed;
++	raw_spin_unlock_irqrestore(&samples_lock, flags);
++
++	trace_qcom_memlat_expiry(own_idle, goal, again);
++}
++
++static int commit_vote(unsigned int mhz)
++{
++	int ret;
++
++	lockdep_assert_held(&control);
++	guard(mutex)(&llcc->lock);
++	WRITE_ONCE(commit_mhz, mhz);
++	ret = update_devfreq(llcc);
++	if (!ret)
++		WRITE_ONCE(applied_mhz, mhz);
++	return ret;
++}
++
++static void apply_vote(struct work_struct *work)
++{
++	unsigned long flags;
++	unsigned int requested;
++	bool pending;
++	int ret = 0;
++
++	/* Governor STOP can drain this work while holding control. */
++	if (!mutex_trylock(&control))
++		return;
++	if (!active || !llcc) {
++		mutex_unlock(&control);
++		return;
++	}
++
++	raw_spin_lock_irqsave(&samples_lock, flags);
++	requested = goal_mhz;
++	raw_spin_unlock_irqrestore(&samples_lock, flags);
++	if (requested != applied_mhz) {
++		ret = commit_vote(requested);
++		if (ret)
++			dev_err_ratelimited(&llcc->dev, "frequency request failed: %d\n", ret);
++	}
++
++	/* A sample or expiry check may have changed the goal during the vote. */
++	raw_spin_lock_irqsave(&samples_lock, flags);
++	pending = monitor_pending();
++	if (pending && !ret)
++		queue_work(system_percpu_wq, &apply_work);
++	raw_spin_unlock_irqrestore(&samples_lock, flags);
++	mutex_unlock(&control);
++}
++
++/* Only trust the delta of two reads spanning an uninterrupted perf interval. */
++static bool read_delta(struct cpu_sample *s, int id, u64 *delta)
++{
++	struct count n, *p = &s->prev[id];
++	bool valid;
++
++	if (!s->event[id] ||
++	    perf_event_read_local(s->event[id], &n.value, &n.enabled, &n.running)) {
++		s->baseline[id] = false;
++		return false;
++	}
++
++	valid = s->baseline[id] && n.value >= p->value && n.enabled > p->enabled &&
++		n.running >= p->running &&
++		n.enabled - p->enabled == n.running - p->running;
++	if (valid)
++		*delta = n.value - p->value;
++	*p = n;
++	s->baseline[id] = true;
++	return valid;
++}
++
++static void publish_vote(struct cpu_sample *s, unsigned int vote,
++			 unsigned long now)
++{
++	lockdep_assert_held(&samples_lock);
++
++	s->vote_mhz = vote;
++	if (vote > LLCC_MIN_MHZ)
++		s->high_deadline = now + high_vote_ttl();
++	if (aggregate())
++		queue_work(system_percpu_wq, &apply_work);
++	refresh_expiry(now);
++}
++
++static void sample_cpu(struct timer_list *timer)
++{
++	struct cpu_sample *s = timer_container_of(s, timer, timer);
++	u64 ns, us, cycles = 0, inst = 0, misses = 0;
++	unsigned int mhz = 0, vote, goal;
++	bool have_cycles, have_inst, have_misses;
++	unsigned long flags;
++
++	if (!READ_ONCE(s->armed))
++		return;
++
++	local_irq_save(flags);
++	ns = ktime_get_ns();
++	us = div_u64(ns - s->prev_ns, NSEC_PER_USEC);
++	s->prev_ns = ns;
++	have_cycles = read_delta(s, CYCLES, &cycles);
++	have_inst = read_delta(s, INST, &inst);
++	have_misses = read_delta(s, L2_REFILL, &misses);
++	local_irq_restore(flags);
++
++	if (!have_cycles || !us) {
++		vote = LLCC_MAX_MHZ;
++	} else {
++		mhz = min_t(u64, div64_u64(cycles, us), U32_MAX);
++		if (have_inst && have_misses)
++			vote = memlat_cpu_vote(s->prime, mhz, inst, misses);
++		else
++			vote = memlat_upper_vote(s->prime, mhz);
++	}
++
++	raw_spin_lock_irqsave(&samples_lock, flags);
++	publish_vote(s, vote, jiffies);
++	goal = goal_mhz;
++	raw_spin_unlock_irqrestore(&samples_lock, flags);
++
++	trace_qcom_memlat_sample(raw_smp_processor_id(), mhz, inst, misses,
++				 have_cycles && have_inst && have_misses && us,
++				 vote, goal);
++
++	mod_timer(&s->timer, jiffies + msecs_to_jiffies(SAMPLE_MS));
++}
++
++static struct perf_event *open_counter(unsigned int cpu, u32 type, u64 config)
++{
++	struct perf_event_attr attr = {
++		.size = sizeof(attr),
++		.type = type,
++		.config = config,
++		.pinned = 1,
++	};
++	struct perf_event *event;
++	u64 value;
++	int ret;
++
++	event = perf_event_create_kernel_counter(&attr, cpu, NULL, NULL, NULL);
++	if (IS_ERR(event)) {
++		ret = PTR_ERR(event);
++	} else {
++		ret = perf_event_read_local(event, &value, NULL, NULL);
++		if (!ret)
++			return event;
++		perf_event_release_kernel(event);
++	}
++
++	pr_warn_ratelimited("qcom_memlat: CPU%u event %u/0x%llx unavailable: %d\n",
++			    cpu, type, config, ret);
++	return NULL;
++}
++
++static int memlat_cpu_online(unsigned int cpu, struct hlist_node *node)
++{
++	struct cpu_sample *s = per_cpu_ptr(&cpu_sample, cpu);
++	unsigned long flags;
++	u64 unused;
++	int id;
++
++	s->event[CYCLES] = open_counter(cpu, PERF_TYPE_HARDWARE, PERF_COUNT_HW_CPU_CYCLES);
++	s->event[INST] = open_counter(cpu, PERF_TYPE_HARDWARE, PERF_COUNT_HW_INSTRUCTIONS);
++	s->event[L2_REFILL] = open_counter(cpu, PERF_TYPE_RAW, L2D_REFILL);
++
++	/* This callback runs on the newly monitored CPU. Baseline before arming. */
++	local_irq_save(flags);
++	memset(s->baseline, 0, sizeof(s->baseline));
++	s->prev_ns = ktime_get_ns();
++	for (id = 0; id < NUM_COUNTERS; id++)
++		read_delta(s, id, &unused);
++	local_irq_restore(flags);
++
++	timer_setup(&s->timer, sample_cpu, TIMER_PINNED | TIMER_DEFERRABLE);
++	raw_spin_lock_irqsave(&samples_lock, flags);
++	s->vote_mhz = LLCC_MIN_MHZ;
++	WRITE_ONCE(s->armed, true);
++	raw_spin_unlock_irqrestore(&samples_lock, flags);
++	s->timer.expires = jiffies + msecs_to_jiffies(SAMPLE_MS);
++	add_timer_on(&s->timer, cpu);
++
++	/* CPU hotplug must succeed even if a perf slot is unavailable. */
++	return 0;
++}
++
++static int memlat_cpu_offline(unsigned int cpu, struct hlist_node *node)
++{
++	struct cpu_sample *s = per_cpu_ptr(&cpu_sample, cpu);
++	unsigned long flags;
++	int id;
++
++	raw_spin_lock_irqsave(&samples_lock, flags);
++	WRITE_ONCE(s->armed, false);
++	s->vote_mhz = LLCC_MIN_MHZ;
++	if (active) {
++		if (aggregate())
++			queue_work(system_percpu_wq, &apply_work);
++		refresh_expiry(jiffies);
++	}
++	raw_spin_unlock_irqrestore(&samples_lock, flags);
++
++	timer_shutdown_sync(&s->timer);
++	for (id = 0; id < NUM_COUNTERS; id++) {
++		if (!s->event[id])
++			continue;
++		perf_event_release_kernel(s->event[id]);
++		s->event[id] = NULL;
++	}
++
++	return 0;
++}
++
++static int check_topology(void)
++{
++	int cpu, id, count[] = { 0, 0 };
++
++	if (topology_valid)
++		return 0;
++	if (!of_machine_is_compatible("xiaomi,piano"))
++		return -ENODEV;
++
++	for_each_possible_cpu(cpu) {
++		struct device_node *np = of_cpu_device_node_get(cpu);
++		struct of_phandle_args spec;
++		u32 protocol;
++		int ret;
++
++		if (!np)
++			return -ENODEV;
++		id = of_property_match_string(np, "power-domain-names", "perf");
++		if (id >= 0)
++			ret = of_parse_phandle_with_args(np, "power-domains", "#power-domain-cells",
++							 id, &spec);
++		else
++			ret = of_parse_phandle_with_args(np, "clocks", "#clock-cells", 0, &spec);
++		of_node_put(np);
++		if (ret)
++			return ret;
++
++		ret = of_property_read_u32(spec.np, "reg", &protocol);
++		of_node_put(spec.np);
++		if (ret || protocol != 0x13 || spec.args_count != 1 || spec.args[0] > 1)
++			return -ENODEV;
++		id = spec.args[0];
++		per_cpu(cpu_sample, cpu).prime = id == 1;
++		count[id]++;
++	}
++
++	if (count[0] != 6 || count[1] != 2)
++		return -ENODEV;
++	topology_valid = true;
++	return 0;
++}
++
++static void set_active(bool enable)
++{
++	unsigned long flags;
++
++	raw_spin_lock_irqsave(&samples_lock, flags);
++	active = enable;
++	if (enable)
++		aggregate();
++	refresh_expiry(jiffies);
++	raw_spin_unlock_irqrestore(&samples_lock, flags);
++}
++
++/* CPUHP takes its read lock internally; callbacks never wait for control. */
++static int configure(bool enable)
++{
++	int ret;
++
++	lockdep_assert_held(&control);
++	if (active == enable)
++		return 0;
++
++	if (enable) {
++		ret = cpuhp_state_add_instance(hp_state, &hp_node);
++		if (!ret)
++			set_active(true);
++	} else {
++		set_active(false);
++		cancel_delayed_work_sync(&expiry_work);
++		ret = cpuhp_state_remove_instance(hp_state, &hp_node);
++		cancel_work_sync(&apply_work);
++		if (ret)
++			set_active(true);
++	}
++	return ret;
++}
++
++static bool is_llcc(struct devfreq *df)
++{
++	return of_device_is_compatible(df->dev.parent->of_node,
++				       "qcom,sm8750-llcc-frequency-vote");
++}
++
++static int get_target(struct devfreq *df, unsigned long *freq)
++{
++	if (!is_llcc(df))
++		return -ENODEV;
++
++	if (READ_ONCE(llcc) == df)
++		*freq = (unsigned long)READ_ONCE(commit_mhz) * HZ_PER_MHZ;
++	else
++		*freq = df->previous_freq;
++	return 0;
++}
++
++static int start(struct devfreq *df)
++{
++	int cpu, ret;
++
++	if (llcc)
++		return -EBUSY;
++	ret = check_topology();
++	if (ret)
++		return ret;
++
++	mutex_lock(&df->lock);
++	goal_mhz = df->previous_freq / HZ_PER_MHZ;
++	applied_mhz = goal_mhz;
++	commit_mhz = goal_mhz;
++	WRITE_ONCE(llcc, df);
++	mutex_unlock(&df->lock);
++
++	ret = configure(true);
++	if (!ret) {
++		cpus_read_lock();
++		for_each_online_cpu(cpu) {
++			struct cpu_sample *s = per_cpu_ptr(&cpu_sample, cpu);
++
++			if (!s->event[CYCLES] || !s->event[INST] || !s->event[L2_REFILL]) {
++				ret = -EBUSY;
++				break;
++			}
++		}
++		cpus_read_unlock();
++	}
++
++	if (ret) {
++		configure(false);
++		WRITE_ONCE(llcc, NULL);
++	}
++	return ret;
++}
++
++static int memlat_event(struct devfreq *df, unsigned int event, void *data)
++{
++	unsigned long flags;
++	int ret = 0;
++
++	if (!is_llcc(df))
++		return -ENODEV;
++
++	mutex_lock(&control);
++	if (event == DEVFREQ_GOV_START) {
++		ret = start(df);
++		goto unlock;
++	}
++	if (llcc != df)
++		goto unlock;
++
++	switch (event) {
++	case DEVFREQ_GOV_STOP:
++		ret = configure(false);
++		if (!ret)
++			WRITE_ONCE(llcc, NULL);
++		break;
++	case DEVFREQ_GOV_SUSPEND:
++		ret = configure(false);
++		if (ret)
++			break;
++
++		raw_spin_lock_irqsave(&samples_lock, flags);
++		goal_mhz = LLCC_MIN_MHZ;
++		raw_spin_unlock_irqrestore(&samples_lock, flags);
++		/* The system-suspend path can sleep; CPU idle never submits a vote. */
++		ret = commit_vote(LLCC_MIN_MHZ);
++		break;
++	case DEVFREQ_GOV_RESUME:
++		ret = configure(true);
++		break;
++	}
++unlock:
++	mutex_unlock(&control);
++
++	/* A sample's worker may have found control held during START/RESUME. */
++	if (!ret && (event == DEVFREQ_GOV_START || event == DEVFREQ_GOV_RESUME)) {
++		raw_spin_lock_irqsave(&samples_lock, flags);
++		if (monitor_pending())
++			queue_work(system_percpu_wq, &apply_work);
++		raw_spin_unlock_irqrestore(&samples_lock, flags);
++	}
++	return ret;
++}
++
++static struct devfreq_governor memlat_gov = {
++	.name = "qcom_memlat",
++	.flags = DEVFREQ_GOV_FLAG_IRQ_DRIVEN,
++	.get_target_freq = get_target,
++	.event_handler = memlat_event,
++};
++
++static int __init memlat_init(void)
++{
++	int ret;
++
++	INIT_DELAYED_WORK(&expiry_work, expire_vote);
++	INIT_WORK(&apply_work, apply_vote);
++	hp_state = cpuhp_setup_state_multi(CPUHP_AP_ONLINE_DYN, "devfreq/qcom_memlat:online",
++					   memlat_cpu_online, memlat_cpu_offline);
++	if (hp_state < 0)
++		return hp_state;
++
++	ret = devfreq_add_governor(&memlat_gov);
++	if (ret)
++		cpuhp_remove_multi_state(hp_state);
++	return ret;
++}
++subsys_initcall(memlat_init);
+diff --git a/include/trace/events/qcom_memlat.h b/include/trace/events/qcom_memlat.h
+new file mode 100644
+index 000000000..dc273d2a8
+--- /dev/null
++++ b/include/trace/events/qcom_memlat.h
+@@ -0,0 +1,66 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#undef TRACE_SYSTEM
++#define TRACE_SYSTEM qcom_memlat
++
++#if !defined(_TRACE_QCOM_MEMLAT_H) || defined(TRACE_HEADER_MULTI_READ)
++#define _TRACE_QCOM_MEMLAT_H
++
++#include <linux/tracepoint.h>
++
++TRACE_EVENT(qcom_memlat_sample,
++
++	TP_PROTO(unsigned int cpu, unsigned int cpu_mhz, u64 inst, u64 misses,
++		 bool valid, unsigned int vote, unsigned int goal),
++
++	TP_ARGS(cpu, cpu_mhz, inst, misses, valid, vote, goal),
++
++	TP_STRUCT__entry(
++		__field(unsigned int, cpu)
++		__field(unsigned int, cpu_mhz)
++		__field(u64, inst)
++		__field(u64, misses)
++		__field(bool, valid)
++		__field(unsigned int, vote)
++		__field(unsigned int, goal)
++	),
++
++	TP_fast_assign(
++		__entry->cpu = cpu;
++		__entry->cpu_mhz = cpu_mhz;
++		__entry->inst = inst;
++		__entry->misses = misses;
++		__entry->valid = valid;
++		__entry->vote = vote;
++		__entry->goal = goal;
++	),
++
++	TP_printk("cpu=%u cpu_mhz=%u inst=%llu l2=%llu valid=%u vote=%u goal=%u",
++		  __entry->cpu, __entry->cpu_mhz, __entry->inst, __entry->misses,
++		  __entry->valid, __entry->vote, __entry->goal)
++);
++
++TRACE_EVENT(qcom_memlat_expiry,
++
++	TP_PROTO(int idle_override, unsigned int goal, bool again),
++
++	TP_ARGS(idle_override, goal, again),
++
++	TP_STRUCT__entry(
++		__field(int, idle_override)
++		__field(unsigned int, goal)
++		__field(bool, again)
++	),
++
++	TP_fast_assign(
++		__entry->idle_override = idle_override;
++		__entry->goal = goal;
++		__entry->again = again;
++	),
++
++	TP_printk("idle_override=%d goal=%u again=%u",
++		  __entry->idle_override, __entry->goal, __entry->again)
++);
++
++#endif /* _TRACE_QCOM_MEMLAT_H */
++
++#include <trace/define_trace.h>

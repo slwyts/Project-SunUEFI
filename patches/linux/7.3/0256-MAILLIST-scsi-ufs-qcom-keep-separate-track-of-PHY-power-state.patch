@@ -1,0 +1,210 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Vladimir Oltean <vladimir.oltean@nxp.com>
+Date: Mon, 4 May 2026 16:01:47 +0300
+Subject: [PATCH] scsi: ufs: qcom: keep separate track of PHY power state
+
+The Generic PHY API needs the following call order:
+phy_init() -> phy_power_on() -> phy_power_off() -> phy_exit()
+with a balanced number of phy_init() <-> phy_exit() and
+phy_power_on() <-> phy_power_off() calls.
+
+The UFS framework is not exactly great in helping out with obeying these
+requirements. For example, the Qualcomm UFS HCD driver insists pairing
+the PHY power to the clock setup operations. But during driver removal,
+we have:
+
+ufshcd_hba_exit()
+-> ufshcd_variant_hba_exit()
+   -> ufs_qcom_exit()
+-> ufshcd_setup_clocks(hba, false)
+
+which means that we will underflow the PHY power_count.
+
+Adding a "bool power_count" to the driver and checking it before each
+call helps avoid this issue.
+
+Signed-off-by: Vladimir Oltean <vladimir.oltean@nxp.com>
+
+Link: https://lore.kernel.org/all/20260505100523.1922388-14-vladimir.oltean@nxp.com/
+
+The target does not contain the preceding dynamic-gear change. Put the
+wrappers before its existing power-up sequence and use them in that
+sequence, clock setup, and exit. Keep the target power-off error
+return and retain the powered state on failure. Do not call phy_exit()
+while the power reference remains held; preserve the release error for
+the subsequent clock callback. Do not change gear or PHY runtime PM
+policy.
+
+OpenAI Codex recovered the original mail, adapted its existing clock
+and reset call sites without dynamic gear switching, and verified the
+adapted ARM64 object and byte identity with the retained candidate.
+The common UFS core's separate ungate and remove error recovery is not
+changed by this patch.
+
+The two adapted patches were also tested together on Piano in an
+independent RAM-root boot with all six UFS LUNs and partitions
+read-only. Twenty-five clock gating cycles, 29 Hibern8 cycles,
+and direct I/O hash checks completed without UFS errors. The
+PHY trace showed one initialization, 34 matched power-on/off
+pairs, no premature exit and a final power count of zero.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/host/ufs-qcom.c | 79 ++++++++++++++++++++++++++-----------
+ drivers/ufs/host/ufs-qcom.h |  2 +
+ 2 files changed, 59 insertions(+), 22 deletions(-)
+
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 5997d136a..273f3eac8 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -516,6 +516,43 @@ static u32 ufs_qcom_get_hs_gear(struct ufs_hba *hba)
+ 	return UFS_HS_G3;
+ }
+ 
++static int ufs_qcom_phy_power_on(struct ufs_qcom_host *host)
++{
++	int ret;
++
++	if (host->phy_powered_on)
++		return 0;
++
++	ret = phy_power_on(host->generic_phy);
++	if (ret) {
++		dev_err(host->hba->dev, "Failed to power on PHY: %pe\n",
++			ERR_PTR(ret));
++		return ret;
++	}
++
++	host->phy_powered_on = true;
++
++	return 0;
++}
++
++static int ufs_qcom_phy_power_off(struct ufs_qcom_host *host)
++{
++	int ret;
++
++	if (!host->phy_powered_on)
++		return 0;
++
++	ret = phy_power_off(host->generic_phy);
++	if (ret) {
++		dev_warn(host->hba->dev, "Failed to power off PHY: %pe\n",
++			 ERR_PTR(ret));
++		return ret;
++	}
++
++	host->phy_powered_on = false;
++	return 0;
++}
++
+ static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
+ {
+ 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
+@@ -539,22 +576,18 @@ static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
+ 	if (ret)
+ 		return ret;
+ 
+-	if (phy->power_count)
+-		phy_power_off(phy);
+-
++	ret = ufs_qcom_phy_power_off(host);
++	if (ret)
++		return ret;
+ 
+-	/* phy initialization - calibrate the phy */
+ 	ret = phy_set_mode_ext(phy, mode, host->phy_gear);
+ 	if (ret)
+ 		return ret;
+ 
+ 	/* power on phy - start serdes and phy's power and clocks */
+-	ret = phy_power_on(phy);
+-	if (ret) {
+-		dev_err(hba->dev, "%s: phy power on failed, ret = %d\n",
+-			__func__, ret);
++	ret = ufs_qcom_phy_power_on(host);
++	if (ret)
+ 		return ret;
+-	}
+ 
+ 	ret = phy_calibrate(phy);
+ 	if (ret) {
+@@ -1458,7 +1491,6 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
+ 				 enum ufs_notify_change_status status)
+ {
+ 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
+-	struct phy *phy;
+ 	int err;
+ 
+ 	/*
+@@ -1468,8 +1500,8 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
+ 	 */
+ 	if (!host)
+ 		return 0;
+-
+-	phy = host->generic_phy;
++	if (host->phy_exit_error)
++		return host->phy_exit_error;
+ 
+ 	switch (status) {
+ 	case PRE_CHANGE:
+@@ -1488,20 +1520,16 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
+ 				ufs_qcom_dev_ref_clk_ctrl(host, false);
+ 			}
+ 
+-			err = phy_power_off(phy);
+-			if (err) {
+-				dev_err(hba->dev, "phy power off failed, ret=%d\n", err);
++			err = ufs_qcom_phy_power_off(host);
++			if (err)
+ 				return err;
+-			}
+ 		}
+ 		break;
+ 	case POST_CHANGE:
+ 		if (on) {
+-			err = phy_power_on(phy);
+-			if (err) {
+-				dev_err(hba->dev, "phy power on failed, ret = %d\n", err);
++			err = ufs_qcom_phy_power_on(host);
++			if (err)
+ 				return err;
+-			}
+ 
+ 			/* enable the device ref clock for HS mode*/
+ 			if (ufshcd_is_hs_mode(&hba->pwr_info))
+@@ -1700,10 +1728,17 @@ out_variant_clear:
+ static void ufs_qcom_exit(struct ufs_hba *hba)
+ {
+ 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
++	int ret;
+ 
+ 	ufs_qcom_disable_lane_clks(host);
+-	phy_power_off(host->generic_phy);
+-	phy_exit(host->generic_phy);
++	ret = ufs_qcom_phy_power_off(host);
++	/* Do not exit a PHY for which the power reference remains held. */
++	if (!ret)
++		ret = phy_exit(host->generic_phy);
++	if (ret) {
++		dev_err(hba->dev, "Failed to release PHY: %pe\n", ERR_PTR(ret));
++		host->phy_exit_error = ret;
++	}
+ }
+ 
+ static int ufs_qcom_fw_managed_init(struct ufs_hba *hba)
+diff --git a/drivers/ufs/host/ufs-qcom.h b/drivers/ufs/host/ufs-qcom.h
+index 944b2e532..625582506 100644
+--- a/drivers/ufs/host/ufs-qcom.h
++++ b/drivers/ufs/host/ufs-qcom.h
+@@ -334,6 +334,8 @@ struct ufs_qcom_host {
+ 	struct clk *rx_lane0_sync_clk;
+ 	struct clk *rx_lane1_sync_clk;
+ 	bool is_lane_clks_enabled;
++	bool phy_powered_on;
++	int phy_exit_error;
+ 
+ 	struct icc_path *icc_ddr;
+ 	struct icc_path *icc_cpu;

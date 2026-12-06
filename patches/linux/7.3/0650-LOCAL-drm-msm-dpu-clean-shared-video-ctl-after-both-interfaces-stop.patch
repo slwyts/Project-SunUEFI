@@ -1,0 +1,220 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 22:17:04 +0800
+Subject: [PATCH] drm/msm/dpu: clean shared video CTL after both interfaces
+ stop
+
+The stable slave-first shutdown sequence can still run the physical
+slave's pipeline cleanup while the master timing engine is fetching:
+each physical video encoder resets the CTL and clears the mixers
+allocated to the same CRTC. With a shared CTL a master underrun can
+occur after this early cleanup, before the requested master disable
+latches at vblank.
+
+Retain the existing physical slave-first disable order. When both
+physical video encoders use the same CTL, perform the shared pipeline
+reset after both disable callbacks have returned. Preserve each
+physical block's cleanup before the one final flush and start.
+Leave single-encoder, separate-CTL and non-video cleanup unchanged.
+
+OpenAI Codex compared the original and mainline register/driver
+implementations and built the ARM64 candidate module.
+
+Link: https://github.com/MiCode/vendor_opensource_display-drivers/commit/aa06fd1757c28dce96fbe4e04d4530ec21b52aac
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c   | 114 +++++++++++-------
+ .../gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h  |   1 +
+ .../drm/msm/disp/dpu1/dpu_encoder_phys_vid.c  |   3 +-
+ 3 files changed, 75 insertions(+), 43 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+index 16faaf3d4..6f98a5e9b 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+@@ -1471,6 +1471,13 @@ static void dpu_encoder_virt_atomic_disable(struct drm_encoder *drm_enc,
+ 	if (dpu_enc->cur_master && dpu_enc->cur_master->ops.disable)
+ 		dpu_enc->cur_master->ops.disable(dpu_enc->cur_master);
+ 
++	/*
++	 * The shared video CTL must not be reset while either timing
++	 * engine can still fetch from its pipeline.
++	 */
++	if (dpu_enc->cur_master &&
++	    dpu_encoder_phys_has_shared_video_ctl(dpu_enc->cur_master))
++		dpu_encoder_helper_phys_cleanup(dpu_enc->cur_master);
+ 
+ 	/* after phys waits for frame-done, should be no more frames pending */
+ 	if (atomic_xchg(&dpu_enc->frame_done_timeout_ms, 0)) {
+@@ -2324,6 +2331,20 @@ static void dpu_encoder_unprep_dsc(struct dpu_encoder_virt *dpu_enc)
+ 	}
+ }
+ 
++bool dpu_encoder_phys_has_shared_video_ctl(struct dpu_encoder_phys *phys_enc)
++{
++	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(phys_enc->parent);
++	struct dpu_encoder_phys *master = dpu_enc->cur_master;
++	struct dpu_encoder_phys *slave = dpu_enc->cur_slave;
++
++	return phys_enc->intf_mode == INTF_MODE_VIDEO &&
++	       master && slave && dpu_enc->num_phys_encs == 2 &&
++	       master->intf_mode == INTF_MODE_VIDEO &&
++	       slave->intf_mode == INTF_MODE_VIDEO &&
++	       (phys_enc == master || phys_enc == slave) &&
++	       master->hw_ctl && master->hw_ctl == slave->hw_ctl;
++}
++
+ /**
+  * dpu_encoder_helper_phys_cleanup - helper to cleanup dpu pipeline
+  * @phys_enc: Pointer to physical encoder structure
+@@ -2331,21 +2352,24 @@ static void dpu_encoder_unprep_dsc(struct dpu_encoder_virt *dpu_enc)
+ void dpu_encoder_helper_phys_cleanup(struct dpu_encoder_phys *phys_enc)
+ {
+ 	struct dpu_hw_ctl *ctl = phys_enc->hw_ctl;
+-	struct dpu_hw_intf_cfg intf_cfg = { 0 };
++	struct dpu_encoder_phys *phys_encs[2] = { phys_enc };
++	int num_phys = 1;
+ 	int i;
+ 	struct dpu_encoder_virt *dpu_enc;
+ 
+ 	dpu_enc = to_dpu_encoder_virt(phys_enc->parent);
+ 
++	if (phys_enc == dpu_enc->cur_master &&
++	    dpu_encoder_phys_has_shared_video_ctl(phys_enc)) {
++		phys_encs[0] = dpu_enc->cur_slave;
++		phys_encs[1] = phys_enc;
++		num_phys = 2;
++	}
++
+ 	ctl->ops.reset(ctl);
+ 
+ 	dpu_encoder_helper_reset_mixers(phys_enc);
+ 
+-	/*
+-	 * TODO: move the once-only operation like CTL flush/trigger
+-	 * into dpu_encoder_virt_disable() and all operations which need
+-	 * to be done per phys encoder into the phys_disable() op.
+-	 */
+ 	if (phys_enc->hw_wb) {
+ 		/* disable the PP block */
+ 		if (phys_enc->hw_wb->ops.bind_pingpong_blk)
+@@ -2368,50 +2392,56 @@ void dpu_encoder_helper_phys_cleanup(struct dpu_encoder_phys *phys_enc)
+ 		}
+ 	}
+ 
+-	if (phys_enc->hw_pp && phys_enc->hw_pp->ops.setup_dither)
+-		phys_enc->hw_pp->ops.setup_dither(phys_enc->hw_pp, NULL);
++	/* Reset each physical pipeline before flushing the shared CTL once. */
++	for (i = 0; i < num_phys; i++) {
++		struct dpu_hw_intf_cfg intf_cfg = { 0 };
++		struct dpu_encoder_phys *phys = phys_encs[i];
+ 
+-	if (dpu_enc->cwb_mask)
+-		dpu_encoder_helper_phys_setup_cwb(phys_enc, false);
++		if (phys->hw_pp && phys->hw_pp->ops.setup_dither)
++			phys->hw_pp->ops.setup_dither(phys->hw_pp, NULL);
+ 
+-	/* reset the merge 3D HW block */
+-	if (phys_enc->hw_pp && phys_enc->hw_pp->merge_3d) {
+-		phys_enc->hw_pp->merge_3d->ops.setup_3d_mode(phys_enc->hw_pp->merge_3d,
+-				BLEND_3D_NONE);
+-		if (ctl->ops.update_pending_flush_merge_3d)
+-			ctl->ops.update_pending_flush_merge_3d(ctl,
+-					phys_enc->hw_pp->merge_3d->idx);
+-	}
++		if (dpu_enc->cwb_mask)
++			dpu_encoder_helper_phys_setup_cwb(phys, false);
+ 
+-	if (phys_enc->hw_cdm) {
+-		if (phys_enc->hw_cdm->ops.bind_pingpong_blk && phys_enc->hw_pp)
+-			phys_enc->hw_cdm->ops.bind_pingpong_blk(phys_enc->hw_cdm,
+-								PINGPONG_NONE);
+-		if (ctl->ops.update_pending_flush_cdm)
+-			ctl->ops.update_pending_flush_cdm(ctl,
+-							  phys_enc->hw_cdm->idx);
+-	}
++		/* reset the merge 3D HW block */
++		if (phys->hw_pp && phys->hw_pp->merge_3d) {
++			phys->hw_pp->merge_3d->ops.setup_3d_mode(phys->hw_pp->merge_3d,
++					BLEND_3D_NONE);
++			if (ctl->ops.update_pending_flush_merge_3d)
++				ctl->ops.update_pending_flush_merge_3d(ctl,
++						phys->hw_pp->merge_3d->idx);
++		}
+ 
+-	if (dpu_enc->dsc) {
+-		dpu_encoder_unprep_dsc(dpu_enc);
+-		dpu_enc->dsc = NULL;
+-	}
++		if (phys->hw_cdm) {
++			if (phys->hw_cdm->ops.bind_pingpong_blk && phys->hw_pp)
++				phys->hw_cdm->ops.bind_pingpong_blk(phys->hw_cdm,
++									PINGPONG_NONE);
++			if (ctl->ops.update_pending_flush_cdm)
++				ctl->ops.update_pending_flush_cdm(ctl,
++								  phys->hw_cdm->idx);
++		}
++
++		if (dpu_enc->dsc) {
++			dpu_encoder_unprep_dsc(dpu_enc);
++			dpu_enc->dsc = NULL;
++		}
+ 
+-	intf_cfg.stream_sel = 0; /* Don't care value for video mode */
+-	intf_cfg.mode_3d = dpu_encoder_helper_get_3d_blend_mode(phys_enc);
+-	intf_cfg.dsc = dpu_encoder_helper_get_dsc(phys_enc);
+-	intf_cfg.cwb = dpu_enc->cwb_mask;
++		intf_cfg.stream_sel = 0; /* Don't care value for video mode */
++		intf_cfg.mode_3d = dpu_encoder_helper_get_3d_blend_mode(phys);
++		intf_cfg.dsc = dpu_encoder_helper_get_dsc(phys);
++		intf_cfg.cwb = dpu_enc->cwb_mask;
+ 
+-	if (phys_enc->hw_intf)
+-		intf_cfg.intf = phys_enc->hw_intf->idx;
+-	if (phys_enc->hw_wb)
+-		intf_cfg.wb = phys_enc->hw_wb->idx;
++		if (phys->hw_intf)
++			intf_cfg.intf = phys->hw_intf->idx;
++		if (phys->hw_wb)
++			intf_cfg.wb = phys->hw_wb->idx;
+ 
+-	if (phys_enc->hw_pp && phys_enc->hw_pp->merge_3d)
+-		intf_cfg.merge_3d = phys_enc->hw_pp->merge_3d->idx;
++		if (phys->hw_pp && phys->hw_pp->merge_3d)
++			intf_cfg.merge_3d = phys->hw_pp->merge_3d->idx;
+ 
+-	if (ctl->ops.reset_intf_cfg)
+-		ctl->ops.reset_intf_cfg(ctl, &intf_cfg);
++		if (ctl->ops.reset_intf_cfg)
++			ctl->ops.reset_intf_cfg(ctl, &intf_cfg);
++	}
+ 
+ 	ctl->ops.trigger_flush(ctl);
+ 	ctl->ops.trigger_start(ctl);
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
+index 61b22d949..09cd9aece 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
+@@ -331,6 +331,7 @@ int dpu_encoder_helper_wait_for_irq(struct dpu_encoder_phys *phys_enc,
+ 		void (*func)(void *arg),
+ 		struct dpu_encoder_wait_info *wait_info);
+ 
++bool dpu_encoder_phys_has_shared_video_ctl(struct dpu_encoder_phys *phys_enc);
+ void dpu_encoder_helper_phys_cleanup(struct dpu_encoder_phys *phys_enc);
+ 
+ void dpu_encoder_helper_phys_setup_cwb(struct dpu_encoder_phys *phys_enc,
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
+index c41e50f6d..d546ca11b 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
+@@ -648,7 +648,8 @@ static void dpu_encoder_phys_vid_disable(struct dpu_encoder_phys *phys_enc)
+ 		}
+ 	}
+ 
+-	dpu_encoder_helper_phys_cleanup(phys_enc);
++	if (!dpu_encoder_phys_has_shared_video_ctl(phys_enc))
++		dpu_encoder_helper_phys_cleanup(phys_enc);
+ 	phys_enc->enable_state = DPU_ENC_DISABLED;
+ }
+ 

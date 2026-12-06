@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>
+Date: Thu, 3 Dec 2026 01:51:13 +0200
+Subject: [PATCH] scsi: ufs: core: Enter hibern8 before ufshcd_suspend() gates
+ the clocks
+
+Hosts with UFSHCD_CAP_HIBERN8_WITH_CLK_GATING may gate their clocks only
+with the link in hibern8, and if ufshcd_gate_work() complies to it,
+ufshcd_suspend() does not, because with rpm_lvl 0 or 2 it turns the
+clocks off under an active link. As a result no request then completes
+after the next resume until the host is reset, and every access after
+a runtime suspend stalls for 8 to 11 seconds.
+
+Put an active link into hibern8 first; the W-LUN resume exits it again.
+If that fails, return -EBUSY to keep the host staying active without
+a runtime PM error.
+
+Fixes: 57d104c153d3 ("ufs: add UFS power management support")
+Signed-off-by: Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>
+
+Link: https://lore.kernel.org/all/20261202235113.1632498-4-vladimir.zapolskiy@linaro.org/
+
+OpenAI Codex checked the target UFS state machine and compiled ufshcd.o
+with the actual ARM64 configuration for this step. The subsequent
+full ungate error-recovery path remains separate.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index 7d2674a35..a009ebcd6 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -10692,6 +10692,13 @@ static int ufshcd_suspend(struct ufs_hba *hba)
+ 
+ 	if (!hba->is_powered)
+ 		return 0;
++
++	if (ufshcd_can_hibern8_during_gating(hba) &&
++	    ufshcd_is_link_active(hba)) {
++		if (ufshcd_uic_hibern8_enter(hba))
++			return -EBUSY;
++		ufshcd_set_link_hibern8(hba);
++	}
+ 	/*
+ 	 * Disable the host irq as host controller as there won't be any
+ 	 * host controller transaction expected till resume.
+-- 
+2.56.1
+

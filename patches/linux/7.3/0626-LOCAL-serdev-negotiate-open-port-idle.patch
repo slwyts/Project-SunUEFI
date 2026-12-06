@@ -1,0 +1,335 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:03:26 +0800
+Subject: [PATCH] serdev: Allow protocol drivers to negotiate idle on an open
+ port
+
+An open serial controller and port normally retain runtime PM
+references until close. Protocols which have a real peer-idle and
+wake handshake need to release those references without closing the
+port or losing its settings.
+
+Provide opt-in idle callbacks and serialize the single-open reference
+transitions, restoring the controller before I/O and handling failed
+transitions and close without unbalanced references. Keep the existing
+open lifetime for drivers that do not opt in.
+
+LLM assistance was used for the cross-tree interface audit,
+implementation, ARM64 build and ten direct state tests. The full
+Piano candidate booted with a matching module set and its Bluetooth
+UART released and reacquired the runtime references in real use, including power off/on, deep suspend and
+serdev unbind/rebind.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/tty/serdev/core.c           | 95 ++++++++++++++++++++++++++++-
+ drivers/tty/serdev/serdev-ttyport.c | 14 +++++
+ drivers/tty/serial/serial_core.c    | 16 +++++
+ include/linux/serdev.h              | 13 ++++
+ include/linux/serial_core.h         |  8 +++
+ include/linux/tty_port.h            |  3 +
+ 6 files changed, 148 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/tty/serdev/core.c b/drivers/tty/serdev/core.c
+index 7500efcdf..98673397a 100644
+--- a/drivers/tty/serdev/core.c
++++ b/drivers/tty/serdev/core.c
+@@ -154,6 +154,11 @@ int serdev_device_open(struct serdev_device *serdev)
+ 	if (!ctrl || !ctrl->ops->open)
+ 		return -EINVAL;
+ 
++	guard(mutex)(&serdev->pm_lock);
++	/* The negotiated-idle API requires a single open. */
++	if (serdev->idle)
++		return -EBUSY;
++
+ 	ret = ctrl->ops->open(ctrl);
+ 	if (ret)
+ 		return ret;
+@@ -164,6 +169,7 @@ int serdev_device_open(struct serdev_device *serdev)
+ 		goto err_close;
+ 	}
+ 
++	serdev->opens++;
+ 	return 0;
+ 
+ err_close:
+@@ -174,16 +180,102 @@ err_close:
+ }
+ EXPORT_SYMBOL_GPL(serdev_device_open);
+ 
++static int serdev_set_idle_locked(struct serdev_device *serdev, bool idle)
++{
++	struct serdev_controller *ctrl = serdev->ctrl;
++	int ret;
++
++	lockdep_assert_held(&serdev->pm_lock);
++
++	if (serdev->idle == idle)
++		return 0;
++
++	if (idle) {
++		ret = ctrl->ops->set_idle(ctrl, true);
++		if (ret)
++			return ret;
++
++		/* The lower layer has agreed to release its open PM vote. */
++		serdev->idle = true;
++		pm_runtime_put(&ctrl->dev);
++	} else {
++		ret = pm_runtime_resume_and_get(&ctrl->dev);
++		if (ret < 0)
++			return ret;
++
++		ret = ctrl->ops->set_idle(ctrl, false);
++		if (ret) {
++			pm_runtime_put(&ctrl->dev);
++			return ret;
++		}
++
++		serdev->idle = false;
++	}
++
++	return 0;
++}
++
++/**
++ * serdev_device_set_idle() - Permit runtime idle of an open serial device
++ * @serdev: serial device with exactly one outstanding open
++ * @idle: whether the remote endpoint has agreed to idle
++ *
++ * The protocol driver must drain pending transfers and ensure that the peer
++ * can wake the controller from idle before calling with @idle set to true.
++ * It must call with false before initiating I/O or changing line settings,
++ * and serialize these operations with the idle permission. Receive of a
++ * remote wake indication is allowed while idle. Both directions may sleep.
++ *
++ * The controller's optional set_idle() callback is invoked with the
++ * controller runtime-active. For true, it must release any additional open
++ * runtime PM reference which would prevent idle; for false, it must restore
++ * it. On error its previous permission must remain intact. A controller
++ * opting in must also be able to close an idle port if runtime resume fails.
++ * With no support the original open PM reference is left intact.
++ *
++ * Return: 0 on success (permission granted, not proof of suspend), or errno.
++ */
++int serdev_device_set_idle(struct serdev_device *serdev, bool idle)
++{
++	struct serdev_controller *ctrl = serdev->ctrl;
++
++	if (!ctrl || !ctrl->ops->set_idle)
++		return -EOPNOTSUPP;
++
++	guard(mutex)(&serdev->pm_lock);
++	if (serdev->opens != 1)
++		return -EBUSY;
++
++	return serdev_set_idle_locked(serdev, idle);
++}
++EXPORT_SYMBOL_GPL(serdev_device_set_idle);
++
+ void serdev_device_close(struct serdev_device *serdev)
+ {
+ 	struct serdev_controller *ctrl = serdev->ctrl;
++	int ret;
+ 
+ 	if (!ctrl || !ctrl->ops->close)
+ 		return;
+ 
+-	pm_runtime_put(&ctrl->dev);
++	guard(mutex)(&serdev->pm_lock);
++	if (WARN_ON_ONCE(!serdev->opens))
++		return;
++
++	if (serdev->idle) {
++		/* Normally close with the active references restored. */
++		ret = serdev_set_idle_locked(serdev, false);
++		if (ret)
++			dev_warn(&serdev->dev, "Failed to resume idle port: %d\n", ret);
++	}
++
++	/* If resume failed, no controller reference was acquired. */
++	if (!serdev->idle)
++		pm_runtime_put(&ctrl->dev);
+ 
+ 	ctrl->ops->close(ctrl);
++	serdev->opens--;
++	serdev->idle = false;
+ }
+ EXPORT_SYMBOL_GPL(serdev_device_close);
+ 
+@@ -454,6 +546,7 @@ struct serdev_device *serdev_device_alloc(struct serdev_controller *ctrl)
+ 	serdev->dev.type = &serdev_device_type;
+ 	init_completion(&serdev->write_comp);
+ 	mutex_init(&serdev->write_lock);
++	mutex_init(&serdev->pm_lock);
+ 	return serdev;
+ }
+ EXPORT_SYMBOL_GPL(serdev_device_alloc);
+diff --git a/drivers/tty/serdev/serdev-ttyport.c b/drivers/tty/serdev/serdev-ttyport.c
+index bab1b143b..059f54eaa 100644
+--- a/drivers/tty/serdev/serdev-ttyport.c
++++ b/drivers/tty/serdev/serdev-ttyport.c
+@@ -248,6 +248,19 @@ static int ttyport_break_ctl(struct serdev_controller *ctrl, unsigned int break_
+ 	return tty->ops->break_ctl(tty, break_state);
+ }
+ 
++static int ttyport_set_idle(struct serdev_controller *ctrl, bool idle)
++{
++	struct serport *serport = serdev_controller_get_drvdata(ctrl);
++	struct tty_port *port = serport->port;
++
++	if (!test_bit(SERPORT_ACTIVE, &serport->flags))
++		return -ENODEV;
++	if (!port->ops || !port->ops->set_idle)
++		return -EOPNOTSUPP;
++
++	return port->ops->set_idle(port, idle);
++}
++
+ static const struct serdev_controller_ops ctrl_ops = {
+ 	.write_buf = ttyport_write_buf,
+ 	.write_flush = ttyport_write_flush,
+@@ -260,6 +273,7 @@ static const struct serdev_controller_ops ctrl_ops = {
+ 	.get_tiocm = ttyport_get_tiocm,
+ 	.set_tiocm = ttyport_set_tiocm,
+ 	.break_ctl = ttyport_break_ctl,
++	.set_idle = ttyport_set_idle,
+ };
+ 
+ struct device *serdev_tty_port_register(struct tty_port *port,
+diff --git a/drivers/tty/serial/serial_core.c b/drivers/tty/serial/serial_core.c
+index d873df2f1..1f64accda 100644
+--- a/drivers/tty/serial/serial_core.c
++++ b/drivers/tty/serial/serial_core.c
+@@ -2763,11 +2763,27 @@ static const struct tty_operations uart_ops = {
+ #endif
+ };
+ 
++static int uart_port_set_idle(struct tty_port *port, bool idle)
++{
++	struct uart_state *state = container_of(port, struct uart_state, port);
++	struct uart_port *uport;
++
++	guard(mutex)(&port->mutex);
++	uport = uart_port_check(state);
++	if (!uport || !tty_port_initialized(port))
++		return -ENODEV;
++	if (uart_console(uport) || !uport->ops->set_idle)
++		return -EOPNOTSUPP;
++
++	return uport->ops->set_idle(uport, idle);
++}
++
+ static const struct tty_port_operations uart_port_ops = {
+ 	.carrier_raised = uart_carrier_raised,
+ 	.dtr_rts	= uart_dtr_rts,
+ 	.activate	= uart_port_activate,
+ 	.shutdown	= uart_tty_port_shutdown,
++	.set_idle	= uart_port_set_idle,
+ };
+ 
+ /**
+diff --git a/include/linux/serdev.h b/include/linux/serdev.h
+index b6c3d957e..e4fb6a614 100644
+--- a/include/linux/serdev.h
++++ b/include/linux/serdev.h
+@@ -39,6 +39,9 @@ struct serdev_device_ops {
+  * @ops:	Device operations.
+  * @write_comp:	Completion used by serdev_device_write() internally
+  * @write_lock:	Lock to serialize access when writing data
++ * @pm_lock:	Serialize open, close and negotiated idle
++ * @opens:	Number of successful, outstanding opens
++ * @idle:	Whether the open controller PM reference has been released
+  */
+ struct serdev_device {
+ 	struct device dev;
+@@ -47,6 +50,9 @@ struct serdev_device {
+ 	const struct serdev_device_ops *ops;
+ 	struct completion write_comp;
+ 	struct mutex write_lock;
++	struct mutex pm_lock;
++	unsigned int opens;
++	bool idle;
+ };
+ 
+ #define to_serdev_device(d) container_of_const(d, struct serdev_device, dev)
+@@ -89,6 +95,8 @@ struct serdev_controller_ops {
+ 	int (*get_tiocm)(struct serdev_controller *);
+ 	int (*set_tiocm)(struct serdev_controller *, unsigned int, unsigned int);
+ 	int (*break_ctl)(struct serdev_controller *ctrl, unsigned int break_state);
++	/* Optional; see serdev_device_set_idle() for the PM contract. */
++	int (*set_idle)(struct serdev_controller *ctrl, bool idle);
+ };
+ 
+ /**
+@@ -193,6 +201,7 @@ static inline size_t serdev_controller_receive_buf(struct serdev_controller *ctr
+ 
+ int serdev_device_open(struct serdev_device *);
+ void serdev_device_close(struct serdev_device *);
++int serdev_device_set_idle(struct serdev_device *serdev, bool idle);
+ int devm_serdev_device_open(struct device *, struct serdev_device *);
+ unsigned int serdev_device_set_baudrate(struct serdev_device *, unsigned int);
+ void serdev_device_set_flow_control(struct serdev_device *, bool);
+@@ -233,6 +242,10 @@ static inline int serdev_device_open(struct serdev_device *sdev)
+ 	return -ENODEV;
+ }
+ static inline void serdev_device_close(struct serdev_device *sdev) {}
++static inline int serdev_device_set_idle(struct serdev_device *sdev, bool idle)
++{
++	return -EOPNOTSUPP;
++}
+ static inline unsigned int serdev_device_set_baudrate(struct serdev_device *sdev, unsigned int baudrate)
+ {
+ 	return 0;
+diff --git a/include/linux/serial_core.h b/include/linux/serial_core.h
+index 904760876..9afb004cc 100644
+--- a/include/linux/serial_core.h
++++ b/include/linux/serial_core.h
+@@ -371,6 +371,13 @@ struct gpio_desc;
+  *	Locking: none.
+  *	Interrupts: caller dependent.
+  *	This call must not sleep
++ * @set_idle: Called by the serial-device bridge after its client has
++ *	negotiated idle with the remote endpoint. While the controller is
++ *	active, release the driver's open PM reference on true, or reacquire
++ *	it on false. Leave the previous permission unchanged on failure.
++ *	An opted-in driver must also be able to close an idle port when
++ *	resuming the controller fails. Optional, may sleep, called with the
++ *	port mutex held.
+  */
+ struct uart_ops {
+ 	unsigned int	(*tx_empty)(struct uart_port *);
+@@ -404,6 +411,7 @@ struct uart_ops {
+ 	void		(*poll_put_char)(struct uart_port *, unsigned char);
+ 	int		(*poll_get_char)(struct uart_port *);
+ #endif
++	int		(*set_idle)(struct uart_port *, bool idle);
+ };
+ 
+ #define NO_POLL_CHAR		0x00ff0000
+diff --git a/include/linux/tty_port.h b/include/linux/tty_port.h
+index 8d22c59c6..ddef5bc85 100644
+--- a/include/linux/tty_port.h
++++ b/include/linux/tty_port.h
+@@ -27,6 +27,8 @@ struct tty_struct;
+  *	FIXME: long term getting the tty argument *out* of this would be good
+  *	for consoles.
+  *
++ * @set_idle: optional protocol-negotiated idle permission for serdev. May
++ *	sleep; the serdev bridge calls this without the port mutex held.
+  * @destruct: called on the final put of a port. Free resources, possibly incl.
+  *	the port itself.
+  */
+@@ -36,6 +38,7 @@ struct tty_port_operations {
+ 	void (*shutdown)(struct tty_port *port);
+ 	int (*activate)(struct tty_port *port, struct tty_struct *tty);
+ 	void (*destruct)(struct tty_port *port);
++	int (*set_idle)(struct tty_port *port, bool idle);
+ };
+ 
+ struct tty_port_client_operations {
+-- 
+2.56.1
+

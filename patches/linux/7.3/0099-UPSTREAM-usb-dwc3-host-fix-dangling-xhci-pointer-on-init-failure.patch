@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: David Collin <davidcollin899@gmail.com>
+Date: Sat, 5 Sep 2026 12:44:47 -0400
+Subject: [PATCH] usb: dwc3: host: fix dangling xhci pointer on init failure
+
+dwc3_host_init()'s error path frees xhci via platform_device_put()
+but never clears dwc->xhci, leaving a dangling pointer that
+dwc3_host_exit() dereferences unconditionally on removal/shutdown.
+Clear dwc->xhci on the error path and return early from
+dwc3_host_exit() if NULL.
+
+Backport to Linux 7.3.3: apply the accepted code without logical
+changes. The parent DWC3 glue checks dwc->xhci during power management. Host
+device allocation/add failure must not leave that pointer stale.
+A separate upstream fix covers failure of xhci_plat_probe itself.
+
+OpenAI Codex compared the upstream and downstream source and
+verified the combined original patches on the exact 431-patch
+Piano source. Built drivers/usb/dwc3/host.o
+using the actual normal ARM64 configuration and native GCC 16.2.
+This is target-object validation, not a hardware fault injection
+or a measured power saving.
+
+Fixes: d07e8819a03d ("usb: dwc3: add xHCI Host support")
+Cc: stable@kernel.org
+Signed-off-by: David Collin <davidcollin899@gmail.com>
+Acked-by: Thinh Nguyen <Thinh.Nguyen@synopsys.com>
+Link: https://patch.msgid.link/20260905164448.209348-1-davidcollin899@gmail.com
+Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=a3fee4e3cebe7094864b0c9d0a6176fc7941ff45
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/usb/dwc3/host.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/usb/dwc3/host.c b/drivers/usb/dwc3/host.c
+index c5674161b..74117cbb2 100644
+--- a/drivers/usb/dwc3/host.c
++++ b/drivers/usb/dwc3/host.c
+@@ -219,12 +219,16 @@ int dwc3_host_init(struct dwc3 *dwc)
+ 	return 0;
+ err:
+ 	platform_device_put(xhci);
++	dwc->xhci = NULL;
+ 	return ret;
+ }
+ EXPORT_SYMBOL_GPL(dwc3_host_init);
+ 
+ void dwc3_host_exit(struct dwc3 *dwc)
+ {
++	if (!dwc->xhci)
++		return;
++
+ 	if (dwc->sys_wakeup)
+ 		device_init_wakeup(&dwc->xhci->dev, false);
+ 

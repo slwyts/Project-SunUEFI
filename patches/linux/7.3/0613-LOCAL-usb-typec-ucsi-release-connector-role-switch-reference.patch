@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 13:40:08 +0800
+Subject: [PATCH] usb: typec: ucsi: Release the connector USB role switch
+ reference
+
+UCSI acquires a device and module reference to the USB role switch
+when registering a connector. Neither normal port removal nor early
+registration failure releases that reference. An early role-switch
+lookup error also leaves the connector firmware node and worker alive.
+
+Pair the reference with usb_role_switch_put() after normal connector
+teardown. On early errors, release it in the registration path when
+there is no port for the caller to unregister. Move the firmware-node
+put to the common exit path and destroy the unused workqueue as well.
+The existing registered-port cleanup remains responsible for failures
+after typec_register_port(), including its error pointer.
+
+Built the complete ARM64 typec_ucsi module against the running Piano
+kernel. With the cable disconnected, the connector was registered and
+unbound/rebound three times successfully, then the original module was
+restored. LLM assistance was used for source analysis, implementation,
+compilation and the hardware check.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/usb/typec/ucsi/ucsi.c | 32 ++++++++++++++++++++++----------
+ 1 file changed, 22 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
+index 165a7cae0..4c05bb38b 100644
+--- a/drivers/usb/typec/ucsi/ucsi.c
++++ b/drivers/usb/typec/ucsi/ucsi.c
+@@ -1859,9 +1859,12 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+ 
+ 	cap->fwnode = ucsi_find_fwnode(con);
+ 	con->usb_role_sw = fwnode_usb_role_switch_get(cap->fwnode);
+-	if (IS_ERR(con->usb_role_sw))
+-		return dev_err_probe(ucsi->dev, PTR_ERR(con->usb_role_sw),
+-			"con%d: failed to get usb role switch\n", con->num);
++	if (IS_ERR(con->usb_role_sw)) {
++		ret = dev_err_probe(ucsi->dev, PTR_ERR(con->usb_role_sw),
++				    "con%d: failed to get usb role switch\n", con->num);
++		con->usb_role_sw = NULL;
++		goto out_put_fwnode;
++	}
+ 
+ 	/* Delay other interactions with the con until registration is complete */
+ 	mutex_lock(&con->lock);
+@@ -1916,13 +1919,13 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+ 
+ 	ret = ucsi_register_port_psy(con);
+ 	if (ret)
+-		goto out;
++		goto out_unlock;
+ 
+ 	/* Register the connector */
+ 	con->port = typec_register_port(ucsi->dev, cap);
+ 	if (IS_ERR(con->port)) {
+ 		ret = PTR_ERR(con->port);
+-		goto out;
++		goto out_unlock;
+ 	}
+ 
+ 	if (!(ucsi->quirks & UCSI_DELAY_DEVICE_PDOS))
+@@ -1933,14 +1936,14 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+ 	if (ret) {
+ 		dev_err(ucsi->dev, "con%d: failed to register alt modes\n",
+ 			con->num);
+-		goto out;
++		goto out_unlock;
+ 	}
+ 
+ 	/* Get the status */
+ 	ret = ucsi_get_connector_status(con, false);
+ 	if (ret) {
+ 		dev_err(ucsi->dev, "con%d: failed to get status\n", con->num);
+-		goto out;
++		goto out_unlock;
+ 	}
+ 
+ 	/* Match the hotplug path when the cable was attached before boot.
+@@ -2002,14 +2005,20 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+ 
+ 	trace_ucsi_register_port(con->num, con);
+ 
+-out:
+-	fwnode_handle_put(cap->fwnode);
+ out_unlock:
+ 	mutex_unlock(&con->lock);
++out_put_fwnode:
++	fwnode_handle_put(cap->fwnode);
+ 
+-	if (ret && con->wq) {
++	if (ret) {
+ 		destroy_workqueue(con->wq);
+ 		con->wq = NULL;
++
++		/* A registered port is cleaned up by ucsi_unregister_port(). */
++		if (!con->port) {
++			usb_role_switch_put(con->usb_role_sw);
++			con->usb_role_sw = NULL;
++		}
+ 	}
+ 
+ 	return ret;
+@@ -2049,6 +2058,9 @@ static void ucsi_unregister_port(struct ucsi_connector *con)
+ 	con->pd = NULL;
+ 	typec_unregister_port(con->port);
+ 	con->port = NULL;
++
++	usb_role_switch_put(con->usb_role_sw);
++	con->usb_role_sw = NULL;
+ }
+ 
+ static u64 ucsi_get_supported_notifications(struct ucsi *ucsi)
+-- 
+2.56.1
+

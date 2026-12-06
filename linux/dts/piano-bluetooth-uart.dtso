@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/dts-v1/;
+/plugin/;
+
+/*
+ * Match the stock BT UART wiring. Use only with a kernel supporting
+ * negotiated in-band-sleep runtime idle and real RX wake handling.
+ */
+&{/soc/pinctrl@f100000} {
+	bt_uart_sleep: bt-uart-sleep-state {
+		rx-pins {
+			pins = "gpio27";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+			input-enable;
+		};
+
+		tx-pins {
+			pins = "gpio26";
+			function = "qup2_se6";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		rts-pins {
+			pins = "gpio25";
+			function = "qup2_se6";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+
+		cts-pins {
+			pins = "gpio24";
+			function = "qup2_se6";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+};
+
+&{/soc/qcom,qupv3_2_geni_se@8c0000/qcom,qup_uart@898000} {
+	interrupts-extended = <&intc 0 461 4>, <&piano_tlmm_ml 27 2>;
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&qup_uart14_default_ml>;
+	pinctrl-1 = <&bt_uart_sleep>;
+};
+
+&{/soc/qcom,qupv3_2_geni_se@8c0000/qcom,qup_uart@898000/bluetooth} {
+	qcom,ibs-uart-wakeup;
+};

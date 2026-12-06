@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 13:20:03 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750: Correct PCIe NoC QoS access clocks
+
+The PCIe ANOC register block uses the aggregate PCIe AXI and
+configuration NoC AHB clocks. Its clocks property currently names the
+UFS and USB aggregate AXI clocks instead.
+
+Describe the clocks that the stock SM8750 device tree uses, which also
+match the PCIe ANOC binding. This lets the interconnect driver enable
+the correct register interface for QoS configuration rather than
+unrelated peripherals.
+
+The stock Piano flattened device tree and the corrected downstream
+flattened tree were compared by resolving the clock phandles and IDs.
+
+LLM assistance was used for source comparison and DT verification.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750.dtsi | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
+index e16ad1a55..b054970e2 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
+@@ -2096,8 +2096,8 @@
+ 			reg = <0x0 0x016c0000 0x0 0x11400>;
+ 			qcom,bcm-voters = <&apps_bcm_voter>;
+ 			#interconnect-cells = <2>;
+-			clocks = <&gcc GCC_AGGRE_UFS_PHY_AXI_CLK>,
+-				 <&gcc GCC_AGGRE_USB3_PRIM_AXI_CLK>;
++			clocks = <&gcc GCC_AGGRE_NOC_PCIE_AXI_CLK>,
++				 <&gcc GCC_CFG_NOC_PCIE_ANOC_AHB_CLK>;
+ 		};
+ 
+ 		aggre1_noc: interconnect@16e0000 {
+-- 
+2.56.1
+

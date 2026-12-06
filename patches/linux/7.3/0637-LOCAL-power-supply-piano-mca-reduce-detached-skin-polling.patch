@@ -1,0 +1,622 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 16:56:33 +0800
+Subject: [PATCH] power: supply: piano_mca: Reduce detached skin temperature
+ polling
+
+The six-channel skin measurement is currently repeated in every
+two-second policy poll even when the board is physically detached.
+The factory Global normal thermal configuration selects a slower
+sampling interval while the skin is cool.
+
+Reuse the connector monitor's verified detach state, tied to the
+current transport and connector generations. Slow down skin reads
+only when both the fresh source measurement and the connector state
+confirm that there is no active charging or pending safety work.
+Use the factory cool hysteresis bands, rounding the five-second
+target down to two existing two-second policy polls; preserve the
+existing hot and all online sampling. Never advance a cached sample
+timestamp without an actual read, and invalidate it across resume
+and uncertain sessions.
+
+This does not alter source polling, connector protection, charging
+limits, FFC freshness checks or the online charging path. OpenAI
+Codex compared the factory thermal configuration and driver state
+machine, compiled the ARM64 object and ran the full 155-case UML
+KUnit suite, including six new detached sampling tests.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/piano_mca.c      | 186 ++++++++++++++++++++++-
+ drivers/power/supply/piano_mca_test.c | 210 +++++++++++++++++++++++++-
+ 2 files changed, 387 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
+index 7c621a80e..227c6d420 100644
+--- a/drivers/power/supply/piano_mca.c
++++ b/drivers/power/supply/piano_mca.c
+@@ -170,6 +170,7 @@ static const char * const mca_real_type_names[MCA_TYPE_MAX] = {
+ #define MCA_VBUS_ONLINE_UV	4000000
+ #define MCA_POLL_MS		3000
+ #define MCA_SKIN_POLL_MS	2000
++#define MCA_CONNECTOR_IDLE_MS	5000
+ 
+ /* Input current limits (mA) set by charge_policy, from the stock tables */
+ #define MCA_ICL_MIN_MA		100	/* also the ADSP power-on value */
+@@ -583,6 +584,12 @@ struct mca_resp {
+ 
+ static char *piano_mca_supplied_to[] = { "bq27z561-0", "bq27z561-1" };
+ 
++struct piano_mca_sample_session {
++	unsigned int generation;
++	unsigned int connection;
++	u32 event;
++};
++
+ struct piano_mca {
+ 	struct device *dev;
+ 	struct device *gauge_devices[ARRAY_SIZE(piano_mca_supplied_to)];
+@@ -601,6 +608,10 @@ struct piano_mca {
+ 	u32 skin_limit_ma;
+ 	int skin_temp_mc, skin_error;
+ 	unsigned long skin_sample_at;
++	bool skin_sample_valid;
++	struct piano_mca_sample_session skin_idle_session;
++	unsigned int skin_idle_poll_ms;
++	u8 skin_poll_flags;
+ 	u8 skin_flags;
+ 	bool skin_control;
+ 	struct iio_channel *connector_channels[2];
+@@ -615,6 +626,9 @@ struct piano_mca {
+ 	int connector_temp[2];
+ 	int connector_rate;
+ 	unsigned long connector_sample_at;
++	unsigned long connector_detached_at;
++	struct piano_mca_sample_session connector_detached_session;
++	bool connector_detached;
+ 	enum piano_mca_connector_mos connector_mos_state;
+ 	bool connector_control;
+ 	bool connector_blocked;
+@@ -4157,6 +4171,117 @@ static int piano_mca_sync_connection(struct piano_mca *mca)
+ 	return 0;
+ }
+ 
++/*
++ * A low VBUS sample alone may mean a reset or an isolated connector.
++ * Reuse the connector worker's verified physical-detach sample.
++ */
++static bool piano_mca_skin_idle(struct piano_mca *mca, unsigned int generation,
++				unsigned int connection, unsigned long now)
++{
++	const struct piano_mca_sample_session *session =
++		&mca->connector_detached_session;
++
++	if (!mca->policy_ready || !mca->skin_control || !mca->connector_control ||
++	    !mca->connector_detached || !mca->connector_sample_valid ||
++	    mca->connector_blocked || mca->connector_latched ||
++	    mca->connector_mos_state != MCA_CONNECTOR_MOS_CONDUCTING ||
++	    max(mca->connector_temp[0], mca->connector_temp[1]) >= 35 ||
++	    mca->online || mca->vbus_uv < 0 || mca->vbus_uv >= MCA_VBUS_ONLINE_UV ||
++	    mca->real_type != MCA_TYPE_UNKNOWN ||
++	    piano_mca_cp_active(mca) || mca->cp_psy || mca->cp_ffc ||
++	    mca->cp_buck_disabled || mca->pmic_pause_pending ||
++	    mca->fcc_set_ma || mca->icl_set_ma || mca->ffc || !mca->ffc_mode_known ||
++	    mca->hv != MCA_HV_OFF || mca->mipps_cleanup_pending ||
++	    mca->mipps_attempted || mca->auth_ok || mca->normal_term_count ||
++	    READ_ONCE(mca->inhibit_charge) || !piano_mca_charge_limit(mca) ||
++	    READ_ONCE(mca->pen_boost_on) ||
++	    !READ_ONCE(mca->service_up) || mca->policy_stopped || mca->policy_suspended)
++		return false;
++
++	return generation == session->generation && connection == session->connection &&
++	       piano_mca_session_valid(mca, generation, connection) &&
++	       session->event == READ_ONCE(mca->connector_event) &&
++	       time_before_eq(now, mca->connector_detached_at +
++			      msecs_to_jiffies(2 * MCA_CONNECTOR_IDLE_MS));
++}
++
++static bool piano_mca_skin_idle_sample(struct piano_mca *mca, unsigned int generation,
++				       unsigned int connection, unsigned long now)
++{
++	const struct piano_mca_sample_session *session = &mca->skin_idle_session;
++	int i;
++
++	if (!mca->skin_sample_valid || mca->skin_error ||
++	    mca->skin_idle_poll_ms <= MCA_SKIN_POLL_MS ||
++	    generation != session->generation || connection != session->connection ||
++	    session->event != READ_ONCE(mca->connector_event) ||
++	    !piano_mca_skin_idle(mca, generation, connection, now))
++		return false;
++	for (i = 0; i < ARRAY_SIZE(mca->skin_channels); i++) {
++		if (!mca->skin_channels[i])
++			return false;
++	}
++	return true;
++}
++
++/*
++ * Stock monitor polling bands. Keep the existing two-second source work,
++ * so round the five-second target down to two periods rather than six seconds.
++ * The reset interval below the first band is unspecified; keep two seconds.
++ */
++static unsigned int piano_mca_skin_idle_interval(struct piano_mca *mca, int temp)
++{
++	static const struct {
++		int trigger_mc, clear_mc;
++		unsigned int interval;
++	} bands[] = {
++		{ 25000, 23000, 10000 },
++		{ 30000, 27000, 2 * MCA_SKIN_POLL_MS },
++		{ 35000, 32000, MCA_SKIN_POLL_MS },
++	};
++	unsigned int interval = MCA_SKIN_POLL_MS;
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(bands); i++) {
++		if (temp >= bands[i].trigger_mc)
++			mca->skin_poll_flags |= BIT(i);
++		else if (temp <= bands[i].clear_mc)
++			mca->skin_poll_flags &= ~BIT(i);
++		if (mca->skin_poll_flags & BIT(i))
++			interval = bands[i].interval;
++	}
++	return interval;
++}
++
++static int piano_mca_poll_skin(struct piano_mca *mca, unsigned int generation,
++			       unsigned int connection)
++{
++	unsigned int interval;
++	int ret;
++
++	if (piano_mca_skin_idle_sample(mca, generation, connection, jiffies) &&
++	    time_before(jiffies, mca->skin_sample_at +
++			msecs_to_jiffies(mca->skin_idle_poll_ms)))
++		return 0;
++
++	mca->skin_idle_poll_ms = 0;
++	ret = piano_mca_update_skin(mca);
++	if (ret || !mca->skin_control || mca->skin_error)
++		return ret;
++
++	interval = piano_mca_skin_idle_interval(mca, mca->skin_temp_mc);
++	if (interval > MCA_SKIN_POLL_MS &&
++	    piano_mca_skin_idle(mca, generation, connection, jiffies)) {
++		mca->skin_idle_session = (struct piano_mca_sample_session) {
++			.generation = generation,
++			.connection = connection,
++			.event = mca->connector_detached_session.event,
++		};
++		mca->skin_idle_poll_ms = interval;
++	}
++	return 0;
++}
++
+ static void piano_mca_poll(struct work_struct *work)
+ {
+ 	struct piano_mca *mca = container_of(work, struct piano_mca, poll.work);
+@@ -4169,7 +4294,12 @@ static void piano_mca_poll(struct work_struct *work)
+ 	mutex_lock(&mca->policy_lock);
+ 	if (mca->policy_stopped || mca->policy_suspended)
+ 		goto unlock;
++	/* Any active or uncertain stop requires the next full temperature read. */
++	if (!piano_mca_skin_idle(mca, generation, mca->polled_connection_generation,
++				 jiffies))
++		mca->skin_idle_poll_ms = 0;
+ 	if (mca->polled_generation != generation) {
++		mca->skin_idle_poll_ms = 0;
+ 		/* A prior worker may have completed after the PDR callback reset. */
+ 		mca->icl_set_ma = 0;
+ 		mca->fcc_set_ma = 0;
+@@ -4276,7 +4406,9 @@ static void piano_mca_poll(struct work_struct *work)
+ 	}
+ 	mca->online = online;
+ 	mca->real_type = real_type;
+-	if (piano_mca_update_skin(mca))
++	if (changed)
++		mca->skin_idle_poll_ms = 0;
++	if (piano_mca_poll_skin(mca, generation, mca->polled_connection_generation))
+ 		goto requeue;
+ 
+ 	/* Restore an in-use pen rail after ADSP restarts. Its consumer will
+@@ -4364,6 +4496,7 @@ static void piano_mca_poll(struct work_struct *work)
+ 	goto requeue;
+ 
+ source_error:
++	mca->skin_idle_poll_ms = 0;
+ 	mca->normal_term_count = 0;
+ 	/* A transport failure is not a measured disconnect or a new source. */
+ 	if (!piano_mca_cp_stop_io(mca, "source read failed"))
+@@ -4423,6 +4556,7 @@ static int piano_mca_update_charge_limit(struct piano_mca *mca, u32 old_ma)
+ 	unsigned int connection = piano_mca_connection_generation(mca);
+ 	int ret = 0;
+ 
++	mca->skin_idle_poll_ms = 0;
+ 	if (!mca->policy_ready || mca->policy_suspended)
+ 		return 0;
+ 	if (ma < old_ma) {
+@@ -4572,9 +4706,11 @@ static int piano_mca_update_skin(struct piano_mca *mca)
+ 
+ 	if (!mca->skin_control)
+ 		return 0;
++	mca->skin_idle_poll_ms = 0;
+ 	old_ma = piano_mca_charge_limit(mca);
+ 	ret = piano_mca_skin_read(mca, &temp);
+ 	mca->skin_error = ret;
++	mca->skin_sample_valid = !ret;
+ 	if (ret) {
+ 		mca->skin_limit_ma = 0;
+ 		dev_warn_ratelimited(mca->dev,
+@@ -4589,21 +4725,33 @@ static int piano_mca_update_skin(struct piano_mca *mca)
+ 	return 0;
+ }
+ 
+-static int piano_mca_skin_get_temp(struct thermal_zone_device *zone, int *temp)
++static int piano_mca_skin_cached_temp(struct piano_mca *mca, int *temp,
++				       unsigned long now)
+ {
+-	struct piano_mca *mca = thermal_zone_device_priv(zone);
++	unsigned int valid_ms = 2 * MCA_SKIN_POLL_MS;
+ 
+-	guard(mutex)(&mca->policy_lock);
+ 	if (mca->skin_error)
+ 		return mca->skin_error;
+-	/* Transport failures can prevent the policy worker from taking a sample. */
+-	if (time_after(jiffies, mca->skin_sample_at +
+-			      msecs_to_jiffies(2 * MCA_SKIN_POLL_MS)))
++	if (!mca->skin_sample_valid || mca->policy_suspended || mca->policy_stopped)
++		return -EAGAIN;
++	/* The sample remains real: never advance skin_sample_at when skipping. */
++	if (piano_mca_skin_idle_sample(mca, pmic_glink_get_generation(mca->client),
++				       piano_mca_connection_generation(mca), now))
++		valid_ms = mca->skin_idle_poll_ms + MCA_SKIN_POLL_MS;
++	if (time_after(now, mca->skin_sample_at + msecs_to_jiffies(valid_ms)))
+ 		return -EAGAIN;
+ 	*temp = mca->skin_temp_mc;
+ 	return 0;
+ }
+ 
++static int piano_mca_skin_get_temp(struct thermal_zone_device *zone, int *temp)
++{
++	struct piano_mca *mca = thermal_zone_device_priv(zone);
++
++	guard(mutex)(&mca->policy_lock);
++	return piano_mca_skin_cached_temp(mca, temp, jiffies);
++}
++
+ static const struct thermal_zone_device_ops piano_mca_skin_ops = {
+ 	.get_temp = piano_mca_skin_get_temp,
+ };
+@@ -4629,7 +4777,6 @@ static int piano_mca_register_skin(struct piano_mca *mca)
+ }
+ 
+ #define MCA_CONNECTOR_POLL_MS	1000
+-#define MCA_CONNECTOR_IDLE_MS	5000
+ #define MCA_CONNECTOR_RATE	4
+ #define MCA_CONNECTOR_VBUS_UV	5000000
+ #define MCA_CONNECTOR_ISOLATED_UV 4100000
+@@ -4961,6 +5108,7 @@ static void piano_mca_connector_work(struct work_struct *work)
+ 	bool cool = false, was_latched, was_blocked, awake, temp_unavailable;
+ 	bool pin_unknown;
+ 	int temp[2], state, board = 0, ret;
++	unsigned int generation, connection;
+ 	u32 event;
+ 
+ 	guard(mutex)(&mca->policy_lock);
+@@ -4968,6 +5116,8 @@ static void piano_mca_connector_work(struct work_struct *work)
+ 		return;
+ 	scoped_guard(spinlock_irqsave, &mca->connector_event_lock)
+ 		event = mca->connector_event;
++	generation = pmic_glink_get_generation(mca->client);
++	connection = piano_mca_connection_generation(mca);
+ 	was_latched = mca->connector_latched;
+ 	was_blocked = mca->connector_blocked;
+ 	ret = piano_mca_connector_read(mca, temp);
+@@ -5049,6 +5199,19 @@ static void piano_mca_connector_work(struct work_struct *work)
+ 	 * Allow system suspend after confirmed physical detach, not low voltage.
+ 	 */
+ 	awake = state != MCA_CONNECTOR_DETACHED || ret;
++	mca->connector_detached = !awake && !mca->connector_blocked &&
++		!temp_unavailable && event == READ_ONCE(mca->connector_event) &&
++		piano_mca_session_valid(mca, generation, connection);
++	if (mca->connector_detached) {
++		mca->connector_detached_session = (struct piano_mca_sample_session) {
++			.generation = generation,
++			.connection = connection,
++			.event = event,
++		};
++		mca->connector_detached_at = jiffies;
++	} else {
++		mca->skin_idle_poll_ms = 0;
++	}
+ 	piano_mca_connector_schedule(mca, event, awake);
+ }
+ 
+@@ -5182,6 +5345,7 @@ static int piano_mca_usb_set_property(struct power_supply *psy,
+ 		ret = -ENODEV;
+ 		goto unlock;
+ 	}
++	mca->skin_idle_poll_ms = 0;
+ 	if (psp == POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT) {
+ 		old_ma = piano_mca_charge_limit(mca);
+ 		WRITE_ONCE(mca->charge_limit_ua, ua);
+@@ -5758,6 +5922,9 @@ static int piano_mca_suspend(struct device *dev)
+ 		}
+ 	}
+ 	mca->policy_suspended = true;
++	mca->skin_sample_valid = false;
++	mca->skin_idle_poll_ms = 0;
++	mca->connector_detached = false;
+ 	mca->normal_term_count = 0;
+ 	mutex_unlock(&mca->policy_lock);
+ 	/* A queued poll sees the suspended flag and exits without requeueing. */
+@@ -5799,6 +5966,9 @@ static int piano_mca_resume(struct device *dev)
+ 	mutex_lock(&mca->policy_lock);
+ 	if (mca->policy_suspended && !mca->policy_stopped) {
+ 		mca->policy_suspended = false;
++		mca->skin_sample_valid = false;
++		mca->skin_idle_poll_ms = 0;
++		mca->connector_detached = false;
+ 		if (mca->connector_control) {
+ 			WRITE_ONCE(mca->connector_blocked, true);
+ 			mca->connector_sample_valid = false;
+diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
+index d308dbee5..d94d4a182 100644
+--- a/drivers/power/supply/piano_mca_test.c
++++ b/drivers/power/supply/piano_mca_test.c
+@@ -60,6 +60,7 @@ struct piano_mca_test_gauge {
+ 
+ struct piano_mca_test_iio {
+ 	int temp_mc, error, releases;
++	unsigned int reads;
+ 	enum iio_chan_type type;
+ };
+ 
+@@ -103,7 +104,7 @@ struct piano_mca_test {
+ 	u32 qc_voltage_mv, qc_pulse;
+ 	unsigned int qc_write_failures;
+ 	unsigned int last_qc_event;
+-	unsigned int bus_read_failures;
++	unsigned int bus_read_failures, bus_reads;
+ 	unsigned int verify_read_failures;
+ 	u32 source_read_error;
+ 	unsigned int icl_writes;
+@@ -451,6 +452,7 @@ static int piano_mca_test_send(struct pmic_glink_client *client, void *data,
+ 			put_unaligned_le32(fixture->icl_ma, response.data);
+ 			break;
+ 		case MCA_PROP_BUS_VOLT:
++			fixture->bus_reads++;
+ 			put_unaligned_le32(fixture->vbus_uv, response.data);
+ 			break;
+ 		case MCA_PROP_CID_STATUS:
+@@ -3422,6 +3424,7 @@ static int piano_mca_test_iio_read(struct iio_channel *channel, int *value)
+ {
+ 	struct piano_mca_test_iio *input = channel->data;
+ 
++	input->reads++;
+ 	if (input->error)
+ 		return input->error;
+ 	*value = input->temp_mc;
+@@ -4628,6 +4631,205 @@ static void piano_mca_test_connector_poll(struct piano_mca_test *f)
+ 	enable_delayed_work(&f->mca.connector_work);
+ }
+ 
++static unsigned int piano_mca_test_skin_reads(struct piano_mca_test *f)
++{
++	unsigned int reads = 0;
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(f->skin_input); i++)
++		reads += f->skin_input[i].reads;
++	return reads;
++}
++
++static void piano_mca_skin_idle_bands_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	static const struct { int mc; unsigned int ms; } samples[] = {
++		{ 24999, 2000 }, { 25000, 10000 }, { 24000, 10000 },
++		{ 23000, 2000 }, { 30000, 4000 }, { 28000, 4000 },
++		{ 27000, 10000 }, { 35000, 2000 }, { 33000, 2000 },
++		{ 32000, 4000 }, { 26000, 10000 }, { 22000, 2000 },
++	};
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(samples); i++)
++		KUNIT_EXPECT_EQ(test, piano_mca_skin_idle_interval(&f->mca,
++				samples[i].mc), samples[i].ms);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_flags, 0);
++}
++
++/* Leave a physically detached connector, known gauge mode and no votes. */
++static void piano_mca_skin_idle_prepare(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++
++	piano_mca_skin_limits_prepare(test);
++	KUNIT_ASSERT_EQ(test, piano_mca_test_connector_prepare(test, true), 0);
++	f->connector_present = false;
++	f->vbus_uv = 0;
++	f->mca.connector_blocked = false;
++	piano_mca_test_connector_poll(f);
++	KUNIT_ASSERT_TRUE(test, f->mca.connector_detached);
++	piano_mca_poll(&f->mca.poll.work);
++	/* The first offline poll retires the previous source's votes. */
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_ASSERT_EQ(test, f->mca.skin_idle_poll_ms, 10000U);
++}
++
++static void piano_mca_skin_offline_reads_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	unsigned int reads, bus_reads;
++	unsigned long sampled;
++	int i;
++
++	piano_mca_skin_idle_prepare(test);
++	reads = piano_mca_test_skin_reads(f);
++	bus_reads = f->bus_reads;
++	f->mca.skin_sample_at -= msecs_to_jiffies(2000);
++	sampled = f->mca.skin_sample_at;
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads);
++	KUNIT_EXPECT_EQ(test, f->bus_reads, bus_reads + 1);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_sample_at, sampled);
++
++	/* The sample really expires; the timestamp is not advanced on a skip. */
++	f->mca.skin_sample_at = jiffies - msecs_to_jiffies(10000);
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads + 6);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_idle_poll_ms, 10000U);
++
++	/* A mere voltage drop during PD reset is not a physical detach. */
++	f->mca.connector_detached = false;
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads + 12);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_idle_poll_ms, 0U);
++
++	/* High skin temperature never lengthens sampling, even detached. */
++	piano_mca_test_connector_poll(f);
++	for (i = 0; i < ARRAY_SIZE(f->skin_input); i++)
++		f->skin_input[i].temp_mc = 40000;
++	piano_mca_poll(&f->mca.poll.work);
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads + 24);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_idle_poll_ms, 0U);
++}
++
++static void piano_mca_skin_medium_interval_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	unsigned int reads, bus_reads;
++	int i, temp;
++
++	piano_mca_skin_idle_prepare(test);
++	/* A five-second target is four seconds at the existing two-second cadence. */
++	for (i = 0; i < ARRAY_SIZE(f->skin_input); i++)
++		f->skin_input[i].temp_mc = 32000;
++	f->mca.skin_sample_at = jiffies - msecs_to_jiffies(10000);
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_ASSERT_EQ(test, f->mca.skin_idle_poll_ms, 4000U);
++	reads = piano_mca_test_skin_reads(f);
++	bus_reads = f->bus_reads;
++	f->mca.skin_sample_at = jiffies - msecs_to_jiffies(2000);
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads);
++	KUNIT_EXPECT_EQ(test, f->bus_reads, bus_reads + 1);
++
++	f->mca.skin_sample_at = jiffies - msecs_to_jiffies(4000);
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads + 6);
++	KUNIT_EXPECT_EQ(test, f->bus_reads, bus_reads + 2);
++	KUNIT_EXPECT_EQ(test, piano_mca_skin_cached_temp(&f->mca, &temp,
++			f->mca.skin_sample_at + msecs_to_jiffies(6000)), 0);
++	KUNIT_EXPECT_EQ(test, piano_mca_skin_cached_temp(&f->mca, &temp,
++			f->mca.skin_sample_at + msecs_to_jiffies(6000) + 1), -EAGAIN);
++}
++
++static void piano_mca_skin_connection_fresh_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	unsigned int reads;
++
++	piano_mca_skin_idle_prepare(test);
++	reads = piano_mca_test_skin_reads(f);
++	/* A connector event invalidates the otherwise unexpired sample. */
++	f->mca.connector_event++;
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads + 6);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_idle_poll_ms, 0U);
++
++	piano_mca_test_connector_poll(f);
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_ASSERT_EQ(test, f->mca.skin_idle_poll_ms, 10000U);
++	reads = piano_mca_test_skin_reads(f);
++	f->vbus_uv = 5000000;
++	f->connector_present = true;
++	atomic_inc(&f->mca.connection_generation);
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads + 6);
++	KUNIT_EXPECT_TRUE(test, f->mca.online);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_idle_poll_ms, 0U);
++}
++
++static void piano_mca_skin_idle_error_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	unsigned int reads;
++
++	piano_mca_skin_idle_prepare(test);
++	reads = piano_mca_test_skin_reads(f);
++	f->bus_read_failures = 1;
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_idle_poll_ms, 0U);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads);
++
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads + 6);
++	KUNIT_ASSERT_EQ(test, f->mca.skin_idle_poll_ms, 10000U);
++	f->mca.pmic_pause_pending = true;
++	reads = piano_mca_test_skin_reads(f);
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, piano_mca_test_skin_reads(f), reads + 6);
++	KUNIT_EXPECT_FALSE(test, f->mca.pmic_pause_pending);
++
++	f->mca.skin_sample_at = jiffies - msecs_to_jiffies(10000);
++	f->skin_input[3].error = -EIO;
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_idle_poll_ms, 0U);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_error, -EIO);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_limit_ma, 0U);
++	f->skin_input[3].error = 0;
++	piano_mca_poll(&f->mca.poll.work);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_error, 0);
++}
++
++static void piano_mca_skin_idle_cache_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	unsigned long now = jiffies;
++	int temp;
++
++	piano_mca_skin_idle_prepare(test);
++	f->mca.skin_sample_at = now - msecs_to_jiffies(8000);
++	KUNIT_EXPECT_EQ(test, piano_mca_skin_cached_temp(&f->mca, &temp, now), 0);
++	KUNIT_EXPECT_EQ(test, temp, f->mca.skin_temp_mc);
++	KUNIT_EXPECT_EQ(test, piano_mca_skin_cached_temp(&f->mca, &temp,
++				now + msecs_to_jiffies(5000)), -EAGAIN);
++	/* An ADSP restart cannot inherit the previous offline cache. */
++	f->remote_generation++;
++	KUNIT_EXPECT_EQ(test, piano_mca_skin_cached_temp(&f->mca, &temp, now), -EAGAIN);
++	f->remote_generation--;
++	KUNIT_ASSERT_EQ(test, piano_mca_suspend(f->mca.dev), 0);
++	KUNIT_EXPECT_EQ(test, f->mca.skin_idle_poll_ms, 0U);
++	/* Hold one extra disable reference so resume cannot race our assertions. */
++	disable_delayed_work_sync(&f->mca.connector_work);
++	KUNIT_EXPECT_EQ(test, piano_mca_resume(f->mca.dev), 0);
++	KUNIT_EXPECT_FALSE(test, f->mca.connector_detached);
++	KUNIT_EXPECT_FALSE(test, f->mca.skin_sample_valid);
++	KUNIT_EXPECT_EQ(test, piano_mca_skin_cached_temp(&f->mca, &temp, now), -EAGAIN);
++	enable_delayed_work(&f->mca.connector_work);
++}
++
+ static void piano_mca_connector_recovery_test(struct kunit *test)
+ {
+ 	struct piano_mca_test *f = test->priv;
+@@ -4915,6 +5117,12 @@ static struct kunit_case piano_mca_test_cases[] = {
+ 	KUNIT_CASE(piano_mca_full_keeps_cp_off_test),
+ 	KUNIT_CASE(piano_mca_full_skips_active_cp_test),
+ 
++	KUNIT_CASE(piano_mca_skin_idle_bands_test),
++	KUNIT_CASE(piano_mca_skin_offline_reads_test),
++	KUNIT_CASE(piano_mca_skin_medium_interval_test),
++	KUNIT_CASE(piano_mca_skin_connection_fresh_test),
++	KUNIT_CASE(piano_mca_skin_idle_error_test),
++	KUNIT_CASE(piano_mca_skin_idle_cache_test),
+ 	KUNIT_CASE(piano_mca_skin_weighted_model_test),
+ 	KUNIT_CASE(piano_mca_skin_original_battery_test),
+ 	KUNIT_CASE(piano_mca_skin_high_load_hysteresis_test),
+-- 
+2.56.1
+

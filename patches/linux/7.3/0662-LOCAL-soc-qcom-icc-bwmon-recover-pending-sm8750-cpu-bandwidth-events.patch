@@ -1,0 +1,311 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 02:42:45 +0800
+Subject: [PATCH] soc: qcom: icc-bwmon: Recover pending SM8750 CPU bandwidth
+ events
+
+The SM8750 CPU bandwidth monitors share a level interrupt. Despite
+correct counter and interrupt rearming, Gold can retain an increased
+bandwidth vote while a downward event is latched locally and globally.
+The GIC reports no pending, active or masked state. A later shared
+interrupt from the other monitor can service the existing event, but
+may not arrive during a quiet period.
+
+The original Qualcomm downstream governor also checks the monitor
+from work queued on existing timekeeper ticks. Retain the upstream
+interrupt-driven OPP policy instead of importing that governor.
+For the SM8750 CPU monitors alone, arrange a deferrable work item
+only while a higher-than-minimum vote is installed. Allow two full
+downward-threshold intervals for interrupt delivery, with a 128 ms
+minimum delay on SM8750. The independent threshold backport shortens
+the normal four-millisecond window from sixteen to three samples;
+it must not accelerate the already validated recovery timer.
+Do not wake an idle CPU to run the check. If there is no enabled
+latched event, do not reset the monitor or change its OPP.
+
+Share the existing measured bandwidth update and OPP error handling
+between the normal IRQ and recovery paths. Serialize ownership from
+the hard interrupt through the threaded handler or recovery worker.
+Use the actual selected-zone mask when reading events and rearm the
+monitor if reading the zone maximum fails. Cancel and synchronize
+the work and interrupt before disabling a monitor on removal.
+Leave the threshold values, OPP table, other compatibles and normal
+shared interrupt delivery unchanged.
+
+The work stops at the minimum OPP; it is not a complete IRQ routing
+fix. On the same hardware, an upward event can still remain pending
+at minimum until another shared interrupt is delivered. Do not
+introduce minimum polling or force a bandwidth increase here.
+
+Built the actual ARM64 kernel module with the target GCC toolchain
+and configuration, checking source dependencies, module imports
+and live split BTF against the running kernel. Isolated tests of
+the actual driver functions covered min/mid/max OPP, masked status,
+no-pending checks, competing owners, retained OPP on failure, zone
+read failure rearm and teardown.
+
+Two separate Piano cold boots verified the preceding candidate module
+with sixteen down-threshold samples and the same 128 ms check delay.
+In the first, both CPU monitors reached 19046400 kB/s from 800000
+and returned to 800000. The Gold recovery worker committed nine real
+downward pending events and one upward event. In the second boot,
+a 35-second RTC suspend entered APSS/CXSD/DDR deep residency for
+about 33.9 seconds and resumed to the same boot with working Wi-Fi.
+Both monitored workloads again increased and released their votes,
+and eight further real Gold downward events were processed by the
+worker. Each route confirmed no recurring check at minimum and
+had no trace loss. These results establish actual recovery of
+retained votes and normal resume, not independent Gold interrupt
+delivery at minimum, lower DDR frequency, or measured power savings.
+
+The combined version keeps the same delay and was built as an ARM64
+Kbuild object with the target configuration. The exact-function
+lifecycle tests passed with the new count, the previous count and a
+longer interval. It has not yet been booted on Piano.
+
+OpenAI Codex assisted the stock/source comparison, implementation,
+target module build, driver-function tests and interpretation of
+the hardware acceptance traces.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/soc/qcom/dcvs/bwmon.c
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/kernel/time/tick-sched.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/soc/qcom/icc-bwmon.c | 151 +++++++++++++++++++++++++++++------
+ 1 file changed, 128 insertions(+), 23 deletions(-)
+
+diff --git a/drivers/soc/qcom/icc-bwmon.c b/drivers/soc/qcom/icc-bwmon.c
+index a58fb6884..bbdffa2b1 100644
+--- a/drivers/soc/qcom/icc-bwmon.c
++++ b/drivers/soc/qcom/icc-bwmon.c
+@@ -17,6 +17,7 @@
+ #include <linux/pm_opp.h>
+ #include <linux/regmap.h>
+ #include <linux/sizes.h>
++#include <linux/workqueue.h>
+ #define CREATE_TRACE_POINTS
+ #include "trace_icc-bwmon.h"
+ 
+@@ -192,6 +193,14 @@ struct icc_bwmon {
+ 	unsigned int target_kbps;
+ 	unsigned int current_kbps;
+ 	unsigned int irq_enable;
++
++	/* Serialize the real interrupt and deferrable recovery work. */
++	raw_spinlock_t lock;
++	bool started;
++	bool busy;
++	bool stopping;
++	bool recover_irq;
++	struct delayed_work irq_check;
+ };
+ 
+ /* BWMON v4 */
+@@ -617,31 +626,72 @@ static void bwmon_start(struct icc_bwmon *bwmon)
+ 			   BWMON_ZONE_ACTIONS_ZONE3);
+ 
+ 	bwmon_clear_irq(bwmon);
++
++	/* Publish the initialized state and enable atomically against peer IRQs. */
++	raw_spin_lock_irq(&bwmon->lock);
++	bwmon->started = true;
+ 	bwmon_enable(bwmon, BWMON_IRQ_ENABLE_MASK);
++	raw_spin_unlock_irq(&bwmon->lock);
+ }
+ 
+-static irqreturn_t bwmon_intr(int irq, void *dev_id)
++/*
++ * The monitor and its unlocked regmap belong to exactly one updater.
++ * A real IRQ can also arrive while a deferrable recovery read is running.
++ */
++static bool bwmon_claim(struct icc_bwmon *bwmon, bool recovering)
++{
++	unsigned long flags;
++	bool claimed = false;
++
++	raw_spin_lock_irqsave(&bwmon->lock, flags);
++	if (bwmon->started && !bwmon->stopping && !bwmon->busy &&
++	    (!recovering || bwmon->current_kbps > bwmon->min_bw_kbps)) {
++		bwmon->busy = true;
++		claimed = true;
++	}
++	raw_spin_unlock_irqrestore(&bwmon->lock, flags);
++
++	return claimed;
++}
++
++static void bwmon_release(struct icc_bwmon *bwmon)
++{
++	unsigned long flags;
++	unsigned int delay_ms;
++
++	raw_spin_lock_irqsave(&bwmon->lock, flags);
++	bwmon->busy = false;
++
++	/*
++	 * Check only while a higher-than-minimum vote is installed. The
++	 * deferrable timer does not wake an idle CPU; give the hardware
++	 * two full down-threshold intervals to deliver its own IRQ. Keep
++	 * the SM8750 recovery check no more frequent than every 128 ms.
++	 */
++	if (bwmon->recover_irq && bwmon->started && !bwmon->stopping &&
++	    bwmon->current_kbps > bwmon->min_bw_kbps) {
++		delay_ms = max_t(unsigned int, 128,
++				 2 * bwmon->data->sample_ms *
++				 bwmon->data->zone1_thres_count);
++		queue_delayed_work(system_freezable_wq, &bwmon->irq_check,
++				   max_t(unsigned long, 1, msecs_to_jiffies(delay_ms)));
++	}
++	raw_spin_unlock_irqrestore(&bwmon->lock, flags);
++}
++
++/* Caller owns the monitor, either via its IRQ or the recovery work. */
++static bool bwmon_collect_pending(struct icc_bwmon *bwmon)
+ {
+-	struct icc_bwmon *bwmon = dev_id;
+ 	unsigned int status, max;
+ 	int zone;
+ 
+ 	if (regmap_field_read(bwmon->regs[F_IRQ_STATUS], &status))
+-		return IRQ_NONE;
++		return false;
+ 
+-	status &= BWMON_IRQ_ENABLE_MASK;
+-	if (!status) {
+-		/*
+-		 * Only zone 1 and zone 3 interrupts are enabled but zone 2
+-		 * threshold could be hit and trigger interrupt even if not
+-		 * enabled.
+-		 * Such spurious interrupt might come with valuable max count or
+-		 * not, so solution would be to always check all
+-		 * BWMON_ZONE_MAX() registers to find the highest value.
+-		 * Such case is currently ignored.
+-		 */
+-		return IRQ_NONE;
+-	}
++	/* A shared IRQ may arrive with stale status for a disabled zone. */
++	status &= bwmon->irq_enable;
++	if (!status)
++		return false;
+ 
+ 	bwmon_disable(bwmon);
+ 
+@@ -651,19 +701,35 @@ static irqreturn_t bwmon_intr(int irq, void *dev_id)
+ 	 * window.  Downstream kernel for BWMONv4 (called BWMON type 2 in
+ 	 * downstream) always increments the max bytes count by one.
+ 	 */
+-	if (regmap_field_read(bwmon->regs[F_ZONE0_MAX + zone], &max))
+-		return IRQ_NONE;
++	if (regmap_field_read(bwmon->regs[F_ZONE0_MAX + zone], &max)) {
++		bwmon_clear_counters(bwmon, false);
++		bwmon_clear_irq(bwmon);
++		bwmon_enable(bwmon, bwmon->irq_enable);
++		return false;
++	}
+ 
+ 	max += 1;
+ 	max *= bwmon->data->count_unit_kb;
+ 	bwmon->target_kbps = mult_frac(max, MSEC_PER_SEC, bwmon->data->sample_ms);
+ 
+-	return IRQ_WAKE_THREAD;
++	return true;
+ }
+ 
+-static irqreturn_t bwmon_intr_thread(int irq, void *dev_id)
++static irqreturn_t bwmon_intr(int irq, void *dev_id)
+ {
+ 	struct icc_bwmon *bwmon = dev_id;
++
++	if (!bwmon_claim(bwmon, false))
++		return IRQ_NONE;
++	if (bwmon_collect_pending(bwmon))
++		return IRQ_WAKE_THREAD;
++
++	bwmon_release(bwmon);
++	return IRQ_NONE;
++}
++
++static void bwmon_update(struct icc_bwmon *bwmon)
++{
+ 	unsigned int irq_enable;
+ 	struct dev_pm_opp *opp, *target_opp;
+ 	unsigned int bw_kbps, up_kbps, down_kbps, meas_kbps;
+@@ -723,7 +789,8 @@ static irqreturn_t bwmon_intr_thread(int irq, void *dev_id)
+ 	trace_qcom_bwmon_update(dev_name(bwmon->dev), meas_kbps, up_kbps, down_kbps);
+ 	dev_pm_opp_put(target_opp);
+ 
+-	return IRQ_HANDLED;
++	bwmon_release(bwmon);
++	return;
+ 
+ put_rearm:
+ 	dev_pm_opp_put(target_opp);
+@@ -735,9 +802,33 @@ rearm:
+ 	bwmon_clear_irq(bwmon);
+ 	bwmon_enable(bwmon, bwmon->irq_enable);
+ 
++	bwmon_release(bwmon);
++}
++
++static irqreturn_t bwmon_intr_thread(int irq, void *dev_id)
++{
++	bwmon_update(dev_id);
+ 	return IRQ_HANDLED;
+ }
+ 
++static void bwmon_check_irq(struct work_struct *work)
++{
++	struct icc_bwmon *bwmon = container_of(to_delayed_work(work),
++					      struct icc_bwmon, irq_check);
++
++	if (!bwmon_claim(bwmon, true))
++		return;
++
++	/*
++	 * No synthetic interrupt or computed replacement vote: only service
++	 * an actual enabled zone event latched by the physical monitor.
++	 */
++	if (bwmon_collect_pending(bwmon))
++		bwmon_update(bwmon);
++	else
++		bwmon_release(bwmon);
++}
++
+ static int bwmon_init_regmap(struct platform_device *pdev,
+ 			     struct icc_bwmon *bwmon)
+ {
+@@ -826,6 +917,15 @@ static int bwmon_probe(struct platform_device *pdev)
+ 	dev_pm_opp_put(opp);
+ 
+ 	bwmon->dev = dev;
++	raw_spin_lock_init(&bwmon->lock);
++	INIT_DEFERRABLE_WORK(&bwmon->irq_check, bwmon_check_irq);
++
++	/*
++	 * SM8750 CPU monitors share an SPI. An enabled zone can remain
++	 * pending in a monitor without being forwarded to the GIC.
++	 */
++	bwmon->recover_irq = of_device_is_compatible(dev->of_node,
++						    "qcom,sm8750-cpu-bwmon");
+ 
+ 	bwmon_disable(bwmon);
+ 
+@@ -849,10 +949,15 @@ static void bwmon_remove(struct platform_device *pdev)
+ {
+ 	struct icc_bwmon *bwmon = platform_get_drvdata(pdev);
+ 
++	raw_spin_lock_irq(&bwmon->lock);
++	bwmon->stopping = true;
++	raw_spin_unlock_irq(&bwmon->lock);
++
++	cancel_delayed_work_sync(&bwmon->irq_check);
++	/* No new handler can claim this instance after stopping is set. */
++	synchronize_irq(bwmon->irq);
+ 	bwmon_disable(bwmon);
+ 	free_irq(bwmon->irq, bwmon);
+-	/* An in-flight threaded handler may have re-enabled the monitor. */
+-	bwmon_disable(bwmon);
+ }
+ 
+ static const struct icc_bwmon_data msm8998_bwmon_data = {

@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 19:09:13 +0800
+Subject: [PATCH] phy: qcom-qmp-ufs: Control TX pulldown on SM8750 power
+ transitions
+
+The SM8750 dual-lane M-PHY uses bit 6 of each RX_INTERFACE_MODE
+register to control TX pulldown during power transitions. Set it
+after asserting PCS power-down and clear it before releasing PCS
+power-down, with clocks enabled in both cases. Limit the behavior
+to the SM8750 configuration.
+
+This follows the power-control sequence in Qualcomm Innovation
+Center's 2024 GPL-2.0-only vendor driver for SM8750. Express the
+sequence using the existing mainline QMP register helpers and V7
+register definitions instead of importing the vendor PHY driver.
+
+On Xiaomi Piano, an isolated read-only RAM root completed 26
+power-off/on cycles, with 25 paired register captures. Both lanes
+read back bit 6 set when powered off and clear when powered on.
+Thirty Hibern8 entry/exit pairs, 20 short direct reads and two
+64 MiB readback checks completed with no UFS errors. This does
+not enable PHY runtime PM or an additional power-domain collapse.
+
+OpenAI Codex compared factory and mainline source, implemented
+the adaptation, compiled the ARM64 object and verified physical
+register readbacks and read-only storage integrity.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/phy/qualcomm/phy-qcom-ufs-qmp-v4-sun.c
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/phy/qualcomm/phy-qcom-ufs-qmp-v4-sun.h
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-ufs.c | 27 +++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
+index d4aca22c1..8ea4eb9b3 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
+@@ -1186,6 +1186,9 @@ struct qmp_phy_cfg {
+ 
+ 	/* true, if PCS block has no separate SW_RESET register */
+ 	bool no_pcs_sw_reset;
++
++	/* PHY has a controllable TX pulldown. */
++	bool has_tx_pulldown;
+ };
+ 
+ struct qmp_ufs {
+@@ -1831,6 +1834,7 @@ static const struct qmp_phy_cfg sm8650_ufsphy_cfg = {
+ 
+ static const struct qmp_phy_cfg sm8750_ufsphy_cfg = {
+ 	.lanes			= 2,
++	.has_tx_pulldown	= true,
+ 
+ 	.offsets		= &qmp_ufs_offsets_v6,
+ 	.max_supported_gear	= UFS_HS_G5,
+@@ -2058,6 +2062,27 @@ static void qmp_ufs_init_registers(struct qmp_ufs *qmp, const struct qmp_phy_cfg
+ 		qmp_ufs_init_all(qmp, &cfg->tbls_hs_b);
+ }
+ 
++/* SM8750 M-PHY RX_INTERFACE_MODE controls TX pulldown during power off. */
++#define QMP_UFS_RX_TX_PULLDOWN BIT(6)
++
++static void qmp_ufs_set_tx_pulldown(struct qmp_ufs *qmp, bool enable)
++{
++	void __iomem *rx[] = { qmp->rx, qmp->rx2 };
++	int i;
++
++	if (!qmp->cfg->has_tx_pulldown)
++		return;
++
++	for (i = 0; i < qmp->cfg->lanes; i++) {
++		if (enable)
++			qphy_setbits(rx[i], QSERDES_UFS_V7_RX_INTERFACE_MODE,
++				     QMP_UFS_RX_TX_PULLDOWN);
++		else
++			qphy_clrbits(rx[i], QSERDES_UFS_V7_RX_INTERFACE_MODE,
++				     QMP_UFS_RX_TX_PULLDOWN);
++	}
++}
++
+ static int qmp_ufs_power_on(struct phy *phy)
+ {
+ 	struct qmp_ufs *qmp = phy_get_drvdata(phy);
+@@ -2075,6 +2100,7 @@ static int qmp_ufs_power_on(struct phy *phy)
+ 	if (ret)
+ 		goto err_disable_regulators;
+ 
++	qmp_ufs_set_tx_pulldown(qmp, false);
+ 	qphy_setbits(pcs, cfg->regs[QPHY_PCS_POWER_DOWN_CONTROL], SW_PWRDN);
+ 	return 0;
+ 
+@@ -2128,6 +2154,7 @@ static int qmp_ufs_power_off(struct phy *phy)
+ 	/* Put PHY into POWER DOWN state: active low */
+ 	qphy_clrbits(qmp->pcs, cfg->regs[QPHY_PCS_POWER_DOWN_CONTROL],
+ 			SW_PWRDN);
++	qmp_ufs_set_tx_pulldown(qmp, true);
+ 
+ 	clk_bulk_disable_unprepare(qmp->num_clks, qmp->clks);
+ 
+-- 
+2.56.1
+

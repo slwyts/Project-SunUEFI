@@ -1,0 +1,780 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 03:04:28 +0800
+Subject: [PATCH] wifi: ath12k: combine station VDEV and chain RSSI stats on
+ PEACH
+
+A station query may need both beacon signal and per-chain RSSI from
+firmware. Current PEACH firmware supports the two request bits in one
+series with a single valid terminator. It does not advertise a separate
+capability for this behavior, so restrict the combination to the
+verified PEACH hw2.0 QMI version and complete build ID. Read the
+capability from each current firmware response, rather than retaining
+the previous firmware's version.
+
+Only combine queries for an ordinary, associated, single-VDEV station
+when both pieces of information are missing. Keep independent requests
+for the other cases and hardware. Collect the actual target VDEV
+records into a fresh local result and require both pieces and a valid
+terminal. The firmware chain RSSI record is VDEV-scoped, as shown by
+the Qualcomm host implementation; its peer field is not a BSSID key.
+Check that the actual host STA, VDEV, BSSID and local interface have not
+changed before publishing. Preserve RSSI conversion and invalid-value
+handling.
+
+The instrumented precursor completed 13 combined series on Xiaomi
+Piano, including six standard iw station queries with fresh beacon
+and chain data, and no late or ambiguous response. All 13 chain
+records matched the VDEV; their wire peer was the local interface, not
+the BSSID. The product form removes the trial instrumentation and uses
+the shared stats-series isolation with the tested firmware version
+condition. Source error-path tests and ARM64 module builds cover the
+product code.
+
+OpenAI Codex assisted the downstream source integration and
+verification of the affected code.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/net/wireless/ath/ath12k/fw-stats.h | 160 +++++++++++++++++++--
+ drivers/net/wireless/ath/ath12k/mac.c      | 123 ++++++++++++++--
+ drivers/net/wireless/ath/ath12k/qmi.c      |  20 +++
+ drivers/net/wireless/ath/ath12k/qmi.h      |   1 +
+ drivers/net/wireless/ath/ath12k/wmi.c      | 106 ++++++++++++--
+ 5 files changed, 376 insertions(+), 34 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/ath12k/fw-stats.h b/drivers/net/wireless/ath/ath12k/fw-stats.h
+index 93244017a..095a25475 100644
+--- a/drivers/net/wireless/ath/ath12k/fw-stats.h
++++ b/drivers/net/wireless/ath/ath12k/fw-stats.h
+@@ -6,10 +6,21 @@
+ #define ATH12K_STATS_LAST_VALID	BIT(31)
+ #define ATH12K_STATS_LAST_EVENT	BIT(0)
+ 
++#define ATH12K_STA_STATS_MASK (WMI_REQUEST_VDEV_STAT | WMI_REQUEST_RSSI_PER_CHAIN_STAT)
++
++struct ath12k_fw_sta_sample {
++	s8 beacon;
++	s8 chains[IEEE80211_MAX_CHAINS];
++	bool have_beacon;
++	bool have_chains;
++};
++
+ enum ath12k_fw_stats_phase {
+ 	ATH12K_FW_STATS_IDLE,
+ 	ATH12K_FW_STATS_SINGLE,
++	ATH12K_FW_STATS_COMBINED,
+ 	ATH12K_FW_STATS_DRAIN_SINGLE,
++	ATH12K_FW_STATS_DRAIN_COMBINED,
+ 	ATH12K_FW_STATS_UNTRACKED,
+ 	ATH12K_FW_STATS_UNCERTAIN,
+ };
+@@ -20,6 +31,10 @@ struct ath12k_fw_stats_request {
+ 	u32 epoch;
+ 	bool observed;
+ 	bool receiving;
++	bool combined_issued;
++	bool vdev_ready;
++	bool chain_ready;
++	u32 ready_pdev;
+ 
+ 	u32 pdev;
+ 	u32 mask;
+@@ -27,12 +42,23 @@ struct ath12k_fw_stats_request {
+ 	bool response;
+ 	bool terminal;
+ 	bool data_done;
++	u32 vdev;
++	u8 bssid[ETH_ALEN];
++	u8 local[ETH_ALEN];
+ 	int result;
++	struct ath12k_fw_sta_sample sample;
+ };
+ 
+ static inline bool ath12k_fw_stats_active(const struct ath12k_fw_stats_request *req)
+ {
+-	return req->phase == ATH12K_FW_STATS_SINGLE;
++	return req->phase == ATH12K_FW_STATS_SINGLE ||
++	       req->phase == ATH12K_FW_STATS_COMBINED;
++}
++
++static inline bool
++ath12k_fw_stats_can_fallback(const struct ath12k_fw_stats_request *req)
++{
++	return !req->combined_issued;
+ }
+ 
+ static inline void
+@@ -40,6 +66,7 @@ ath12k_fw_stats_uncertain(struct ath12k_fw_stats_request *req, int result)
+ {
+ 	req->phase = ATH12K_FW_STATS_UNCERTAIN;
+ 	req->result = result;
++	req->sample = (struct ath12k_fw_sta_sample){};
+ }
+ 
+ /* Call only after the old firmware transport has been torn down. */
+@@ -51,10 +78,10 @@ static inline void ath12k_fw_stats_new_epoch(struct ath12k_fw_stats_request *req
+ }
+ 
+ static inline void
+-ath12k_fw_stats_single_begin(struct ath12k_fw_stats_request *req,
+-			     u32 pdev, u32 mask)
++ath12k_fw_stats_begin(struct ath12k_fw_stats_request *req,
++		     enum ath12k_fw_stats_phase phase, u32 pdev, u32 mask)
+ {
+-	req->phase = ATH12K_FW_STATS_SINGLE;
++	req->phase = phase;
+ 	req->pdev = pdev;
+ 	req->mask = mask;
+ 	req->received = 0;
+@@ -62,6 +89,13 @@ ath12k_fw_stats_single_begin(struct ath12k_fw_stats_request *req,
+ 	req->terminal = false;
+ 	req->data_done = false;
+ 	req->result = -EINPROGRESS;
++	req->sample = (struct ath12k_fw_sta_sample){};
++}
++
++static inline void
++ath12k_fw_stats_single_begin(struct ath12k_fw_stats_request *req, u32 pdev, u32 mask)
++{
++	ath12k_fw_stats_begin(req, ATH12K_FW_STATS_SINGLE, pdev, mask);
+ }
+ 
+ /*
+@@ -80,12 +114,12 @@ ath12k_fw_stats_single_event(struct ath12k_fw_stats_request *req, u32 pdev,
+ 		return true;
+ 	}
+ 
+-	if (!valid) {
++	if (!valid && ath12k_fw_stats_can_fallback(req)) {
+ 		/* Older firmware uses the original data completion condition. */
+ 		req->phase = ATH12K_FW_STATS_UNTRACKED;
+ 		return req->data_done;
+ 	}
+-	if (req->pdev != pdev || (mask & ~req->mask) ||
++	if (!valid || req->pdev != pdev || (mask & ~req->mask) ||
+ 	    (received & ~mask) || (!mask && (!final || !empty))) {
+ 		ath12k_fw_stats_uncertain(req, -EPROTO);
+ 		return true;
+@@ -101,6 +135,94 @@ ath12k_fw_stats_single_event(struct ath12k_fw_stats_request *req, u32 pdev,
+ 	return true;
+ }
+ 
++static inline bool
++ath12k_fw_stats_sta_ready(const struct ath12k_fw_stats_request *req, u32 pdev)
++{
++	return req->phase == ATH12K_FW_STATS_IDLE && !req->receiving &&
++	       req->ready_pdev == pdev && req->vdev_ready && req->chain_ready;
++}
++
++static inline void
++ath12k_fw_stats_sta_begin(struct ath12k_fw_stats_request *req, u32 pdev, u32 vdev,
++			  const u8 *bssid, const u8 *local)
++{
++	ath12k_fw_stats_begin(req, ATH12K_FW_STATS_COMBINED, pdev,
++			    ATH12K_STA_STATS_MASK);
++	req->vdev = vdev;
++	memcpy(req->bssid, bssid, sizeof(req->bssid));
++	memcpy(req->local, local, sizeof(req->local));
++}
++
++static inline bool
++ath12k_fw_stats_sta_unchanged(const struct ath12k_fw_stats_request *req, u32 vdev,
++			      const u8 *bssid, const u8 *local)
++{
++	return req->vdev == vdev &&
++	       !memcmp(req->bssid, bssid, ETH_ALEN) &&
++	       !memcmp(req->local, local, ETH_ALEN);
++}
++
++static inline bool ath12k_fw_sta_chain_valid(s8 rssi)
++{
++	return rssi != ATH12K_DEFAULT_NOISE_FLOOR &&
++	       rssi != ATH12K_INVALID_RSSI_FULL &&
++	       rssi != ATH12K_INVALID_RSSI_EMPTY && rssi != 0;
++}
++
++static inline bool
++ath12k_fw_sta_sample_valid(const struct ath12k_fw_sta_sample *sample)
++{
++	int i;
++
++	if (!sample->have_beacon || !sample->beacon || !sample->have_chains)
++		return false;
++	for (i = 0; i < IEEE80211_MAX_CHAINS; i++)
++		if (ath12k_fw_sta_chain_valid(sample->chains[i]))
++			return true;
++	return false;
++}
++
++static inline void
++ath12k_fw_stats_sta_receive(struct ath12k_fw_stats_request *req,
++			    const struct ath12k_fw_sta_sample *sample, bool final)
++{
++	u32 received = (sample->have_beacon ? WMI_REQUEST_VDEV_STAT : 0) |
++		       (sample->have_chains ? WMI_REQUEST_RSSI_PER_CHAIN_STAT : 0);
++
++	req->response = true;
++	if ((req->phase != ATH12K_FW_STATS_COMBINED &&
++	     req->phase != ATH12K_FW_STATS_DRAIN_COMBINED) ||
++	    req->terminal || (received & req->received)) {
++		ath12k_fw_stats_uncertain(req, -EPROTO);
++		return;
++	}
++	req->received |= received;
++	if (sample->have_beacon) {
++		req->sample.beacon = sample->beacon;
++		req->sample.have_beacon = true;
++	}
++	if (sample->have_chains) {
++		memcpy(req->sample.chains, sample->chains, sizeof(req->sample.chains));
++		req->sample.have_chains = true;
++	}
++	if (!final)
++		return;
++
++	/* Do not interpret a component's own end as a combined series end. */
++	if (req->received != req->mask) {
++		ath12k_fw_stats_uncertain(req, -EPROTO);
++		return;
++	}
++
++	req->terminal = true;
++	if (req->phase == ATH12K_FW_STATS_DRAIN_COMBINED) {
++		req->phase = ATH12K_FW_STATS_IDLE;
++		req->sample = (struct ath12k_fw_sta_sample){};
++		return;
++	}
++	req->result = ath12k_fw_sta_sample_valid(&req->sample) ? 0 : -ENODATA;
++}
++
+ /* Metadata only. No data from an abandoned request is published. */
+ static inline void
+ ath12k_fw_stats_drain_single(struct ath12k_fw_stats_request *req, u32 received,
+@@ -150,6 +272,8 @@ static inline int
+ ath12k_fw_stats_finish(struct ath12k_fw_stats_request *req, u32 epoch,
+ 		       int ret, bool submitted)
+ {
++	bool combined;
++
+ 	if (req->epoch != epoch)
+ 		return -ESHUTDOWN;
+ 	if (submitted)
+@@ -161,6 +285,9 @@ ath12k_fw_stats_finish(struct ath12k_fw_stats_request *req, u32 epoch,
+ 	if (!ath12k_fw_stats_active(req))
+ 		return -EPROTO;
+ 
++	combined = req->phase == ATH12K_FW_STATS_COMBINED;
++	if (combined && submitted)
++		req->combined_issued = true;
+ 	if (ret) {
+ 		if (!submitted && req->response) {
+ 			ath12k_fw_stats_uncertain(req, -EPROTO);
+@@ -169,7 +296,8 @@ ath12k_fw_stats_finish(struct ath12k_fw_stats_request *req, u32 epoch,
+ 		if (!submitted || req->terminal)
+ 			req->phase = ATH12K_FW_STATS_IDLE;
+ 		else
+-			req->phase = ATH12K_FW_STATS_DRAIN_SINGLE;
++			req->phase = combined ? ATH12K_FW_STATS_DRAIN_COMBINED :
++						ATH12K_FW_STATS_DRAIN_SINGLE;
+ 		return ret;
+ 	}
+ 	if (!submitted || req->result == -EINPROGRESS ||
+@@ -179,10 +307,24 @@ ath12k_fw_stats_finish(struct ath12k_fw_stats_request *req, u32 epoch,
+ 	}
+ 	if (!req->terminal) {
+ 		/* A structurally valid response with a host data-parser error. */
+-		req->phase = ATH12K_FW_STATS_DRAIN_SINGLE;
++		req->phase = combined ? ATH12K_FW_STATS_DRAIN_COMBINED :
++					ATH12K_FW_STATS_DRAIN_SINGLE;
+ 		return req->result;
+ 	}
+-
++	if (!combined && !req->result &&
++	    (req->mask == WMI_REQUEST_VDEV_STAT ||
++	     req->mask == WMI_REQUEST_RSSI_PER_CHAIN_STAT)) {
++		/* A different PDEV query on the same radio is independent. */
++		if (req->ready_pdev != req->pdev) {
++			req->vdev_ready = false;
++			req->chain_ready = false;
++			req->ready_pdev = req->pdev;
++		}
++		if (req->mask == WMI_REQUEST_VDEV_STAT)
++			req->vdev_ready = true;
++		else
++			req->chain_ready = true;
++	}
+ 	req->phase = ATH12K_FW_STATS_IDLE;
+ 	return req->result;
+ }
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+index 649acf05a..3f3920e29 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -5548,6 +5548,90 @@ int ath12k_mac_get_fw_stats(struct ath12k *ar,
+ 	return ret;
+ }
+ 
++static bool ath12k_mac_fw_sta_combined_supported(struct ath12k_base *ab)
++{
++	return ath12k_fw_stats_track_requests(ab) &&
++	       READ_ONCE(ab->qmi.target.fw_sta_stats_combined);
++}
++
++static bool ath12k_mac_fw_sta_target(struct ath12k *ar,
++				    struct ieee80211_vif *vif,
++				    struct ath12k_link_sta *arsta,
++				    struct ath12k_link_vif *arvif)
++{
++	return ar->num_started_vdevs == 1 &&
++	       vif->type == NL80211_IFTYPE_STATION && !vif->p2p &&
++	       !ieee80211_vif_is_mld(vif) && vif->cfg.assoc &&
++	       arvif && arsta->arvif == arvif && arvif->ar == ar &&
++	       arvif->ahvif && arvif->ahvif->vif == vif &&
++	       arvif->is_up && arvif->is_started &&
++	       ether_addr_equal(arsta->addr, arvif->bssid);
++}
++
++static int ath12k_mac_get_fw_sta_combined(struct ath12k *ar,
++					   struct ieee80211_vif *vif,
++					   struct ath12k_link_sta *arsta,
++					   const struct ath12k_fw_stats_req_params *request,
++					   struct ath12k_fw_sta_sample *sample)
++{
++	struct ath12k_fw_stats_req_params param = *request;
++	struct ath12k_hw *ah = ath12k_ar_to_ah(ar);
++	struct ath12k_link_vif *arvif = arsta->arvif;
++	struct ath12k_fw_stats_request *req = &ar->fw_stats_request;
++	bool submitted;
++	u32 epoch;
++	int ret;
++
++	lockdep_assert_wiphy(ah->hw->wiphy);
++
++	if (!ath12k_mac_fw_sta_combined_supported(ar->ab) ||
++	    !ath12k_mac_fw_sta_target(ar, vif, arsta, arvif))
++		return -EOPNOTSUPP;
++
++	guard(mutex)(&ah->hw_mutex);
++	if (ah->state != ATH12K_HW_STATE_ON ||
++	    !ath12k_mac_fw_sta_combined_supported(ar->ab) ||
++	    !ath12k_mac_fw_sta_target(ar, vif, arsta, arvif) ||
++	    test_bit(ATH12K_FLAG_CRASH_FLUSH, &ar->ab->dev_flags) ||
++	    test_bit(ATH12K_FLAG_RECOVERY, &ar->ab->dev_flags))
++		return -EOPNOTSUPP;
++
++	param.stats_id = ATH12K_STA_STATS_MASK;
++	scoped_guard(spinlock_bh, &ar->data_lock) {
++		if (!ath12k_fw_stats_sta_ready(req, param.pdev_id))
++			return -EOPNOTSUPP;
++
++		reinit_completion(&ar->fw_stats_complete);
++		reinit_completion(&ar->fw_stats_done);
++		ath12k_fw_stats_sta_begin(req, param.pdev_id, arvif->vdev_id,
++					  arvif->bssid, vif->addr);
++		epoch = req->epoch;
++	}
++
++	ret = ath12k_mac_request_fw_stats_locked(ar, &param, &submitted);
++	scoped_guard(spinlock_bh, &ar->data_lock) {
++		ret = ath12k_fw_stats_finish(req, epoch, ret, submitted);
++		if (ret == -EOPNOTSUPP)
++			ret = -EIO;
++		/* The wire chain value is VDEV-scoped. Only the same
++		 * associated host STA may consume this fresh result.
++		 */
++		if (!ret &&
++		    (!ath12k_mac_fw_sta_combined_supported(ar->ab) ||
++		     !ath12k_mac_fw_sta_target(ar, vif, arsta, arvif) ||
++		     !ath12k_fw_stats_sta_unchanged(req, arvif->vdev_id,
++						    arvif->bssid, vif->addr) ||
++		     ah->state != ATH12K_HW_STATE_ON ||
++		     test_bit(ATH12K_FLAG_CRASH_FLUSH, &ar->ab->dev_flags) ||
++		     test_bit(ATH12K_FLAG_RECOVERY, &ar->ab->dev_flags)))
++			ret = -ESTALE;
++		if (!ret)
++			*sample = req->sample;
++		req->sample = (struct ath12k_fw_sta_sample){};
++	}
++	return ret;
++}
++
+ int ath12k_mac_op_get_txpower(struct ieee80211_hw *hw,
+ 			      struct ieee80211_vif *vif,
+ 			      unsigned int link_id,
+@@ -13791,14 +13875,14 @@ int ath12k_mac_op_get_survey(struct ieee80211_hw *hw, int idx,
+ EXPORT_SYMBOL(ath12k_mac_op_get_survey);
+ 
+ static void ath12k_mac_put_chain_rssi(struct station_info *sinfo,
+-				      struct ath12k_link_sta *arsta)
++				      const s8 *chains)
+ {
+ 	s8 rssi;
+ 	int i;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(sinfo->chain_signal); i++) {
+ 		sinfo->chains &= ~BIT(i);
+-		rssi = arsta->chain_signal[i];
++		rssi = chains[i];
+ 
+ 		if (rssi != ATH12K_DEFAULT_NOISE_FLOOR &&
+ 		    rssi != ATH12K_INVALID_RSSI_FULL &&
+@@ -13819,12 +13903,14 @@ void ath12k_mac_op_sta_statistics(struct ieee80211_hw *hw,
+ 	struct ath12k_sta *ahsta = ath12k_sta_to_ahsta(sta);
+ 	struct ath12k_dp_link_peer_rate_info rate_info = {};
+ 	struct ath12k_fw_stats_req_params params = {};
++	struct ath12k_fw_sta_sample combined = {};
+ 	struct ath12k_dp_link_peer *peer;
+ 	struct ath12k_link_sta *arsta;
+ 	s8 signal, noise_floor;
+ 	struct ath12k_dp *dp;
+ 	struct ath12k *ar;
+ 	bool db2dbm;
++	int combined_ret = -EOPNOTSUPP;
+ 
+ 	lockdep_assert_wiphy(hw->wiphy);
+ 
+@@ -13870,18 +13956,29 @@ void ath12k_mac_op_sta_statistics(struct ieee80211_hw *hw,
+ 	params.stats_id = WMI_REQUEST_VDEV_STAT;
+ 
+ 	if (!signal &&
+-	    ahsta->ahvif->vdev_type == WMI_VDEV_TYPE_STA &&
+-	    !(ath12k_mac_get_fw_stats(ar, &params))) {
+-		signal = arsta->rssi_beacon;
+-		ath12k_fw_stats_reset(ar);
+-	}
++	    !(sinfo->filled & BIT_ULL(NL80211_STA_INFO_CHAIN_SIGNAL)) &&
++	    ahsta->ahvif->vdev_type == WMI_VDEV_TYPE_STA)
++		combined_ret = ath12k_mac_get_fw_sta_combined(ar, vif, arsta,
++							   &params, &combined);
++
++	if (!combined_ret) {
++		signal = combined.beacon;
++		ath12k_mac_put_chain_rssi(sinfo, combined.chains);
++	} else if (combined_ret == -EOPNOTSUPP) {
++		if (!signal &&
++		    ahsta->ahvif->vdev_type == WMI_VDEV_TYPE_STA &&
++		    !ath12k_mac_get_fw_stats(ar, &params)) {
++			signal = arsta->rssi_beacon;
++			ath12k_fw_stats_reset(ar);
++		}
+ 
+-	params.stats_id = WMI_REQUEST_RSSI_PER_CHAIN_STAT;
+-	if (!(sinfo->filled & BIT_ULL(NL80211_STA_INFO_CHAIN_SIGNAL)) &&
+-	    ahsta->ahvif->vdev_type == WMI_VDEV_TYPE_STA &&
+-	    !(ath12k_mac_get_fw_stats(ar, &params))) {
+-		ath12k_mac_put_chain_rssi(sinfo, arsta);
+-		ath12k_fw_stats_reset(ar);
++		params.stats_id = WMI_REQUEST_RSSI_PER_CHAIN_STAT;
++		if (!(sinfo->filled & BIT_ULL(NL80211_STA_INFO_CHAIN_SIGNAL)) &&
++		    ahsta->ahvif->vdev_type == WMI_VDEV_TYPE_STA &&
++		    !ath12k_mac_get_fw_stats(ar, &params)) {
++			ath12k_mac_put_chain_rssi(sinfo, arsta->chain_signal);
++			ath12k_fw_stats_reset(ar);
++		}
+ 	}
+ 
+ 	spin_lock_bh(&ar->data_lock);
+diff --git a/drivers/net/wireless/ath/ath12k/qmi.c b/drivers/net/wireless/ath/ath12k/qmi.c
+index 763543d45..0ac7eab0c 100644
+--- a/drivers/net/wireless/ath/ath12k/qmi.c
++++ b/drivers/net/wireless/ath/ath12k/qmi.c
+@@ -3243,6 +3243,21 @@ int ath12k_qmi_apply_ol_cpr(struct ath12k_base *ab,
+ 	return ret;
+ }
+ 
++static bool
++ath12k_qmi_fw_sta_stats_combined(struct ath12k_base *ab,
++				 const struct qmi_wlanfw_cap_resp_msg_v01 *resp)
++{
++	/* A valid last_event does not advertise combined stats. Match the
++	 * verified PEACH protocol version, not the numeric version alone.
++	 */
++	return ab->hw_rev == ATH12K_HW_PEACH_HW20 &&
++	       resp->fw_version_info_valid && resp->fw_build_id_valid &&
++	       resp->fw_version_info.fw_version == 0x100b802f &&
++	       !strcmp(ab->qmi.target.fw_build_id,
++		       "QC_IMAGE_VERSION_STRING=WLAN.GNG.1.0.c2-00047-"
++		       "QCAGNGSWPL_V1.0_V2.0_SILICONZ-1.92400.35.101296.92");
++}
++
+ static noinline_for_stack
+ int ath12k_qmi_request_target_cap(struct ath12k_base *ab)
+ {
+@@ -3254,6 +3269,8 @@ int ath12k_qmi_request_target_cap(struct ath12k_base *ab)
+ 	int r;
+ 	int i;
+ 
++	/* The preceding firmware's capability must not survive a new query. */
++	WRITE_ONCE(ab->qmi.target.fw_sta_stats_combined, false);
+ 	ret = qmi_txn_init(&ab->qmi.handle, &txn,
+ 			   qmi_wlanfw_cap_resp_msg_v01_ei, &resp);
+ 	if (ret < 0)
+@@ -3307,6 +3324,9 @@ int ath12k_qmi_request_target_cap(struct ath12k_base *ab)
+ 		strscpy(ab->qmi.target.fw_build_id, resp.fw_build_id,
+ 			sizeof(ab->qmi.target.fw_build_id));
+ 
++	WRITE_ONCE(ab->qmi.target.fw_sta_stats_combined,
++		   ath12k_qmi_fw_sta_stats_combined(ab, &resp));
++
+ 	if (resp.fw_caps_valid)
+ 		ab->qmi.target.fw_caps = resp.fw_caps;
+ 	else
+diff --git a/drivers/net/wireless/ath/ath12k/qmi.h b/drivers/net/wireless/ath/ath12k/qmi.h
+index df40ef10a..c3154ae8c 100644
+--- a/drivers/net/wireless/ath/ath12k/qmi.h
++++ b/drivers/net/wireless/ath/ath12k/qmi.h
+@@ -114,6 +114,7 @@ struct target_info {
+ 	u32 board_id;
+ 	u32 soc_id;
+ 	u32 fw_version;
++	bool fw_sta_stats_combined;
+ 	u64 fw_caps;
+ 	u32 eeprom_caldata;
+ 	char fw_build_timestamp[ATH12K_QMI_WLANFW_MAX_TIMESTAMP_LEN_V01 + 1];
+diff --git a/drivers/net/wireless/ath/ath12k/wmi.c b/drivers/net/wireless/ath/ath12k/wmi.c
+index 6fbc07b14..6a35831c7 100644
+--- a/drivers/net/wireless/ath/ath12k/wmi.c
++++ b/drivers/net/wireless/ath/ath12k/wmi.c
+@@ -8791,6 +8791,8 @@ static int ath12k_wmi_fw_stats_event_header(struct sk_buff *skb,
+ 
+ struct ath12k_fw_stats_wire_parse {
+ 	const struct ath12k_fw_stats_event *event;
++	u32 vdev;
++	bool collect;
+ 	u32 received;
+ 	bool header;
+ 	bool data;
+@@ -8798,17 +8800,38 @@ struct ath12k_fw_stats_wire_parse {
+ 	bool chain_array;
+ 	u32 chain_count;
+ 	u32 chain_seen;
++	struct ath12k_fw_sta_sample sample;
+ };
+ 
+ static int ath12k_wmi_fw_stats_wire_chain(struct ath12k_base *ab, u16 tag,
+ 				    u16 len, const void *ptr, void *data)
+ {
+ 	struct ath12k_fw_stats_wire_parse *parse = data;
++	const struct wmi_rssi_stat_params *src = ptr;
++	int j;
+ 
+-	if (tag != WMI_TAG_RSSI_STATS || len < sizeof(struct wmi_rssi_stat_params) ||
++	if (tag != WMI_TAG_RSSI_STATS || len < sizeof(*src) ||
+ 	    parse->chain_seen >= parse->chain_count)
+ 		return -EPROTO;
++
+ 	parse->chain_seen++;
++	if (!parse->collect)
++		return 0;
++	/*
++	 * The firmware's per-chain RSSI record belongs to the VDEV.
++	 * Its peer field is not a station-statistics lookup key. The
++	 * ordinary STA association is independently checked by the caller.
++	 */
++	if (le32_to_cpu(src->vdev_id) != parse->vdev)
++		return -ESTALE;
++	if (parse->sample.have_chains)
++		return -EPROTO;
++	BUILD_BUG_ON(ARRAY_SIZE(parse->sample.chains) >
++		     ARRAY_SIZE(src->rssi_avg_beacon));
++	for (j = 0; j < ARRAY_SIZE(parse->sample.chains); j++)
++		parse->sample.chains[j] = le32_to_cpu(src->rssi_avg_beacon[j]);
++	parse->sample.have_chains = true;
++
+ 	return 0;
+ }
+ 
+@@ -8835,6 +8858,27 @@ static int ath12k_wmi_fw_stats_wire_data(struct ath12k_fw_stats_wire_parse *pars
+ 	return parse->received & ~parse->event->mask ? -EPROTO : 0;
+ }
+ 
++static int ath12k_wmi_fw_sta_wire_data(struct ath12k_fw_stats_wire_parse *parse,
++				       const void *ptr, u16 len)
++{
++	const struct wmi_stats_event *ev = parse->event->ev;
++	const struct wmi_vdev_stats_params *vdev = ptr;
++	u32 count = le32_to_cpu(ev->num_vdev_stats);
++
++	if (count > 1 || len != count * sizeof(*vdev) ||
++	    (count && !(parse->event->mask & WMI_REQUEST_VDEV_STAT)))
++		return -EPROTO;
++	if (!count)
++		return 0;
++	if (le32_to_cpu(vdev->vdev_id) != parse->vdev)
++		return -ESTALE;
++
++	parse->sample.beacon = le32_to_cpu(vdev->beacon_snr);
++	parse->sample.have_beacon = true;
++	parse->received |= WMI_REQUEST_VDEV_STAT;
++	return 0;
++}
++
+ static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
+ 					  u16 len, const void *ptr, void *data)
+ {
+@@ -8855,6 +8899,8 @@ static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
+ 		if (parse->data)
+ 			return -EPROTO;
+ 		parse->data = true;
++		if (parse->collect)
++			return ath12k_wmi_fw_sta_wire_data(parse, ptr, len);
+ 		return ath12k_wmi_fw_stats_wire_data(parse, len);
+ 	case WMI_TAG_PER_CHAIN_RSSI_STATS:
+ 		if (parse->chain_header || len < sizeof(*chain))
+@@ -8862,8 +8908,9 @@ static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
+ 		parse->chain_header = true;
+ 		chain = ptr;
+ 		parse->chain_count = le32_to_cpu(chain->num_per_chain_rssi);
+-		if (parse->chain_count &&
+-		    !(parse->event->mask & WMI_REQUEST_RSSI_PER_CHAIN_STAT))
++		if ((parse->collect && parse->chain_count > 1) ||
++		    (parse->chain_count &&
++		     !(parse->event->mask & WMI_REQUEST_RSSI_PER_CHAIN_STAT)))
+ 			return -EPROTO;
+ 		break;
+ 	case WMI_TAG_ARRAY_STRUCT:
+@@ -8887,16 +8934,21 @@ static int ath12k_wmi_fw_stats_wire_event(struct ath12k_base *ab, u16 tag,
+ static int ath12k_wmi_fw_stats_wire_parse(struct ath12k_base *ab,
+ 					  struct sk_buff *skb,
+ 					  const struct ath12k_fw_stats_event *event,
+-					  u32 mask, u32 *received)
++					  u32 mask, bool collect, u32 vdev,
++					  struct ath12k_fw_sta_sample *sample,
++					  u32 *received)
+ {
+ 	const struct wmi_stats_event *ev = event->ev;
+ 	struct ath12k_fw_stats_wire_parse parse = {
+ 		.event = event,
++		.vdev = vdev,
++		.collect = collect,
+ 	};
+ 	int ret;
+ 
+ 	if (!event->valid || (event->mask & ~mask) ||
+ 	    (!event->mask && (!event->final || !event->empty)) ||
++	    (collect && (ev->num_pdev_stats || ev->num_bcn_stats)) ||
+ 	    ev->num_peer_stats || ev->num_bcnflt_stats ||
+ 	    ev->num_chan_stats || ev->num_mib_stats ||
+ 	    ev->num_peer_extd_stats || ev->num_peer_extd2_stats)
+@@ -8917,10 +8969,23 @@ static int ath12k_wmi_fw_stats_wire_parse(struct ath12k_base *ab,
+ 	if (parse.received & ~event->mask)
+ 		return -EPROTO;
+ 
++	if (sample)
++		*sample = parse.sample;
+ 	*received = parse.received;
+ 	return 0;
+ }
+ 
++static int ath12k_wmi_fw_sta_parse(struct ath12k_base *ab, struct sk_buff *skb,
++				   const struct ath12k_fw_stats_event *event,
++				   u32 vdev, struct ath12k_fw_sta_sample *sample)
++{
++	u32 received;
++
++	return ath12k_wmi_fw_stats_wire_parse(ab, skb, event,
++					     ATH12K_STA_STATS_MASK, true, vdev,
++					     sample, &received);
++}
++
+ /* Caller holds ar->data_lock. Wake only the current request, if any. */
+ static void ath12k_wmi_stats_uncertain(struct ath12k *ar, int ret)
+ {
+@@ -8944,7 +9009,7 @@ static void ath12k_wmi_stats_drain_single(struct ath12k *ar, struct sk_buff *skb
+ 	u32 received = 0;
+ 	int ret;
+ 
+-	if (!event->valid) {
++	if (!event->valid && ath12k_fw_stats_can_fallback(req)) {
+ 		req->phase = ATH12K_FW_STATS_UNTRACKED;
+ 		return;
+ 	}
+@@ -8953,7 +9018,7 @@ static void ath12k_wmi_stats_drain_single(struct ath12k *ar, struct sk_buff *skb
+ 		return;
+ 	}
+ 	ret = ath12k_wmi_fw_stats_wire_parse(ar->ab, skb, event, req->mask,
+-					     &received);
++					     false, 0, NULL, &received);
+ 	if (ret) {
+ 		ath12k_wmi_stats_uncertain(ar, ret);
+ 		return;
+@@ -8981,7 +9046,7 @@ static void ath12k_wmi_stats_single_error(struct ath12k *ar, struct sk_buff *skb
+ 	u32 received;
+ 	int ret;
+ 
+-	if (!event->valid) {
++	if (!event->valid && ath12k_fw_stats_can_fallback(req)) {
+ 		req->phase = ATH12K_FW_STATS_UNTRACKED;
+ 		if (req->data_done)
+ 			complete(&ar->fw_stats_done);
+@@ -8989,7 +9054,7 @@ static void ath12k_wmi_stats_single_error(struct ath12k *ar, struct sk_buff *skb
+ 	}
+ 
+ 	ret = ath12k_wmi_fw_stats_wire_parse(ar->ab, skb, event, req->mask,
+-					     &received);
++					     false, 0, NULL, &received);
+ 	if (ret) {
+ 		ath12k_wmi_stats_uncertain(ar, ret);
+ 		return;
+@@ -9000,14 +9065,16 @@ static void ath12k_wmi_stats_single_error(struct ath12k *ar, struct sk_buff *skb
+ }
+ 
+ /*
+- * Consume abandoned and unassignable responses before the
++ * Consume abandoned, combined and unassignable responses before the
+  * ordinary parser, which stores VDEV RSSI and statistics lists.
+  */
+ static bool ath12k_wmi_stats_rx(struct ath12k_base *ab, struct sk_buff *skb,
+ 			       struct ath12k_fw_stats_event *event)
+ {
++	struct ath12k_fw_sta_sample sample = {};
+ 	struct ath12k_fw_stats_request *req;
+ 	struct ath12k *ar;
++	bool active;
+ 	int ret;
+ 	u32 received;
+ 
+@@ -9050,7 +9117,7 @@ static bool ath12k_wmi_stats_rx(struct ath12k_base *ab, struct sk_buff *skb,
+ 	}
+ 
+ 	if (req->phase == ATH12K_FW_STATS_SINGLE) {
+-		if (event->valid) {
++		if (event->valid || !ath12k_fw_stats_can_fallback(req)) {
+ 			if (!event->valid || event->pdev != req->pdev ||
+ 			    (event->mask & ~req->mask) ||
+ 			    !ath12k_wmi_stats_single_shape(event, req->mask) ||
+@@ -9061,7 +9128,7 @@ static bool ath12k_wmi_stats_rx(struct ath12k_base *ab, struct sk_buff *skb,
+ 			/* A zero-mask end must actually be empty. */
+ 			if (!event->mask &&
+ 			    ath12k_wmi_fw_stats_wire_parse(ab, skb, event, req->mask,
+-							    &received)) {
++							    false, 0, NULL, &received)) {
+ 				ath12k_wmi_stats_uncertain(ar, -EPROTO);
+ 				return true;
+ 			}
+@@ -9084,7 +9151,22 @@ static bool ath12k_wmi_stats_rx(struct ath12k_base *ab, struct sk_buff *skb,
+ 		return false;
+ 	}
+ 
+-	ath12k_wmi_stats_uncertain(ar, -EPROTO);
++	if (req->pdev != event->pdev) {
++		ath12k_wmi_stats_uncertain(ar, -EPROTO);
++		return true;
++	}
++	active = req->phase == ATH12K_FW_STATS_COMBINED;
++	ret = ath12k_wmi_fw_sta_parse(ab, skb, event, req->vdev, &sample);
++	if (ret) {
++		ath12k_wmi_stats_uncertain(ar, ret);
++		return true;
++	}
++	ath12k_fw_stats_sta_receive(req, &sample, event->final);
++	if (active) {
++		complete(&ar->fw_stats_complete);
++		if (req->terminal || req->phase == ATH12K_FW_STATS_UNCERTAIN)
++			complete(&ar->fw_stats_done);
++	}
+ 	return true;
+ }
+ 

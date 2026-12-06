@@ -1,0 +1,92 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:03:26 +0800
+Subject: [PATCH] arm64: dts: qcom: piano: Describe Bluetooth UART RX wake
+ wiring
+
+The original Piano device tree routes UART RX to GPIO27 in the sleep
+state and uses its falling edge to wake the serial engine. Describe
+the same interrupt, sleep pin configuration and negotiated IBS RX
+wake capability for the Bluetooth UART.
+
+LLM assistance was used for the stock device tree comparison and
+ARM64 DT build. Both the standalone and folded device trees were
+checked; the actual folded configuration detected a real GPIO27
+interrupt and successfully received a peer-initiated Bluetooth event
+from UART idle.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/tty/serial/msm_geni_serial.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 41 ++++++++++++++++++-
+ 1 file changed, 40 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 4c60afdb7..4150b04c8 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -1307,6 +1307,37 @@
+ 		bias-pull-down;
+ 	};
+ 
++	bt_uart_sleep: bt-uart-sleep-state {
++		rx-pins {
++			pins = "gpio27";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++			input-enable;
++		};
++
++		tx-pins {
++			pins = "gpio26";
++			function = "qup2_se6";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++
++		rts-pins {
++			pins = "gpio25";
++			function = "qup2_se6";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++
++		cts-pins {
++			pins = "gpio24";
++			function = "qup2_se6";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
++
+ 	bt_default: bt-default-state {
+ 		sw-ctrl-pins {
+ 			pins = "gpio18";
+@@ -1327,13 +1358,21 @@
+  * downloads firmware from qca/hmtbtfw*.tlv + qca/hmtnv*. (R)
+  */
+ &uart14 {
+-	status = "okay";
++	/delete-property/ interrupts;
++	interrupts-extended = <&intc GIC_SPI 461 IRQ_TYPE_LEVEL_HIGH>,
++			      <&tlmm 27 IRQ_TYPE_EDGE_FALLING>;
+ 
+ 	pinctrl-0 = <&qup_uart14_default>, <&qup_uart14_cts_rts>;
++	pinctrl-1 = <&bt_uart_sleep>;
++	pinctrl-names = "default", "sleep";
++
++	status = "okay";
+ 
+ 	bluetooth {
+ 		compatible = "qcom,wcn7850-bt";
+ 
++		qcom,ibs-uart-wakeup;
++
+ 		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
+ 		vddaon-supply = <&vreg_pmu_aon_0p59>;
+ 		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
+-- 
+2.56.1
+

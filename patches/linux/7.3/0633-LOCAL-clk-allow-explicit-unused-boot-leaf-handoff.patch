@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:29:47 +0800
+Subject: [PATCH] clk: Allow explicit handoff of an unused boot leaf gate
+
+A clock provider may know that a particular clock gate inherited
+from firmware has no consumer, even when the ordinary late sweep is
+disabled or an unrelated consumer delays provider synchronization.
+Taking and releasing a new CCF reference at probe can also change
+the inherited state of the gate's parents.
+
+Factor out the existing gate-disable operation and provide an
+explicit leaf-only helper. Take the provider runtime-PM reference
+and the CCF prepare and enable locks. Refuse clocks with children
+or CLK_OPS_PARENT_ENABLE, and retain prepared, enabled, critical or
+ignore-unused gates. Leave the original recursive sweep unchanged.
+
+LLM assistance was used for the design, review of clock locking and
+ARM64 object compilation. Twelve extracted-logic cases covered
+reference counts, flags, children, provider PM failures and the
+existing gate callbacks. The helper was then exercised on two
+unreferenced Piano clock gates, which physically halted before
+the device completed a deep suspend and resume.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/clk/clk.c            | 71 ++++++++++++++++++++++++++++++++----
+ include/linux/clk-provider.h |  1 +
+ 2 files changed, 64 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/clk/clk.c b/drivers/clk/clk.c
+index 7fd5bc2a3..984f46fde 100644
+--- a/drivers/clk/clk.c
++++ b/drivers/clk/clk.c
+@@ -1537,19 +1537,12 @@ static void __init clk_unprepare_unused_subtree(struct clk_core *core)
+ 	}
+ }
+ 
+-static void __init clk_disable_unused_subtree(struct clk_core *core)
++static void clk_core_disable_unused(struct clk_core *core)
+ {
+-	struct clk_core *child;
+ 	unsigned long flags;
+ 
+ 	lockdep_assert_held(&prepare_lock);
+ 
+-	hlist_for_each_entry(child, &core->children, child_node)
+-		clk_disable_unused_subtree(child);
+-
+-	if (core->flags & CLK_OPS_PARENT_ENABLE)
+-		clk_core_prepare_enable(core->parent);
+-
+ 	flags = clk_enable_lock();
+ 
+ 	if (core->enable_count)
+@@ -1574,6 +1567,68 @@ static void __init clk_disable_unused_subtree(struct clk_core *core)
+ 
+ unlock_out:
+ 	clk_enable_unlock(flags);
++}
++
++/**
++ * clk_hw_disable_unused - Disable an unused clock gate inherited at boot
++ * @hw: Registered leaf clock known by the provider to have no boot consumers
++ *
++ * This is for explicit clock-controller handoff, not an automatic sweep.
++ * Leave all parent clocks and other gates untouched.  The provider must
++ * establish that neither firmware nor an unregistered consumer needs the
++ * gate.  Respect critical and ignore-unused clock flags and any consumer
++ * prepare or enable reference.
++ *
++ * Return: 0 on success or if the gate is already in use, negative errno on
++ * failure or if the clock cannot be disabled without affecting other clocks.
++ */
++int clk_hw_disable_unused(struct clk_hw *hw)
++{
++	struct clk_core *core;
++	int ret;
++
++	if (!hw || !hw->core)
++		return -EINVAL;
++
++	core = hw->core;
++
++	/* A runtime resume may itself need the clock prepare lock. */
++	ret = clk_pm_runtime_get(core);
++	if (ret)
++		return ret;
++
++	clk_prepare_lock();
++
++	if (!hlist_empty(&core->children) ||
++	    core->flags & CLK_OPS_PARENT_ENABLE) {
++		ret = -EOPNOTSUPP;
++		goto out;
++	}
++
++	if (!core->prepare_count && !(core->flags & CLK_IS_CRITICAL))
++		clk_core_disable_unused(core);
++
++out:
++	clk_prepare_unlock();
++	clk_pm_runtime_put(core);
++	return ret;
++}
++EXPORT_SYMBOL_GPL(clk_hw_disable_unused);
++
++static void __init clk_disable_unused_subtree(struct clk_core *core)
++{
++	struct clk_core *child;
++
++	lockdep_assert_held(&prepare_lock);
++
++	hlist_for_each_entry(child, &core->children, child_node)
++		clk_disable_unused_subtree(child);
++
++	if (core->flags & CLK_OPS_PARENT_ENABLE)
++		clk_core_prepare_enable(core->parent);
++
++	clk_core_disable_unused(core);
++
+ 	if (core->flags & CLK_OPS_PARENT_ENABLE)
+ 		clk_core_disable_unprepare(core->parent);
+ }
+diff --git a/include/linux/clk-provider.h b/include/linux/clk-provider.h
+index 58902e8df..6c539e068 100644
+--- a/include/linux/clk-provider.h
++++ b/include/linux/clk-provider.h
+@@ -1508,6 +1508,7 @@ unsigned long clk_hw_get_flags(const struct clk_hw *hw);
+ 
+ bool clk_hw_is_prepared(const struct clk_hw *hw);
+ bool clk_hw_is_enabled(const struct clk_hw *hw);
++int clk_hw_disable_unused(struct clk_hw *hw);
+ bool __clk_is_enabled(struct clk *clk);
+ struct clk *__clk_lookup(const char *name);
+ int __clk_mux_determine_rate(struct clk_hw *hw,
+-- 
+2.56.1
+

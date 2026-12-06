@@ -1,0 +1,186 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 14:21:24 +0800
+Subject: [PATCH] drm/msm/dpu: Support BT.709 limited-range YUV plane encoding
+
+DPU always programs the BT.601 limited-range YUV to RGB matrix for a
+YUV plane and does not expose standard plane color properties. Thus a
+compositor cannot request the correct conversion for BT.709 content
+when using a hardware plane, and direct scanout can produce incorrect
+colors.
+
+Expose the BT.601 and BT.709 encoding properties with limited range
+for planes whose existing format list contains YUV. Keep BT.601 as
+the default. Select the conversion from the committed plane state,
+using the existing SSPP capability to select the 8-bit or 10-bit
+register bias and clamp layout. RGB continues to bypass the matrix.
+No new formats, modifiers, or full-range conversions are advertised.
+
+The BT.709 coefficients are derived from the standard limited-range
+YCbCr equations and rounded to the hardware S4.9 format. They agree
+with the 10-bit table of the older Qualcomm MDSS implementation.
+The bias and clamp arrays follow the existing DPU tables. The stock
+SM8750 SDE also uses BT.601 limited by default and allows userspace to
+provide a separate CSC matrix.
+
+LLM assistance was used for comparing the vendor and upstream drivers,
+deriving and checking the matrix coefficients, implementing the
+standard KMS properties, and building all affected ARM64 objects.
+The complete MSM module compiled with the running product's GCC
+16.2 toolchain, configuration and symbol table.
+A separate image loaded this exact module on Piano. Atomic KMS tests
+with TEST_ONLY and real scanout confirmed that switching between both
+encodings changes the layer mixer CRC for NV12 and P010 on primary
+and overlay planes and that reverting restores the original CRC.
+XR24 and XR30 output CRCs stay unchanged. No new underruns or timeouts
+were observed; the original KMS state and login screen were restored.
+
+Link: https://github.com/MiCode/vendor_opensource_display-drivers/blob/aa06fd1757c28dce96fbe4e04d4530ec21b52aac/msm/sde/sde_plane.c#L1222-L1262
+Link: https://android.googlesource.com/kernel/msm/+/895c4a66de92219859cf5939fefb0e4d6fbb1391/drivers/video/msm/mdss/mdss_mdp_pp.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c | 31 ++++++++++++++++++
+ drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.h |  2 ++
+ drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c   | 36 ++++++++++++++++-----
+ 3 files changed, 61 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c
+index c7a5f4a0d..9091e3889 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c
+@@ -608,6 +608,37 @@ const struct dpu_csc_cfg dpu_csc10_YUV2RGB_601L = {
+ 	{ 0x00, 0x3ff, 0x00, 0x3ff, 0x00, 0x3ff,},
+ };
+ 
++/* BT.709 limited-range YCbCr to full-range RGB, rounded to S4.9. */
++const struct dpu_csc_cfg dpu_csc_YUV2RGB_709L = {
++	{
++		/* S15.16 format */
++		0x00012A00, 0x00000000, 0x0001CB00,
++		0x00012A00, 0xFFFFC980, 0xFFFF7780,
++		0x00012A00, 0x00021D00, 0x00000000,
++	},
++	/* signed bias */
++	{ 0xfff0, 0xff80, 0xff80, },
++	{ 0x0, 0x0, 0x0, },
++	/* unsigned clamp */
++	{ 0x10, 0xeb, 0x10, 0xf0, 0x10, 0xf0, },
++	{ 0x00, 0xff, 0x00, 0xff, 0x00, 0xff, },
++};
++
++const struct dpu_csc_cfg dpu_csc10_YUV2RGB_709L = {
++	{
++		/* S15.16 format */
++		0x00012A00, 0x00000000, 0x0001CB00,
++		0x00012A00, 0xFFFFC980, 0xFFFF7780,
++		0x00012A00, 0x00021D00, 0x00000000,
++	},
++	/* signed bias */
++	{ 0xffc0, 0xfe00, 0xfe00, },
++	{ 0x0, 0x0, 0x0, },
++	/* unsigned clamp */
++	{ 0x40, 0x3ac, 0x40, 0x3c0, 0x40, 0x3c0, },
++	{ 0x00, 0x3ff, 0x00, 0x3ff, 0x00, 0x3ff, },
++};
++
+ const struct dpu_csc_cfg dpu_csc10_rgb2yuv_601l = {
+ 	{
+ 		TO_S15D16(0x0083), TO_S15D16(0x0102), TO_S15D16(0x0032),
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.h
+index 628befc65..8e27294f6 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.h
+@@ -30,6 +30,8 @@
+ 
+ extern const struct dpu_csc_cfg dpu_csc_YUV2RGB_601L;
+ extern const struct dpu_csc_cfg dpu_csc10_YUV2RGB_601L;
++extern const struct dpu_csc_cfg dpu_csc_YUV2RGB_709L;
++extern const struct dpu_csc_cfg dpu_csc10_YUV2RGB_709L;
+ extern const struct dpu_csc_cfg dpu_csc10_rgb2yuv_601l;
+ 
+ /*
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+index 9832b0321..cedf9bb5d 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+@@ -14,6 +14,7 @@
+ #include <drm/drm_atomic.h>
+ #include <drm/drm_atomic_uapi.h>
+ #include <drm/drm_blend.h>
++#include <drm/drm_color_mgmt.h>
+ #include <drm/drm_damage_helper.h>
+ #include <drm/drm_framebuffer.h>
+ #include <drm/drm_gem_atomic_helper.h>
+@@ -504,19 +505,19 @@ static void _dpu_plane_setup_pixel_ext(struct dpu_hw_scaler3_cfg *scale_cfg,
+ }
+ 
+ static const struct dpu_csc_cfg *_dpu_plane_get_csc(struct dpu_sw_pipe *pipe,
+-						    const struct msm_format *fmt)
++						   const struct msm_format *fmt,
++						   enum drm_color_encoding encoding)
+ {
+-	const struct dpu_csc_cfg *csc_ptr;
++	bool csc10;
+ 
+ 	if (!MSM_FORMAT_IS_YUV(fmt))
+ 		return NULL;
+ 
+-	if (BIT(DPU_SSPP_CSC_10BIT) & pipe->sspp->cap->features)
+-		csc_ptr = &dpu_csc10_YUV2RGB_601L;
+-	else
+-		csc_ptr = &dpu_csc_YUV2RGB_601L;
++	csc10 = pipe->sspp->cap->features & BIT(DPU_SSPP_CSC_10BIT);
++	if (encoding == DRM_COLOR_YCBCR_BT709)
++		return csc10 ? &dpu_csc10_YUV2RGB_709L : &dpu_csc_YUV2RGB_709L;
+ 
+-	return csc_ptr;
++	return csc10 ? &dpu_csc10_YUV2RGB_601L : &dpu_csc_YUV2RGB_601L;
+ }
+ 
+ /* QSEED 3.4 needs preload seven for bilinear RGB upscaling. Fetch the
+@@ -1451,7 +1452,8 @@ static void dpu_plane_flush_csc(struct dpu_plane *pdpu, struct dpu_sw_pipe *pipe
+ 	if (!pipe->sspp || !pipe->sspp->ops.setup_csc)
+ 		return;
+ 
+-	csc_ptr = _dpu_plane_get_csc(pipe, format);
++	csc_ptr = _dpu_plane_get_csc(pipe, format,
++				    pdpu->base.state->color_encoding);
+ 	if (!csc_ptr)
+ 		return;
+ 
+@@ -1874,6 +1876,7 @@ static struct drm_plane *dpu_plane_init_common(struct drm_device *dev,
+ 	struct msm_drm_private *priv = dev->dev_private;
+ 	struct dpu_kms *kms = to_dpu_kms(priv->kms);
+ 	uint32_t supported_rotations;
++	unsigned int i;
+ 	int ret;
+ 
+ 	pdpu = drmm_universal_plane_alloc(dev, struct dpu_plane, base,
+@@ -1907,6 +1910,23 @@ static struct drm_plane *dpu_plane_init_common(struct drm_device *dev,
+ 	drm_plane_create_rotation_property(plane,
+ 		    DRM_MODE_ROTATE_0, supported_rotations);
+ 
++	for (i = 0; i < num_formats; i++) {
++		const struct drm_format_info *format;
++
++		format = drm_format_info(format_list[i]);
++		if (!format || !format->is_yuv)
++			continue;
++
++		ret = drm_plane_create_color_properties(plane,
++				BIT(DRM_COLOR_YCBCR_BT601) | BIT(DRM_COLOR_YCBCR_BT709),
++				BIT(DRM_COLOR_YCBCR_LIMITED_RANGE),
++				DRM_COLOR_YCBCR_BT601, DRM_COLOR_YCBCR_LIMITED_RANGE);
++		if (ret)
++			return ERR_PTR(ret);
++
++		break;
++	}
++
+ 	drm_plane_enable_fb_damage_clips(plane);
+ 
+ 	DPU_DEBUG("%s created for pipe:%u id:%u\n", plane->name,
+-- 
+2.56.1
+

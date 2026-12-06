@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 09:46:30 +0800
+Subject: [PATCH] dt-bindings: soc: qcom,rpmh-rsc: Describe an optional
+ fast-path TCS
+
+SM8750 can reserve a TCS for repeated writes to a fixed set of RPMh
+resources. Its usual active, sleep, wake and control groups still
+describe the normal transfers. Allow one optional fast-path group
+after the existing four entries.
+
+The corresponding slot was verified against the shipping Piano
+device tree. Codex compared the binding to the device tree and applied
+the test overlay to the Piano tree used for the ARM64 boot.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/soc/qcom/rpmh-rsc.c
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../bindings/soc/qcom/qcom,rpmh-rsc.yaml          | 15 ++++++++++-----
+ include/dt-bindings/soc/qcom,rpmh-rsc.h           |  1 +
+ 2 files changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/soc/qcom/qcom,rpmh-rsc.yaml b/Documentation/devicetree/bindings/soc/qcom/qcom,rpmh-rsc.yaml
+index 1889139a3..2c5bb566c 100644
+--- a/Documentation/devicetree/bindings/soc/qcom/qcom,rpmh-rsc.yaml
++++ b/Documentation/devicetree/bindings/soc/qcom/qcom,rpmh-rsc.yaml
+@@ -28,6 +28,7 @@ description: |
+     SLEEP   - Triggered by F/W
+     WAKE    - Triggered by F/W
+     CONTROL - Triggered by F/W
++    FAST_PATH - Triggered by Linux for a fixed set of active requests
+   See also: <dt-bindings/soc/qcom,rpmh-rsc.h>
+ 
+   The order in which they are described in the DT, should match the hardware
+@@ -72,7 +73,7 @@ properties:
+   qcom,tcs-config:
+     $ref: /schemas/types.yaml#/definitions/uint32-matrix
+     minItems: 4
+-    maxItems: 4
++    maxItems: 5
+     items:
+       items:
+         - description: |
+@@ -81,12 +82,13 @@ properties:
+              - SLEEP_TCS
+              - WAKE_TCS
+              - CONTROL_TCS
+-          enum: [ 0, 1, 2, 3 ]
++             - FAST_PATH_TCS
++          enum: [ 0, 1, 2, 3, 4 ]
+         - description: Number of TCS
+     description: |
+-      The tuple defining the configuration of TCS. Must have two cells which
+-      describe each TCS type.  The order of the TCS must match the hardware
+-      configuration.
++      Each entry describes a TCS type and its count. The four regular types
++      are required. FAST_PATH_TCS is optional and can reserve one TCS. The
++      order of the TCS types must match the hardware configuration.
+ 
+   qcom,tcs-offset:
+     $ref: /schemas/types.yaml#/definitions/uint32
+@@ -117,6 +119,9 @@ properties:
+   power-controller:
+     $ref: /schemas/power/qcom,rpmpd.yaml#
+ 
++  memory-frequency-voter:
++    $ref: /schemas/soc/qcom/qcom,sm8750-memory-frequency-voter.yaml#
++
+ patternProperties:
+   '^regulators(-[0-9])?$':
+     $ref: /schemas/regulator/qcom,rpmh-regulator.yaml#
+diff --git a/include/dt-bindings/soc/qcom,rpmh-rsc.h b/include/dt-bindings/soc/qcom,rpmh-rsc.h
+index 868f998ea..f0dff7dba 100644
+--- a/include/dt-bindings/soc/qcom,rpmh-rsc.h
++++ b/include/dt-bindings/soc/qcom,rpmh-rsc.h
+@@ -10,5 +10,6 @@
+ #define WAKE_TCS	1
+ #define ACTIVE_TCS	2
+ #define CONTROL_TCS	3
++#define FAST_PATH_TCS	4
+ 
+ #endif /* __DT_QCOM_RPMH_RSC_H__ */
+-- 
+2.56.1
+

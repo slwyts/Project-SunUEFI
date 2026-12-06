@@ -1,0 +1,713 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 09:46:30 +0800
+Subject: [PATCH] soc: qcom: rpmh: Support a dedicated fast-path TCS
+
+The SM8750 application processor uses a reserved TCS to update memory
+and system cache votes. The command addresses remain fixed and only
+the payload changes. Give one child of an opted-in RSC exclusive use
+of that slot and reuse the existing command encoding and controller
+lock.
+
+Track completion of the reserved TCS separately. Keep normal active
+requests to the same resource from racing the fast path, and block
+low-power entry while the slot is busy. On release, wait for the
+initial idle values to be sent before freeing the slot.
+
+Codex reviewed the factory request sequence, built the provider on
+ARM64 and checked the new path on Piano by independently reading MC4
+and SH5 through normal RPMh transactions after changing each vote.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/soc/qcom/rpmh-rsc.c
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/soc/qcom/rpmh-internal.h |  22 +-
+ drivers/soc/qcom/rpmh-rsc.c      | 369 ++++++++++++++++++++++++++++++-
+ drivers/soc/qcom/rpmh.c          |  83 ++++++-
+ include/soc/qcom/rpmh.h          |  15 ++
+ 4 files changed, 475 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/soc/qcom/rpmh-internal.h b/drivers/soc/qcom/rpmh-internal.h
+index e3cf1beff..2859ebed7 100644
+--- a/drivers/soc/qcom/rpmh-internal.h
++++ b/drivers/soc/qcom/rpmh-internal.h
+@@ -11,7 +11,7 @@
+ #include <linux/wait.h>
+ #include <soc/qcom/tcs.h>
+ 
+-#define TCS_TYPE_NR			4
++#define TCS_TYPE_NR			5
+ #define MAX_CMDS_PER_TCS		16
+ #define MAX_TCS_PER_TYPE		3
+ #define MAX_TCS_NR			(MAX_TCS_PER_TYPE * TCS_TYPE_NR)
+@@ -89,6 +89,15 @@ struct rsc_ver {
+ 	u32 minor;
+ };
+ 
++struct rpmh_fast_path {
++	struct device *owner;
++	struct tcs_cmd idle[MAX_RPMH_PAYLOAD];
++	u32 data[MAX_RPMH_PAYLOAD];
++	u32 num_cmds;
++	bool suspended;
++	bool pending;
++};
++
+ /**
+  * struct rsc_drv: the Direct Resource Voter (DRV) of the
+  * Resource State Coordinator controller (RSC)
+@@ -103,7 +112,10 @@ struct rsc_ver {
+  * @cpus_in_pm:         Number of CPUs not in idle power collapse.
+  *                      Used when solver mode and "power-domains" is not present.
+  * @genpd_nb:           PM Domain notifier for cluster genpd notifications.
++ * @hw_solver:          Controller manages sleep and wake transfers itself.
+  * @tcs:                TCS groups.
++ * @fast_path:          Exclusive fast-path TCS and its fixed command slots.
++ *                      Protected by @lock.
+  * @tcs_in_use:         S/W state of the TCS; only set for ACTIVE_ONLY
+  *                      transfers, but might show a sleep/wake TCS in use if
+  *                      it was borrowed for an active_only transfer.  You
+@@ -125,8 +137,10 @@ struct rsc_drv {
+ 	int num_tcs;
+ 	struct notifier_block rsc_pm;
+ 	struct notifier_block genpd_nb;
++	bool hw_solver;
+ 	atomic_t cpus_in_pm;
+ 	struct tcs_group tcs[TCS_TYPE_NR];
++	struct rpmh_fast_path fast_path;
+ 	DECLARE_BITMAP(tcs_in_use, MAX_TCS_NR);
+ 	spinlock_t lock;
+ 	wait_queue_head_t tcs_wait;
+@@ -142,6 +156,12 @@ int rpmh_rsc_write_ctrl_data(struct rsc_drv *drv,
+ void rpmh_rsc_invalidate(struct rsc_drv *drv);
+ void rpmh_rsc_write_next_wakeup(struct rsc_drv *drv);
+ 
++int rpmh_rsc_fast_path_init(struct rsc_drv *drv, const struct device *dev,
++			    const struct tcs_cmd *cmd, u32 n);
++int rpmh_rsc_fast_path_write(struct rsc_drv *drv, const struct device *dev,
++			     const struct tcs_cmd *cmd, u32 n);
++int rpmh_rsc_fast_path_release(struct rsc_drv *drv, const struct device *dev);
++
+ void rpmh_tx_done(const struct tcs_request *msg);
+ int rpmh_flush(struct rpmh_ctrlr *ctrlr);
+ 
+diff --git a/drivers/soc/qcom/rpmh-rsc.c b/drivers/soc/qcom/rpmh-rsc.c
+index f881af35e..cad519054 100644
+--- a/drivers/soc/qcom/rpmh-rsc.c
++++ b/drivers/soc/qcom/rpmh-rsc.c
+@@ -84,6 +84,7 @@ enum {
+ 
+ #define TCS_AMC_MODE_ENABLE		BIT(16)
+ #define TCS_AMC_MODE_TRIGGER		BIT(24)
++#define FAST_PATH_TIMEOUT_US		50
+ 
+ /* TCS CMD register bit mask */
+ #define CMD_MSGID_LEN			8
+@@ -427,6 +428,19 @@ static void enable_tcs_irq(struct rsc_drv *drv, int tcs_id, bool enable)
+ 	writel_relaxed(data, drv->tcs_base + reg);
+ }
+ 
++static void fast_path_ack_completion(struct rsc_drv *drv)
++{
++	u32 mask = drv->tcs[FAST_PATH_TCS].mask;
++	u32 status = readl_relaxed(drv->tcs_base + drv->regs[RSC_DRV_IRQ_STATUS]);
++
++	lockdep_assert_held(&drv->lock);
++
++	if (status != U32_MAX && (status & mask)) {
++		writel_relaxed(mask, drv->tcs_base + drv->regs[RSC_DRV_IRQ_CLEAR]);
++		drv->fast_path.pending = false;
++	}
++}
++
+ /**
+  * tcs_tx_done() - TX Done interrupt handler.
+  * @irq: The IRQ number (ignored).
+@@ -446,6 +460,13 @@ static irqreturn_t tcs_tx_done(int irq, void *p)
+ 	u32 reg;
+ 
+ 	irq_status = readl_relaxed(drv->tcs_base + drv->regs[RSC_DRV_IRQ_STATUS]);
++	if (irq_status & drv->tcs[FAST_PATH_TCS].mask) {
++		/* The fixed command slots are kept for the next request. */
++		spin_lock(&drv->lock);
++		fast_path_ack_completion(drv);
++		spin_unlock(&drv->lock);
++		irq_status &= ~drv->tcs[FAST_PATH_TCS].mask;
++	}
+ 
+ 	for_each_set_bit(i, &irq_status, BITS_PER_TYPE(u32)) {
+ 		req = get_req_from_tcs(drv, i);
+@@ -573,6 +594,284 @@ static int check_for_req_inflight(struct rsc_drv *drv, struct tcs_group *tcs,
+ 	return 0;
+ }
+ 
++static bool fast_path_is_idle(struct rsc_drv *drv)
++{
++	int id = drv->tcs[FAST_PATH_TCS].offset;
++	u32 status;
++
++	if (drv->fast_path.pending)
++		fast_path_ack_completion(drv);
++
++	status = read_tcs_reg(drv, drv->regs[RSC_DRV_STATUS], id);
++	return !drv->fast_path.pending && status && status != U32_MAX;
++}
++
++static int fast_path_wait_idle(struct rsc_drv *drv)
++{
++	bool idle;
++
++	return read_poll_timeout_atomic(fast_path_is_idle, idle, idle,
++					1, FAST_PATH_TIMEOUT_US, false, drv);
++}
++
++static int fast_path_control(struct rsc_drv *drv, int id, u32 value)
++{
++	void __iomem *addr = tcs_reg_addr(drv, drv->regs[RSC_DRV_CONTROL], id);
++	u32 status;
++
++	writel(value, addr);
++	return readl_relaxed_poll_timeout_atomic(addr, status, status == value,
++						 1, FAST_PATH_TIMEOUT_US);
++}
++
++static int fast_path_disable(struct rsc_drv *drv, int id)
++{
++	u32 control = read_tcs_reg(drv, drv->regs[RSC_DRV_CONTROL], id);
++	int ret;
++
++	if (control == U32_MAX)
++		return -EIO;
++
++	control &= ~TCS_AMC_MODE_TRIGGER;
++	ret = fast_path_control(drv, id, control);
++	if (ret)
++		return ret;
++
++	return fast_path_control(drv, id, control & ~TCS_AMC_MODE_ENABLE);
++}
++
++static bool fast_path_addr_conflicts(const struct tcs_cmd *cmd, u32 n,
++				     const struct tcs_request *msg)
++{
++	int i, j;
++
++	for (i = 0; i < n; i++)
++		for (j = 0; j < msg->num_cmds; j++)
++			if (cmd_db_match_resource_addr(msg->cmds[j].addr, cmd[i].addr))
++				return true;
++
++	return false;
++}
++
++static bool fast_path_conflicts_with_active(struct rsc_drv *drv,
++					    const struct tcs_cmd *cmd, u32 n)
++{
++	struct tcs_group *tcs = &drv->tcs[ACTIVE_TCS];
++	int i;
++
++	if (!tcs->num_tcs)
++		tcs = &drv->tcs[WAKE_TCS];
++
++	i = tcs->offset;
++	for_each_set_bit_from(i, drv->tcs_in_use, tcs->offset + tcs->num_tcs)
++		if (fast_path_addr_conflicts(cmd, n, tcs->req[i - tcs->offset]))
++			return true;
++
++	return false;
++}
++
++static int fast_path_submit(struct rsc_drv *drv, const u32 *data)
++{
++	struct rpmh_fast_path *fp = &drv->fast_path;
++	int id = drv->tcs[FAST_PATH_TCS].offset;
++	int ret, i;
++
++	lockdep_assert_held(&drv->lock);
++
++	if (fp->suspended || fast_path_conflicts_with_active(drv, fp->idle, fp->num_cmds))
++		return -EBUSY;
++
++	ret = fast_path_wait_idle(drv);
++	if (ret)
++		return ret;
++
++	if (read_tcs_reg(drv, drv->regs[RSC_DRV_CMD_ENABLE], id) != BIT(fp->num_cmds) - 1)
++		return -EIO;
++
++	for (i = 0; i < fp->num_cmds; i++) {
++		if (read_tcs_cmd(drv, drv->regs[RSC_DRV_CMD_ADDR], id, i) != fp->idle[i].addr)
++			return -EIO;
++		if (read_tcs_cmd(drv, drv->regs[RSC_DRV_CMD_DATA], id, i) != data[i])
++			write_tcs_cmd(drv, drv->regs[RSC_DRV_CMD_DATA], id, i, data[i]);
++	}
++
++	for (i = 0; i < fp->num_cmds; i++)
++		if (read_tcs_cmd(drv, drv->regs[RSC_DRV_CMD_DATA], id, i) != data[i])
++			return -EIO;
++
++	ret = fast_path_disable(drv, id);
++	if (ret)
++		return ret;
++	ret = fast_path_control(drv, id, TCS_AMC_MODE_ENABLE);
++	if (ret)
++		return ret;
++
++	fast_path_ack_completion(drv);
++	if (readl_relaxed(drv->tcs_base + drv->regs[RSC_DRV_IRQ_STATUS]) & BIT(id))
++		return -EIO;
++
++	fp->pending = true;
++	write_tcs_reg(drv, drv->regs[RSC_DRV_CONTROL], id,
++		      TCS_AMC_MODE_ENABLE | TCS_AMC_MODE_TRIGGER);
++	/* Flush the trigger write before releasing the controller lock. */
++	readl(tcs_reg_addr(drv, drv->regs[RSC_DRV_CONTROL], id));
++	memcpy(fp->data, data, fp->num_cmds * sizeof(*data));
++
++	return 0;
++}
++
++int rpmh_rsc_fast_path_init(struct rsc_drv *drv, const struct device *dev,
++			    const struct tcs_cmd *cmd, u32 n)
++{
++	struct tcs_group *tcs = &drv->tcs[FAST_PATH_TCS];
++	struct rpmh_fast_path *fp = &drv->fast_path;
++	struct tcs_request msg = {
++		.state = RPMH_ACTIVE_ONLY_STATE,
++		.cmds = fp->idle,
++		.num_cmds = n,
++	};
++	int id = tcs->offset;
++	unsigned long flags;
++	int ret, i, j;
++
++	if (!tcs->num_tcs)
++		return -ENODEV;
++	if (!drv->genpd_nb.notifier_call && !drv->rsc_pm.notifier_call)
++		return -EOPNOTSUPP;
++	if (!cmd || !n || n > MAX_RPMH_PAYLOAD || n > tcs->ncpt)
++		return -EINVAL;
++
++	for (i = 0; i < n; i++) {
++		if (!cmd[i].addr || cmd[i].wait)
++			return -EINVAL;
++		for (j = 0; j < i; j++)
++			if (cmd_db_match_resource_addr(cmd[i].addr, cmd[j].addr))
++				return -EINVAL;
++	}
++
++	spin_lock_irqsave(&drv->lock, flags);
++	if (fp->owner || fp->suspended || fast_path_conflicts_with_active(drv, cmd, n)) {
++		ret = -EBUSY;
++		goto out;
++	}
++
++	ret = fast_path_wait_idle(drv);
++	if (ret)
++		goto out;
++	if (read_tcs_reg(drv, drv->regs[RSC_DRV_CMD_ENABLE], id) ||
++	    read_tcs_reg(drv, drv->regs[RSC_DRV_CONTROL], id) &
++	    (TCS_AMC_MODE_ENABLE | TCS_AMC_MODE_TRIGGER)) {
++		ret = -EBUSY;
++		goto out;
++	}
++
++	fast_path_ack_completion(drv);
++	memcpy(fp->idle, cmd, n * sizeof(*cmd));
++	__tcs_buffer_write(drv, id, 0, &msg);
++	if (read_tcs_reg(drv, drv->regs[RSC_DRV_CMD_ENABLE], id) != BIT(n) - 1)
++		goto disable;
++
++	for (i = 0; i < n; i++) {
++		if (read_tcs_cmd(drv, drv->regs[RSC_DRV_CMD_ADDR], id, i) != cmd[i].addr ||
++		    read_tcs_cmd(drv, drv->regs[RSC_DRV_CMD_DATA], id, i) != cmd[i].data)
++			goto disable;
++		fp->data[i] = cmd[i].data;
++	}
++
++	fp->num_cmds = n;
++	fp->owner = get_device((struct device *)dev);
++	enable_tcs_irq(drv, id, true);
++	goto out;
++
++disable:
++	write_tcs_reg(drv, drv->regs[RSC_DRV_CMD_ENABLE], id, 0);
++	ret = -EIO;
++out:
++	spin_unlock_irqrestore(&drv->lock, flags);
++	return ret;
++}
++
++int rpmh_rsc_fast_path_write(struct rsc_drv *drv, const struct device *dev,
++			     const struct tcs_cmd *cmd, u32 n)
++{
++	struct rpmh_fast_path *fp = &drv->fast_path;
++	u32 data[MAX_RPMH_PAYLOAD];
++	unsigned long flags, changed = 0;
++	int ret, i, j;
++
++	if (!cmd || !n || n > MAX_RPMH_PAYLOAD)
++		return -EINVAL;
++	if (!spin_trylock_irqsave(&drv->lock, flags))
++		return -EBUSY;
++
++	if (fp->owner != dev) {
++		ret = -ENODEV;
++		goto out;
++	}
++
++	ret = -EINVAL;
++	memcpy(data, fp->data, fp->num_cmds * sizeof(*data));
++	for (i = 0; i < n; i++) {
++		for (j = 0; j < fp->num_cmds && fp->idle[j].addr != cmd[i].addr; j++)
++			;
++		if (j == fp->num_cmds || cmd[i].wait || (changed & BIT(j)))
++			goto out;
++		changed |= BIT(j);
++		data[j] = cmd[i].data;
++	}
++
++	ret = fast_path_submit(drv, data);
++out:
++	spin_unlock_irqrestore(&drv->lock, flags);
++	return ret;
++}
++
++int rpmh_rsc_fast_path_release(struct rsc_drv *drv, const struct device *dev)
++{
++	struct rpmh_fast_path *fp = &drv->fast_path;
++	struct device *owner = NULL;
++	int id = drv->tcs[FAST_PATH_TCS].offset;
++	u32 data[MAX_RPMH_PAYLOAD];
++	unsigned long flags;
++	int ret, i;
++
++	spin_lock_irqsave(&drv->lock, flags);
++	if (fp->owner != dev) {
++		ret = -ENODEV;
++		goto out;
++	}
++
++	for (i = 0; i < fp->num_cmds; i++)
++		data[i] = fp->idle[i].data;
++
++	ret = fast_path_submit(drv, data);
++	if (ret)
++		goto out;
++	ret = fast_path_wait_idle(drv);
++	if (ret)
++		goto out;
++	ret = fast_path_disable(drv, id);
++	if (ret)
++		goto out;
++
++	write_tcs_reg(drv, drv->regs[RSC_DRV_CMD_ENABLE], id, 0);
++	writel_relaxed(BIT(id), drv->tcs_base + drv->regs[RSC_DRV_IRQ_CLEAR]);
++	if (read_tcs_reg(drv, drv->regs[RSC_DRV_CMD_ENABLE], id)) {
++		ret = -EIO;
++		goto out;
++	}
++	enable_tcs_irq(drv, id, false);
++	fast_path_ack_completion(drv);
++	owner = fp->owner;
++	fp->owner = NULL;
++	fp->num_cmds = 0;
++out:
++	spin_unlock_irqrestore(&drv->lock, flags);
++	put_device(owner);
++
++	return ret;
++}
++
+ /**
+  * find_free_tcs() - Find free tcs in the given tcs_group; only for active.
+  * @tcs: A pointer to the active-only tcs_group (or the wake tcs_group if
+@@ -607,14 +906,24 @@ static int find_free_tcs(struct tcs_group *tcs)
+  * Context: Must be called with the drv->lock held since that protects
+  * tcs_in_use.
+  *
+- * Return: The id of the claimed tcs or -EBUSY if a matching msg is in flight
+- * or the tcs_group is full.
++ * Return: The id of the claimed TCS. -EBUSY means the caller can wait for a
++ * regular completion. -EAGAIN means a fast-path resource is unavailable.
++ * -EACCES means the write conflicts with the owner of the fast-path slot.
+  */
+ static int claim_tcs_for_req(struct rsc_drv *drv, struct tcs_group *tcs,
+ 			     const struct tcs_request *msg)
+ {
++	const struct rpmh_fast_path *fp = &drv->fast_path;
+ 	int ret;
+ 
++	if (fp->owner && fast_path_addr_conflicts(fp->idle, fp->num_cmds, msg)) {
++		/* Fast-path active votes are exclusive. A read can retry later. */
++		if (!msg->is_read)
++			return -EACCES;
++		if (fp->suspended || !fast_path_is_idle(drv))
++			return -EAGAIN;
++	}
++
+ 	/*
+ 	 * The h/w does not like if we send a request to the same address,
+ 	 * when one is already in-flight or being processed.
+@@ -646,7 +955,7 @@ static int claim_tcs_for_req(struct rsc_drv *drv, struct tcs_group *tcs,
+  *   the interrupt handler to run. If the interrupts is set to run on the
+  *   active CPU this can never happen if interrupts are disabled.
+  *
+- * Return: 0 on success, -EINVAL on error.
++ * Return: 0 on success, negative errno on failure.
+  */
+ int rpmh_rsc_send_data(struct rsc_drv *drv, const struct tcs_request *msg)
+ {
+@@ -663,8 +972,12 @@ int rpmh_rsc_send_data(struct rsc_drv *drv, const struct tcs_request *msg)
+ 
+ 	/* Wait forever for a free tcs. It better be there eventually! */
+ 	wait_event_lock_irq(drv->tcs_wait,
+-			    (tcs_id = claim_tcs_for_req(drv, tcs, msg)) >= 0,
++			    (tcs_id = claim_tcs_for_req(drv, tcs, msg)) != -EBUSY,
+ 			    drv->lock);
++	if (tcs_id < 0) {
++		spin_unlock_irq(&drv->lock);
++		return tcs_id;
++	}
+ 
+ 	tcs->req[tcs_id - tcs->offset] = msg;
+ 	set_bit(tcs_id, drv->tcs_in_use);
+@@ -796,7 +1109,7 @@ static bool rpmh_rsc_ctrlr_is_busy(struct rsc_drv *drv)
+ 	max = tcs->offset + tcs->num_tcs;
+ 	set = find_next_bit(drv->tcs_in_use, max, tcs->offset);
+ 
+-	return set < max;
++	return set < max || (drv->fast_path.owner && !fast_path_is_idle(drv));
+ }
+ 
+ /**
+@@ -944,6 +1257,26 @@ static int rpmh_rsc_pd_callback(struct notifier_block *nfb,
+ 				unsigned long action, void *v)
+ {
+ 	struct rsc_drv *drv = container_of(nfb, struct rsc_drv, genpd_nb);
++	unsigned long flags;
++	int ret = NOTIFY_OK;
++
++	if (drv->tcs[FAST_PATH_TCS].num_tcs) {
++		if (action == GENPD_NOTIFY_ON) {
++			spin_lock_irqsave(&drv->lock, flags);
++			drv->fast_path.suspended = false;
++			spin_unlock_irqrestore(&drv->lock, flags);
++		} else if (action == GENPD_NOTIFY_PRE_OFF) {
++			if (!spin_trylock_irqsave(&drv->lock, flags))
++				return NOTIFY_BAD;
++			if (rpmh_rsc_ctrlr_is_busy(drv) ||
++			    (!drv->hw_solver && rpmh_flush(&drv->client)))
++				ret = NOTIFY_BAD;
++			else
++				drv->fast_path.suspended = true;
++			spin_unlock_irqrestore(&drv->lock, flags);
++		}
++		return ret;
++	}
+ 
+ 	/* We don't need to lock as genpd on/off are serialized */
+ 	if ((action == GENPD_NOTIFY_PRE_OFF) &&
+@@ -987,6 +1320,7 @@ static int rpmh_probe_tcs_config(struct platform_device *pdev, struct rsc_drv *d
+ 	} tcs_cfg[TCS_TYPE_NR] = { { 0 } };
+ 	struct device_node *dn = pdev->dev.of_node;
+ 	u32 config, max_tcs, ncpt, offset;
++	unsigned long types = 0;
+ 	int i, ret, n, st = 0;
+ 	struct tcs_group *tcs;
+ 
+@@ -1005,16 +1339,19 @@ static int rpmh_probe_tcs_config(struct platform_device *pdev, struct rsc_drv *d
+ 	ncpt = ncpt >> DRV_NCPT_SHIFT;
+ 
+ 	n = of_property_count_u32_elems(dn, "qcom,tcs-config");
+-	if (n != 2 * TCS_TYPE_NR)
++	if (n != 2 * (TCS_TYPE_NR - 1) && n != 2 * TCS_TYPE_NR)
+ 		return -EINVAL;
+ 
+-	for (i = 0; i < TCS_TYPE_NR; i++) {
++	n /= 2;
++	for (i = 0; i < n; i++) {
+ 		ret = of_property_read_u32_index(dn, "qcom,tcs-config",
+ 						 i * 2, &tcs_cfg[i].type);
+ 		if (ret)
+ 			return ret;
+-		if (tcs_cfg[i].type >= TCS_TYPE_NR)
++		if (tcs_cfg[i].type >= TCS_TYPE_NR ||
++		    (types & BIT(tcs_cfg[i].type)))
+ 			return -EINVAL;
++		types |= BIT(tcs_cfg[i].type);
+ 
+ 		ret = of_property_read_u32_index(dn, "qcom,tcs-config",
+ 						 i * 2 + 1, &tcs_cfg[i].n);
+@@ -1022,12 +1359,15 @@ static int rpmh_probe_tcs_config(struct platform_device *pdev, struct rsc_drv *d
+ 			return ret;
+ 		if (tcs_cfg[i].n > MAX_TCS_PER_TYPE)
+ 			return -EINVAL;
++		if (tcs_cfg[i].type == FAST_PATH_TCS && tcs_cfg[i].n > 1)
++			return -EINVAL;
+ 	}
+ 
+-	for (i = 0; i < TCS_TYPE_NR; i++) {
++	if ((types & GENMASK(CONTROL_TCS, SLEEP_TCS)) != GENMASK(CONTROL_TCS, SLEEP_TCS))
++		return -EINVAL;
++
++	for (i = 0; i < n; i++) {
+ 		tcs = &drv->tcs[tcs_cfg[i].type];
+-		if (tcs->drv)
+-			return -EINVAL;
+ 		tcs->drv = drv;
+ 		tcs->type = tcs_cfg[i].type;
+ 		tcs->num_tcs = tcs_cfg[i].n;
+@@ -1122,7 +1462,12 @@ static int rpmh_rsc_probe(struct platform_device *pdev)
+ 	solver_config = readl_relaxed(drv->base + drv->regs[DRV_SOLVER_CONFIG]);
+ 	solver_config &= DRV_HW_SOLVER_MASK << DRV_HW_SOLVER_SHIFT;
+ 	solver_config = solver_config >> DRV_HW_SOLVER_SHIFT;
+-	if (!solver_config) {
++	drv->hw_solver = solver_config;
++	/*
++	 * With the fast-path slot, genpd must also wait for that slot before
++	 * the cluster powers down. A HW solver still owns the sleep sets.
++	 */
++	if (!drv->hw_solver || (drv->tcs[FAST_PATH_TCS].num_tcs && pdev->dev.pm_domain)) {
+ 		if (pdev->dev.pm_domain) {
+ 			ret = rpmh_rsc_pd_attach(drv, &pdev->dev);
+ 			if (ret)
+diff --git a/drivers/soc/qcom/rpmh.c b/drivers/soc/qcom/rpmh.c
+index f881c4c75..1e4dc34c9 100644
+--- a/drivers/soc/qcom/rpmh.c
++++ b/drivers/soc/qcom/rpmh.c
+@@ -275,7 +275,11 @@ int rpmh_write_async(const struct device *dev, enum rpmh_state state,
+ 		return ret;
+ 	}
+ 
+-	return __rpmh_write(dev, state, rpm_msg);
++	ret = __rpmh_write(dev, state, rpm_msg);
++	if (ret)
++		kfree(rpm_msg);
++
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(rpmh_write_async);
+ 
+@@ -435,6 +439,83 @@ exit:
+ }
+ EXPORT_SYMBOL_GPL(rpmh_write_batch);
+ 
++static struct rsc_drv *rpmh_get_fast_path_rsc(const struct device *dev)
++{
++	if (!dev || !dev->parent ||
++	    !of_device_is_compatible(dev->parent->of_node, "qcom,rpmh-rsc"))
++		return NULL;
++
++	return dev_get_drvdata(dev->parent);
++}
++
++/**
++ * rpmh_fast_path_init() - Reserve and program the controller's fast-path TCS
++ * @dev: The direct child of the RPMh controller that will own the TCS
++ * @cmd: Fixed addresses and their idle values. The wait fields must be zero.
++ * @n: Number of commands
++ *
++ * Initialization does not send a request. The client supplies any sleep and
++ * wake requests through the regular RPMh APIs.
++ *
++ * Return: 0 on success, negative errno on failure.
++ */
++int rpmh_fast_path_init(const struct device *dev, const struct tcs_cmd *cmd, u32 n)
++{
++	struct rsc_drv *drv = rpmh_get_fast_path_rsc(dev);
++
++	if (!drv)
++		return -ENODEV;
++
++	return rpmh_rsc_fast_path_init(drv, dev, cmd, n);
++}
++EXPORT_SYMBOL_GPL(rpmh_fast_path_init);
++
++/**
++ * rpmh_fast_path_write() - Update fast-path data and trigger the TCS
++ * @dev: The device owning the TCS
++ * @cmd: Updated values for some or all of the initialized addresses
++ * @n: Number of commands
++ *
++ * All initialized commands are sent, preserving the values of addresses not
++ * in @cmd. A successful return means the request was triggered, not that the
++ * final resource state has been reached. The caller may read the resource
++ * through the ordinary RPMh API once the TCS is idle.
++ *
++ * Context: Atomic. Contention or a busy TCS may require retrying later.
++ * Return: 0 on success, negative errno on failure.
++ */
++int rpmh_fast_path_write(const struct device *dev, const struct tcs_cmd *cmd, u32 n)
++{
++	struct rsc_drv *drv = rpmh_get_fast_path_rsc(dev);
++
++	if (!drv)
++		return -ENODEV;
++
++	return rpmh_rsc_fast_path_write(drv, dev, cmd, n);
++}
++EXPORT_SYMBOL_GPL(rpmh_fast_path_write);
++
++/**
++ * rpmh_fast_path_release() - Restore idle votes and give up the TCS
++ * @dev: The device owning the TCS
++ *
++ * An error leaves the TCS reserved so a pending request cannot race with a
++ * new owner. The caller can retry release after the controller recovers.
++ *
++ * Context: Process context.
++ * Return: 0 on success, negative errno on failure.
++ */
++int rpmh_fast_path_release(const struct device *dev)
++{
++	struct rsc_drv *drv = rpmh_get_fast_path_rsc(dev);
++
++	if (!drv)
++		return -ENODEV;
++
++	return rpmh_rsc_fast_path_release(drv, dev);
++}
++EXPORT_SYMBOL_GPL(rpmh_fast_path_release);
++
+ static int is_req_valid(struct cache_req *req)
+ {
+ 	return (req->sleep_val != UINT_MAX &&
+diff --git a/include/soc/qcom/rpmh.h b/include/soc/qcom/rpmh.h
+index 14ecbf242..c262e0e02 100644
+--- a/include/soc/qcom/rpmh.h
++++ b/include/soc/qcom/rpmh.h
+@@ -22,6 +22,10 @@ int rpmh_write_async(const struct device *dev, enum rpmh_state state,
+ int rpmh_write_batch(const struct device *dev, enum rpmh_state state,
+ 		     const struct tcs_cmd *cmd, u32 *n);
+ 
++int rpmh_fast_path_init(const struct device *dev, const struct tcs_cmd *cmd, u32 n);
++int rpmh_fast_path_write(const struct device *dev, const struct tcs_cmd *cmd, u32 n);
++int rpmh_fast_path_release(const struct device *dev);
++
+ void rpmh_invalidate(const struct device *dev);
+ 
+ #else
+@@ -43,6 +47,17 @@ static inline int rpmh_write_batch(const struct device *dev,
+ 				   const struct tcs_cmd *cmd, u32 *n)
+ { return -ENODEV; }
+ 
++static inline int rpmh_fast_path_init(const struct device *dev,
++				      const struct tcs_cmd *cmd, u32 n)
++{ return -ENODEV; }
++
++static inline int rpmh_fast_path_write(const struct device *dev,
++				       const struct tcs_cmd *cmd, u32 n)
++{ return -ENODEV; }
++
++static inline int rpmh_fast_path_release(const struct device *dev)
++{ return -ENODEV; }
++
+ static inline void rpmh_invalidate(const struct device *dev)
+ {
+ }
+-- 
+2.56.1
+

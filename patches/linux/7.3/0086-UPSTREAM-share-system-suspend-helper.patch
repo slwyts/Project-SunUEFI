@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HOYOUNG SEO <hy50.seo@samsung.com>
+Date: Wed, 11 Nov 2026 17:18:32 +0900
+Subject: [PATCH] scsi: ufs: core: Add a helper for the system suspend
+ callbacks
+
+[ Upstream commit 280c35ec009907b3fc7ce0c9df046025fb4fa585 ]
+
+Move the body of ufshcd_wl_suspend() into ufshcd_wl_system_suspend(), which
+takes the PM operation as a parameter, so that it can be shared with
+ufshcd_wl_poweroff() in the next patch. ufshcd_wl_suspend() calls it with
+UFS_SYSTEM_PM.
+
+No functional change, except that the error message printed when the
+suspend fails now contains the name of the new function.
+
+Suggested-by: Bart Van Assche <bvanassche@acm.org>
+Signed-off-by: HOYOUNG SEO <hy50.seo@samsung.com>
+Reviewed-by: Peter Wang <peter.wang@mediatek.com>
+Reviewed-by: Bart Van Assche <bvanassche@acm.org>
+Link: https://patch.msgid.link/331418503.141794387787744.JavaMail.epsvc@epcpadp2new
+Signed-off-by: Martin K. Petersen (Oracle) <mkp@kernel.org>
+
+Backport to 7.3.3: the original source diff applies unchanged.
+
+Accepted in the SCSI maintainer 7.5/scsi-staging tree. OpenAI Codex
+checked the source and dependent PM/locking paths, replayed on the exact
+formal Piano kernel source, and built the affected ARM64 ufshcd object.
+
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/mkp/scsi.git/commit/?id=280c35ec009907b3fc7ce0c9df046025fb4fa585
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index fdd248c8c..10bb21532 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -10674,7 +10674,7 @@ static int ufshcd_wl_runtime_resume(struct device *dev)
+ #endif
+ 
+ #ifdef CONFIG_PM_SLEEP
+-static int ufshcd_wl_suspend(struct device *dev)
++static int ufshcd_wl_system_suspend(struct device *dev, enum ufs_pm_op pm_op)
+ {
+ 	struct scsi_device *sdev = to_scsi_device(dev);
+ 	struct ufs_hba *hba;
+@@ -10687,7 +10687,7 @@ static int ufshcd_wl_suspend(struct device *dev)
+ 	if (pm_runtime_suspended(dev))
+ 		goto out;
+ 
+-	ret = __ufshcd_wl_suspend(hba, UFS_SYSTEM_PM);
++	ret = __ufshcd_wl_suspend(hba, pm_op);
+ 	if (ret) {
+ 		dev_err(&sdev->sdev_gendev, "%s failed: %d\n", __func__,  ret);
+ 		up(&hba->host_sem);
+@@ -10703,6 +10703,11 @@ out:
+ 	return ret;
+ }
+ 
++static int ufshcd_wl_suspend(struct device *dev)
++{
++	return ufshcd_wl_system_suspend(dev, UFS_SYSTEM_PM);
++}
++
+ static int ufshcd_wl_resume(struct device *dev)
+ {
+ 	struct scsi_device *sdev = to_scsi_device(dev);

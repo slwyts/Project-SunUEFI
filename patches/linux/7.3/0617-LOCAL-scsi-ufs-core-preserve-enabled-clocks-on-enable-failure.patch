@@ -1,0 +1,179 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 14:19:14 +0800
+Subject: [PATCH] scsi: ufs: core: Preserve enabled clocks on enable failure
+
+If enabling a clock fails, ufshcd_setup_clocks() disables every clock
+marked enabled, including clocks the driver held before entering the
+function. This can drop a reference for a clock needed to keep the link
+active.
+
+Keep the existing software flags until the new acquisitions succeed.
+On failure, unwind only the references acquired by this attempt, leaving
+previously enabled clocks and their flags intact. Publish the new flags
+on success. Keep the variant PRE_CHANGE and POST_CHANGE ordering; this
+change does not attempt to recover variant resources or add new error
+returns to the clock gating state machine.
+
+This replaces the local fix that cleared enabled flags during rollback.
+The previous fix corrected reference bookkeeping; retaining the original
+references also avoids changing the actual pre-existing clock state.
+
+OpenAI Codex assisted in source analysis, implementation and validation.
+The affected ARM64 ufshcd object builds with the target configuration.
+The same isolated UML integration fixture calls ufshcd_setup_clocks()
+before and after this change: two clock provider failure cases fail on
+the original driver and pass here; the normal enable, repeat and disable
+case passes in both. These tests do not access physical storage.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd-clocks.h | 56 ++++++++++++++++++++++++++++++++
+ drivers/ufs/core/ufshcd.c        | 47 +++++++++++----------------
+ 2 files changed, 75 insertions(+), 28 deletions(-)
+ create mode 100644 drivers/ufs/core/ufshcd-clocks.h
+
+diff --git a/drivers/ufs/core/ufshcd-clocks.h b/drivers/ufs/core/ufshcd-clocks.h
+new file mode 100644
+index 000000000..11e054477
+--- /dev/null
++++ b/drivers/ufs/core/ufshcd-clocks.h
+@@ -0,0 +1,56 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _UFSHCD_CLOCKS_H
++#define _UFSHCD_CLOCKS_H
++
++#include <linux/clk.h>
++#include <linux/err.h>
++#include <ufs/ufshcd.h>
++
++/*
++ * Only clocks acquired by this enable attempt may be unwound. No variant
++ * callback may run until the core clock list's enabled flags are committed.
++ * This does not roll back variant PRE_CHANGE resources.
++ */
++static inline int
++ufshcd_enable_core_clks(struct list_head *head, bool link_active,
++			bool *changed, struct ufs_clk_info **failed)
++{
++	struct ufs_clk_info *clki;
++	int ret;
++
++	list_for_each_entry(clki, head, list) {
++		if (IS_ERR_OR_NULL(clki->clk) || clki->enabled ||
++		    (link_active && clki->keep_link_active))
++			continue;
++
++		ret = clk_prepare_enable(clki->clk);
++		if (ret)
++			goto unwind;
++		*changed = true;
++	}
++
++	/*
++	 * Until here, enabled describes the references at entry, so that
++	 * rollback can distinguish existing references from new acquisitions.
++	 */
++	list_for_each_entry(clki, head, list) {
++		if (!IS_ERR_OR_NULL(clki->clk) &&
++		    !(link_active && clki->keep_link_active))
++			clki->enabled = true;
++	}
++
++	return 0;
++
++unwind:
++	*failed = clki;
++	list_for_each_entry_continue_reverse(clki, head, list) {
++		if (IS_ERR_OR_NULL(clki->clk) || clki->enabled ||
++		    (link_active && clki->keep_link_active))
++			continue;
++		clk_disable_unprepare(clki->clk);
++	}
++
++	return ret;
++}
++
++#endif /* _UFSHCD_CLOCKS_H */
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index f3686adab..ca1cb47c2 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -32,6 +32,7 @@
+ #include <scsi/scsi_eh.h>
+ #include <scsi/scsi_tcq.h>
+ #include "ufshcd-priv.h"
++#include "ufshcd-clocks.h"
+ #include <ufs/ufs_quirks.h>
+ #include <ufs/unipro.h>
+ #include "ufs-sysfs.h"
+@@ -9974,6 +9975,7 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
+ 	struct list_head *head = &hba->clk_list_head;
+ 	ktime_t start = ktime_get();
+ 	bool clk_state_changed = false;
++	bool link_active;
+ 
+ 	if (list_empty(head))
+ 		goto out;
+@@ -9982,30 +9984,24 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
+ 	if (ret)
+ 		return ret;
+ 
+-	list_for_each_entry(clki, head, list) {
+-		if (!IS_ERR_OR_NULL(clki->clk)) {
+-			/*
+-			 * Don't disable clocks which are needed
+-			 * to keep the link active.
+-			 */
+-			if (ufshcd_is_link_active(hba) &&
+-			    clki->keep_link_active)
++	link_active = ufshcd_is_link_active(hba);
++	if (on) {
++		ret = ufshcd_enable_core_clks(head, link_active,
++					     &clk_state_changed, &clki);
++		if (ret) {
++			dev_err(hba->dev, "%s: %s prepare enable failed, %d\n",
++				__func__, clki->name, ret);
++			goto out;
++		}
++	} else {
++		list_for_each_entry(clki, head, list) {
++			if (IS_ERR_OR_NULL(clki->clk) || !clki->enabled ||
++			    (link_active && clki->keep_link_active))
+ 				continue;
+ 
+-			clk_state_changed = on ^ clki->enabled;
+-			if (on && !clki->enabled) {
+-				ret = clk_prepare_enable(clki->clk);
+-				if (ret) {
+-					dev_err(hba->dev, "%s: %s prepare enable failed, %d\n",
+-						__func__, clki->name, ret);
+-					goto out;
+-				}
+-			} else if (!on && clki->enabled) {
+-				clk_disable_unprepare(clki->clk);
+-			}
+-			clki->enabled = on;
+-			dev_dbg(hba->dev, "%s: clk: %s %sabled\n", __func__,
+-					clki->name, on ? "en" : "dis");
++			clk_disable_unprepare(clki->clk);
++			clki->enabled = false;
++			clk_state_changed = true;
+ 		}
+ 	}
+ 
+@@ -10016,12 +10012,7 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
+ 	if (!ufshcd_is_clkscaling_supported(hba))
+ 		ufshcd_pm_qos_update(hba, on);
+ out:
+-	if (ret) {
+-		list_for_each_entry(clki, head, list) {
+-			if (!IS_ERR_OR_NULL(clki->clk) && clki->enabled)
+-				clk_disable_unprepare(clki->clk);
+-		}
+-	} else if (!ret && on && hba->clk_gating.is_initialized) {
++	if (!ret && on && hba->clk_gating.is_initialized) {
+ 		scoped_guard(spinlock_irqsave, &hba->clk_gating.lock)
+ 			hba->clk_gating.state = CLKS_ON;
+ 		trace_ufshcd_clk_gating(hba,

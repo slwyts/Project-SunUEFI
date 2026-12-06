@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pushpendra Singh <pushpendra.singh@oss.qualcomm.com>
+Date: Thu, 19 Nov 2026 17:14:26 +0530
+Subject: [PATCH] soc: qcom: icc-bwmon: Reduce zone1 threshold count to 3
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Reduce zone1_thres_count from 16 to 3 so the driver can lower the bus
+vote after 3 sample windows instead of waiting for 16. The previous
+16‑window delay (~64 ms) is too long at higher FPS workloads,
+causing delayed decision making and measurable power regression.
+
+Power and performance measurements were collected for
+zone1_thres_count = 3 and 16, with the following results:
+
+Usecase                         zone1_cnt=16	zone1_cnt=3       Delta
+YouTube streaming (power)	4126.49 mW	3991.30 mW      -3.28%
+Google Meet audio (power)	3058.79 mW	2929.73 mW      -4.22%
+Speedometer 3.1(perf)		25.8		26.5            +2.7%
+Geekbench 6.5 ST(perf)		3907		3905            -0.1%
+Geekbench 6.5 MT(perf)		18636		18680           +0.2%
+
+The reduced threshold therefore allows BWMON to react sooner to falling
+bandwidth demand, providing measurable power savings in the tested
+workloads without a meaningful performance regression.
+
+The two SM8750 CPU BWMON instances use the sdm845_cpu data. The
+4 ms window is unchanged; the nominal down-count window becomes
+12 ms instead of 64 ms. Codex verified exact source replay and the
+actual native ARM64 icc-bwmon.o, including its two changed constant
+bytes. This is not a repair of the low-OPP Gold interrupt delivery.
+
+OpenAI Codex assisted the downstream source integration and
+verification of the affected code.
+
+Signed-off-by: Pushpendra Singh <pushpendra.singh@oss.qualcomm.com>
+Link: https://patch.msgid.link/20261119114426.4050161-1-pushpendra.singh@oss.qualcomm.com
+Signed-off-by: Bjorn Andersson <andersson@kernel.org>
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/qcom/linux.git/commit/?id=f72fe18f5ea13f209d91b48a611e20e5b18ecead
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/soc/qcom/icc-bwmon.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/soc/qcom/icc-bwmon.c b/drivers/soc/qcom/icc-bwmon.c
+index 597f9025e..e46975da7 100644
+--- a/drivers/soc/qcom/icc-bwmon.c
++++ b/drivers/soc/qcom/icc-bwmon.c
+@@ -830,7 +830,7 @@ static const struct icc_bwmon_data msm8998_bwmon_data = {
+ static const struct icc_bwmon_data sdm845_cpu_bwmon_data = {
+ 	.sample_ms = 4,
+ 	.count_unit_kb = 64,
+-	.zone1_thres_count = 16,
++	.zone1_thres_count = 3,
+ 	.zone3_thres_count = 1,
+ 	.quirks = BWMON_HAS_GLOBAL_IRQ,
+ 	.regmap_fields = sdm845_cpu_bwmon_reg_fields,
+@@ -849,7 +849,7 @@ static const struct icc_bwmon_data sdm845_llcc_bwmon_data = {
+ static const struct icc_bwmon_data sc7280_llcc_bwmon_data = {
+ 	.sample_ms = 4,
+ 	.count_unit_kb = 64,
+-	.zone1_thres_count = 16,
++	.zone1_thres_count = 3,
+ 	.zone3_thres_count = 1,
+ 	.quirks = BWMON_NEEDS_FORCE_CLEAR,
+ 	.regmap_fields = sdm845_llcc_bwmon_reg_fields,

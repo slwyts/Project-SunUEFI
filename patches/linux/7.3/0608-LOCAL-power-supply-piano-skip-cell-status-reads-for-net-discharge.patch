@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 12:43:31 +0800
+Subject: [PATCH] power: supply: piano: Skip cell status reads for net
+ discharge
+
+The pack reports discharging whenever the sum of both average currents
+is negative. Individual charge status and full flags cannot change
+that result. Read those properties only after checking the net
+current, avoiding a second current and flags query on each gauge.
+
+Codex reviewed the pack and gauge call paths, compiled the affected
+ARM64 object and exercised charging, discharging, full and failed read
+cases with the actual functions.
+
+On Piano, I2C tracing of a warm-cache discharging pack status query
+showed eight register reads before the change and two with the paired
+BQ27Z561 current-read optimization.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/piano_battery.c | 19 ++++++++++++-------
+ 1 file changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/power/supply/piano_battery.c b/drivers/power/supply/piano_battery.c
+index 6f47e046a..d5dd8640b 100644
+--- a/drivers/power/supply/piano_battery.c
++++ b/drivers/power/supply/piano_battery.c
+@@ -47,17 +47,22 @@ static int piano_battery_status(struct power_supply *psy,
+ 	if (ret)
+ 		return ret;
+ 	net_current = currents[0] + currents[1];
+-	ret = piano_battery_read_cells(psy, POWER_SUPPLY_PROP_STATUS, status);
+-	if (ret)
+-		return ret;
+ 
+-	/* A connected charger need not cover the system load. Report net flow,
++	/*
++	 * A connected charger need not cover the system load. Report net flow,
+ 	 * and do not let sticky full flags hide a pack that is discharging.
+ 	 */
+-	if (net_current < 0)
++	if (net_current < 0) {
+ 		value->intval = POWER_SUPPLY_STATUS_DISCHARGING;
+-	else if (status[0] == POWER_SUPPLY_STATUS_FULL &&
+-		 status[1] == POWER_SUPPLY_STATUS_FULL)
++		return 0;
++	}
++
++	ret = piano_battery_read_cells(psy, POWER_SUPPLY_PROP_STATUS, status);
++	if (ret)
++		return ret;
++
++	if (status[0] == POWER_SUPPLY_STATUS_FULL &&
++	    status[1] == POWER_SUPPLY_STATUS_FULL)
+ 		value->intval = POWER_SUPPLY_STATUS_FULL;
+ 	else if (net_current > 0)
+ 		value->intval = POWER_SUPPLY_STATUS_CHARGING;
+-- 
+2.56.1
+

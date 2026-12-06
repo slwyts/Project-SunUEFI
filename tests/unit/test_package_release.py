@@ -231,6 +231,37 @@ class ReleasePackageTests(unittest.TestCase):
             if path.startswith(adc + '/'):
                 self.assertEqual(after[path], before[path], path)
 
+    def test_panel_can_release_both_bias_supplies_after_boot(self):
+        shutil.copyfile(pr.ROOT / 'vendor/piano-linux/board.dtb', self.dtb)
+        pr.normalize_mainline_bindings(self.dtb)
+        tree = pr.read_fdt(self.dtb.read_bytes())['tree']
+        panel = tree['/soc/display-subsystem@ae00000/dsi@ae94000/panel@0']
+        backlight = tree['/soc/qcom,qupv3_i2c_geni_se@9c0000/i2c@98c000/backlight@11']
+        for name, supply in (('avdd', 'vddpos-supply'), ('avee', 'vddneg-supply')):
+            rail = tree['/panel-' + name + '-ml']
+            self.assertEqual(panel[name + '-supply'], rail['phandle'])
+            self.assertIn('regulator-boot-on', rail)
+            self.assertNotIn('regulator-always-on', rail)
+            self.assertNotIn(supply, backlight)
+
+    def test_custom_backlight_supply_preserves_both_bias_connections(self):
+        board = pr.read_fdt((pr.ROOT / 'vendor/piano-linux/board.dtb').read_bytes())
+        tree = board['tree']
+        backlight = '/soc/qcom,qupv3_i2c_geni_se@9c0000/i2c@98c000/backlight@11'
+        handle = struct.pack('>I', max(int.from_bytes(p['phandle'], 'big') for p in tree.values()
+                                      if 'phandle' in p) + 1)
+        tree['/backlight-vddneg'] = {'compatible': b'regulator-fixed\0', 'phandle': handle,
+                                     'regulator-name': b'backlight_vddneg\0',
+                                     'regulator-min-microvolt': struct.pack('>I', 5800000),
+                                     'regulator-max-microvolt': struct.pack('>I', 5800000)}
+        tree[backlight]['vddneg-supply'] = handle
+        self.dtb.write_bytes(pr.write_fdt(board))
+
+        pr.normalize_mainline_bindings(self.dtb)
+        after = pr.read_fdt(self.dtb.read_bytes())['tree']
+        for node in (backlight, '/panel-avdd-ml', '/panel-avee-ml'):
+            self.assertEqual(after[node], tree[node], node)
+
     def test_folded_board_keeps_ap_power_suppliers_and_disables_unbound_clients(self):
         shutil.copyfile(pr.ROOT / 'vendor/piano-linux/board.dtb', self.dtb)
         before = pr.read_fdt(self.dtb.read_bytes())['tree']

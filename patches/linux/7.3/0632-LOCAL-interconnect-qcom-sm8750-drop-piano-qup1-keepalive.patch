@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:29:47 +0800
+Subject: [PATCH] interconnect: qcom: sm8750: Drop Piano QUP1 keepalive
+
+The stock Piano configuration releases the QUP1 minimum vote when
+the serial engines stop requesting bandwidth. Match that policy
+without changing the initialization floor or explicit client votes.
+
+LLM assistance was used for source comparison, ARM64 object compilation
+and exhaustive small-value vote aggregation tests. The actual QUP1
+vote remained present while the touchscreen was active and reached
+zero after display power-off on Piano. The standard backlight
+interface, real gauge readings, and deep suspend with Wi-Fi recovery
+continued to work.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/interconnect/qcom/sun.c#L2664-L2686
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/interconnect/qcom/sm8750.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/interconnect/qcom/sm8750.c b/drivers/interconnect/qcom/sm8750.c
+index a04caad29..3f088d49c 100644
+--- a/drivers/interconnect/qcom/sm8750.c
++++ b/drivers/interconnect/qcom/sm8750.c
+@@ -1553,6 +1553,7 @@ static int __init qnoc_driver_init(void)
+ {
+ 	if (of_machine_is_compatible("xiaomi,piano")) {
+ 		bcm_qup0.keepalive = false;
++		bcm_qup1.keepalive = false;
+ 		bcm_qup2.keepalive = false;
+ 		bcm_cn0.keepalive_y_only = true;
+ 	}
+-- 
+2.56.1
+

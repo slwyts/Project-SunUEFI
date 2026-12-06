@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>
+Date: Thu, 3 Dec 2026 01:51:12 +0200
+Subject: [PATCH] scsi: ufs: core: Enter hibern8 in ufshcd_gate_work() only on
+ an active link
+
+ufshcd_gate_work() sends DME_HIBERNATE_ENTER without checking the link
+state, while ufshcd_ungate_work() exits hibern8 only if the link is in
+hibern8. After a failed W-LUN resume left the link in hibern8, the gate
+work caused a UIC error, a 500 ms power mode change timeout and an error
+handler run.
+
+Enter hibern8 only if the link is active, otherwise only gate the clocks.
+
+Fixes: 1ab27c9cf8b6 ("ufs: Add support for clock gating")
+Signed-off-by: Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>
+
+Link: https://lore.kernel.org/all/20261202235113.1632498-3-vladimir.zapolskiy@linaro.org/
+
+OpenAI Codex checked the target UFS state machine and compiled ufshcd.o
+with the actual ARM64 configuration for this step. The subsequent
+full ungate error-recovery path remains separate.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index a7e88746b..7d2674a35 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -2075,7 +2075,8 @@ static void ufshcd_gate_work(struct work_struct *work)
+ 	}
+ 
+ 	/* put the link into hibern8 mode before turning off clocks */
+-	if (ufshcd_can_hibern8_during_gating(hba)) {
++	if (ufshcd_can_hibern8_during_gating(hba) &&
++	    ufshcd_is_link_active(hba)) {
+ 		ret = ufshcd_uic_hibern8_enter(hba);
+ 		if (ret) {
+ 			hba->clk_gating.state = CLKS_ON;
+-- 
+2.56.1
+

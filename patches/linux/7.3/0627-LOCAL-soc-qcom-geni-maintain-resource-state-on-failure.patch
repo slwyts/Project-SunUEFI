@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:03:26 +0800
+Subject: [PATCH] soc: qcom: geni: Preserve the hardware-off state after an ICC
+ error
+
+The serial engine is already off when clock shutdown has completed.
+If later interconnect release fails, returning an error makes runtime
+PM retain an active state even though registers are inaccessible.
+
+Keep the completed hardware-off transition, retain the existing ICC
+error diagnostics and retry enabling the paths during resume. This
+can temporarily retain an excessive vote, but does not allow an
+active software state on an unclocked engine.
+
+LLM assistance was used for the resource lifecycle audit,
+implementation and ARM64 object build. The matching Piano kernel
+also completed idle and normal transfers; no hardware ICC error was
+deliberately induced.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/soc/qcom/qcom-geni-se.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soc/qcom/qcom-geni-se.c b/drivers/soc/qcom/qcom-geni-se.c
+index 873bfbd6b..f0813d37e 100644
+--- a/drivers/soc/qcom/qcom-geni-se.c
++++ b/drivers/soc/qcom/qcom-geni-se.c
+@@ -1060,7 +1060,15 @@ int geni_se_resources_deactivate(struct geni_se *se)
+ 
+ 	geni_se_clks_off(se);
+ 
+-	return geni_icc_disable(se);
++	/*
++	 * The serial engine is already off. An ICC error may leave an
++	 * excessive vote, but must not leave runtime PM reporting the
++	 * device as active with inaccessible registers. Resume retries
++	 * enabling the paths. geni_icc_disable() logs the failing path.
++	 */
++	geni_icc_disable(se);
++
++	return 0;
+ }
+ EXPORT_SYMBOL_GPL(geni_se_resources_deactivate);
+ 
+-- 
+2.56.1
+

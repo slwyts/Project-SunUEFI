@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Fan Wu <fanwu01@zju.edu.cn>
+Date: Wed, 17 Jun 2026 13:20:06 +0000
+Subject: [PATCH] drm/msm/a6xx: free all preempt buffers on teardown
+
+A6xx teardown leaves the preemption record, SMMU info and postamble
+GEM buffers allocated. Their IOVA mappings retain the GPUVM and its
+IOMMU domain. On Adreno SMMUs the GPU can only allocate context bank
+zero, so this leak can prevent a later bind with -ENOSPC.
+
+Release all preemption buffers through a6xx_preempt_fini() after
+stopping the watchdog and before destroying the GPU VM. Clear the BO
+pointers so that cleanup after partial initialization and a later
+destroy cannot release an object twice.
+
+Backport Fan Wu's mailing-list patch after the A6xx watchdog timer
+change. Adapt the surrounding context to the 7.3.3-based tree.
+
+OpenAI Codex matched the leak to the SM8750 bind failure, checked the
+GPUVM and context-bank reference lifetime, built the affected ARM64
+objects and exercised all ten possible allocation prefixes and
+repeated cleanup with an extracted-function ownership test. This
+checks resource cleanup, not physical GPU or IOMMU timing.
+
+Fixes: e7ae83da4a28 ("drm/msm/a6xx: Implement preemption for a7xx targets")
+Fixes: 50117cad0c50 ("drm/msm/a6xx: Use posamble to reset counters on preemption")
+Link: https://lore.kernel.org/all/20260617132007.131079-3-fanwu01@zju.edu.cn/
+Cc: stable@vger.kernel.org
+Signed-off-by: Fan Wu <fanwu01@zju.edu.cn>
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gpu.c     | 1 +
+ drivers/gpu/drm/msm/adreno/a6xx_preempt.c | 9 ++++++++-
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+index 9b13cba35..1d9470916 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -2307,6 +2307,7 @@ static void a6xx_destroy(struct msm_gpu *gpu)
+ 	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
+ 
+ 	timer_shutdown_sync(&a6xx_gpu->preempt_timer);
++	a6xx_preempt_fini(gpu);
+ 
+ 	if (a6xx_gpu->sqe_bo) {
+ 		msm_gem_unpin_iova(a6xx_gpu->sqe_bo, gpu->vm);
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_preempt.c b/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
+index e0318e104..e8b120043 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
+@@ -349,8 +349,15 @@ void a6xx_preempt_fini(struct msm_gpu *gpu)
+ 	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
+ 	int i;
+ 
+-	for (i = 0; i < gpu->nr_rings; i++)
++	for (i = 0; i < gpu->nr_rings; i++) {
+ 		msm_gem_kernel_put(a6xx_gpu->preempt_bo[i], gpu->vm);
++		a6xx_gpu->preempt_bo[i] = NULL;
++		msm_gem_kernel_put(a6xx_gpu->preempt_smmu_bo[i], gpu->vm);
++		a6xx_gpu->preempt_smmu_bo[i] = NULL;
++	}
++
++	msm_gem_kernel_put(a6xx_gpu->preempt_postamble_bo, gpu->vm);
++	a6xx_gpu->preempt_postamble_bo = NULL;
+ }
+ 
+ /* Keep the watchdog valid on early GPU initialization failure paths. */
+-- 
+2.56.1
+

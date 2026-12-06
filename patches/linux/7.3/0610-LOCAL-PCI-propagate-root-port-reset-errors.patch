@@ -1,0 +1,122 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 12:49:30 +0800
+Subject: [PATCH] PCI: Propagate root port reset errors
+
+A host bridge reset_root_port() callback can return an error when it
+cannot restore the link. The generic pcibios_reset_secondary_bus()
+implementation currently logs that error but discards it. As a result,
+pci_bridge_secondary_bus_reset() proceeds to poll the downstream
+devices for readiness even though the root port reset already failed.
+
+On an SM8750 tablet, a failed link recovery returned
+-ETIMEDOUT before the secondary bus was polled for another 70 seconds.
+
+Return the platform reset error to the caller so the downstream wait is
+only performed if reset succeeded. Keep the existing behavior for the
+legacy secondary bus reset path and the PowerPC override, neither of
+which provides an error status.
+
+Fixes: 3fc686d550f6 ("PCI/ERR: Add support for resetting the Root Ports in a platform-specific way")
+
+Codex traced the observed PCIe recovery delay, audited all callers and
+architecture overrides, and compiled the affected ARM64 and PowerPC
+objects. ARM64 disassembly confirms that a failed root reset returns
+without polling downstream devices.
+
+Link: https://github.com/torvalds/linux/commit/3fc686d550f6dba3f4fd53aec173b6dee15e7f98
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/powerpc/kernel/pci-common.c | 10 +++++-----
+ drivers/pci/pci.c                | 13 ++++++++++---
+ include/linux/pci.h              |  2 +-
+ 3 files changed, 16 insertions(+), 9 deletions(-)
+
+diff --git a/arch/powerpc/kernel/pci-common.c b/arch/powerpc/kernel/pci-common.c
+index 4fc52c21f..abc47727a 100644
+--- a/arch/powerpc/kernel/pci-common.c
++++ b/arch/powerpc/kernel/pci-common.c
+@@ -233,16 +233,16 @@ void pcibios_setup_bridge(struct pci_bus *bus, unsigned long type)
+ 		hose->controller_ops.setup_bridge(bus, type);
+ }
+ 
+-void pcibios_reset_secondary_bus(struct pci_dev *dev)
++int pcibios_reset_secondary_bus(struct pci_dev *dev)
+ {
+ 	struct pci_controller *phb = pci_bus_to_host(dev->bus);
+ 
+-	if (phb->controller_ops.reset_secondary_bus) {
++	if (phb->controller_ops.reset_secondary_bus)
+ 		phb->controller_ops.reset_secondary_bus(dev);
+-		return;
+-	}
++	else
++		pci_reset_secondary_bus(dev);
+ 
+-	pci_reset_secondary_bus(dev);
++	return 0;
+ }
+ 
+ resource_size_t pcibios_default_alignment(void)
+diff --git a/drivers/pci/pci.c b/drivers/pci/pci.c
+index d79d2ee4a..da858fb16 100644
+--- a/drivers/pci/pci.c
++++ b/drivers/pci/pci.c
+@@ -4895,7 +4895,7 @@ void pci_reset_secondary_bus(struct pci_dev *dev)
+ 	pci_write_config_word(dev, PCI_BRIDGE_CONTROL, ctrl);
+ }
+ 
+-void __weak pcibios_reset_secondary_bus(struct pci_dev *dev)
++int __weak pcibios_reset_secondary_bus(struct pci_dev *dev)
+ {
+ 	struct pci_host_bridge *host = pci_find_host_bridge(dev->bus);
+ 	int ret;
+@@ -4907,10 +4907,12 @@ void __weak pcibios_reset_secondary_bus(struct pci_dev *dev)
+ 		else
+ 			pci_restore_state(dev);
+ 
+-		return;
++		return ret;
+ 	}
+ 
+ 	pci_reset_secondary_bus(dev);
++
++	return 0;
+ }
+ 
+ /**
+@@ -4922,10 +4924,15 @@ void __weak pcibios_reset_secondary_bus(struct pci_dev *dev)
+  */
+ int pci_bridge_secondary_bus_reset(struct pci_dev *dev)
+ {
++	int ret;
++
+ 	if (!dev->block_cfg_access)
+ 		pci_warn_once(dev, "unlocked secondary bus reset via: %pS\n",
+ 			      __builtin_return_address(0));
+-	pcibios_reset_secondary_bus(dev);
++
++	ret = pcibios_reset_secondary_bus(dev);
++	if (ret)
++		return ret;
+ 
+ 	return pci_bridge_wait_for_secondary_bus(dev, "bus reset");
+ }
+diff --git a/include/linux/pci.h b/include/linux/pci.h
+index 5ffcf5ce8..d22621c2f 100644
+--- a/include/linux/pci.h
++++ b/include/linux/pci.h
+@@ -1490,7 +1490,7 @@ int pci_probe_reset_slot(struct pci_slot *slot);
+ int pci_probe_reset_bus(struct pci_bus *bus);
+ int pci_reset_bus(struct pci_dev *dev);
+ void pci_reset_secondary_bus(struct pci_dev *dev);
+-void pcibios_reset_secondary_bus(struct pci_dev *dev);
++int pcibios_reset_secondary_bus(struct pci_dev *dev);
+ void pci_update_resource(struct pci_dev *dev, int resno);
+ int __must_check pci_assign_resource(struct pci_dev *dev, int i);
+ int pci_release_resource(struct pci_dev *dev, int resno);
+-- 
+2.56.1
+

@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Prashanth K <prashanth.k@oss.qualcomm.com>
+Date: Thu, 26 Nov 2026 10:49:58 +0530
+Subject: [PATCH] usb: dwc3: qcom: check for hcd in dwc3_qcom_read_usb2_speed
+
+Currently dwc->xhci is not cleared if xhci_plat_probe() fails. During
+system suspend, dwc3_qcom_read_usb2_speed() checks dwc->xhci and assumes
+xhci is initialised. Since the probe failed, hcd will be null, and the
+subsequent access results in a NULL pointer dereference
+
+Unable to handle kernel NULL pointer dereference at
+virtual address 0000000000000058
+
+Call trace:
+  dwc3_qcom_pm_suspend
+  dpm_run_callback
+  device_suspend
+  dpm_suspend
+  dpm_suspend_start
+  suspend_devices_and_enter
+  pm_suspend
+
+Explicitly check the hcd pointer in dwc3_qcom_read_usb2_speed
+before accessing it.
+
+Backport to Linux 7.3.3: apply the accepted code without logical
+changes. This is the accepted version of the previously evaluated v4 mail,
+with the same code. Isolated tests of the extracted actual function
+cover CONFIG_USB=n, failed xHCI probe, empty root port and LS/FS/HS/SS.
+The independent host-init error patch does not cover xHCI driver
+probe failures after the platform device has been registered.
+
+OpenAI Codex compared the upstream and downstream source and
+verified the combined original patches on the exact 431-patch
+Piano source. Built drivers/usb/dwc3/dwc3-qcom.o
+using the actual normal ARM64 configuration and native GCC 16.2.
+This is target-object validation, not a hardware fault injection
+or a measured power saving.
+
+Fixes: 6895ea55c385 ("usb: dwc3: qcom: Configure wakeup interrupts during suspend")
+Cc: stable <stable@kernel.org>
+Acked-by: Thinh Nguyen <Thinh.Nguyen@synopsys.com>
+Reviewed-by: Peter Chen <peter.chen@oss.qualcomm.com>
+Signed-off-by: Prashanth K <prashanth.k@oss.qualcomm.com>
+Link: https://patch.msgid.link/20261126051958.2983579-1-prashanth.k@oss.qualcomm.com
+Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=d68a0893209244d922ce77d911a7a54b5ddf2abd
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/usb/dwc3/dwc3-qcom.c | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/usb/dwc3/dwc3-qcom.c b/drivers/usb/dwc3/dwc3-qcom.c
+index f1751db22..f66f25a19 100644
+--- a/drivers/usb/dwc3/dwc3-qcom.c
++++ b/drivers/usb/dwc3/dwc3-qcom.c
+@@ -232,7 +232,7 @@ static bool dwc3_qcom_is_host(struct dwc3_qcom *qcom)
+ 
+ static enum usb_device_speed dwc3_qcom_read_usb2_speed(struct dwc3_qcom *qcom, int port_index)
+ {
+-	struct usb_device *udev;
++	struct usb_device *udev = NULL;
+ 	struct usb_hcd __maybe_unused *hcd;
+ 	struct dwc3 *dwc = &qcom->dwc;
+ 
+@@ -242,9 +242,8 @@ static enum usb_device_speed dwc3_qcom_read_usb2_speed(struct dwc3_qcom *qcom, i
+ 	hcd = platform_get_drvdata(dwc->xhci);
+ 
+ #ifdef CONFIG_USB
+-	udev = usb_hub_find_child(hcd->self.root_hub, port_index + 1);
+-#else
+-	udev = NULL;
++	if (hcd)
++		udev = usb_hub_find_child(hcd->self.root_hub, port_index + 1);
+ #endif
+ 	if (!udev)
+ 		return USB_SPEED_UNKNOWN;

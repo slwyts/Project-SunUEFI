@@ -1,0 +1,231 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 02:02:49 +0800
+Subject: [PATCH] scsi: ufs: core: Add KUnit tests for task management
+ responses
+
+Exercise the same private result and response-copying helpers as the
+UFS task management wrappers. Check success, service response status,
+controller OCS failures and transport error precedence, including
+preservation of caller output buffers on unsuccessful completion.
+
+The test suite uses the descriptor structures and a KUnit device
+only, without a UFS controller or test hook in the product driver.
+
+OpenAI Codex assisted in test implementation and validation. All
+six cases pass in an isolated UML kernel built from the exact
+candidate source. The KUnit ARM64 target object also builds.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/Kconfig          |  10 ++
+ drivers/ufs/core/Makefile         |   2 +
+ drivers/ufs/core/ufshcd-tm-test.c | 170 ++++++++++++++++++++++++++++++
+ 3 files changed, 182 insertions(+)
+ create mode 100644 drivers/ufs/core/ufshcd-tm-test.c
+
+diff --git a/drivers/ufs/core/Kconfig b/drivers/ufs/core/Kconfig
+index cb06fdbc5..d109fe347 100644
+--- a/drivers/ufs/core/Kconfig
++++ b/drivers/ufs/core/Kconfig
+@@ -55,3 +55,13 @@ config SCSI_UFS_CORE_CLOCKS_KUNIT_TEST
+ 	tristate "UFS core clock enable transaction KUnit tests" if !KUNIT_ALL_TESTS
+ 	depends on KUNIT && COMMON_CLK
+ 	default KUNIT_ALL_TESTS
++
++config SCSI_UFS_TM_KUNIT_TEST
++	tristate "UFS task management completion KUnit tests" if !KUNIT_ALL_TESTS
++	depends on KUNIT
++	default KUNIT_ALL_TESTS
++	help
++	  Test the task management result and response-copying helpers
++	  with successful controller completions, transport errors and
++	  unsuccessful overall command status results. These tests do
++	  not require a UFS controller or attached storage.
+diff --git a/drivers/ufs/core/Makefile b/drivers/ufs/core/Makefile
+index 54e7dd5f9..8da43f544 100644
+--- a/drivers/ufs/core/Makefile
++++ b/drivers/ufs/core/Makefile
+@@ -12,3 +12,5 @@ ufshcd-core-$(CONFIG_SCSI_UFS_FAULT_INJECTION) += ufs-fault-injection.o
+ ufshcd-core-$(CONFIG_SCSI_UFS_HWMON)	+= ufs-hwmon.o
+ 
+ obj-$(CONFIG_SCSI_UFS_CORE_CLOCKS_KUNIT_TEST) += ufshcd-clocks-test.o
++
++obj-$(CONFIG_SCSI_UFS_TM_KUNIT_TEST)	+= ufshcd-tm-test.o
+diff --git a/drivers/ufs/core/ufshcd-tm-test.c b/drivers/ufs/core/ufshcd-tm-test.c
+new file mode 100644
+index 000000000..a55b8e00a
+--- /dev/null
++++ b/drivers/ufs/core/ufshcd-tm-test.c
+@@ -0,0 +1,170 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#include <kunit/device.h>
++#include <kunit/test.h>
++#include <linux/module.h>
++#include "ufshcd-tm.h"
++
++static const int transport_errors[] = { -ENOMEM, -ENODEV, -ETIMEDOUT };
++static const enum utp_ocs ocs_errors[] = {
++	OCS_FATAL_ERROR, OCS_PEER_COMM_FAILURE, OCS_INVALID_COMMAND_STATUS
++};
++
++static struct utp_task_req_desc ufshcd_tm_test_desc(enum utp_ocs ocs)
++{
++	struct utp_task_req_desc treq = { };
++
++	treq.header.ocs = ocs;
++	treq.upiu_rsp.rsp_header.transaction_code = UPIU_TRANSACTION_TASK_RSP;
++	treq.upiu_rsp.output_param1 = cpu_to_be32(UPIU_TASK_MANAGEMENT_FUNC_SUCCEEDED);
++	return treq;
++}
++
++static int ufshcd_tm_test_init(struct kunit *test)
++{
++	struct device *dev;
++
++	dev = kunit_device_register(test, "ufs-tm-test");
++	if (IS_ERR(dev))
++		return PTR_ERR(dev);
++	test->priv = dev;
++	return 0;
++}
++
++static void ufshcd_tm_service_success_test(struct kunit *test)
++{
++	struct utp_task_req_desc treq = ufshcd_tm_test_desc(OCS_SUCCESS);
++	struct device *dev = test->priv;
++	u8 response = 0xff;
++
++	KUNIT_EXPECT_EQ(test,
++			ufshcd_tm_service_response(dev, &treq, 0, &response), 0);
++	KUNIT_EXPECT_EQ(test, response, (u8)UPIU_TASK_MANAGEMENT_FUNC_SUCCEEDED);
++	KUNIT_EXPECT_EQ(test, ufshcd_tm_service_response(dev, &treq, 0, NULL), 0);
++
++	/* The service response is separate from the transport and OCS. */
++	treq.header.ocs = 0xa0 | OCS_SUCCESS;
++	treq.upiu_rsp.output_param1 =
++		cpu_to_be32(0x123400 | UPIU_TASK_MANAGEMENT_FUNC_NOT_SUPPORTED);
++	KUNIT_EXPECT_EQ(test,
++			ufshcd_tm_service_response(dev, &treq, 0, &response), 0);
++	KUNIT_EXPECT_EQ(test, response,
++			(u8)UPIU_TASK_MANAGEMENT_FUNC_NOT_SUPPORTED);
++}
++
++static void ufshcd_tm_service_ocs_error_test(struct kunit *test)
++{
++	struct device *dev = test->priv;
++	size_t i;
++
++	for (i = 0; i < ARRAY_SIZE(ocs_errors); i++) {
++		struct utp_task_req_desc treq = ufshcd_tm_test_desc(ocs_errors[i]);
++		u8 response = UPIU_TASK_MANAGEMENT_FUNC_COMPL;
++
++		KUNIT_EXPECT_EQ(test,
++				ufshcd_tm_service_response(dev, &treq, 0, &response),
++				-EIO);
++		KUNIT_EXPECT_EQ(test, response, (u8)UPIU_TASK_MANAGEMENT_FUNC_COMPL);
++		KUNIT_EXPECT_EQ(test,
++				ufshcd_tm_service_response(dev, &treq, 0, NULL), -EIO);
++	}
++}
++
++static void ufshcd_tm_service_transport_error_test(struct kunit *test)
++{
++	struct device *dev = test->priv;
++	size_t i;
++
++	for (i = 0; i < ARRAY_SIZE(transport_errors); i++) {
++		struct utp_task_req_desc treq = ufshcd_tm_test_desc(OCS_SUCCESS);
++		u8 response = 0xff;
++
++		KUNIT_EXPECT_EQ(test,
++				ufshcd_tm_service_response(dev, &treq,
++							    transport_errors[i], &response),
++				transport_errors[i]);
++		KUNIT_EXPECT_EQ(test, response, (u8)0xff);
++
++		treq.header.ocs = OCS_INVALID_COMMAND_STATUS;
++		KUNIT_EXPECT_EQ(test,
++				ufshcd_tm_service_response(dev, &treq,
++							    transport_errors[i], &response),
++				transport_errors[i]);
++		KUNIT_EXPECT_EQ(test, response, (u8)0xff);
++	}
++}
++
++static void ufshcd_tm_raw_success_test(struct kunit *test)
++{
++	struct utp_task_req_desc treq = ufshcd_tm_test_desc(OCS_SUCCESS);
++	struct device *dev = test->priv;
++	struct utp_upiu_req response;
++
++	memset(&response, 0xa5, sizeof(response));
++	KUNIT_EXPECT_EQ(test, ufshcd_tm_raw_response(dev, &treq, 0, &response), 0);
++	KUNIT_EXPECT_MEMEQ(test, &response, &treq.upiu_rsp, sizeof(response));
++}
++
++static void ufshcd_tm_raw_ocs_error_test(struct kunit *test)
++{
++	struct device *dev = test->priv;
++	struct utp_upiu_req previous, response;
++	size_t i;
++
++	memset(&previous, 0xa5, sizeof(previous));
++	for (i = 0; i < ARRAY_SIZE(ocs_errors); i++) {
++		struct utp_task_req_desc treq = ufshcd_tm_test_desc(ocs_errors[i]);
++
++		response = previous;
++		KUNIT_EXPECT_EQ(test,
++				ufshcd_tm_raw_response(dev, &treq, 0, &response),
++				-EIO);
++		KUNIT_EXPECT_MEMEQ(test, &response, &previous, sizeof(response));
++	}
++}
++
++static void ufshcd_tm_raw_transport_error_test(struct kunit *test)
++{
++	struct device *dev = test->priv;
++	struct utp_upiu_req previous, response;
++	size_t i;
++
++	memset(&previous, 0xa5, sizeof(previous));
++	for (i = 0; i < ARRAY_SIZE(transport_errors); i++) {
++		struct utp_task_req_desc treq = ufshcd_tm_test_desc(OCS_SUCCESS);
++
++		response = previous;
++		KUNIT_EXPECT_EQ(test,
++				ufshcd_tm_raw_response(dev, &treq,
++						       transport_errors[i], &response),
++				transport_errors[i]);
++		KUNIT_EXPECT_MEMEQ(test, &response, &previous, sizeof(response));
++
++		treq.header.ocs = OCS_INVALID_COMMAND_STATUS;
++		KUNIT_EXPECT_EQ(test,
++				ufshcd_tm_raw_response(dev, &treq,
++						       transport_errors[i], &response),
++				transport_errors[i]);
++		KUNIT_EXPECT_MEMEQ(test, &response, &previous, sizeof(response));
++	}
++}
++
++static struct kunit_case ufshcd_tm_test_cases[] = {
++	KUNIT_CASE(ufshcd_tm_service_success_test),
++	KUNIT_CASE(ufshcd_tm_service_ocs_error_test),
++	KUNIT_CASE(ufshcd_tm_service_transport_error_test),
++	KUNIT_CASE(ufshcd_tm_raw_success_test),
++	KUNIT_CASE(ufshcd_tm_raw_ocs_error_test),
++	KUNIT_CASE(ufshcd_tm_raw_transport_error_test),
++	{}
++};
++
++static struct kunit_suite ufshcd_tm_test_suite = {
++	.name = "ufs-tm-response",
++	.init = ufshcd_tm_test_init,
++	.test_cases = ufshcd_tm_test_cases,
++};
++
++kunit_test_suite(ufshcd_tm_test_suite);
++
++MODULE_LICENSE("GPL");

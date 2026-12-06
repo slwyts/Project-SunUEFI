@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 21:32:27 +0800
+Subject: [PATCH] drm/msm/a6xx: Stop building RPMh votes on error
+
+OR-ing return codes from the GX, dependency and CX vote initializers can obscure the actual error and continue constructing tables after an earlier stage failed. Return the first error so component initialization can unwind rather than expose a partially constructed voltage table to firmware.
+
+OpenAI Codex inspected the affected call paths and implemented the failure
+unwind. Source-derived error-path tests, ARM64 MSM module build and the
+combined GMU candidate's cold binding, pixel render and deep resume passed
+on Piano. No claim of fault-injection hardware testing is made.
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gmu.c | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+index af183ba97..d5c5da622 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+@@ -1894,18 +1894,25 @@ static int a6xx_gmu_rpmh_votes_init(struct a6xx_gmu *gmu)
+ 	ret = a6xx_gmu_rpmh_arc_votes_init(&gpu->pdev->dev, gmu->gx_arc_votes,
+ 		gmu->gpu_freqs, gmu->nr_gpu_freqs, "gfx.lvl", sec_id);
+ 
+-	ret |= a6xx_gmu_rpmh_dep_votes_init(&gpu->pdev->dev, gmu->dep_arc_votes,
++	if (ret)
++		return ret;
++
++	ret = a6xx_gmu_rpmh_dep_votes_init(&gpu->pdev->dev, gmu->dep_arc_votes,
+ 		gmu->gpu_freqs, gmu->nr_gpu_freqs);
++	if (ret)
++		return ret;
+ 
+ 	/* Build the CX votes */
+-	ret |= a6xx_gmu_rpmh_arc_votes_init(gmu->dev, gmu->cx_arc_votes,
++	ret = a6xx_gmu_rpmh_arc_votes_init(gmu->dev, gmu->cx_arc_votes,
+ 		gmu->gmu_freqs, gmu->nr_gmu_freqs, "cx.lvl", "mx.lvl");
++	if (ret)
++		return ret;
+ 
+ 	/* Build the interconnect votes */
+ 	if (a6xx_gmu_scales_bw(gmu))
+-		ret |= a6xx_gmu_rpmh_bw_votes_init(adreno_gpu, info, gmu);
++		return a6xx_gmu_rpmh_bw_votes_init(adreno_gpu, info, gmu);
+ 
+-	return ret;
++	return 0;
+ }
+ 
+ static int a6xx_gmu_build_freq_table(struct device *dev, unsigned long *freqs,

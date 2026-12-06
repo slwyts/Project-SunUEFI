@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 05:17:44 +0800
+Subject: [PATCH] usb: dwc3: qcom: Propagate wakeup IRQ lookup errors
+
+An optional IRQ lookup can fail when its interrupt provider has not
+probed yet. Treating all negative values as a missing IRQ lets the
+glue bind permanently without its specified wakeup interrupts.
+Likewise, treating a deferred numbered IRQ as an absent port can
+truncate multiport discovery.
+
+The platform IRQ API returns -ENXIO when an optional IRQ is absent.
+Propagate other errors from port discovery and all four wakeup IRQ
+lookups, checking the signed port count before assigning it to the
+u8 field. The existing probe unwind releases already requested
+devm IRQs. Absent optional interrupts, trigger types and PM policy
+are unchanged.
+
+On SM8750 the DP, DM and SS wakeup handlers map to PDC lines 14, 15
+and 17. All three were registered on the normal test system.
+Codex checked the platform IRQ lookup implementation and generated
+source-derived tests for 23 successful and failing lookup/request
+paths. The target DWC3 ARM64 object compiled successfully. The combined
+candidate with the accepted HCD and trigger restoration fixes also
+built on native GCC 16.2 with the actual normal configuration. This
+fixes probe error handling; it does not enable host autosuspend.
+
+OpenAI Codex assisted the downstream source integration and
+verification of the affected code.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/usb/dwc3/dwc3-qcom.c | 21 ++++++++++++++++++---
+ 1 file changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/usb/dwc3/dwc3-qcom.c b/drivers/usb/dwc3/dwc3-qcom.c
+index aee569f15..739be210f 100644
+--- a/drivers/usb/dwc3/dwc3-qcom.c
++++ b/drivers/usb/dwc3/dwc3-qcom.c
+@@ -499,6 +499,8 @@ static int dwc3_qcom_setup_port_irq(struct dwc3_qcom *qcom,
+ 		return -ENOMEM;
+ 
+ 	irq = platform_get_irq_byname_optional(pdev, irq_name);
++	if (irq < 0 && irq != -ENXIO)
++		return irq;
+ 	if (irq > 0) {
+ 		ret = dwc3_qcom_request_irq(qcom, irq, irq_name);
+ 		if (ret)
+@@ -515,6 +517,8 @@ static int dwc3_qcom_setup_port_irq(struct dwc3_qcom *qcom,
+ 		return -ENOMEM;
+ 
+ 	irq = platform_get_irq_byname_optional(pdev, irq_name);
++	if (irq < 0 && irq != -ENXIO)
++		return irq;
+ 	if (irq > 0) {
+ 		ret = dwc3_qcom_request_irq(qcom, irq, irq_name);
+ 		if (ret)
+@@ -531,6 +535,8 @@ static int dwc3_qcom_setup_port_irq(struct dwc3_qcom *qcom,
+ 		return -ENOMEM;
+ 
+ 	irq = platform_get_irq_byname_optional(pdev, irq_name);
++	if (irq < 0 && irq != -ENXIO)
++		return irq;
+ 	if (irq > 0) {
+ 		ret = dwc3_qcom_request_irq(qcom, irq, irq_name);
+ 		if (ret)
+@@ -542,6 +548,8 @@ static int dwc3_qcom_setup_port_irq(struct dwc3_qcom *qcom,
+ 		return 0;
+ 
+ 	irq = platform_get_irq_byname_optional(pdev, "qusb2_phy");
++	if (irq < 0 && irq != -ENXIO)
++		return irq;
+ 	if (irq > 0) {
+ 		ret = dwc3_qcom_request_irq(qcom, irq, "qusb2_phy");
+ 		if (ret)
+@@ -559,15 +567,19 @@ static int dwc3_qcom_find_num_ports(struct platform_device *pdev)
+ 	int irq;
+ 
+ 	irq = platform_get_irq_byname_optional(pdev, "dp_hs_phy_1");
+-	if (irq < 0)
++	if (irq == -ENXIO)
+ 		return 1;
++	if (irq < 0)
++		return irq;
+ 
+ 	for (port_num = 2; port_num <= DWC3_QCOM_MAX_PORTS; port_num++) {
+ 		sprintf(irq_name, "dp_hs_phy_%d", port_num);
+ 
+ 		irq = platform_get_irq_byname_optional(pdev, irq_name);
+-		if (irq < 0)
++		if (irq == -ENXIO)
+ 			return port_num - 1;
++		if (irq < 0)
++			return irq;
+ 	}
+ 
+ 	return DWC3_QCOM_MAX_PORTS;
+@@ -611,7 +623,10 @@ static int dwc3_qcom_setup_irq(struct dwc3_qcom *qcom, struct platform_device *p
+ 	int ret;
+ 	int i;
+ 
+-	qcom->num_ports = dwc3_qcom_find_num_ports(pdev);
++	ret = dwc3_qcom_find_num_ports(pdev);
++	if (ret < 0)
++		return ret;
++	qcom->num_ports = ret;
+ 	is_multiport = (qcom->num_ports > 1);
+ 
+ 	for (i = 0; i < qcom->num_ports; i++) {

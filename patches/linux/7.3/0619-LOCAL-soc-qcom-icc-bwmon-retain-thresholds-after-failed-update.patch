@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 14:47:39 +0800
+Subject: [PATCH] soc: qcom: icc-bwmon: retain thresholds after a failed
+ bandwidth update
+
+BWMON reprograms its interrupt thresholds before applying the selected
+OPP and updates current_kbps even when the OPP API fails. Consequently,
+a rejected bandwidth change can prevent a later retry. An OPP lookup
+failure also leaves the monitor disabled.
+
+Apply the OPP before changing the thresholds and update current_kbps
+only on success. Preserve the previously configured thresholds and IRQ
+mask on failure, clear the interrupt and resume monitoring so sustained
+demand can trigger a retry. Rate limit the diagnostic. Finish removal
+by disabling the monitor after free_irq() has synchronized any
+threaded handler that may have re-enabled it.
+
+The successful bandwidth policy, OPP table and threshold values are
+unchanged. current_kbps records the last successful request; an
+independently failed interconnect rollback may still leave hardware
+state unknown.
+
+OpenAI Codex identified and implemented the failure path correction,
+checked the OPP and interconnect call paths, built icc-bwmon.o for
+ARM64, and exercised actual threaded-handler control flow with
+controlled API outcomes. The test covers successes, unchanged demand,
+up/down transition failures, lookup failures, reference lifetime and
+rearming with the old thresholds and IRQ mask.
+
+Fixes: b9c2ae6cac40 ("soc: qcom: icc-bwmon: Add bandwidth monitoring driver")
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/soc/qcom/icc-bwmon.c | 48 +++++++++++++++++++++++++++---------
+ 1 file changed, 36 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/soc/qcom/icc-bwmon.c b/drivers/soc/qcom/icc-bwmon.c
+index 597f9025e..145130873 100644
+--- a/drivers/soc/qcom/icc-bwmon.c
++++ b/drivers/soc/qcom/icc-bwmon.c
+@@ -190,6 +190,7 @@ struct icc_bwmon {
+ 	unsigned int min_bw_kbps;
+ 	unsigned int target_kbps;
+ 	unsigned int current_kbps;
++	unsigned int irq_enable;
+ };
+ 
+ /* BWMON v4 */
+@@ -533,6 +534,8 @@ static void bwmon_enable(struct icc_bwmon *bwmon, unsigned int irq_enable)
+ 	else
+ 		global_irq_en = bwmon->regs[F_GLOBAL_IRQ_ENABLE];
+ 
++	bwmon->irq_enable = irq_enable;
++
+ 	/* Enable interrupts */
+ 	if (bwmon->data->quirks & BWMON_HAS_GLOBAL_IRQ)
+ 		regmap_field_write(global_irq_en,
+@@ -645,9 +648,10 @@ static irqreturn_t bwmon_intr(int irq, void *dev_id)
+ static irqreturn_t bwmon_intr_thread(int irq, void *dev_id)
+ {
+ 	struct icc_bwmon *bwmon = dev_id;
+-	unsigned int irq_enable = 0;
++	unsigned int irq_enable;
+ 	struct dev_pm_opp *opp, *target_opp;
+ 	unsigned int bw_kbps, up_kbps, down_kbps, meas_kbps;
++	int ret;
+ 
+ 	bw_kbps = bwmon->target_kbps;
+ 	meas_kbps = bwmon->target_kbps;
+@@ -656,17 +660,32 @@ static irqreturn_t bwmon_intr_thread(int irq, void *dev_id)
+ 	if (IS_ERR(target_opp) && PTR_ERR(target_opp) == -ERANGE)
+ 		target_opp = dev_pm_opp_find_bw_floor(bwmon->dev, &bw_kbps, 0);
+ 
+-	if (IS_ERR(target_opp))
+-		return IRQ_HANDLED;
++	if (IS_ERR(target_opp)) {
++		ret = PTR_ERR(target_opp);
++		goto rearm;
++	}
+ 
+ 	bwmon->target_kbps = bw_kbps;
+ 
+ 	bw_kbps--;
+ 	opp = dev_pm_opp_find_bw_floor(bwmon->dev, &bw_kbps, 0);
+-	if (IS_ERR(opp) && PTR_ERR(opp) == -ERANGE)
++	if (IS_ERR(opp)) {
++		ret = PTR_ERR(opp);
++		if (ret != -ERANGE)
++			goto put_rearm;
+ 		down_kbps = bwmon->target_kbps;
+-	else
++	} else {
+ 		down_kbps = bw_kbps;
++		dev_pm_opp_put(opp);
++	}
++
++	/* Keep the last successful request and thresholds on failure. */
++	if (bwmon->target_kbps != bwmon->current_kbps) {
++		ret = dev_pm_opp_set_opp(bwmon->dev, target_opp);
++		if (ret)
++			goto put_rearm;
++		bwmon->current_kbps = bwmon->target_kbps;
++	}
+ 
+ 	up_kbps = bwmon->target_kbps + 1;
+ 
+@@ -686,16 +705,19 @@ static irqreturn_t bwmon_intr_thread(int irq, void *dev_id)
+ 	bwmon_enable(bwmon, irq_enable);
+ 
+ 	trace_qcom_bwmon_update(dev_name(bwmon->dev), meas_kbps, up_kbps, down_kbps);
+-	if (bwmon->target_kbps == bwmon->current_kbps)
+-		goto out;
++	dev_pm_opp_put(target_opp);
+ 
+-	dev_pm_opp_set_opp(bwmon->dev, target_opp);
+-	bwmon->current_kbps = bwmon->target_kbps;
++	return IRQ_HANDLED;
+ 
+-out:
++put_rearm:
+ 	dev_pm_opp_put(target_opp);
+-	if (!IS_ERR(opp))
+-		dev_pm_opp_put(opp);
++rearm:
++	dev_err_ratelimited(bwmon->dev, "Failed to update bandwidth: %d\n", ret);
++
++	/* Retry on demand against the previous thresholds and IRQ mask. */
++	bwmon_clear_counters(bwmon, false);
++	bwmon_clear_irq(bwmon);
++	bwmon_enable(bwmon, bwmon->irq_enable);
+ 
+ 	return IRQ_HANDLED;
+ }
+@@ -813,6 +835,8 @@ static void bwmon_remove(struct platform_device *pdev)
+ 
+ 	bwmon_disable(bwmon);
+ 	free_irq(bwmon->irq, bwmon);
++	/* An in-flight threaded handler may have re-enabled the monitor. */
++	bwmon_disable(bwmon);
+ }
+ 
+ static const struct icc_bwmon_data msm8998_bwmon_data = {
+-- 
+2.56.1
+

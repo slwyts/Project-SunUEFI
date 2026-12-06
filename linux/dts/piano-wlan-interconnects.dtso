@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/interconnect/qcom,icc.h>
+#include <dt-bindings/interconnect/qcom,sm8750-rpmh.h>
+
+/ {
+	fragment@0 {
+		target-path = "/soc/pcie@1c00000/pcie0_rp/wifi@0";
+		__overlay__ {
+			interconnects = <&pcie_noc MASTER_PCIE_0 QCOM_ICC_TAG_ALWAYS
+					 &pcie_noc SLAVE_ANOC_PCIE_GEM_NOC QCOM_ICC_TAG_ALWAYS>,
+					<&gem_noc MASTER_ANOC_PCIE_GEM_NOC QCOM_ICC_TAG_ALWAYS
+					 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
+			interconnect-names = "pcie-memnoc", "memnoc-ddr";
+		};
+	};
+};

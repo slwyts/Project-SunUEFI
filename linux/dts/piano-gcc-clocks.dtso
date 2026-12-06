@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/qcom,sm8750-gcc.h>
+
+/ {
+	fragment@0 {
+		target-path = "/soc/clock-controller@100000";
+		__overlay__ {
+			/*
+			 * Connect the PCIe PIPE and UFS symbol clock parents
+			 * at their SM8750 GCC input indices.
+			 */
+			clocks = <&bi_tcxo_div2>,
+				 <0>,
+				 <&sleep_clk>,
+				 <&pcie0_phy_ml>,
+				 <&ufsphy_mem 0>,
+				 <&ufsphy_mem 1>,
+				 <&ufsphy_mem 2>,
+				 <0>;
+		};
+	};
+
+	fragment@1 {
+		target-path = "/soc/interconnect@16c0000";
+		__overlay__ {
+			clocks = <&gcc GCC_AGGRE_NOC_PCIE_AXI_CLK>,
+				 <&gcc GCC_CFG_NOC_PCIE_ANOC_AHB_CLK>;
+		};
+	};
+};

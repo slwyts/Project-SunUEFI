@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Thu, 3 Dec 2026 17:03:10 +0800
+Subject: wifi: ath12k: Skip firmware log forwarding without tracing
+
+ath12k requests firmware logs over WMI on every firmware start. Each
+WMI_DIAG_EVENTID reaches the host through a copy engine even when
+CONFIG_ATH12K_TRACING is disabled and the tracepoint compiles to an
+empty function.
+
+Request log forwarding in normal operation only when the tracepoint is
+built. Keep it enabled in factory test mode.
+
+On a Xiaomi Pad 8 Pro with the display off and Wi-Fi associated, toggling
+the QMI setting from 1 to 0 and back to 1 resulted in 250, 0 and 233
+diagnostic events in successive six-second windows. Management frames
+and firmware statistics continued in all three windows. In a separate
+short battery test, disabling forwarding reduced mean power from
+0.515 W to 0.458 W.
+
+OpenAI Codex traced the firmware events, helped implement the change
+and verified the QMI setting on the tablet.
+
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/net/wireless/ath/ath12k/qmi.c?id=d50d994bffa3c7c6db2d8bc4c5f0c55e3f46b0cd
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/net/wireless/ath/ath12k/qmi.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/ath/ath12k/qmi.c b/drivers/net/wireless/ath/ath12k/qmi.c
+index c3d457c760b01be63999f359b77621d156a50941..763543d451f783d8df82fb1a5e7e48c961f24e02 100644
+--- a/drivers/net/wireless/ath/ath12k/qmi.c
++++ b/drivers/net/wireless/ath/ath12k/qmi.c
+@@ -4189,7 +4189,8 @@ static int ath12k_qmi_wlanfw_wlan_ini_send(struct ath12k_base *ab)
+ 	int ret;
+ 
+ 	req.enable_fwlog_valid = true;
+-	req.enable_fwlog = 1;
++	req.enable_fwlog = IS_ENABLED(CONFIG_ATH12K_TRACING) ||
++			   ab->fw_mode == ATH12K_QMI_FIRMWARE_MODE_FTM;
+ 
+ 	ret = qmi_txn_init(&ab->qmi.handle, &txn,
+ 			   qmi_wlanfw_wlan_ini_resp_msg_v01_ei, &resp);

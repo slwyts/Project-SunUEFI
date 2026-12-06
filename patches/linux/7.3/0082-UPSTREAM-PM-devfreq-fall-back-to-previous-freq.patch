@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bean Huo <beanhuo@micron.com>
+Date: Thu, 26 Nov 2026 23:32:24 +0100
+Subject: [PATCH] PM / devfreq: Fall back to previous_freq when get_cur_freq()
+ fails
+
+devfreq_set_target() calls the optional ->get_cur_freq() callback to get
+the frequency that is passed as freqs.old to the DEVFREQ_PRECHANGE and
+DEVFREQ_POSTCHANGE notifiers, but it does not check the return value. If
+the callback fails without setting @freq, cur_freq is never assigned, and
+an uninitialized stack value is passed to the notifiers.
+
+hisi_uncore_get_cur_freq() can hit this. It returns -ENODEV without
+setting @freq when its PCC channel is missing. On the mailbox error path
+it sets @freq to 0 instead, so that the core does not read a random
+value.
+
+The other two callers, cur_freq_show() and devfreq_monitor_resume(),
+already check the return value and use devfreq->previous_freq when the
+callback fails. Do the same in devfreq_set_target(). Read the frequency
+into a local variable first, so that a value the callback writes before
+it fails is not used either.
+
+This does not seem to cause a visible problem today. The passive governor
+is the only DEVFREQ_TRANSITION_NOTIFIER user in the tree, and it only
+reads freqs.new. So this patch is not marked for stable.
+
+Fixes: 0fe3a66410a3 ("PM / devfreq: Add new DEVFREQ_TRANSITION_NOTIFIER notifier")
+Signed-off-by: Bean Huo <beanhuo@micron.com>
+Reviewed-by: Avri Altman <avri.altman@sandisk.com>
+Reviewed-by: Jie Zhan <zhanjie9@hisilicon.com>
+Signed-off-by: Chanwoo Choi <cw00.choi@samsung.com>
+
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/chanwoo/linux.git/commit/?id=137eb7b2be81f5fb33cb6ed11ce04ee73c01db4a
+
+Backport: Apply the accepted change without semantic changes to Linux 7.3.3
+with the Piano patch series. OpenAI Codex checked the target call paths and reviewed
+the native ARM64 Kbuild result (devfreq.o, built-in).
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/devfreq/devfreq.c | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/devfreq/devfreq.c b/drivers/devfreq/devfreq.c
+index 82dd9a43d..7546ed720 100644
+--- a/drivers/devfreq/devfreq.c
++++ b/drivers/devfreq/devfreq.c
+@@ -345,13 +345,15 @@ static int devfreq_set_target(struct devfreq *devfreq, unsigned long new_freq,
+ 			      u32 flags)
+ {
+ 	struct devfreq_freqs freqs;
+-	unsigned long cur_freq;
++	unsigned long cur_freq = devfreq->previous_freq;
++	unsigned long freq;
+ 	int err = 0;
+ 
+-	if (devfreq->profile->get_cur_freq)
+-		devfreq->profile->get_cur_freq(devfreq->dev.parent, &cur_freq);
+-	else
+-		cur_freq = devfreq->previous_freq;
++	if (devfreq->profile->get_cur_freq) {
++		err = devfreq->profile->get_cur_freq(devfreq->dev.parent, &freq);
++		if (!err)
++			cur_freq = freq;
++	}
+ 
+ 	freqs.old = cur_freq;
+ 	freqs.new = new_freq;

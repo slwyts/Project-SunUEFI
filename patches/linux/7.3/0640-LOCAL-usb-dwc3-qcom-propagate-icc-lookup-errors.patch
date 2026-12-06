@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Wed, 25 Nov 2026 20:22:17 +0800
+Subject: [PATCH] usb: dwc3: qcom: Propagate interconnect lookup failures
+
+The Piano handoff patch treated errors for usb-ddr and apps-usb
+as absent paths. If a declared provider has not probed, this
+lets the controller bind permanently without bandwidth votes.
+
+Restore the upstream lookup and cleanup paths. of_icc_get()
+returns NULL when the interconnects property is absent, so a
+controller with no paths described still probes. Keep the DDR
+cleanup label for unwinding a failed apps-usb lookup.
+
+Codex traced the interconnect lookup, tested seven success and
+error cases, and compiled the wrapper using ARM64 Kbuild.
+
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/usb/dwc3/dwc3-qcom.c?h=v7.3.3
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/usb/dwc3/dwc3-qcom.c | 17 +++++------------
+ 1 file changed, 5 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/usb/dwc3/dwc3-qcom.c b/drivers/usb/dwc3/dwc3-qcom.c
+index 749e21ee7..a03cbbfb1 100644
+--- a/drivers/usb/dwc3/dwc3-qcom.c
++++ b/drivers/usb/dwc3/dwc3-qcom.c
+@@ -173,24 +173,17 @@ static int dwc3_qcom_interconnect_init(struct dwc3_qcom *qcom)
+ 	struct device *dev = qcom->dev;
+ 	int ret;
+ 
+-	/*
+-	 * Interconnect bandwidth voting is a performance optimisation, not a
+-	 * functional requirement.  Boards without a live interconnect provider
+-	 * (e.g. when the RPMh fabric is not up yet) must still enumerate USB:
+-	 * degrade to no bandwidth voting instead of failing probe.
+-	 */
+ 	qcom->icc_path_ddr = of_icc_get(dev, "usb-ddr");
+ 	if (IS_ERR(qcom->icc_path_ddr)) {
+-		dev_warn(dev, "usb-ddr icc path unavailable (%ld), continuing without\n",
+-			 PTR_ERR(qcom->icc_path_ddr));
+-		qcom->icc_path_ddr = NULL;
++		return dev_err_probe(dev, PTR_ERR(qcom->icc_path_ddr),
++				     "failed to get usb-ddr path\n");
+ 	}
+ 
+ 	qcom->icc_path_apps = of_icc_get(dev, "apps-usb");
+ 	if (IS_ERR(qcom->icc_path_apps)) {
+-		dev_warn(dev, "apps-usb icc path unavailable (%ld), continuing without\n",
+-			 PTR_ERR(qcom->icc_path_apps));
+-		qcom->icc_path_apps = NULL;
++		ret = dev_err_probe(dev, PTR_ERR(qcom->icc_path_apps),
++				    "failed to get apps-usb path\n");
++		goto put_path_ddr;
+ 	}
+ 
+ 	max_speed = usb_get_maximum_speed(qcom->dwc.dev);
+-- 
+2.55.0
+

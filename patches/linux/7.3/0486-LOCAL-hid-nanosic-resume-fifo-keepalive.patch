@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia@gmail.com>
+Date: Sun, 8 Nov 2026 09:13:32 +0800
+Subject: [PATCH] HID: nanosic: drain Piano wake reports and restart keyboard
+ keepalive
+
+Read the first wake report on Piano so the data-ready line can fall
+before the next rising edge. Preserve Sheng's separate wake handshake.
+
+After normal wake or firmware reload, restore keyboard power and the
+periodic keepalive for an attached keyboard. Propagate reload failures.
+
+Serialize the attached-state check and keepalive scheduling with the
+existing connection mutex. A detach report can otherwise clear the
+state and cancel the worker between the old READ_ONCE and the queue,
+leaving an unattached device issuing periodic keepalive. The existing
+detach path can cancel synchronous work while holding conn_mutex:
+do not acquire this mutex in the worker itself.
+
+OpenAI Codex traced the race to this patch's resume path, exercised
+both detach/resume lock orderings using the actual source and built
+the matching ARM64 module with the disconnect change. Physical
+keyboard removal and input recovery still need device confirmation.
+
+Assisted-by: LLM
+
+Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/hid/hid-nanosic-wn8030.c | 17 +++++++++++++----
+ 1 file changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
+index b2d11915c..53eb7da1d 100644
+--- a/drivers/hid/hid-nanosic-wn8030.c
++++ b/drivers/hid/hid-nanosic-wn8030.c
+@@ -1221,13 +1221,14 @@ static irqreturn_t nanosic_wn8030_handler(int irq, void *data)
+ 	u8 buf[XM_WN8030_I2C_READ];
+ 	int len, size, off;
+ 
+-	/* After sleep pin deactivated, fw will trigger irq to notify about
+-	 * successful resume, second irq will tell about kb connection state
++	/* Sheng reports wake-up separately. Piano may already have a report
++	 * queued: read it so the data-ready line can fall before the next IRQ.
+ 	 */
+ 	if (READ_ONCE(nanosic->suspended)) {
+ 		WRITE_ONCE(nanosic->suspended, false);
+ 		schedule_work(&nanosic->input_state_work);
+-		return IRQ_HANDLED;
++		if (!nanosic->variant->packed_reports)
++			return IRQ_HANDLED;
+ 	}
+ 
+ 	ret = regmap_bulk_read(nanosic->regmap, 0x4c, buf, sizeof(buf));
+@@ -2049,6 +2050,7 @@ static void nanosic_wn8030_remove(struct i2c_client *client)
+ static int nanosic_wn8030_resume(struct device *dev)
+ {
+ 	struct nanosic_wn8030 *nanosic = dev_get_drvdata(dev);
++	int ret;
+ 
+ 	enable_irq(nanosic->client->irq);
+ 
+@@ -2062,11 +2064,18 @@ static int nanosic_wn8030_resume(struct device *dev)
+ 		gpiod_set_value_cansleep(nanosic->reset_gpio, 0);
+ 		msleep(nanosic->variant->boot_ms);
+ 		WRITE_ONCE(nanosic->suspended, false);
+-		return nanosic_wn8030_load_fw(nanosic);
++		ret = nanosic_wn8030_load_fw(nanosic);
++		if (ret)
++			return ret;
+ 	}
+ 
+ 	/* Wake up keyboard after MCU exits sleep */
+ 	nanosic_wn8030_set_kb_power(nanosic, true);
++	/* Serialize with the attach/detach report handler. */
++	mutex_lock(&nanosic->conn_mutex);
++	if (nanosic->keyboard_attached)
++		schedule_delayed_work(&nanosic->wake_worker, msecs_to_jiffies(12000));
++	mutex_unlock(&nanosic->conn_mutex);
+ 	schedule_work(&nanosic->input_state_work);
+ 
+ 	return 0;

@@ -1,0 +1,252 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 03:30:38 +0800
+Subject: [PATCH] Input: nt36532e - retain the event page across consecutive
+ valid frames
+
+The stock Piano NT36532 driver reads the full event frame directly
+on every normal interrupt. The Linux port additionally writes the
+three-byte page selector before every read. On Piano the untouched
+screen still produces 120 interrupts per second. A ten-second
+metadata trace recorded 1201 complete frames, 1201 page messages
+and 1201 frame messages. Each message wakes the real-time IRQ
+thread on completion.
+
+Keep the page selection only between consecutive successful frame
+reads. Access the cached state under the existing SPI buffer mutex.
+Invalidate it before any other SPI I/O, on firmware epoch changes,
+panel and system suspend, invalid frame content and interrupt error.
+Reselect the page before retrying a failed read. Never treat a
+generic page write as proof of a reusable frame state.
+
+Preserve the complete frame and dummy-byte format, IRQ handling,
+input parsing, stylus operation and scan configuration. No page
+selection error is ignored.
+
+The stock direct-read implementation and actual Linux trace establish
+the protocol and redundant work. Tests extracted the actual frame
+I/O functions, including failed selection, failed cached read, retry
+ordering and invalidation paths. The normal hardware and sleep
+acceptance must use an exact matching module.
+
+OpenAI Codex assisted the downstream source integration and
+verification of the affected code.
+
+Link: https://github.com/MiCode/vendor_xiaomi_proprietary_touch-driver/blob/6957f6b646d1c919e175e6f9000eb50c8635273c/p81/nt36532/nt36xxx.c#L3190
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/input/touchscreen/nt36532e/nt36xxx.c | 88 +++++++++++++++++---
+ drivers/input/touchscreen/nt36532e/nt36xxx.h |  1 +
+ 2 files changed, 78 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.c b/drivers/input/touchscreen/nt36532e/nt36xxx.c
+index 70f5148a1..276f1519b 100644
+--- a/drivers/input/touchscreen/nt36532e/nt36xxx.c
++++ b/drivers/input/touchscreen/nt36532e/nt36xxx.c
+@@ -255,7 +255,7 @@ static bool nvt_input_pen_frame_valid(const u8 *payload, size_t bytes)
+ 	return (u16)(0U - sum) == checksum;
+ }
+ 
+-static void nvt_input_frame(void)
++static bool nvt_input_frame(void)
+ {
+ 	const u8 *payload = ts->thp_frame + NVT_THP_HEADER_LEN;
+ 	struct nvt_matrix_frame frame;
+@@ -263,16 +263,17 @@ static void nvt_input_frame(void)
+ 
+ 	ret = nvt_matrix_process(ts->matrix, payload, ts->thp_payload_len, &frame);
+ 	if (ret < 0)
+-		return;
++		return false;
+ 	if (!ret && ts->thp_payload_len > 56 && payload[56] == 29) {
+ 		if (!nvt_input_pen_frame_valid(payload, ts->thp_payload_len))
+-			return;
++			return false;
+ 		nvt_input_release(true);
+ 		nvt_pen_frame(ts, payload, ts->thp_payload_len,
+ 			      ktime_to_ns(ts->thp_timestamp));
+ 	}
+ 	if (ret > 0)
+ 		nvt_input_report(&frame);
++	return true;
+ }
+ 
+ static int nvt_input_init(void)
+@@ -364,16 +365,21 @@ static u16 nvt_thp_frame_len(void)
+ 	return NVT_THP_HEADER_LEN + ts->thp_payload_len;
+ }
+ 
++static int nvt_thp_read_frame_io(void);
++
++static void nvt_thp_invalidate_frame_page(void)
++{
++	mutex_lock(&ts->xbuf_lock);
++	ts->thp_frame_page_valid = false;
++	mutex_unlock(&ts->xbuf_lock);
++}
++
+ static int nvt_thp_read_frame(u8 *fw_state)
+ {
+ 	int ret;
+ 
+ 	mutex_lock(&ts->thp_lock);
+-	ret = nvt_set_page(ts->mmap->EVENT_BUF_ADDR);
+-	if (!ret) {
+-		ts->thp_frame[0] = 0;
+-		ret = CTP_SPI_READ(ts->client, ts->thp_frame, nvt_thp_frame_len());
+-	}
++	ret = nvt_thp_read_frame_io();
+ 	if (ret < 0)
+ 		ts->thp_read_errors++;
+ 	else {
+@@ -426,6 +432,8 @@ static void nvt_thp_publish_frame(void)
+ 		kfifo_in(&ts->thp_stream_fifo, ts->thp_frame, frame_len);
+ 	}
+ 	mutex_unlock(&ts->thp_lock);
++	if (!valid)
++		nvt_thp_invalidate_frame_page();
+ 	wake_up_interruptible(&ts->thp_stream_wait);
+ }
+ 
+@@ -434,6 +442,7 @@ void nvt_thp_mark_epoch(void)
+ 	if (!ts)
+ 		return;
+ 
++	nvt_thp_invalidate_frame_page();
+ 	nvt_input_reset();
+ 	mutex_lock(&ts->thp_lock);
+ 	ts->thp_epoch_pending = true;
+@@ -1370,6 +1379,7 @@ int32_t CTP_SPI_READ(struct spi_device *client, uint8_t *buf, uint16_t len)
+ 	int32_t retries = 0;
+ 
+ 	mutex_lock(&ts->xbuf_lock);
++	ts->thp_frame_page_valid = false;
+ 
+ 	buf[0] = SPI_READ_MASK(buf[0]);
+ 
+@@ -1399,12 +1409,12 @@ Description:
+ return:
+ 	Executive outcomes. 1---succeed. -5---I/O error
+ *******************************************************/
+-int32_t CTP_SPI_WRITE(struct spi_device *client, uint8_t *buf, uint16_t len)
++static int nvt_spi_write_locked(struct spi_device *client, uint8_t *buf, uint16_t len)
+ {
+ 	int32_t ret = -1;
+ 	int32_t retries = 0;
+ 
+-	mutex_lock(&ts->xbuf_lock);
++	lockdep_assert_held(&ts->xbuf_lock);
+ 
+ 	buf[0] = SPI_WRITE_MASK(buf[0]);
+ 
+@@ -1420,6 +1430,57 @@ int32_t CTP_SPI_WRITE(struct spi_device *client, uint8_t *buf, uint16_t len)
+ 		ret = -EIO;
+ 	}
+ 
++	return ret;
++}
++
++int32_t CTP_SPI_WRITE(struct spi_device *client, uint8_t *buf, uint16_t len)
++{
++	int ret;
++
++	mutex_lock(&ts->xbuf_lock);
++	ts->thp_frame_page_valid = false;
++	ret = nvt_spi_write_locked(client, buf, len);
++	mutex_unlock(&ts->xbuf_lock);
++
++	return ret;
++}
++
++/*
++ * Firmware frame reads start at offset zero of the event page. Keep the
++ * selection only across consecutive successful frame reads. All other SPI
++ * operations, firmware epochs and invalid frames clear it.
++ */
++static int nvt_thp_read_frame_io(void)
++{
++	struct spi_device *client = ts->client;
++	u32 addr = ts->mmap->EVENT_BUF_ADDR;
++	u8 page[3] = { 0xff, (addr >> 15) & 0xff, (addr >> 7) & 0xff };
++	u8 *buf = ts->thp_frame;
++	u16 len = nvt_thp_frame_len();
++	bool selected;
++	int retry, ret = -EIO;
++
++	mutex_lock(&ts->xbuf_lock);
++	selected = ts->thp_frame_page_valid;
++	ts->thp_frame_page_valid = false;
++	buf[0] = 0;
++	for (retry = 0; retry < 5; retry++) {
++		if (!selected) {
++			ret = nvt_spi_write_locked(client, page, sizeof(page));
++			if (ret)
++				break;
++		}
++		ret = spi_read_write(client, buf, len, NVTREAD);
++		if (!ret) {
++			memcpy(buf + 1, ts->rbuf + 2, len - 1);
++			ts->thp_frame_page_valid = true;
++			break;
++		}
++		/* The next attempt must reselect after any transfer failure. */
++		selected = false;
++	}
++	if (ret)
++		ret = -EIO;
+ 	mutex_unlock(&ts->xbuf_lock);
+ 
+ 	return ret;
+@@ -2331,12 +2392,14 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
+ 	}
+ 
+ 	if (frame_captured) {
+-		nvt_input_frame();
++		if (!nvt_input_frame())
++			nvt_thp_invalidate_frame_page();
+ 		nvt_thp_publish_frame();
+ 	}
+ 	goto out;
+ 
+ XFER_ERROR:
++	nvt_thp_invalidate_frame_page();
+ 	nvt_input_release(false);
+ 	nvt_pen_reset(ts);
+ 
+@@ -2944,6 +3007,7 @@ static int32_t nvt_ts_suspend(struct device *dev)
+ 
+ 	mutex_lock(&ts->lock);
+ 
++	nvt_thp_invalidate_frame_page();
+ 	NVT_LOG("start\n");
+ 
+ 	if (ts->thp_firmware_ready &&
+@@ -3091,6 +3155,7 @@ static int nvt_pm_suspend(struct device *dev)
+ 
+ 	NVT_LOG("system enters into pm_suspend");
+ 	mutex_lock(&ts->lock);
++	nvt_thp_invalidate_frame_page();
+ 	if (bTouchIsAwake && ts->thp_firmware_ready &&
+ 	    (ts->thp_stylus_mode || ts->thp_stylus_stop_pending)) {
+ 		ret = nvt_thp_stop_stylus();
+@@ -3112,6 +3177,7 @@ static int nvt_pm_resume(struct device *dev)
+ 	bool restore_power_supply = false;
+ 
+ 	NVT_LOG("system resume from pm_suspend");
++	nvt_thp_invalidate_frame_page();
+ 	WRITE_ONCE(ts->dev_pm_suspend, false);
+ 	complete(&ts->dev_pm_suspend_completion);
+ 	/* The runtime path re-enables the IRQ; system resume must too, or the
+diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.h b/drivers/input/touchscreen/nt36532e/nt36xxx.h
+index 6f6d4cb6b..469af3d83 100644
+--- a/drivers/input/touchscreen/nt36532e/nt36xxx.h
++++ b/drivers/input/touchscreen/nt36532e/nt36xxx.h
+@@ -137,6 +137,7 @@ struct nvt_ts_data {
+ 	uint8_t *rbuf;
+ 	uint8_t *xbuf;
+ 	struct mutex xbuf_lock;
++	bool thp_frame_page_valid; /* protected by xbuf_lock */
+ 	bool irq_enabled;
+ 	uint8_t debug_flag;
+ 	int result_type;

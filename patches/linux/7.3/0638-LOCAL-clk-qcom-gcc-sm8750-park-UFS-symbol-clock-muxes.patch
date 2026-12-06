@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 18:09:24 +0800
+Subject: [PATCH] clk: qcom: gcc-sm8750: Park UFS symbol clock muxes on XO when
+ disabled
+
+The rate-based UFS symbol clock muxes do not park their inputs when
+the UFS lane clocks are gated. Use clk_regmap_phy_mux_ops so the three
+muxes select their external PHY inputs when enabled and park on XO
+when disabled. Keep the actual PHY output as the sole clock framework
+parent. The lane clocks are not frequency-scaled.
+
+This follows Jagadeesh Kona's Glymur conversion (20b77a88fc6e4) and the
+equivalent Kaanapali clock definitions introduced by Taniya Das
+(d1919c375f21), which use the same UFS mux register offsets as SM8750.
+
+On Xiaomi Piano, an isolated read-only RAM root using the unchanged
+UFS clock topology completed 50 short reads and two 64 MiB reads with
+identical hashes. Hardware readback showed 58 successful PHY
+selections and 58 XO selections on each mux. All 62 Hibern8 entry
+and exit pairs and clock gating cycles succeeded without UFS errors.
+The PHY power domain remained on throughout this test.
+
+OpenAI Codex compared the factory and upstream clock paths,
+implemented the SM8750 adaptation and verified the ARM64 build and
+physical readbacks.
+
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=20b77a88fc6e410b69bc98d3d61c035a8618fb90
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=d1919c375f211a2aeef898496b6f3efbefebf7f5
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/clk/qcom/gcc-sm8750.c | 69 +++++++++--------------------------
+ 1 file changed, 18 insertions(+), 51 deletions(-)
+
+diff --git a/drivers/clk/qcom/gcc-sm8750.c b/drivers/clk/qcom/gcc-sm8750.c
+index 10939ed1e..6e1f29fe8 100644
+--- a/drivers/clk/qcom/gcc-sm8750.c
++++ b/drivers/clk/qcom/gcc-sm8750.c
+@@ -261,36 +261,6 @@ static const struct clk_parent_data gcc_parent_data_8[] = {
+ 	{ .hw = &gcc_gpll0_out_even.clkr.hw },
+ };
+ 
+-static const struct parent_map gcc_parent_map_9[] = {
+-	{ P_UFS_PHY_RX_SYMBOL_0_CLK, 0 },
+-	{ P_BI_TCXO, 2 },
+-};
+-
+-static const struct clk_parent_data gcc_parent_data_9[] = {
+-	{ .index = DT_UFS_PHY_RX_SYMBOL_0_CLK },
+-	{ .index = DT_BI_TCXO },
+-};
+-
+-static const struct parent_map gcc_parent_map_10[] = {
+-	{ P_UFS_PHY_RX_SYMBOL_1_CLK, 0 },
+-	{ P_BI_TCXO, 2 },
+-};
+-
+-static const struct clk_parent_data gcc_parent_data_10[] = {
+-	{ .index = DT_UFS_PHY_RX_SYMBOL_1_CLK },
+-	{ .index = DT_BI_TCXO },
+-};
+-
+-static const struct parent_map gcc_parent_map_11[] = {
+-	{ P_UFS_PHY_TX_SYMBOL_0_CLK, 0 },
+-	{ P_BI_TCXO, 2 },
+-};
+-
+-static const struct clk_parent_data gcc_parent_data_11[] = {
+-	{ .index = DT_UFS_PHY_TX_SYMBOL_0_CLK },
+-	{ .index = DT_BI_TCXO },
+-};
+-
+ static const struct parent_map gcc_parent_map_12[] = {
+ 	{ P_USB3_PHY_WRAPPER_GCC_USB30_PIPE_CLK, 0 },
+ 	{ P_BI_TCXO, 2 },
+@@ -315,47 +285,44 @@ static struct clk_regmap_phy_mux gcc_pcie_0_pipe_clk_src = {
+ 	},
+ };
+ 
+-static struct clk_regmap_mux gcc_ufs_phy_rx_symbol_0_clk_src = {
++static struct clk_regmap_phy_mux gcc_ufs_phy_rx_symbol_0_clk_src = {
+ 	.reg = 0x77068,
+-	.shift = 0,
+-	.width = 2,
+-	.parent_map = gcc_parent_map_9,
+ 	.clkr = {
+ 		.hw.init = &(const struct clk_init_data) {
+ 			.name = "gcc_ufs_phy_rx_symbol_0_clk_src",
+-			.parent_data = gcc_parent_data_9,
+-			.num_parents = ARRAY_SIZE(gcc_parent_data_9),
+-			.ops = &clk_regmap_mux_closest_ops,
++			.parent_data = &(const struct clk_parent_data){
++				.index = DT_UFS_PHY_RX_SYMBOL_0_CLK,
++			},
++			.num_parents = 1,
++			.ops = &clk_regmap_phy_mux_ops,
+ 		},
+ 	},
+ };
+ 
+-static struct clk_regmap_mux gcc_ufs_phy_rx_symbol_1_clk_src = {
++static struct clk_regmap_phy_mux gcc_ufs_phy_rx_symbol_1_clk_src = {
+ 	.reg = 0x770ec,
+-	.shift = 0,
+-	.width = 2,
+-	.parent_map = gcc_parent_map_10,
+ 	.clkr = {
+ 		.hw.init = &(const struct clk_init_data) {
+ 			.name = "gcc_ufs_phy_rx_symbol_1_clk_src",
+-			.parent_data = gcc_parent_data_10,
+-			.num_parents = ARRAY_SIZE(gcc_parent_data_10),
+-			.ops = &clk_regmap_mux_closest_ops,
++			.parent_data = &(const struct clk_parent_data){
++				.index = DT_UFS_PHY_RX_SYMBOL_1_CLK,
++			},
++			.num_parents = 1,
++			.ops = &clk_regmap_phy_mux_ops,
+ 		},
+ 	},
+ };
+ 
+-static struct clk_regmap_mux gcc_ufs_phy_tx_symbol_0_clk_src = {
++static struct clk_regmap_phy_mux gcc_ufs_phy_tx_symbol_0_clk_src = {
+ 	.reg = 0x77058,
+-	.shift = 0,
+-	.width = 2,
+-	.parent_map = gcc_parent_map_11,
+ 	.clkr = {
+ 		.hw.init = &(const struct clk_init_data) {
+ 			.name = "gcc_ufs_phy_tx_symbol_0_clk_src",
+-			.parent_data = gcc_parent_data_11,
+-			.num_parents = ARRAY_SIZE(gcc_parent_data_11),
+-			.ops = &clk_regmap_mux_closest_ops,
++			.parent_data = &(const struct clk_parent_data){
++				.index = DT_UFS_PHY_TX_SYMBOL_0_CLK,
++			},
++			.num_parents = 1,
++			.ops = &clk_regmap_phy_mux_ops,
+ 		},
+ 	},
+ };
+-- 
+2.56.1
+

@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Liang Hao <haohlliang@gmail.com>
+Date: Sun, 16 Aug 2026 11:26:43 +0800
+Subject: [PATCH] sched/deadline: check start_dl_timer expiry with
+ ktime_before()
+
+Replace ktime_us_delta() < 0 with ktime_before() so the past-expiry
+test uses the same resolution as act/now.
+
+OpenAI Codex assisted the downstream source integration and
+verification of the affected code.
+
+Signed-off-by: Liang Hao <haohlliang@gmail.com>
+Signed-off-by: Peter Zijlstra (Intel) <peterz@infradead.org>
+Acked-by: Juri Lelli <juri.lelli@redhat.com>
+Link: https://patch.msgid.link/20260816032643.44969-1-haohlliang@gmail.com
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/tip/tip.git/commit/?id=f549101187c875c2016072cadcb909d228532ae8
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ kernel/sched/deadline.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/kernel/sched/deadline.c b/kernel/sched/deadline.c
+index 0663c00c4..de6a361a8 100644
+--- a/kernel/sched/deadline.c
++++ b/kernel/sched/deadline.c
+@@ -1097,7 +1097,7 @@ static int start_dl_timer(struct sched_dl_entity *dl_se)
+ 	 * chosen as the deadline is too small, don't even try to
+ 	 * start the timer in the past!
+ 	 */
+-	if (ktime_us_delta(act, now) < 0)
++	if (ktime_before(act, now))
+ 		return 0;
+ 
+ 	/*

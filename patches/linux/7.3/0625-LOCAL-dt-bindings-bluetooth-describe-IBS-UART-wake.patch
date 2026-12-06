@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:03:25 +0800
+Subject: [PATCH] dt-bindings: bluetooth: Describe negotiated IBS UART RX wake
+
+Document the optional controller capability to use a falling edge on
+UART RX for host wake once the in-band sleep protocol has agreed to
+idle. The parent UART requires a GPIO wake interrupt and a sleep pin
+state. The controller must retransmit its real WAKE_IND until
+acknowledged, including when a first byte is missed during wake.
+
+The property describes controller and board capability, not a runtime
+power policy. LLM assistance was used for the stock wiring and protocol
+comparison, binding change and ARM64 build; the corresponding GPIO
+woke the actual Piano UART during a remote LE connection.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/tty/serial/msm_geni_serial.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../bindings/net/bluetooth/qcom,bluetooth-common.yaml    | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/net/bluetooth/qcom,bluetooth-common.yaml b/Documentation/devicetree/bindings/net/bluetooth/qcom,bluetooth-common.yaml
+index c8e9c55c1..fc3768826 100644
+--- a/Documentation/devicetree/bindings/net/bluetooth/qcom,bluetooth-common.yaml
++++ b/Documentation/devicetree/bindings/net/bluetooth/qcom,bluetooth-common.yaml
+@@ -17,6 +17,15 @@ properties:
+       - description: specify the name of nvm firmware to load
+       - description: specify the name of rampatch firmware to load
+ 
++  qcom,ibs-uart-wakeup:
++    type: boolean
++    description:
++      The controller's in-band sleep protocol can wake the host using the
++      UART RX GPIO. The controller retransmits WAKE_IND until acknowledged,
++      including when the first byte is lost as the UART wakes. The parent
++      UART must provide a falling-edge RX GPIO wake interrupt and a sleep
++      pinctrl state which routes RX to that GPIO.
++
+   qcom,local-bd-address-broken:
+     type: boolean
+     description:
+-- 
+2.56.1
+

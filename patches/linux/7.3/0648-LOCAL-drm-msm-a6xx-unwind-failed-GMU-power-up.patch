@@ -1,0 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 21:32:27 +0800
+Subject: [PATCH] drm/msm/a6xx: Unwind failed GMU power-up
+
+Do not access GMU or GPU registers when the runtime power-domain reference, the requested clock rate, OPP or bulk clock enable failed. Acquire runtime references with pm_runtime_resume_and_get(), and unwind only acquired resources. Clear any installed boot OPP on error; on A8xx read the GX state while GMU clocks are still enabled, and keep the A6xx/A7xx reference accounting separate. Propagate GX collapse recovery failures to the caller where it can handle them.
+
+OpenAI Codex inspected the affected call paths and implemented the failure
+unwind. Source-derived error-path tests, ARM64 MSM module build and the
+combined GMU candidate's cold binding, pixel render and deep resume passed
+on Piano. No claim of fault-injection hardware testing is made.
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gmu.c | 44 +++++++++++++++++++--------
+ drivers/gpu/drm/msm/adreno/a6xx_gpu.c | 20 ++++++++----
+ 2 files changed, 45 insertions(+), 19 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+index d5c5da622..d9e6e2be5 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+@@ -1283,7 +1283,7 @@ static int a6xx_gmu_gxpd_get(struct a6xx_gmu *gmu)
+ 	 * anything but it will make sure that the refcounting is correct in
+ 	 * case we need to bring down the GX after a GMU failure
+ 	 */
+-	return pm_runtime_get_sync(gmu->gxpd);
++	return pm_runtime_resume_and_get(gmu->gxpd);
+ }
+ 
+ static int a6xx_gmu_gxpd_put(struct a6xx_gmu *gmu)
+@@ -1301,13 +1301,17 @@ static int a6xx_gmu_gxpd_put(struct a6xx_gmu *gmu)
+ 	 * On A8x, GX GDSC collapse should be triggered only when it is stuck ON
+ 	 */
+ 	if (adreno_gpu->funcs->gx_is_on(adreno_gpu)) {
+-		pm_runtime_get_sync(gmu->gxpd);
++		int ret;
++
++		ret = pm_runtime_resume_and_get(gmu->gxpd);
++		if (ret)
++			return ret;
+ 		/*
+ 		 * Hint to gfxclkctl driver to do a hw collapse during the next
+ 		 * RPM PUT. This is a special behavior in the gfxclkctl driver
+ 		 */
+ 		dev_pm_genpd_synced_poweroff(gmu->gxpd);
+-		pm_runtime_put_sync(gmu->gxpd);
++		return pm_runtime_put_sync(gmu->gxpd);
+ 	}
+ 
+ 	return 0;
+@@ -1326,17 +1330,25 @@ int a6xx_gmu_resume(struct a6xx_gpu *a6xx_gpu)
+ 	gmu->hung = false;
+ 
+ 	/* Turn on the resources */
+-	pm_runtime_get_sync(gmu->dev);
++	ret = pm_runtime_resume_and_get(gmu->dev);
++	if (ret)
++		return ret;
+ 
+-	a6xx_gmu_gxpd_get(gmu);
++	ret = a6xx_gmu_gxpd_get(gmu);
++	if (ret)
++		goto put_gmu;
+ 
+ 	/* Use a known rate to bring up the GMU */
+-	clk_set_rate(gmu->core_clk, 200000000);
+-	clk_set_rate(gmu->hub_clk, adreno_is_a740_family(adreno_gpu) ?
+-		     200000000 : 150000000);
++	ret = clk_set_rate(gmu->core_clk, 200000000);
++	if (ret)
++		goto put_gxpd;
++	ret = clk_set_rate(gmu->hub_clk, adreno_is_a740_family(adreno_gpu) ?
++			   200000000 : 150000000);
++	if (ret)
++		goto put_gxpd;
+ 	ret = clk_bulk_prepare_enable(gmu->nr_clocks, gmu->clocks);
+ 	if (ret)
+-		goto rpm_put;
++		goto put_gxpd;
+ 
+ 	ret = a6xx_gmu_secure_init(a6xx_gpu);
+ 	if (ret)
+@@ -1396,12 +1408,18 @@ int a6xx_gmu_resume(struct a6xx_gpu *a6xx_gpu)
+ disable_irq:
+ 	disable_irq(gmu->gmu_irq);
+ 	a6xx_rpmh_stop(gmu);
++	dev_pm_opp_set_opp(&gpu->pdev->dev, NULL);
++	/* A8xx reads the GX state, so do this while GMU clocks are on. */
++	if (adreno_is_a8xx(adreno_gpu))
++		a6xx_gmu_gxpd_put(gmu);
+ disable_clk:
+ 	clk_bulk_disable_unprepare(gmu->nr_clocks, gmu->clocks);
+-rpm_put:
+-	a6xx_gmu_gxpd_put(gmu);
+-
+-	pm_runtime_put(gmu->dev);
++put_gxpd:
++	/* A8xx did not acquire a GX reference during resume. */
++	if (!adreno_is_a8xx(adreno_gpu))
++		a6xx_gmu_gxpd_put(gmu);
++put_gmu:
++	pm_runtime_put_sync(gmu->dev);
+ 
+ 	return ret;
+ }
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+index 2b55392c7..7b3da4e9c 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -2183,13 +2183,19 @@ static int a6xx_pm_resume(struct msm_gpu *gpu)
+ 		ret = PTR_ERR(opp);
+ 		goto err_set_opp;
+ 	}
++	/* Set the core clock and bus bw, having VDD scaling in mind. */
++	ret = dev_pm_opp_set_opp(&gpu->pdev->dev, opp);
+ 	dev_pm_opp_put(opp);
++	if (ret)
++		goto err_set_opp;
+ 
+-	/* Set the core clock and bus bw, having VDD scaling in mind */
+-	dev_pm_opp_set_opp(&gpu->pdev->dev, opp);
++	ret = pm_runtime_resume_and_get(gmu->dev);
++	if (ret)
++		goto err_clear_opp;
+ 
+-	pm_runtime_resume_and_get(gmu->dev);
+-	pm_runtime_resume_and_get(gmu->gxpd);
++	ret = pm_runtime_resume_and_get(gmu->gxpd);
++	if (ret)
++		goto err_put_gmu;
+ 
+ 	ret = clk_bulk_prepare_enable(gpu->nr_clocks, gpu->grp_clks);
+ 	if (ret)
+@@ -2207,8 +2213,10 @@ static int a6xx_pm_resume(struct msm_gpu *gpu)
+ 	/* If anything goes south, tear the GPU down piece by piece.. */
+ 	if (ret) {
+ err_bulk_clk:
+-		pm_runtime_put(gmu->gxpd);
+-		pm_runtime_put(gmu->dev);
++		pm_runtime_put_sync(gmu->gxpd);
++err_put_gmu:
++		pm_runtime_put_sync(gmu->dev);
++err_clear_opp:
+ 		dev_pm_opp_set_opp(&gpu->pdev->dev, NULL);
+ 	}
+ err_set_opp:

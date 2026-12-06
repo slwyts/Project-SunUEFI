@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:03:25 +0800
+Subject: [PATCH] dt-bindings: bluetooth: Allow the WCN7861 compatible
+
+Piano's stock device tree describes the WCN7861 Bluetooth controller
+using its own compatible, while the existing binding describes the
+closely related WCN7850 interface. Document the WCN7861 compatible
+with the existing supply and firmware properties.
+
+LLM assistance was used for the stock device tree comparison and
+binding change. The complete ARM64 test kernel and folded Piano
+device tree built, and the controller initialized on the tablet.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../devicetree/bindings/net/bluetooth/qcom,wcn7850-bt.yaml       | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/net/bluetooth/qcom,wcn7850-bt.yaml b/Documentation/devicetree/bindings/net/bluetooth/qcom,wcn7850-bt.yaml
+index 8108ef83e..0177821e3 100644
+--- a/Documentation/devicetree/bindings/net/bluetooth/qcom,wcn7850-bt.yaml
++++ b/Documentation/devicetree/bindings/net/bluetooth/qcom,wcn7850-bt.yaml
+@@ -15,6 +15,7 @@ properties:
+   compatible:
+     enum:
+       - qcom,wcn7850-bt
++      - qcom,wcn7861-bt
+ 
+   enable-gpios:
+     maxItems: 1
+-- 
+2.56.1
+

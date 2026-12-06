@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 02:10:10 +0800
+Subject: [PATCH] ASoC: codecs: fs19xx: Shut down amplifiers on PCM stop
+
+The FS19xx driver starts the amplifier from the PCM trigger but its
+mute callback runs at hw_free by default. A stopped or paused PCM
+that has not yet been closed can therefore leave the amplifier active,
+and an early stop can leave delayed startup work pending.
+
+Use the standard ASoC mute_unmute_on_trigger flag so that stopping,
+pausing and suspending serialize with the existing delayed startup and
+run the existing mute and shutdown sequence. The callback sleeps for
+I2C transfers and the device's power-down delay, so require a nonatomic
+PCM at startup. The Qualcomm Piano DPCM links already use nonatomic
+PCM locking. Keep the existing delayed start for resume and the DAPM
+shutdown fallback; do not change the stock DACCTRL, PWRCTRL and
+SYSCTRL sequence, hardware reset or volume.
+
+On Piano, a zero-filled PCM on the normal DAP speaker route was
+dropped and held open for 1.5 seconds. The four amplifiers completed
+their normal startup writes, but the original driver did not shut
+them down until close. In a same-kernel cold test of this
+module alongside an independent WLAN candidate, all four complete
+shutdown sequences were acknowledged before DROP or PAUSE returned, with no
+second shutdown on close or re-enable during the stopped interval.
+PAUSE_RELEASE ran the normal delayed startup for all four codecs.
+The same checks passed again after normal RTC deep sleep and wake.
+
+The four sequential shutdown delays move from hw_free to the trigger
+path: the observed DROP controls took 161-163 ms and PAUSE 161 ms,
+compared with the previous sub-millisecond DROP. Resume returned in
+under 1 ms, with the last asynchronous unmute write acknowledged
+about 25 ms after resume began. These are control and register
+acknowledgment timings, not acoustic tests or measured power savings.
+
+OpenAI Codex assisted in comparing the stock and ASoC driver,
+implementing the change, ARM64 Kbuild module compilation and the
+physical PCM and register-trace validation.
+
+Link: https://github.com/MiCode/vendor_qcom_opensource_audio-kernel/blob/baeb7389997a6f6074dae31ec26565d6c286986e/asoc/codecs/fs19xx/fs1958.c#L267-L280
+Link: https://github.com/blu-sharky/linux-piano/commit/2f6c29345edf991b04ce15d2231e6060412335aa
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ sound/soc/codecs/fs19xx.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/sound/soc/codecs/fs19xx.c b/sound/soc/codecs/fs19xx.c
+index 51ec679db..f45fe2305 100644
+--- a/sound/soc/codecs/fs19xx.c
++++ b/sound/soc/codecs/fs19xx.c
+@@ -472,6 +472,15 @@ static int fs19xx_playback_event(struct snd_soc_dapm_widget *w,
+ 	return ret;
+ }
+ 
++static int fs19xx_dai_startup(struct snd_pcm_substream *substream,
++			      struct snd_soc_dai *dai)
++{
++	/* The trigger's mute operation uses I2C and waits for power-down. */
++	if (!substream->pcm->nonatomic)
++		return -EINVAL;
++	return 0;
++}
++
+ static int fs19xx_dai_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
+ {
+ 	/* The frame layout and slot selection come from the preset */
+@@ -554,12 +563,14 @@ static int fs19xx_dai_mute(struct snd_soc_dai *dai, int mute, int stream)
+ }
+ 
+ static const struct snd_soc_dai_ops fs19xx_dai_ops = {
++	.startup	= fs19xx_dai_startup,
+ 	.set_fmt	= fs19xx_dai_set_fmt,
+ 	.set_tdm_slot	= fs19xx_dai_set_tdm_slot,
+ 	.set_sysclk	= fs19xx_dai_set_sysclk,
+ 	.hw_params	= fs19xx_dai_hw_params,
+ 	.trigger	= fs19xx_dai_trigger,
+ 	.mute_stream	= fs19xx_dai_mute,
++	.mute_unmute_on_trigger = true,
+ 	.no_capture_mute = 1,
+ };
+ 

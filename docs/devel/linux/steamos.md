@@ -322,12 +322,11 @@ AudioReach `AR_ENOTEXIST=19`；回调将它作为未就绪处理，立即完成�
 PRM 延迟探测，不再忽略回复直到五秒超时。其他 DSP 错误保持失败。
 连续普通重启没有 `0x01001021` 超时，录音与原厂增益保持。
 
-进一步实机对照将触发点定位到 VA 麦克风设备的 runtime suspend：
-7.3 的 PM-clock 转换会释放最后两路共享核心投票，随后出现 ADSP watchdog；
-保持这两路投票时，录音结束和设备空闲均正常。[麦克风时钟补丁](../../../patches/linux/7.3/0333-LOCAL-asoc-va-sm8750-core-votes.patch)仅为 SM8750 保留
-`LPASS_HW_MACRO_VOTE`、`LPASS_HW_DCODEC_VOTE` 的注册期引用，采样时钟仍由
-runtime PM 管理，探测失败和移除时归还引用。其他型号保持原来的行为。
-这修正了已复现的触发条件，不代表长期稳定性或待机功耗已经测完。
+早期实机曾将 ADSP watchdog 的触发点定位到 VA 麦克风的 runtime suspend，
+临时保持两路共享核心时钟投票可避免触发。后来通过标准 runtime PM 和
+[VA 资源释放顺序修复](../../../patches/linux/7.3/0433-LOCAL-asoc-va-release-managed-resources.patch)撤销了这项常驻投票。
+正常录音、空闲及休眠恢复已实测通过，空闲时两路投票可以释放。
+更完整的供电与休眠对照见 [AOSD 调查](../hardware/aosd.md)。
 
 正常 PipeWire／WirePlumber 下，电脑与平板已完成双向测试音播放和录音；
 测试后 ADSP 保持运行，没有禁止音频服务启动的诊断配置。四路功放为原厂

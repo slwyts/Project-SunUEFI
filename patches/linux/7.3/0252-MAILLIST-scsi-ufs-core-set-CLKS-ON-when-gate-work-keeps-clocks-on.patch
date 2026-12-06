@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>
+Date: Thu, 3 Dec 2026 01:51:11 +0200
+Subject: [PATCH] scsi: ufs: core: Set CLKS_ON when ufshcd_gate_work() keeps
+ clocks on
+
+ufshcd_gate_work() returns without gating when a request is active,
+the device is busy or the host is not operational, but leaves the state
+at REQ_CLKS_OFF. ufshcd_hold() then queues the ungate work, which
+enables the clocks a second time. This powers the PHY on twice, and
+the next host reset powers it off only once, so the PHY is never power
+cycled and its calibration fails with "Failed to calibrate PHY: -110".
+
+Set CLKS_ON on these returns, as the is_suspended return already does.
+Check the device and host state under clk_gating.lock as well, in the
+lock order of __ufshcd_release(), so that no ufshcd_hold() or release
+runs between the check and the state update.
+
+Fixes: 1ab27c9cf8b6 ("ufs: Add support for clock gating")
+Signed-off-by: Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>
+
+Backport to 7.3.3: Scsi_Host::host_lock is still a pointer; use the pointer directly instead of the newer embedded lock. The locking order is unchanged.
+
+Link: https://lore.kernel.org/all/20261202235113.1632498-2-vladimir.zapolskiy@linaro.org/
+
+OpenAI Codex checked the target UFS state machine and compiled ufshcd.o
+with the actual ARM64 configuration for this step. The subsequent
+full ungate error-recovery path remains separate.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd.c | 21 ++++++++++++++-------
+ 1 file changed, 14 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index 23bc075f1..a7e88746b 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -2040,6 +2040,7 @@ static void ufshcd_gate_work(struct work_struct *work)
+ {
+ 	struct ufs_hba *hba = container_of(work, struct ufs_hba,
+ 			clk_gating.gate_work.work);
++	bool keep_on;
+ 	int ret;
+ 
+ 	scoped_guard(spinlock_irqsave, &hba->clk_gating.lock) {
+@@ -2057,14 +2058,20 @@ static void ufshcd_gate_work(struct work_struct *work)
+ 			return;
+ 		}
+ 
+-		if (hba->clk_gating.active_reqs)
+-			return;
+-	}
+-
+-	scoped_guard(spinlock_irqsave, hba->host->host_lock) {
+-		if (ufshcd_is_ufs_dev_busy(hba) ||
+-		    hba->ufshcd_state != UFSHCD_STATE_OPERATIONAL)
++		/*
++		 * The clocks stay on. Do not leave the state at REQ_CLKS_OFF:
++		 * ufshcd_hold() would take that for "gating done or running"
++		 * and switch the clocks on a second time.
++		 */
++		scoped_guard(spinlock_irqsave, hba->host->host_lock)
++			keep_on = ufshcd_is_ufs_dev_busy(hba) ||
++				  hba->ufshcd_state != UFSHCD_STATE_OPERATIONAL;
++		if (hba->clk_gating.active_reqs || keep_on) {
++			hba->clk_gating.state = CLKS_ON;
++			trace_ufshcd_clk_gating(hba,
++						hba->clk_gating.state);
+ 			return;
++		}
+ 	}
+ 
+ 	/* put the link into hibern8 mode before turning off clocks */
+-- 
+2.56.1
+

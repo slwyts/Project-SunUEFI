@@ -1,0 +1,204 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 14:12:38 +0800
+Subject: [PATCH] ASoC: codecs: fs19xx: Keep trying to shut down after an I2C
+ error
+
+If a register write fails during amplifier startup, the device may
+already have enabled its power stages while playing is still false.
+The normal mute and DAPM power-down paths then skip shutdown. Also,
+short-circuiting the register writes in fs19xx_shut_down() can leave
+later power-down steps unattempted when the first write fails.
+
+Always attempt the mute, power-down and final system control writes,
+including after failed initialization or startup. Keep the original
+error and remember whether shutdown is still needed until every
+shutdown step succeeds. Retry the shutdown on later stop or start
+requests rather than enabling another potentially inconsistent state.
+This preserves the normal hardware sequence and error reporting.
+
+The stock FS1958 power-down sequence also attempts all three steps.
+LLM assistance was used for comparing the driver, implementing the
+failure handling, ARM64 object compilation and 21 checks extracted
+from the driver functions covering startup, stop and register errors.
+No hardware I2C error was deliberately induced.
+
+Link: https://github.com/blu-sharky/linux-piano/commit/2f6c29345edf991b04ce15d2231e6060412335aa
+Link: https://github.com/MiCode/vendor_qcom_opensource_audio-kernel/blob/baeb7389997a6f6074dae31ec26565d6c286986e/asoc/codecs/fs19xx/fs1958.c#L267-L280
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ sound/soc/codecs/fs19xx.c | 62 ++++++++++++++++++++++++++++-----------
+ 1 file changed, 45 insertions(+), 17 deletions(-)
+
+diff --git a/sound/soc/codecs/fs19xx.c b/sound/soc/codecs/fs19xx.c
+index 2a8f45c81..51ec679db 100644
+--- a/sound/soc/codecs/fs19xx.c
++++ b/sound/soc/codecs/fs19xx.c
+@@ -148,6 +148,7 @@ struct fs19xx_priv {
+ 	unsigned int volume;
+ 	bool inited;
+ 	bool playing;
++	bool needs_shutdown;
+ };
+ 
+ static int fs19xx_update_unit(struct fs19xx_priv *fs, u16 unit, u16 value)
+@@ -316,13 +317,19 @@ static int fs19xx_parse_preset(struct fs19xx_priv *fs, const struct firmware *fw
+ 
+ static int fs19xx_shut_down(struct fs19xx_priv *fs)
+ {
+-	int ret;
++	int ret, err;
+ 
++	/* Try every power-down write, even if an earlier write failed. */
+ 	ret = regmap_write(fs->regmap, FS19XX_DACCTRL, FS19XX_DACCTRL_MUTE);
+-	ret = ret ?: regmap_write(fs->regmap, FS19XX_PWRCTRL, FS19XX_PWRCTRL_PWDN);
++	err = regmap_write(fs->regmap, FS19XX_PWRCTRL, FS19XX_PWRCTRL_PWDN);
++	ret = ret ?: err;
+ 	msleep(35);
+-	ret = ret ?: regmap_write(fs->regmap, FS19XX_SYSCTRL, 0);
++	err = regmap_write(fs->regmap, FS19XX_SYSCTRL, 0);
++	ret = ret ?: err;
+ 	fs->playing = false;
++	fs->needs_shutdown = ret != 0;
++	if (ret)
++		dev_err_ratelimited(fs->dev, "failed to shut down: %d\n", ret);
+ 
+ 	return ret;
+ }
+@@ -348,16 +355,19 @@ static int fs19xx_soft_reset(struct fs19xx_priv *fs)
+ 
+ static int fs19xx_init_regs(struct fs19xx_priv *fs)
+ {
+-	int ret;
++	int ret, err;
+ 
+ 	ret = fs19xx_soft_reset(fs);
+-	if (ret)
++	if (ret) {
++		fs19xx_shut_down(fs);
+ 		return dev_err_probe(fs->dev, ret, "soft reset timed out\n");
++	}
+ 
+ 	ret = regmap_write(fs->regmap, FS19XX_SPKCOEF, fs->tcoef << 1);
+ 	ret = ret ?: fs19xx_write_common(fs);
+ 	ret = ret ?: fs19xx_write_scene(fs, FSM_SCENE_MUSIC);
+-	ret = ret ?: fs19xx_shut_down(fs);
++	err = fs19xx_shut_down(fs);
++	ret = ret ?: err;
+ 	if (ret)
+ 		return dev_err_probe(fs->dev, ret, "register init failed\n");
+ 
+@@ -369,7 +379,14 @@ static int fs19xx_start_up(struct fs19xx_priv *fs)
+ {
+ 	const struct fs19xx_pll *pll = NULL;
+ 	unsigned int i, sr = 0, vol;
+-	int ret;
++	int ret, err;
++
++	/* A previous failed shutdown may have left the amplifier on. */
++	if (fs->needs_shutdown) {
++		ret = fs19xx_shut_down(fs);
++		if (ret)
++			return ret;
++	}
+ 
+ 	for (i = 0; i < ARRAY_SIZE(fs19xx_rates); i++)
+ 		if (fs19xx_rates[i].rate == fs->rate)
+@@ -384,6 +401,8 @@ static int fs19xx_start_up(struct fs19xx_priv *fs)
+ 	if (fs->devid == FS1958_DEV_ID && fs->revid == 0xa1)
+ 		sr = 0x7;
+ 
++	/* Even a failed I2C write may have reached the device. */
++	fs->needs_shutdown = true;
+ 	ret = regmap_update_bits(fs->regmap, FS19XX_I2SCTRL,
+ 				 FS19XX_I2SCTRL_SR | FS19XX_I2SCTRL_DOE,
+ 				 FIELD_PREP(FS19XX_I2SCTRL_SR, sr) | FS19XX_I2SCTRL_DOE);
+@@ -392,9 +411,12 @@ static int fs19xx_start_up(struct fs19xx_priv *fs)
+ 	ret = ret ?: regmap_write(fs->regmap, FS19XX_PLLCTRL1, pll->c1);
+ 	ret = ret ?: regmap_write(fs->regmap, FS19XX_PLLCTRL2, pll->c2);
+ 	ret = ret ?: regmap_write(fs->regmap, FS19XX_PLLCTRL3, pll->c3);
+-	ret = ret ?: regmap_write(fs->regmap, FS19XX_OTPACC, 0);
++	err = regmap_write(fs->regmap, FS19XX_OTPACC, 0);
++	ret = ret ?: err;
++	if (ret)
++		goto err_shutdown;
+ 
+-	ret = ret ?: regmap_write(fs->regmap, FS19XX_SYSCTRL, FS19XX_SYSCTRL_ALL_ON);
++	ret = regmap_write(fs->regmap, FS19XX_SYSCTRL, FS19XX_SYSCTRL_ALL_ON);
+ 	ret = ret ?: regmap_write(fs->regmap, FS19XX_PWRCTRL, 0);
+ 
+ 	if (fs->devid == FS1958_DEV_ID)
+@@ -407,10 +429,14 @@ static int fs19xx_start_up(struct fs19xx_priv *fs)
+ 	usleep_range(10000, 11000);
+ 	ret = ret ?: regmap_set_bits(fs->regmap, FS19XX_TSCTRL, FS19XX_TSCTRL_TSEN);
+ 	if (ret)
+-		return ret;
++		goto err_shutdown;
+ 
+ 	fs->playing = true;
+ 	return 0;
++
++err_shutdown:
++	fs19xx_shut_down(fs);
++	return ret;
+ }
+ 
+ static void fs19xx_start_work(struct work_struct *work)
+@@ -432,17 +458,18 @@ static int fs19xx_playback_event(struct snd_soc_dapm_widget *w,
+ {
+ 	struct snd_soc_component *cmpnt = snd_soc_dapm_to_component(w->dapm);
+ 	struct fs19xx_priv *fs = snd_soc_component_get_drvdata(cmpnt);
++	int ret = 0;
+ 
+ 	if (event != SND_SOC_DAPM_POST_PMD)
+ 		return 0;
+ 
+ 	cancel_delayed_work_sync(&fs->start_work);
+ 	mutex_lock(&fs->lock);
+-	if (fs->playing)
+-		fs19xx_shut_down(fs);
++	if (fs->needs_shutdown)
++		ret = fs19xx_shut_down(fs);
+ 	mutex_unlock(&fs->lock);
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ static int fs19xx_dai_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
+@@ -511,6 +538,7 @@ static int fs19xx_dai_trigger(struct snd_pcm_substream *substream, int cmd,
+ static int fs19xx_dai_mute(struct snd_soc_dai *dai, int mute, int stream)
+ {
+ 	struct fs19xx_priv *fs = snd_soc_component_get_drvdata(dai->component);
++	int ret = 0;
+ 
+ 	if (!mute)
+ 		return 0;
+@@ -518,11 +546,11 @@ static int fs19xx_dai_mute(struct snd_soc_dai *dai, int mute, int stream)
+ 	/* Power down while the bit clock still runs */
+ 	cancel_delayed_work_sync(&fs->start_work);
+ 	mutex_lock(&fs->lock);
+-	if (fs->playing)
+-		fs19xx_shut_down(fs);
++	if (fs->needs_shutdown)
++		ret = fs19xx_shut_down(fs);
+ 	mutex_unlock(&fs->lock);
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ static const struct snd_soc_dai_ops fs19xx_dai_ops = {
+@@ -630,7 +658,7 @@ static void fs19xx_component_remove(struct snd_soc_component *cmpnt)
+ 
+ 	cancel_delayed_work_sync(&fs->start_work);
+ 	mutex_lock(&fs->lock);
+-	if (fs->playing)
++	if (fs->needs_shutdown)
+ 		fs19xx_shut_down(fs);
+ 	fs->inited = false;
+ 	mutex_unlock(&fs->lock);
+-- 
+2.56.1
+

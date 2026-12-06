@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Keisuke Tsukuda <tkdkei@outlook.jp>
+Date: Tue, 17 Nov 2026 13:00:20 +0000
+Subject: [PATCH] usb: roles: wait for callbacks on unregister
+
+usb_role_switch_set_role() and usb_role_switch_get_role() check the
+registered flag before taking the switch lock. If a provider is
+unregistered during a role request, unregister can return while its
+callback is still running. The provider may then free memory used by
+the callback, causing a use-after-free. A caller that passed the check
+can also enter a callback after unregister returns.
+
+Move the registered checks under the switch lock and clear the flag while
+holding the same lock on unregister. This waits for active callbacks and
+rejects callers that acquire the lock after the flag is cleared. The
+preceding Apple DWC3 change avoids a lock inversion in its remove path.
+
+Backport to Linux 7.3.3: apply the accepted code without logical
+changes. The preceding Apple DWC3 removal order fix is also carried. The
+existing Piano UCSI USB role-switch reference handling is retained.
+
+OpenAI Codex compared the upstream and downstream source and
+verified the combined original patches on the exact 431-patch
+Piano source. Built drivers/usb/roles/class.o
+using the actual normal ARM64 configuration and native GCC 16.2.
+This is target-object validation, not a hardware fault injection
+or a measured power saving.
+
+Fixes: fde0aa6c175a ("usb: common: Small class for USB role switches")
+Cc: stable@kernel.org
+Signed-off-by: Keisuke Tsukuda <tkdkei@outlook.jp>
+Link: https://patch.msgid.link/20261117125825.27629-3-tkdkei@outlook.jp
+Reviewed-by: Heikki Krogerus <heikki.krogerus@linux.intel.com>
+Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=3fa9acc765d2fb8584b3a83212b577d305b7bb0b
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/usb/roles/class.c | 18 ++++++++++++++----
+ 1 file changed, 14 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/usb/roles/class.c b/drivers/usb/roles/class.c
+index edec139b6..e35113343 100644
+--- a/drivers/usb/roles/class.c
++++ b/drivers/usb/roles/class.c
+@@ -79,10 +79,11 @@ int usb_role_switch_set_role(struct usb_role_switch *sw, enum usb_role role)
+ 	if (IS_ERR_OR_NULL(sw))
+ 		return 0;
+ 
+-	if (!sw->registered)
+-		return -EOPNOTSUPP;
+-
+ 	mutex_lock(&sw->lock);
++	if (!sw->registered) {
++		ret = -EOPNOTSUPP;
++		goto unlock;
++	}
+ 
+ 	ret = sw->set(sw, role);
+ 	if (!ret) {
+@@ -90,6 +91,7 @@ int usb_role_switch_set_role(struct usb_role_switch *sw, enum usb_role role)
+ 		kobject_uevent(&sw->dev.kobj, KOBJ_CHANGE);
+ 	}
+ 
++unlock:
+ 	mutex_unlock(&sw->lock);
+ 
+ 	return ret;
+@@ -107,16 +109,21 @@ enum usb_role usb_role_switch_get_role(struct usb_role_switch *sw)
+ {
+ 	enum usb_role role;
+ 
+-	if (IS_ERR_OR_NULL(sw) || !sw->registered)
++	if (IS_ERR_OR_NULL(sw))
+ 		return USB_ROLE_NONE;
+ 
+ 	mutex_lock(&sw->lock);
++	if (!sw->registered) {
++		role = USB_ROLE_NONE;
++		goto unlock;
++	}
+ 
+ 	if (sw->get)
+ 		role = sw->get(sw);
+ 	else
+ 		role = sw->role;
+ 
++unlock:
+ 	mutex_unlock(&sw->lock);
+ 
+ 	return role;
+@@ -423,7 +430,10 @@ void usb_role_switch_unregister(struct usb_role_switch *sw)
+ {
+ 	if (IS_ERR_OR_NULL(sw))
+ 		return;
++	/* Wait for in-flight set/get callbacks before unregistering. */
++	mutex_lock(&sw->lock);
+ 	sw->registered = false;
++	mutex_unlock(&sw->lock);
+ 	if (dev_fwnode(&sw->dev))
+ 		component_del(&sw->dev, &connector_ops);
+ 	device_unregister(&sw->dev);

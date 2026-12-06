@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 03:30:37 +0800
+Subject: [PATCH] Input: nt36532e - stop a frame read when event-page selection
+ fails
+
+The interrupt path selects the event buffer before reading the full
+THP frame, but ignores the return value of the page write. A failed
+page selection can leave the controller addressing an unrelated
+register range.
+
+Propagate the SPI write error to the existing frame-read failure path
+instead of issuing a read against an unconfirmed page.
+
+The existing Linux driver originates from an external NT36532E port.
+This is a separate fix for that driver. The actual source error path
+was exercised with scripted SPI failures.
+
+OpenAI Codex assisted the downstream source integration and
+verification of the affected code.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/input/touchscreen/nt36532e/nt36xxx.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.c b/drivers/input/touchscreen/nt36532e/nt36xxx.c
+index baa8e7460..70f5148a1 100644
+--- a/drivers/input/touchscreen/nt36532e/nt36xxx.c
++++ b/drivers/input/touchscreen/nt36532e/nt36xxx.c
+@@ -369,9 +369,11 @@ static int nvt_thp_read_frame(u8 *fw_state)
+ 	int ret;
+ 
+ 	mutex_lock(&ts->thp_lock);
+-	nvt_set_page(ts->mmap->EVENT_BUF_ADDR);
+-	ts->thp_frame[0] = 0;
+-	ret = CTP_SPI_READ(ts->client, ts->thp_frame, nvt_thp_frame_len());
++	ret = nvt_set_page(ts->mmap->EVENT_BUF_ADDR);
++	if (!ret) {
++		ts->thp_frame[0] = 0;
++		ret = CTP_SPI_READ(ts->client, ts->thp_frame, nvt_thp_frame_len());
++	}
+ 	if (ret < 0)
+ 		ts->thp_read_errors++;
+ 	else {

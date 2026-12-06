@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:00:12 +0800
+Subject: [PATCH] phy: qcom: qmp-combo: Track whether the USB lanes are powered
+
+An initialized USB PHY need not have its SuperSpeed lanes powered. They
+can be assigned to DisplayPort, or the USB PCS start can have failed
+during shared PHY reconfiguration.
+
+Track the actual successful USB lane bring-up separately from the
+consumer's initialization reference. Use that state for PCS shutdown
+and autonomous-mode setup, avoiding accesses to lanes which have not
+started. Type-C mode changes continue to preserve consumer references.
+
+Built the affected ARM64 object; checked reference preservation and
+lane-start failure handling with mocked hardware operations. OpenAI
+Codex assisted with the implementation and these checks.
+
+Link: https://lore.kernel.org/all/20261103135051.1668-1-26rote@gmail.com/
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-combo.c | 26 +++++++++++++----------
+ 1 file changed, 15 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+index bfbe9169f..f447a9ede 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+@@ -2592,6 +2592,7 @@ struct qmp_combo {
+ 	struct phy *usb_phy;
+ 	enum phy_mode phy_mode;
+ 	unsigned int usb_init_count;
++	bool usb_powered_on;
+ 
+ 	struct phy *dp_phy;
+ 	unsigned int dp_aux_cfg;
+@@ -4250,7 +4251,7 @@ static int qmp_combo_usb_power_on(struct phy *phy)
+ 	if (!qmp->common_initialized)
+ 		return -EIO;
+ 
+-	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY)
++	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY || qmp->usb_powered_on)
+ 		return 0;
+ 
+ 	qmp_configure(qmp->dev, serdes, cfg->serdes_tbl, cfg->serdes_tbl_num);
+@@ -4288,9 +4289,12 @@ static int qmp_combo_usb_power_on(struct phy *phy)
+ 		qphy_setbits(pcs, cfg->regs[QPHY_SW_RESET], SW_RESET);
+ 		qphy_clrbits(pcs, cfg->regs[QPHY_START_CTRL], SERDES_START | PCS_START);
+ 		qphy_clrbits(pcs, cfg->regs[QPHY_PCS_POWER_DOWN_CONTROL], SW_PWRDN);
++		return ret;
+ 	}
+ 
+-	return ret;
++	qmp->usb_powered_on = true;
++
++	return 0;
+ }
+ 
+ static int qmp_combo_usb_power_off(struct phy *phy)
+@@ -4298,10 +4302,12 @@ static int qmp_combo_usb_power_off(struct phy *phy)
+ 	struct qmp_combo *qmp = phy_get_drvdata(phy);
+ 	const struct qmp_phy_cfg *cfg = qmp->cfg;
+ 
+-	if (!qmp->common_initialized)
++	if (!qmp->usb_powered_on)
+ 		return 0;
+ 
+-	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY)
++	qmp->usb_powered_on = false;
++
++	if (!qmp->common_initialized)
+ 		return 0;
+ 
+ 	/* PHY reset */
+@@ -4455,7 +4461,7 @@ static int __maybe_unused qmp_combo_runtime_suspend(struct device *dev)
+ 		return 0;
+ 	}
+ 
+-	if (qmp->usb_init_count && qmp->qmpphy_mode != QMPPHY_MODE_DP_ONLY)
++	if (qmp->usb_powered_on)
+ 		qmp_combo_enable_autonomous_mode(qmp);
+ 
+ 	clk_disable_unprepare(qmp->pipe_clk);
+@@ -4487,7 +4493,7 @@ static int __maybe_unused qmp_combo_runtime_resume(struct device *dev)
+ 		return ret;
+ 	}
+ 
+-	if (qmp->usb_init_count && qmp->qmpphy_mode != QMPPHY_MODE_DP_ONLY)
++	if (qmp->usb_powered_on)
+ 		qmp_combo_disable_autonomous_mode(qmp);
+ 
+ 	return 0;
+@@ -4818,8 +4824,7 @@ static int qmp_combo_typec_switch_set(struct typec_switch_dev *sw,
+ 	qmp->orientation = orientation;
+ 
+ 	if (qmp->init_count) {
+-		if (qmp->usb_init_count)
+-			qmp_combo_usb_power_off(qmp->usb_phy);
++		qmp_combo_usb_power_off(qmp->usb_phy);
+ 		qmp_combo_com_exit(qmp, true);
+ 
+ 		ret = qmp_combo_com_init(qmp, true);
+@@ -4886,8 +4891,7 @@ static int qmp_combo_typec_mux_set(struct typec_mux_dev *mux, struct typec_mux_s
+ 		qmp->qmpphy_mode, new_mode);
+ 
+ 	if (qmp->init_count) {
+-		if (qmp->usb_init_count)
+-			qmp_combo_usb_power_off(qmp->usb_phy);
++		qmp_combo_usb_power_off(qmp->usb_phy);
+ 
+ 		if (qmp->dp_init_count && qmp->common_initialized)
+ 			writel(DP_PHY_PD_CTL_PSR_PWRDN, qmp->dp_dp_phy + QSERDES_DP_PHY_PD_CTL);
+@@ -4900,7 +4904,7 @@ static int qmp_combo_typec_mux_set(struct typec_mux_dev *mux, struct typec_mux_s
+ 		if (ret)
+ 			return ret;
+ 
+-		if (qmp->usb_init_count && new_mode != QMPPHY_MODE_DP_ONLY)
++		if (qmp->usb_init_count)
+ 			ret = qmp_combo_usb_power_on(qmp->usb_phy);
+ 
+ 		if (new_mode == QMPPHY_MODE_DP_ONLY || new_mode == QMPPHY_MODE_USB3DP) {
+-- 
+2.56.1
+

@@ -129,6 +129,18 @@ class KernelPolicyCacheTests(unittest.TestCase):
             {'kernel_policy':policy['policy'],'kernel_policy_sha256':'0'*64},policy))
 
 
+class KernelConfigurationFragmentTests(unittest.TestCase):
+    def test_platform_fragment_matches_reviewed_overrides(self):
+        fragment=(ROOT/'linux/configs/piano-platform.config').read_text()
+        modules=full.module_overrides(fragment,'platform')
+        self.assertEqual(modules,full.PLATFORM_OVERRIDES)
+        effective=full.config_values(full.effective_config(modules))
+        for key in ('CONFIG_PM_DEVFREQ','CONFIG_ARM_QCOM_RPMH_MEMORY_DEVFREQ'):
+            self.assertEqual(effective[key],'y')
+            with self.subTest(symbol=key),self.assertRaises(ValueError):
+                full.module_overrides(fragment.replace(key+'=y',key+'=n'),'platform')
+
+
 class PianoFullKernelTests(unittest.TestCase):
     def setUp(self):
         if not (KERNEL/'arch/arm64/configs/piano_defconfig').exists():

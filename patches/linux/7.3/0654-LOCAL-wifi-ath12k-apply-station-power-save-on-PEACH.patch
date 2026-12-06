@@ -1,0 +1,181 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 02:10:08 +0800
+Subject: [PATCH] wifi: ath12k: apply station power save on PEACH
+
+The callback split for MLO moved BSS_CHANGED_PS to vif_cfg_changed(),
+but the driver still handles it in link_info_changed(). On a Piano
+tablet with PEACH hw2.0, mac80211 requested power save while the driver
+kept the initial WMI_STA_PS_MODE_DISABLED state.
+
+Miaoqing Pan first fixed the callback routing in commit
+4b66d18918f8 ("wifi: ath12k: Fix missing station power save
+configuration"). It was reverted by 9222582ec524 after a throughput
+regression on WCN7850. Preserve that revert for other hardware and
+uncorrected MLO configurations. Limit this local adaptation to an
+ordinary, non-P2P, non-MLO PEACH hw2.0 station with a created, up link
+and the existing supports_sta_ps capability.
+
+Apply the requested mode in the vif callback using the existing
+inactivity timeout policy. Check the WMI send result before updating
+the driver's last-submitted state, and reset that state after the
+existing successful initial disable on default-link creation. Refuse
+an invalid zero inactivity timeout. Neither the user's power-save
+setting nor the DTIM, listen interval, scanning or suspend policy
+changes. The last-submitted state is not firmware hardware readback.
+
+Built the complete affected ARM64 ath12k module with the target
+configuration, GCC toolchain, matching Module.symvers and running
+base BTF. On PEACH, the existing on setting took effect after
+association; standard iw off/on each submitted exactly one successful
+WMI mode command, read back the new driver state, and retained the
+association. Bidirectional 8 MiB transfers and ping passed. Two short
+off/on pairs gave median TX 176.0/128.1 and RX 160.3/133.2 Mb/s;
+the on samples show a throughput cost, not a regression-free
+performance claim. After a real deep suspend with 23.406 s CXSD
+residency, Wi-Fi recovered and the original on setting remained
+applied in two subsequent station queries. No power reduction is
+quantified by these functional tests.
+
+This is a PEACH-specific adaptation of the callback routing identified
+and originally fixed by Miaoqing Pan <miaoqing.pan@oss.qualcomm.com>.
+The original contribution, Baochen Qiang's review and Jeff Johnson's
+integration sign-off are preserved in the linked upstream commit;
+they do not constitute review or acceptance of this local adaptation.
+
+OpenAI Codex assisted source comparison, implementation, target module
+construction, exact BTF checks and supervised real-device tracing.
+
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=4b66d18918f8e4d85e51974a9e3ce9abad5c7c3d
+Link: https://patch.msgid.link/20250908015025.1301398-1-miaoqing.pan@oss.qualcomm.com
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=9222582ec524707fbb9d076febead5b6a07611ed
+Link: https://patch.msgid.link/20251028060744.897198-1-miaoqing.pan@oss.qualcomm.com
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/net/wireless/ath/ath12k/mac.c | 44 +++++++++++++++++++--------
+ 1 file changed, 31 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+index d772a6f67..4081a8e6f 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -4438,6 +4438,9 @@ static int ath12k_mac_fils_discovery(struct ath12k_link_vif *arvif,
+ 	return ret;
+ }
+ 
++static int ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif,
++				   bool enable_ps);
++
+ void ath12k_mac_op_vif_cfg_changed(struct ieee80211_hw *hw,
+ 				   struct ieee80211_vif *vif,
+ 				   u64 changed)
+@@ -4508,10 +4511,28 @@ void ath12k_mac_op_vif_cfg_changed(struct ieee80211_hw *hw,
+ 		}
+ 		ath12k_pci_bw_interfaces(hw, vif, NULL);
+ 	}
++	/* Only PEACH's ordinary STA path handles the vif PS setting. */
++	if (!(changed & BSS_CHANGED_PS) ||
++	    vif->type != NL80211_IFTYPE_STATION || vif->p2p ||
++	    ieee80211_vif_is_mld(vif))
++		return;
++
++	arvif = wiphy_dereference(hw->wiphy, ahvif->link[0]);
++	if (!arvif || !arvif->ar || !arvif->is_created || !arvif->is_up)
++		return;
++
++	ar = arvif->ar;
++	if (ar->ab->hw_rev != ATH12K_HW_PEACH_HW20 ||
++	    !ar->ab->hw_params->supports_sta_ps)
++		return;
++
++	if (!ath12k_mac_vif_setup_ps(arvif, vif->cfg.ps))
++		ahvif->ps = vif->cfg.ps;
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_vif_cfg_changed);
+ 
+-static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
++static int ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif,
++				   bool enable_ps)
+ {
+ 	struct ath12k *ar = arvif->ar;
+ 	struct ieee80211_vif *vif = arvif->ahvif->vif;
+@@ -4521,14 +4542,12 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
+ 	enum wmi_sta_ps_mode psmode;
+ 	int ret;
+ 	int timeout;
+-	bool enable_ps;
+ 
+ 	lockdep_assert_wiphy(ath12k_ar_to_hw(ar)->wiphy);
+ 
+ 	if (vif->type != NL80211_IFTYPE_STATION)
+-		return;
++		return -EOPNOTSUPP;
+ 
+-	enable_ps = arvif->ahvif->ps;
+ 	if (enable_ps) {
+ 		psmode = WMI_STA_PS_MODE_ENABLED;
+ 		param = WMI_STA_PS_PARAM_INACTIVITY_TIME;
+@@ -4539,11 +4558,13 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
+ 			if (!info) {
+ 				ath12k_warn(ar->ab, "unable to access bss link conf in setup ps for vif %pM link %u\n",
+ 					    vif->addr, arvif->link_id);
+-				return;
++				return -EINVAL;
+ 			}
+ 
+ 			/* firmware doesn't like 0 */
+ 			timeout = ieee80211_tu_to_usec(info->beacon_int) / 1000;
++			if (!timeout)
++				return -EINVAL;
+ 		}
+ 
+ 		ret = ath12k_wmi_set_sta_ps_param(ar, arvif->vdev_id, param,
+@@ -4551,7 +4572,7 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
+ 		if (ret) {
+ 			ath12k_warn(ar->ab, "failed to set inactivity time for vdev %d: %i\n",
+ 				    arvif->vdev_id, ret);
+-			return;
++			return ret;
+ 		}
+ 	} else {
+ 		psmode = WMI_STA_PS_MODE_DISABLED;
+@@ -4564,6 +4585,8 @@ static void ath12k_mac_vif_setup_ps(struct ath12k_link_vif *arvif)
+ 	if (ret)
+ 		ath12k_warn(ar->ab, "failed to set sta power save mode %d for vdev %d: %d\n",
+ 			    psmode, arvif->vdev_id, ret);
++
++	return ret;
+ }
+ 
+ static bool ath12k_mac_supports_tpc(struct ath12k *ar, struct ath12k_vif *ahvif,
+@@ -4769,7 +4792,6 @@ static void ath12k_mac_bss_info_changed(struct ath12k *ar,
+ {
+ 	struct ath12k_vif *ahvif = arvif->ahvif;
+ 	struct ieee80211_vif *vif = ath12k_ahvif_to_vif(ahvif);
+-	struct ieee80211_vif_cfg *vif_cfg = &vif->cfg;
+ 	struct ath12k_link_vif *tx_arvif;
+ 	struct cfg80211_chan_def def;
+ 	u32 param_id, param_value;
+@@ -5107,12 +5129,6 @@ skip_vdev_up:
+ 	}
+ 
+ 	ath12k_mac_fils_discovery(arvif, info);
+-
+-	if (changed & BSS_CHANGED_PS &&
+-	    ar->ab->hw_params->supports_sta_ps) {
+-		ahvif->ps = vif_cfg->ps;
+-		ath12k_mac_vif_setup_ps(arvif);
+-	}
+ }
+ 
+ static struct ath12k_vif_cache *ath12k_ahvif_get_link_cache(struct ath12k_vif *ahvif,
+@@ -10598,6 +10614,8 @@ int ath12k_mac_vdev_create(struct ath12k *ar, struct ath12k_link_vif *arvif)
+ 				    arvif->vdev_id, ret);
+ 			goto err_peer_del;
+ 		}
++		if (arvif == &ahvif->deflink && !ieee80211_vif_is_mld(vif))
++			ahvif->ps = false;
+ 
+ 		/*
+ 		 * There could be race condition in firmware for the station

@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 12:43:31 +0800
+Subject: [PATCH] power: supply: bq27xxx: Avoid reading flags for BQ27Z561
+ current
+
+The BQ27Z561 returns a signed current value. A status query still
+needs the flags, as do older gauges whose flags determine current
+direction. Skip the extra flags transaction when the caller only
+requests current from this signed-current gauge.
+
+Codex checked the chip-specific register and signed-current paths,
+compiled the ARM64 driver and ran function-level checks for current,
+status, cache and error handling.
+
+On Piano, I2C tracing verified that a single pack current_now query
+reads each gauge once, down from two transactions per gauge. The
+combined pack status optimization also reads each gauge only once.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/bq27xxx_battery.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
+index 163e6a22a..3f334dc4f 100644
+--- a/drivers/power/supply/bq27xxx_battery.c
++++ b/drivers/power/supply/bq27xxx_battery.c
+@@ -1900,7 +1900,7 @@ static int bq27xxx_battery_current_and_status(
+ {
+ 	bool single_flags = (di->opts & BQ27XXX_O_ZERO);
+ 	int curr;
+-	int flags;
++	int flags = 0;
+ 
+ 	curr = bq27xxx_read(di, current_reg, false);
+ 	if (curr < 0) {
+@@ -1908,9 +1908,10 @@ static int bq27xxx_battery_current_and_status(
+ 		return curr;
+ 	}
+ 
++	/* The BQ27Z561 reports signed current without consulting FLAGS. */
+ 	if (cache) {
+ 		flags = cache->flags;
+-	} else {
++	} else if (di->chip != BQ27Z561 || single_flags || val_status) {
+ 		flags = bq27xxx_read(di, BQ27XXX_REG_FLAGS, single_flags);
+ 		if (flags < 0) {
+ 			dev_err(di->dev, "error reading flags\n");
+-- 
+2.56.1
+

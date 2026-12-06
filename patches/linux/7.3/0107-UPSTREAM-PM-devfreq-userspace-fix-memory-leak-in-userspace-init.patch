@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Malaya Kumar Rout <malayarout91@gmail.com>
+Date: Wed, 29 Jul 2026 19:05:22 +0530
+Subject: [PATCH] PM / devfreq: userspace: Fix memory leak in userspace_init()
+
+Fix a memory leak in the userspace_init() function where allocated
+memory is not freed when sysfs_create_group() fails.
+
+When sysfs_create_group() fails, the function returns without freeing
+the memory allocated for 'data', leading to a memory leak. This patch
+adds proper error handling to free the allocated memory and reset
+governor_data to NULL on failure.
+
+v2:
+- Removed redundant 'out:' goto label and returned -ENOMEM directly
+  on allocation failure.
+
+The Piano DDR and LLCC userspace governor is built in. Codex tested
+the extracted original and fixed allocation/sysfs failure/exit paths
+and built governor_userspace.o with the exact native ARM64 config.
+The normal successful path and governor policy are unchanged.
+
+OpenAI Codex assisted the downstream source integration and
+verification of the affected code.
+
+Fixes: 5fdded844892 ("PM/devfreq: governor: Add a private governor_data for governor")
+Signed-off-by: Malaya Kumar Rout <malayarout91@gmail.com>
+Reviewed-by: Jie Zhan <zhanjie9@hisilicon.com>
+Signed-off-by: Chanwoo Choi <cw00.choi@samsung.com>
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/chanwoo/linux.git/commit/?id=444612ce70e471243f08390493169805f4e45edd
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/devfreq/governor_userspace.c | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/devfreq/governor_userspace.c b/drivers/devfreq/governor_userspace.c
+index 3906ebedb..8211aadb8 100644
+--- a/drivers/devfreq/governor_userspace.c
++++ b/drivers/devfreq/governor_userspace.c
+@@ -89,15 +89,18 @@ static int userspace_init(struct devfreq *devfreq)
+ 	int err = 0;
+ 	struct userspace_data *data = kzalloc_obj(struct userspace_data);
+ 
+-	if (!data) {
+-		err = -ENOMEM;
+-		goto out;
+-	}
++	if (!data)
++		return -ENOMEM;
++
+ 	data->valid = false;
+ 	devfreq->governor_data = data;
+ 
+ 	err = sysfs_create_group(&devfreq->dev.kobj, &dev_attr_group);
+-out:
++	if (err) {
++		kfree(data);
++		devfreq->governor_data = NULL;
++	}
++
+ 	return err;
+ }
+ 

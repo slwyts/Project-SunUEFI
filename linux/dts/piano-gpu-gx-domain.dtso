@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/qcom,kaanapali-gxclkctl.h>
+#include <dt-bindings/clock/qcom,sm8750-gpucc.h>
+#include <dt-bindings/power/qcom,rpmhpd.h>
+
+/ {
+	fragment@0 {
+		target-path = "/soc";
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			gxclkctl_ml: clock-controller@3d64000 {
+				compatible = "qcom,sm8750-gxclkctl";
+				reg = <0x3d64000 0x6000>;
+				power-domains = <&rpmhpd_ml RPMHPD_GFX>,
+						<&rpmhpd_ml RPMHPD_GMXC>,
+						<&gpucc_ml GPU_CC_CX_GDSC>;
+				#power-domain-cells = <1>;
+			};
+		};
+	};
+
+	fragment@1 {
+		target-path = "/soc/gmu@3d6c000";
+		__overlay__ {
+			power-domains = <&gpucc_ml GPU_CC_CX_GDSC>,
+					<&gxclkctl_ml GX_CLKCTL_GX_GDSC>;
+			power-domain-names = "cx", "gx";
+		};
+	};
+
+	/* The mainline GX provider owns both legacy MMIO ranges. */
+	fragment@2 {
+		target-path = "/soc/clock-controller@3d68024";
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@3 {
+		target-path = "/soc/syscon@3d64000";
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+};

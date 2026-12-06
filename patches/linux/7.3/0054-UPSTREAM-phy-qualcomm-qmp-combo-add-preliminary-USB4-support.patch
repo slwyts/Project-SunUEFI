@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Date: Tue, 8 Sep 2026 09:54:07 +0200
+Subject: [PATCH] phy: qualcomm: qmp-combo: Add preliminary USB4 support
+
+Some Combo PHYs (so far only on SC8280XP, X1E80100 and Glymur), come in
+a flavor called USB43DP, which as the name implies, features USB4, USB3
+and DP signal processing capabilities. In that architecture, USB3 and
+USB4 PHYs share the same USB_PLL while featuring separate logic spaces.
+The DP part is roughly the same as on the instances without USB4.
+
+The USB4 and USB3/DP operation modes of the PHY are mutually exclusive.
+Only one USB protocol (and flavor of pipe clock) can be active at a
+given moment (not to be confused with USB3 not being able to be
+tunneled as USB4 packets - that of course remains possible).
+The DP PLL is still used for clocking tunneled DP links. It may be
+turned off to save power when no tunnels are active, but that's left as
+a TODO item for now.
+
+Due to the nature of USB4, the Type-C handling happens entirely inside
+the Host Router, and as such the QMPPHY's mux_set() function is
+nullified for the period when USB4 PHY remains active. This is strictly
+necessary, as the Host Router driver is going to exercise manual
+control over the USB4 PHY's power state, which is needed by the suspend
+and resume flows. Failure to control that synchronously with other
+parts of the code results in a SoC crash by unlocked access.
+
+Because of that, a new struct phy is spawned to expose the USB4 mode,
+along with a .set_mode callback to allow toggling between USB4 and TBT3
+submodes.
+
+Thunderbolt 3, having a number of differences vs USB4, requires a
+couple specific overrides, pertaining to electrical characteristics,
+which are easily accommodated for.
+
+[Downstream partial backport: retain the USB3 PHY reference accounting
+and mode-switch ordering from qmp_combo_reconfigure_phy() in the older
+Type-C mux callback. The USB4 PHY, router ownership and register support
+are not needed on Piano and are not backported.
+
+On the old driver, orientation changes also use usb_init_count to
+restart the USB PCS. With the restored references, guard USB PCS
+start/stop and autonomous mode in DP-only mode. Keep the requested mode
+cached even with no PHY references, as on the older driver. This
+adaptation also addresses the DP-only PCS issue discussed by Joonhoe
+Kim; it uses centralized guards instead of the mail's USB4-specific
+call sites.
+
+The final downstream series was built one patch at a time with the
+Piano ARM64 configuration and checked with mocked PHY state transitions.
+DP and USB hardware testing has not been performed for this series.
+OpenAI Codex assisted with source comparison, backport adaptation and
+the build/state checks.]
+
+Reviewed-by: Abel Vesa <abel.vesa@oss.qualcomm.com>
+Reviewed-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
+Reviewed-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Signed-off-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Link: https://patch.msgid.link/20260908-topic-usb4phy-v5-3-73aac69578ef@oss.qualcomm.com
+Signed-off-by: Vinod Koul <vkoul@kernel.org>
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=89563a152973900e63a7ee0e4885292a7127b3e6
+Link: https://lore.kernel.org/all/20261103135051.1668-1-26rote@gmail.com/
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-combo.c | 27 ++++++++++++-----------
+ 1 file changed, 14 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+index c39ced168..7518457b0 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+@@ -4229,6 +4229,9 @@ static int qmp_combo_usb_power_on(struct phy *phy)
+ 	unsigned int val;
+ 	int ret;
+ 
++	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY)
++		return 0;
++
+ 	qmp_configure(qmp->dev, serdes, cfg->serdes_tbl, cfg->serdes_tbl_num);
+ 
+ 	/* Tx, Rx, and PCS configurations */
+@@ -4276,6 +4279,9 @@ static int qmp_combo_usb_power_off(struct phy *phy)
+ 	struct qmp_combo *qmp = phy_get_drvdata(phy);
+ 	const struct qmp_phy_cfg *cfg = qmp->cfg;
+ 
++	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY)
++		return 0;
++
+ 	/* PHY reset */
+ 	qphy_setbits(qmp->pcs, cfg->regs[QPHY_SW_RESET], SW_RESET);
+ 
+@@ -4427,7 +4433,8 @@ static int __maybe_unused qmp_combo_runtime_suspend(struct device *dev)
+ 		return 0;
+ 	}
+ 
+-	qmp_combo_enable_autonomous_mode(qmp);
++	if (qmp->usb_init_count && qmp->qmpphy_mode != QMPPHY_MODE_DP_ONLY)
++		qmp_combo_enable_autonomous_mode(qmp);
+ 
+ 	clk_disable_unprepare(qmp->pipe_clk);
+ 	clk_bulk_disable_unprepare(qmp->num_clks, qmp->clks);
+@@ -4458,7 +4465,8 @@ static int __maybe_unused qmp_combo_runtime_resume(struct device *dev)
+ 		return ret;
+ 	}
+ 
+-	qmp_combo_disable_autonomous_mode(qmp);
++	if (qmp->usb_init_count && qmp->qmpphy_mode != QMPPHY_MODE_DP_ONLY)
++		qmp_combo_disable_autonomous_mode(qmp);
+ 
+ 	return 0;
+ }
+@@ -4850,8 +4858,6 @@ static int qmp_combo_typec_mux_set(struct typec_mux_dev *mux, struct typec_mux_s
+ 	dev_dbg(qmp->dev, "typec_mux_set: switching from qmpphy mode %d to %d\n",
+ 		qmp->qmpphy_mode, new_mode);
+ 
+-	qmp->qmpphy_mode = new_mode;
+-
+ 	if (qmp->init_count) {
+ 		if (qmp->usb_init_count)
+ 			qmp_combo_usb_power_off(qmp->usb_phy);
+@@ -4860,25 +4866,20 @@ static int qmp_combo_typec_mux_set(struct typec_mux_dev *mux, struct typec_mux_s
+ 			writel(DP_PHY_PD_CTL_PSR_PWRDN, qmp->dp_dp_phy + QSERDES_DP_PHY_PD_CTL);
+ 
+ 		qmp_combo_com_exit(qmp, true);
++		qmp->qmpphy_mode = new_mode;
+ 
+ 		/* Now everything's powered down, power up the right PHYs */
+ 		qmp_combo_com_init(qmp, true);
+ 
+-		if (new_mode == QMPPHY_MODE_DP_ONLY) {
+-			if (qmp->usb_init_count)
+-				qmp->usb_init_count--;
+-		}
+-
+-		if (new_mode == QMPPHY_MODE_USB3DP || new_mode == QMPPHY_MODE_USB3_ONLY) {
++		if (qmp->usb_init_count && new_mode != QMPPHY_MODE_DP_ONLY)
+ 			qmp_combo_usb_power_on(qmp->usb_phy);
+-			if (!qmp->usb_init_count)
+-				qmp->usb_init_count++;
+-		}
+ 
+ 		if (new_mode == QMPPHY_MODE_DP_ONLY || new_mode == QMPPHY_MODE_USB3DP) {
+ 			if (qmp->dp_init_count)
+ 				cfg->dp_aux_init(qmp);
+ 		}
++	} else {
++		qmp->qmpphy_mode = new_mode;
+ 	}
+ 
+ 	return 0;
+-- 
+2.56.1
+

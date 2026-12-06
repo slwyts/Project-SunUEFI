@@ -1,0 +1,394 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:03:26 +0800
+Subject: [PATCH] serial: qcom-geni: Handle negotiated idle of an open UART
+
+GENI keeps its startup runtime PM reference while the port is open.
+For a serdev protocol which explicitly agrees to idle and provides
+a real RX wake source, wait for all queued bytes and DMA to finish,
+stop RX, select the sleep pins and release that reference. Resume the
+engine and RX before processing normal traffic. Balance shutdown and
+failure paths and preserve the existing console and non-opt-in ports.
+
+The stock Piano driver uses a GPIO RX falling edge and restores its
+serial engine on wake. LLM assistance was used for the stock comparison,
+implementation, cross-tree interface review, thirteen direct GENI
+state tests and full matching ARM64 build. On Piano the idle UART
+runtime reference, S6 clock and all associated interconnect votes
+returned to zero; an incoming LE connection produced a GPIO27
+interrupt and actual RX traffic.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/tty/serial/msm_geni_serial.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/tty/serial/qcom_geni_serial.c | 229 ++++++++++++++++++++++++--
+ 1 file changed, 217 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/tty/serial/qcom_geni_serial.c b/drivers/tty/serial/qcom_geni_serial.c
+index a851b8f0e..44dfdc7c8 100644
+--- a/drivers/tty/serial/qcom_geni_serial.c
++++ b/drivers/tty/serial/qcom_geni_serial.c
+@@ -20,6 +20,8 @@
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/panic_notifier.h>
++#include <linux/pinctrl/devinfo.h>
++#include <linux/pinctrl/consumer.h>
+ #include <linux/pm_domain.h>
+ #include <linux/pm_opp.h>
+ #include <linux/platform_device.h>
+@@ -149,6 +151,9 @@ struct qcom_geni_serial_port {
+ 	unsigned int tx_remaining;
+ 	unsigned int tx_queued;
+ 	bool tx_dma_stale;
++	/* The open PM reference is released only by a negotiated serdev idle. */
++	bool open_idle;
++	bool idle_rx_stopped;
+ 	int wakeup_irq;
+ 	bool rx_tx_swap;
+ 	bool cts_rts_swap;
+@@ -235,9 +240,13 @@ static void qcom_geni_serial_config_port(struct uart_port *uport, int cfg_flags)
+ 
+ static unsigned int qcom_geni_serial_get_mctrl(struct uart_port *uport)
+ {
++	struct qcom_geni_serial_port *port = to_dev_port(uport);
+ 	unsigned int mctrl = TIOCM_DSR | TIOCM_CAR;
+ 	u32 geni_ios = 0;
+ 
++	if (READ_ONCE(port->open_idle))
++		return mctrl;
++
+ 	if (uart_console(uport)) {
+ 		mctrl |= TIOCM_CTS;
+ 	} else {
+@@ -257,7 +266,7 @@ static void qcom_geni_serial_set_mctrl(struct uart_port *uport,
+ 	u32 uart_manual_rfr = 0;
+ 	struct qcom_geni_serial_port *port = to_dev_port(uport);
+ 
+-	if (uart_console(uport))
++	if (uart_console(uport) || READ_ONCE(port->open_idle))
+ 		return;
+ 
+ 	if (mctrl & TIOCM_LOOP)
+@@ -793,6 +802,30 @@ static unsigned int qcom_geni_serial_tx_empty(struct uart_port *uport)
+ 	return !readl(uport->membase + SE_GENI_TX_FIFO_STATUS);
+ }
+ 
++/* The UART port lock protects both the software queue and DMA state. */
++static bool qcom_geni_serial_tx_dma_drained(struct uart_port *uport)
++{
++	struct qcom_geni_serial_port *port = to_dev_port(uport);
++
++	return !port->tx_dma_addr &&
++	       kfifo_is_empty(&uport->state->port.xmit_fifo) &&
++	       !qcom_geni_serial_main_active(uport) &&
++	       qcom_geni_serial_tx_empty(uport);
++}
++
++static unsigned int qcom_geni_serial_tx_empty_dma(struct uart_port *uport)
++{
++	struct qcom_geni_serial_port *port = to_dev_port(uport);
++
++	/* A negotiated idle can be closed without accessible registers. */
++	if (READ_ONCE(port->open_idle))
++		return TIOCSER_TEMT;
++
++	return !qcom_geni_serial_main_active(uport) &&
++	       !READ_ONCE(port->tx_dma_addr) && qcom_geni_serial_tx_empty(uport) ?
++	       TIOCSER_TEMT : 0;
++}
++
+ static void qcom_geni_serial_flush_buffer_dma(struct uart_port *uport)
+ {
+ 	struct qcom_geni_serial_port *port = to_dev_port(uport);
+@@ -806,6 +839,9 @@ static void qcom_geni_serial_stop_tx_dma(struct uart_port *uport)
+ {
+ 	struct qcom_geni_serial_port *port = to_dev_port(uport);
+ 
++	if (READ_ONCE(port->open_idle))
++		return;
++
+ 	if (qcom_geni_serial_main_active(uport))
+ 		__qcom_geni_serial_cancel_tx_cmd(uport);
+ 
+@@ -831,7 +867,7 @@ static void qcom_geni_serial_start_tx_dma(struct uart_port *uport)
+ 	u8 *tail;
+ 	int ret;
+ 
+-	if (port->tx_dma_addr)
++	if (READ_ONCE(port->open_idle) || port->tx_dma_addr)
+ 		return;
+ 
+ 	if (kfifo_is_empty(&tport->xmit_fifo))
+@@ -989,7 +1025,7 @@ static void qcom_geni_serial_start_rx_fifo(struct uart_port *uport)
+ 	writel(irq_en, uport->membase + SE_GENI_S_IRQ_EN);
+ }
+ 
+-static void qcom_geni_serial_stop_rx_dma(struct uart_port *uport)
++static void qcom_geni_serial_stop_rx_dma_raw(struct uart_port *uport)
+ {
+ 	struct qcom_geni_serial_port *port = to_dev_port(uport);
+ 	bool done;
+@@ -1015,12 +1051,20 @@ static void qcom_geni_serial_stop_rx_dma(struct uart_port *uport)
+ 
+ }
+ 
++static void qcom_geni_serial_stop_rx_dma(struct uart_port *uport)
++{
++	struct qcom_geni_serial_port *port = to_dev_port(uport);
++
++	if (!READ_ONCE(port->open_idle))
++		qcom_geni_serial_stop_rx_dma_raw(uport);
++}
++
+ static void qcom_geni_serial_start_rx_dma(struct uart_port *uport)
+ {
+ 	struct qcom_geni_serial_port *port = to_dev_port(uport);
+ 
+ 	if (qcom_geni_serial_secondary_active(uport))
+-		qcom_geni_serial_stop_rx_dma(uport);
++		qcom_geni_serial_stop_rx_dma_raw(uport);
+ 
+ 	geni_se_setup_s_cmd(&port->se, UART_START_READ, UART_PARAM_RFR_OPEN);
+ 
+@@ -1322,10 +1366,40 @@ static int setup_fifos(struct qcom_geni_serial_port *port)
+ static void qcom_geni_serial_shutdown(struct uart_port *uport)
+ {
+ 	struct qcom_geni_serial_port *port = to_dev_port(uport);
++	int ret;
+ 
+ 	/* Atomic console output queues tx_kick without taking the port lock. */
+ 	WRITE_ONCE(port->tx_kick_enabled, false);
+ 	irq_work_sync(&port->tx_kick);
++
++	if (READ_ONCE(port->open_idle)) {
++		ret = pm_runtime_resume_and_get(uport->dev);
++		if (ret < 0) {
++			/*
++			 * A failed resume cannot give us a live port. Still
++			 * balance the reference and synchronize pending PM.
++			 * If clocks are still on after a suspend failure,
++			 * shut the running RX down in the normal way.
++			 */
++			pm_runtime_get_noresume(uport->dev);
++			pm_runtime_barrier(uport->dev);
++			if (port->idle_rx_stopped ||
++			    !pm_runtime_active(uport->dev)) {
++				if (!port->idle_rx_stopped)
++					disable_irq(uport->irq);
++				WRITE_ONCE(port->open_idle, false);
++				port->idle_rx_stopped = false;
++				port->setup = false;
++				pm_runtime_dont_use_autosuspend(uport->dev);
++				pm_runtime_put_noidle(uport->dev);
++				return;
++			}
++		}
++
++		WRITE_ONCE(port->open_idle, false);
++		pm_runtime_dont_use_autosuspend(uport->dev);
++	}
++
+ 	disable_irq(uport->irq);
+ 
+ 	uart_port_lock_irq(uport);
+@@ -1844,8 +1918,56 @@ static const struct uart_ops qcom_geni_console_pops = {
+ #endif
+ };
+ 
++static int qcom_geni_serial_set_idle(struct uart_port *uport, bool idle)
++{
++	struct qcom_geni_serial_port *port = to_dev_port(uport);
++	struct pinctrl *p = dev_pinctrl(uport->dev);
++	int ret;
++
++	if (idle == READ_ONCE(port->open_idle))
++		return 0;
++
++	if (!idle) {
++		ret = pm_runtime_resume_and_get(uport->dev);
++		if (ret < 0)
++			return ret;
++
++		WRITE_ONCE(port->open_idle, false);
++		pm_runtime_dont_use_autosuspend(uport->dev);
++		return 0;
++	}
++
++	if (port->wakeup_irq <= 0 ||
++	    irq_get_trigger_type(port->wakeup_irq) != IRQ_TYPE_EDGE_FALLING ||
++	    !port->dev_data->power_on || !port->dev_data->power_off ||
++	    !p || IS_ERR(pinctrl_lookup_state(p, PINCTRL_STATE_SLEEP)) ||
++	    device_property_match_string(uport->dev, "pinctrl-names", "sleep") < 0)
++		return -EOPNOTSUPP;
++
++	scoped_guard(uart_port_lock_irq, uport) {
++		if (!qcom_geni_serial_tx_dma_drained(uport))
++			return -EBUSY;
++		if (port->manual_flow ||
++		    readl(uport->membase + SE_UART_MANUAL_RFR))
++			return -EOPNOTSUPP;
++		WRITE_ONCE(port->open_idle, true);
++	}
++
++	/*
++	 * A wake GPIO edge may be the beginning of a byte lost while
++	 * clocks were off. Give the peer time to retry after resuming.
++	 */
++	pm_runtime_set_autosuspend_delay(uport->dev, 2000);
++	pm_runtime_use_autosuspend(uport->dev);
++	pm_runtime_mark_last_busy(uport->dev);
++	pm_runtime_put_autosuspend(uport->dev);
++
++	return 0;
++}
++
+ static const struct uart_ops qcom_geni_uart_pops = {
+-	.tx_empty = qcom_geni_serial_tx_empty,
++	.tx_empty = qcom_geni_serial_tx_empty_dma,
++	.set_idle = qcom_geni_serial_set_idle,
+ 	.stop_tx = qcom_geni_serial_stop_tx_dma,
+ 	.start_tx = qcom_geni_serial_start_tx_dma,
+ 	.start_rx = qcom_geni_serial_start_rx_dma,
+@@ -1970,8 +2092,13 @@ static int qcom_geni_serial_probe(struct platform_device *pdev)
+ 	uport->irq = irq;
+ 	uport->has_sysrq = IS_ENABLED(CONFIG_SERIAL_QCOM_GENI_CONSOLE);
+ 
+-	if (!data->console)
++	if (!data->console) {
+ 		port->wakeup_irq = platform_get_irq_optional(pdev, 1);
++		if (port->wakeup_irq == -EPROBE_DEFER) {
++			ret = -EPROBE_DEFER;
++			goto error;
++		}
++	}
+ 
+ 	if (of_property_read_bool(pdev->dev.of_node, "rx-tx-swap"))
+ 		port->rx_tx_swap = true;
+@@ -2002,8 +2129,14 @@ static int qcom_geni_serial_probe(struct platform_device *pdev)
+ 						port->wakeup_irq);
+ 		if (ret) {
+ 			device_init_wakeup(&pdev->dev, false);
+-			ida_free(&port_ida, uport->line);
+-			goto error;
++			if (ret == -EPROBE_DEFER) {
++				ida_free(&port_ida, uport->line);
++				goto error;
++			}
++			dev_warn(&pdev->dev,
++				 "RX wake IRQ unavailable: %d, keeping UART active\n",
++				 ret);
++			port->wakeup_irq = 0;
+ 		}
+ 	}
+ 
+@@ -2059,12 +2192,74 @@ static void qcom_geni_serial_remove(struct platform_device *pdev)
+ 	dev_pm_domain_detach_list(port->se.pd_list);
+ }
+ 
++static void qcom_geni_serial_resume_idle_rx(struct qcom_geni_serial_port *port)
++{
++	struct uart_port *uport = &port->uport;
++
++	if (!port->idle_rx_stopped)
++		return;
++
++	scoped_guard(uart_port_lock_irq, uport)
++		qcom_geni_serial_start_rx_dma(uport);
++	port->idle_rx_stopped = false;
++	enable_irq(uport->irq);
++}
++
+ static int __maybe_unused qcom_geni_serial_runtime_suspend(struct device *dev)
+ {
+ 	struct qcom_geni_serial_port *port = dev_get_drvdata(dev);
++	struct uart_port *uport = &port->uport;
++	int ret;
++
++	if (READ_ONCE(port->open_idle)) {
++		disable_irq(uport->irq);
++		scoped_guard(uart_port_lock_irq, uport) {
++			/*
++			 * Block new RX characters while checking DMA. Firmware
++			 * needs 10 us between selecting manual RFR and changing
++			 * its value. If a transfer is pending, let the IRQ
++			 * process it and try runtime idle again later.
++			 */
++			writel(UART_MANUAL_RFR_EN,
++			       uport->membase + SE_UART_MANUAL_RFR);
++			udelay(10);
++			writel(UART_MANUAL_RFR_EN | UART_RFR_NOT_READY,
++			       uport->membase + SE_UART_MANUAL_RFR);
++			if (!qcom_geni_serial_tx_dma_drained(uport) ||
++			    readl(uport->membase + SE_DMA_RX_LEN_IN)) {
++				ret = -EBUSY;
++			} else {
++				qcom_geni_serial_stop_rx_dma_raw(uport);
++				ret = qcom_geni_serial_secondary_active(uport) ?
++				      -EBUSY : 0;
++			}
++
++			/*
++			 * Allow the peer to signal wake by its first WAKE_IND.
++			 * Return RFR to hardware control.
++			 */
++			writel(UART_MANUAL_RFR_EN | UART_RFR_READY,
++			       uport->membase + SE_UART_MANUAL_RFR);
++			readl(uport->membase + SE_UART_MANUAL_RFR);
++			writel(0, uport->membase + SE_UART_MANUAL_RFR);
++		}
++		if (ret) {
++			enable_irq(uport->irq);
++			pm_runtime_mark_last_busy(dev);
++			return ret;
++		}
++		port->idle_rx_stopped = true;
++	}
++
++	ret = port->dev_data->power_off ?
++	      port->dev_data->power_off(&port->se) : 0;
++	if (ret) {
++		if (port->se.has_opp && port->clk_rate)
++			dev_pm_opp_set_rate(dev, port->clk_rate);
++		qcom_geni_serial_resume_idle_rx(port);
++	}
+ 
+-	return port->dev_data->power_off ?
+-	       port->dev_data->power_off(&port->se) : 0;
++	return ret;
+ }
+ 
+ static int __maybe_unused qcom_geni_serial_runtime_resume(struct device *dev)
+@@ -2079,9 +2274,16 @@ static int __maybe_unused qcom_geni_serial_runtime_resume(struct device *dev)
+ 			return ret;
+ 	}
+ 
+-	if (port->se.has_opp && port->clk_rate)
+-		return dev_pm_opp_set_rate(uport->dev, port->clk_rate);
++	if (port->se.has_opp && port->clk_rate) {
++		ret = dev_pm_opp_set_rate(uport->dev, port->clk_rate);
++		if (ret) {
++			if (port->dev_data->power_off)
++				port->dev_data->power_off(&port->se);
++			return ret;
++		}
++	}
+ 
++	qcom_geni_serial_resume_idle_rx(port);
+ 	return 0;
+ }
+ 
+@@ -2101,6 +2303,9 @@ static int qcom_geni_serial_suspend(struct device *dev)
+ 		geni_icc_set_bw(&port->se);
+ 	}
+ 
++	if (READ_ONCE(port->open_idle))
++		return -EBUSY;
++
+ 	ret = uart_suspend_port(private_data->drv, uport);
+ 	if (ret)
+ 		return ret;
+-- 
+2.56.1
+

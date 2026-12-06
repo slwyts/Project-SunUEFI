@@ -147,6 +147,45 @@ def normalize_llcc(tree):
     return [target + ':compatible']
 
 
+def normalize_panel_bias(tree):
+    panel = tree.get('/soc/display-subsystem@ae00000/dsi@ae94000/panel@0', {})
+    backlight_path = '/soc/qcom,qupv3_i2c_geni_se@9c0000/i2c@98c000/backlight@11'
+    backlight = tree.get(backlight_path, {})
+    tlmm = tree.get('/soc/pinctrl@f100000', {}).get('phandle', b'')
+    if (len(tlmm) != 4 or b'novatek,nt36532' not in panel.get('compatible', b'').split(b'\0') or
+            backlight.get('compatible') != b'kinetic,ktz8866\0' or 'phandle' not in backlight or
+            panel.get('backlight') != backlight.get('phandle')):
+        return []
+
+    # VSP and VSN power the LCD. Preserve boards with separate backlight supplies.
+    has_bias_supplies = 'vddpos-supply' in backlight or 'vddneg-supply' in backlight
+    rails = []
+    for name, gpio, supply in (('avdd', 117, 'vddpos-supply'), ('avee', 118, 'vddneg-supply')):
+        path = '/panel-' + name + '-ml'
+        rail = tree.get(path, {})
+        handle = rail.get('phandle', b'')
+        if (len(handle) != 4 or panel.get(name + '-supply') != handle or
+                rail.get('compatible') != b'regulator-fixed\0' or
+                rail.get('enable-active-high') != b'' or
+                rail.get('gpios') != tlmm + struct.pack('>II', gpio, 0) or
+                (has_bias_supplies and backlight.get(supply) != handle)):
+            return []
+        rails.append((path, rail, supply))
+
+    changes = []
+    for path, rail, supply in rails:
+        if 'regulator-always-on' in rail:
+            del rail['regulator-always-on']
+            changes.append(path + ':regulator-always-on')
+        if 'startup-delay-us' not in rail and 'regulator-enable-ramp-delay' not in rail:
+            rail['startup-delay-us'] = struct.pack('>I', 233)
+            changes.append(path + ':startup-delay-us')
+        if has_bias_supplies:
+            del backlight[supply]
+            changes.append(backlight_path + ':' + supply)
+    return changes
+
+
 def normalize_mainline_bindings(board):
     """Adapt the folded Android DT to the active Linux bindings."""
     parsed = read_fdt(board.read_bytes())
@@ -154,6 +193,7 @@ def normalize_mainline_bindings(board):
     changes = normalize_boot_framebuffer(tree)
     changes.extend(preserve_charger_thermistor_pin(tree))
     changes.extend(normalize_llcc(tree))
+    changes.extend(normalize_panel_bias(tree))
     # Unbound downstream devices keep their suppliers waiting for sync_state.
     inactive_compatibles = {
         b'arm,coresight-static-funnel', b'arm,coresight-static-replicator',

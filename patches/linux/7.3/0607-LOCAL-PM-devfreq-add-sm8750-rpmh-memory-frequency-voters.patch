@@ -1,0 +1,408 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 09:57:43 +0800
+Subject: [PATCH] PM / devfreq: Add SM8750 RPMh memory frequency voters
+
+Use the AP's dedicated TCS for MC4 and SH5. Present DDR and LLCC as
+separate devfreq domains with standard OPPs while submitting the two
+RPMh payloads together. Obtain the command addresses, width and units
+from the platform command database.
+
+Cache the requested minimum for wake so an ordinary CPU idle cycle
+keeps the last requested values. Use neutral votes during sleep and
+restore both active requests on system resume. On a failed update,
+restore the previous wake and active values.
+
+Codex derived the payloads from the factory interface, compiled the
+driver and verified the resource encoding on the target board.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/soc/qcom/dcvs/dcvs_fp.c
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/devfreq/Kconfig            |  10 +
+ drivers/devfreq/Makefile           |   1 +
+ drivers/devfreq/qcom-rpmh-memory.c | 337 +++++++++++++++++++++++++++++
+ 3 files changed, 348 insertions(+)
+ create mode 100644 drivers/devfreq/qcom-rpmh-memory.c
+
+diff --git a/drivers/devfreq/Kconfig b/drivers/devfreq/Kconfig
+index c999c4a1e..b76dd6602 100644
+--- a/drivers/devfreq/Kconfig
++++ b/drivers/devfreq/Kconfig
+@@ -140,6 +140,16 @@ config ARM_MEDIATEK_CCI_DEVFREQ
+ 	  buck voltages and update a proper CCI frequency. Use the notification
+ 	  to get the regulator status.
+ 
++config ARM_QCOM_RPMH_MEMORY_DEVFREQ
++	tristate "Qualcomm RPMh DDR and LLCC frequency voting"
++	depends on QCOM_RPMH && QCOM_COMMAND_DB && OF && 64BIT
++	select DEVFREQ_GOV_USERSPACE
++	help
++	  Register devfreq devices for the DDR and system cache frequency
++	  votes of a Qualcomm RPMh memory voter. The BCM aggregates these
++	  votes with requests from other devices. The requested rates can
++	  be set independently with the userspace governor.
++
+ config ARM_RK3399_DMC_DEVFREQ
+ 	tristate "ARM RK3399 DMC DEVFREQ Driver"
+ 	depends on (ARCH_ROCKCHIP && HAVE_ARM_SMCCC) || \
+diff --git a/drivers/devfreq/Makefile b/drivers/devfreq/Makefile
+index 404179d79..4a1d9d885 100644
+--- a/drivers/devfreq/Makefile
++++ b/drivers/devfreq/Makefile
+@@ -13,6 +13,7 @@ obj-$(CONFIG_ARM_HISI_UNCORE_DEVFREQ)	+= hisi_uncore_freq.o
+ obj-$(CONFIG_ARM_IMX_BUS_DEVFREQ)	+= imx-bus.o
+ obj-$(CONFIG_ARM_IMX8M_DDRC_DEVFREQ)	+= imx8m-ddrc.o
+ obj-$(CONFIG_ARM_MEDIATEK_CCI_DEVFREQ)	+= mtk-cci-devfreq.o
++obj-$(CONFIG_ARM_QCOM_RPMH_MEMORY_DEVFREQ) += qcom-rpmh-memory.o
+ obj-$(CONFIG_ARM_RK3399_DMC_DEVFREQ)	+= rk3399_dmc.o
+ obj-$(CONFIG_ARM_SUN8I_A33_MBUS_DEVFREQ)	+= sun8i-a33-mbus.o
+ obj-$(CONFIG_ARM_TEGRA_DEVFREQ)		+= tegra30-devfreq.o
+diff --git a/drivers/devfreq/qcom-rpmh-memory.c b/drivers/devfreq/qcom-rpmh-memory.c
+new file mode 100644
+index 000000000..2e2e0bde7
+--- /dev/null
++++ b/drivers/devfreq/qcom-rpmh-memory.c
+@@ -0,0 +1,337 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Qualcomm RPMh memory frequency votes
++ */
++
++#include <linux/devfreq.h>
++#include <linux/math64.h>
++#include <linux/iopoll.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_platform.h>
++#include <linux/pm_opp.h>
++#include <linux/property.h>
++#include <linux/units.h>
++#include <linux/unaligned.h>
++
++#include <soc/qcom/cmd-db.h>
++#include <soc/qcom/rpmh.h>
++
++enum qcom_memory_domain {
++	QCOM_MEMORY_DDR,
++	QCOM_MEMORY_LLCC,
++	QCOM_MEMORY_DOMAINS
++};
++
++static const enum qcom_memory_domain ddr = QCOM_MEMORY_DDR;
++static const enum qcom_memory_domain llcc = QCOM_MEMORY_LLCC;
++
++static const char * const resource_names[] = {
++	[QCOM_MEMORY_DDR] = "MC4",
++	[QCOM_MEMORY_LLCC] = "SH5",
++};
++
++struct qcom_memory_bcm {
++	u32 unit;
++	u16 width;
++};
++
++struct qcom_memory {
++	struct qcom_memory_bcm bcm[QCOM_MEMORY_DOMAINS];
++	struct tcs_cmd active[QCOM_MEMORY_DOMAINS];
++	/* Serialize the wake cache and fast-path votes for both domains. */
++	struct mutex lock;
++};
++
++struct qcom_memory_domain_data {
++	enum qcom_memory_domain id;
++	struct devfreq_dev_profile profile;
++};
++
++static int qcom_memory_read_bcm(const char *name, struct qcom_memory_bcm *bcm, struct tcs_cmd *cmd)
++{
++	const u8 *data;
++	size_t len;
++
++	cmd->addr = cmd_db_read_addr(name);
++	if (!cmd->addr || cmd_db_read_slave_id(name) != CMD_DB_HW_BCM)
++		return -ENODEV;
++
++	data = cmd_db_read_aux_data(name, &len);
++	if (IS_ERR(data))
++		return PTR_ERR(data);
++	if (len != 8)
++		return -EINVAL;
++
++	bcm->unit = get_unaligned_le32(data);
++	bcm->width = get_unaligned_le16(data + 4);
++	if (bcm->unit < KILO || !bcm->width)
++		return -EINVAL;
++
++	cmd->data = BCM_TCS_CMD(1, 1, 0, 0);
++	return 0;
++}
++
++static int qcom_memory_submit(struct device *dev, struct qcom_memory *memory)
++{
++	int ret, poll;
++
++	lockdep_assert_held(&memory->lock);
++
++	/* An ordinary RPMh command can briefly own the controller lock. */
++	poll = read_poll_timeout(rpmh_fast_path_write, ret, ret != -EBUSY,
++				 50, 10000, false, dev, memory->active,
++				 ARRAY_SIZE(memory->active));
++	return poll ? -EBUSY : ret;
++}
++
++static int qcom_memory_set_wake(struct device *dev, struct qcom_memory *memory)
++{
++	struct tcs_cmd wake[QCOM_MEMORY_DOMAINS];
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(wake); i++) {
++		wake[i] = memory->active[i];
++		/* Without a devfreq request, use the firmware wake minimum. */
++		if (!(wake[i].data & BCM_TCS_CMD_VOTE_Y_MASK))
++			wake[i].data = BCM_TCS_CMD(1, 1, 0, 1);
++	}
++
++	return rpmh_write(dev, RPMH_WAKE_ONLY_STATE, wake, ARRAY_SIZE(wake));
++}
++
++static int qcom_memory_vote(struct device *dev, unsigned long hz)
++{
++	struct qcom_memory_domain_data *domain = dev_get_drvdata(dev);
++	struct qcom_memory *memory = dev_get_drvdata(dev->parent);
++	const struct qcom_memory_bcm *bcm = &memory->bcm[domain->id];
++	struct tcs_cmd *cmd = &memory->active[domain->id];
++	u64 khz = hz / HZ_PER_KHZ;
++	u32 previous;
++	int ret, wake_ret, active_ret;
++	u64 vote;
++
++	if (hz % HZ_PER_KHZ || khz > U32_MAX)
++		return -ERANGE;
++
++	/* The command database gives the bandwidth unit in bytes per second. */
++	vote = div_u64(khz * bcm->width, bcm->unit / KILO);
++	if (vote > BCM_TCS_CMD_VOTE_MASK || (hz && !vote))
++		return -ERANGE;
++
++	guard(mutex)(&memory->lock);
++	previous = cmd->data;
++	cmd->data = BCM_TCS_CMD(1, 1, 0, vote);
++	/* An idle transition during a busy fast-path retry must wake at the new floor. */
++	ret = qcom_memory_set_wake(dev->parent, memory);
++	if (!ret)
++		ret = qcom_memory_submit(dev->parent, memory);
++	if (!ret)
++		return 0;
++
++	/* Keep an unbound domain's zero request for the next submission. */
++	if (hz)
++		cmd->data = previous;
++	wake_ret = qcom_memory_set_wake(dev->parent, memory);
++	/* A wake during the failed transaction may already have changed the active vote. */
++	active_ret = qcom_memory_submit(dev->parent, memory);
++	if (wake_ret || active_ret)
++		dev_err_ratelimited(dev, "Failed to restore memory votes: wake %d, active %d\n",
++				    wake_ret, active_ret);
++	else if (!hz)
++		return 0;
++
++	return ret;
++}
++
++static int qcom_memory_target(struct device *dev, unsigned long *freq, u32 flags)
++{
++	struct dev_pm_opp *opp;
++
++	opp = devfreq_recommended_opp(dev, freq, flags);
++	if (IS_ERR(opp))
++		return PTR_ERR(opp);
++	dev_pm_opp_put(opp);
++
++	return qcom_memory_vote(dev, *freq);
++}
++
++static void qcom_memory_clear_vote(void *data)
++{
++	struct device *dev = data;
++	int ret;
++
++	ret = qcom_memory_vote(dev, 0);
++	if (ret)
++		dev_err(dev, "Failed to release frequency vote: %d\n", ret);
++}
++
++static int qcom_memory_domain_probe(struct device *dev, unsigned int id)
++{
++	struct qcom_memory_domain_data *domain;
++	struct devfreq *df;
++	unsigned long freq = 0;
++	int ret;
++
++	if (!of_device_is_compatible(dev->parent->of_node, "qcom,sm8750-memory-frequency-voter"))
++		return -EINVAL;
++	if (!dev_get_drvdata(dev->parent))
++		return -EPROBE_DEFER;
++
++	domain = devm_kzalloc(dev, sizeof(*domain), GFP_KERNEL);
++	if (!domain)
++		return -ENOMEM;
++	domain->id = id;
++	dev_set_drvdata(dev, domain);
++
++	ret = devm_pm_opp_of_add_table(dev);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to register operating points\n");
++
++	ret = devm_add_action_or_reset(dev, qcom_memory_clear_vote, dev);
++	if (ret)
++		return ret;
++
++	ret = qcom_memory_target(dev, &freq, 0);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to set initial frequency vote\n");
++
++	/* Devfreq tracks the AP vote. Other BCM voters determine the actual rate. */
++	domain->profile.initial_freq = freq;
++	domain->profile.target = qcom_memory_target;
++	df = devm_devfreq_add_device(dev, &domain->profile, DEVFREQ_GOV_USERSPACE, NULL);
++	return PTR_ERR_OR_ZERO(df);
++}
++
++static int qcom_memory_clear_state(struct device *dev, enum rpmh_state state)
++{
++	struct qcom_memory *memory = dev_get_drvdata(dev);
++	struct tcs_cmd cmds[QCOM_MEMORY_DOMAINS] = {};
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(cmds); i++) {
++		cmds[i].addr = memory->active[i].addr;
++		cmds[i].data = BCM_TCS_CMD(1, 1, 0, 0);
++	}
++
++	return rpmh_write(dev, state, cmds, ARRAY_SIZE(cmds));
++}
++
++static int qcom_memory_release_slot(struct device *dev)
++{
++	int ret;
++
++	/* Give an in-flight transfer or ordinary read a chance to finish. */
++	(void)read_poll_timeout(rpmh_fast_path_release, ret, ret != -EBUSY && ret != -ETIMEDOUT,
++				50, 10000, false, dev);
++	return ret;
++}
++
++static void qcom_memory_release(void *data)
++{
++	struct device *dev = data;
++	int ret;
++
++	ret = qcom_memory_clear_state(dev, RPMH_WAKE_ONLY_STATE);
++	if (ret)
++		dev_err(dev, "Failed to release wake votes: %d\n", ret);
++
++	ret = qcom_memory_release_slot(dev);
++	if (ret)
++		dev_err(dev, "Failed to release the fast-path TCS: %d\n", ret);
++}
++
++static int qcom_memory_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	const enum qcom_memory_domain *id = device_get_match_data(dev);
++	struct qcom_memory *memory;
++	int i, ret, release;
++
++	if (id)
++		return qcom_memory_domain_probe(dev, *id);
++	if (!of_device_is_compatible(dev->parent->of_node, "qcom,rpmh-rsc"))
++		return -EINVAL;
++
++	ret = cmd_db_ready();
++	if (ret)
++		return dev_err_probe(dev, ret, "Command database unavailable\n");
++
++	memory = devm_kzalloc(dev, sizeof(*memory), GFP_KERNEL);
++	if (!memory)
++		return -ENOMEM;
++
++	mutex_init(&memory->lock);
++	for (i = 0; i < ARRAY_SIZE(memory->active); i++) {
++		ret = qcom_memory_read_bcm(resource_names[i], &memory->bcm[i], &memory->active[i]);
++		if (ret)
++			return dev_err_probe(dev, ret, "Invalid BCM %s\n", resource_names[i]);
++	}
++	dev_set_drvdata(dev, memory);
++
++	ret = rpmh_fast_path_init(dev, memory->active, ARRAY_SIZE(memory->active));
++	if (ret == -EBUSY) {
++		/* A failed release by this device retains ownership across reprobe. */
++		release = qcom_memory_release_slot(dev);
++		if (!release)
++			ret = rpmh_fast_path_init(dev, memory->active, ARRAY_SIZE(memory->active));
++		else if (release != -ENODEV)
++			ret = release;
++	}
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to reserve the fast-path TCS\n");
++
++	ret = devm_add_action_or_reset(dev, qcom_memory_release, dev);
++	if (ret)
++		return ret;
++
++	ret = qcom_memory_clear_state(dev, RPMH_SLEEP_STATE);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to set sleep votes\n");
++
++	ret = qcom_memory_set_wake(dev, memory);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to set wake votes\n");
++
++	return devm_of_platform_populate(dev);
++}
++
++static int qcom_memory_resume(struct device *dev)
++{
++	struct qcom_memory *memory = dev_get_drvdata(dev);
++	int ret;
++
++	if (device_get_match_data(dev))
++		return 0;
++
++	/* Retry both domains if a previous recovery failed before suspend. */
++	guard(mutex)(&memory->lock);
++	ret = qcom_memory_set_wake(dev, memory);
++	if (ret)
++		return ret;
++
++	return qcom_memory_submit(dev, memory);
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(qcom_memory_pm_ops, NULL, qcom_memory_resume);
++
++static const struct of_device_id qcom_memory_match[] = {
++	{ .compatible = "qcom,sm8750-memory-frequency-voter" },
++	{ .compatible = "qcom,sm8750-ddr-frequency-vote", .data = &ddr },
++	{ .compatible = "qcom,sm8750-llcc-frequency-vote", .data = &llcc },
++	{}
++};
++MODULE_DEVICE_TABLE(of, qcom_memory_match);
++
++static struct platform_driver qcom_memory_driver = {
++	.probe = qcom_memory_probe,
++	.driver = {
++		.name = "qcom-rpmh-memory",
++		.of_match_table = qcom_memory_match,
++		.pm = pm_sleep_ptr(&qcom_memory_pm_ops),
++	},
++};
++module_platform_driver(qcom_memory_driver);
++
++MODULE_DESCRIPTION("Qualcomm RPMh DDR and LLCC frequency voting");
++MODULE_LICENSE("GPL");
+-- 
+2.56.1
+

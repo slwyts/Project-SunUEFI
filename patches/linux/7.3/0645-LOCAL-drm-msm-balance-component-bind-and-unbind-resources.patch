@@ -1,0 +1,344 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 21:32:27 +0800
+Subject: [PATCH] drm/msm: Balance component bind and unbind resources
+
+After GMU becomes a DRM component, the GPU and GMU must release their resources in reverse bind order. The component core releases devres for failed binds and successful unbinds, so use the matching managed runtime-PM enable. Keep and explicitly release the CX device link, reject failed GX attachment, unwind only IRQs that were actually requested and preserve deferred-probe errors. Validate that the GMU component corresponds to the GPU's phandle. On GPU bind failure clear the remembered platform device and destroy a partially initialized GPU; devfreq cleanup must remove the boost request only after removing its devfreq device. Stop the GPU in the DRM master before component unbind rather than attempting a second suspend after the GMU has been removed.
+
+Fixes: 0d5461dd40f0 ("drm/msm: Attach a driver to the GMU")
+
+OpenAI Codex inspected the affected call paths and implemented the failure
+unwind. Source-derived error-path tests, ARM64 MSM module build and the
+combined GMU candidate's cold binding, pixel render and deep resume passed
+on Piano. No claim of fault-injection hardware testing is made.
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gmu.c      | 113 +++++++++++++--------
+ drivers/gpu/drm/msm/adreno/a6xx_gmu.h      |   1 +
+ drivers/gpu/drm/msm/adreno/adreno_device.c |  11 +-
+ drivers/gpu/drm/msm/msm_gpu_devfreq.c      |   3 +-
+ 4 files changed, 79 insertions(+), 49 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+index c218b1af9..74be33c75 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+@@ -6,6 +6,7 @@
+ #include <linux/firmware/qcom/qcom_scm.h>
+ #include <linux/interconnect.h>
+ #include <linux/of.h>
++#include <linux/of_device.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_domain.h>
+ #include <linux/pm_opp.h>
+@@ -2097,6 +2098,8 @@ static int a6xx_gmu_get_irq(struct a6xx_gmu *gmu, struct platform_device *pdev,
+ 	int irq, ret;
+ 
+ 	irq = platform_get_irq_byname(pdev, name);
++	if (irq < 0)
++		return irq;
+ 
+ 	ret = request_irq(irq, handler, IRQF_TRIGGER_HIGH | IRQF_NO_AUTOEN, name, gmu);
+ 	if (ret) {
+@@ -2150,33 +2153,30 @@ static void a6xx_gmu_destroy(struct a6xx_gpu *a6xx_gpu)
+ 
+ 	mutex_unlock(&gmu->lock);
+ 
+-	pm_runtime_force_suspend(gmu->dev);
++	/* The master has already stopped the GPU and its runtime PM callbacks. */
++	pm_runtime_barrier(gmu->dev);
++	if (!pm_runtime_status_suspended(gmu->dev))
++		WARN_ON(pm_runtime_suspend(gmu->dev) < 0);
+ 
+-	/*
+-	 * Since cxpd is a virt device, the devlink with gmu-dev will be removed
+-	 * automatically when we do detach
+-	 */
++	device_link_del(gmu->cxpd_link);
+ 	dev_pm_domain_detach(gmu->cxpd, false);
+ 
+-	if (!IS_ERR_OR_NULL(gmu->gxpd)) {
+-		pm_runtime_disable(gmu->gxpd);
++	if (!IS_ERR_OR_NULL(gmu->gxpd))
+ 		dev_pm_domain_detach(gmu->gxpd, false);
+-	}
+ 
+ 	if (!IS_ERR_OR_NULL(gmu->qmp))
+ 		qmp_put(gmu->qmp);
+ 
+-	iounmap(gmu->mmio);
+-	gmu->mmio = NULL;
+-	gmu->rscc = NULL;
+-
+ 	if (!adreno_has_gmu_wrapper(adreno_gpu) &&
+ 	    !adreno_has_rgmu(adreno_gpu)) {
+-		a6xx_gmu_memory_free(gmu);
+-
+ 		free_irq(gmu->gmu_irq, gmu);
+ 		free_irq(gmu->hfi_irq, gmu);
++		a6xx_gmu_memory_free(gmu);
+ 	}
++
++	iounmap(gmu->mmio);
++	gmu->mmio = NULL;
++	gmu->rscc = NULL;
+ }
+ 
+ static int cxpd_notifier_cb(struct notifier_block *nb,
+@@ -2224,7 +2224,9 @@ static int a6xx_gmu_wrapper_pdev_bind(struct a6xx_gpu *a6xx_gpu, struct device *
+ 
+ 	gmu->dev = dev;
+ 
+-	pm_runtime_enable(gmu->dev);
++	ret = devm_pm_runtime_enable(gmu->dev);
++	if (ret)
++		return ret;
+ 
+ 	/* Mark legacy for manual SPTPRAC control */
+ 	gmu->legacy = true;
+@@ -2238,10 +2240,8 @@ static int a6xx_gmu_wrapper_pdev_bind(struct a6xx_gpu *a6xx_gpu, struct device *
+ 
+ 	/* Map the GMU registers */
+ 	gmu->mmio = a6xx_gmu_get_mmio(pdev, &start);
+-	if (IS_ERR(gmu->mmio)) {
+-		ret = PTR_ERR(gmu->mmio);
+-		goto err_mmio;
+-	}
++	if (IS_ERR(gmu->mmio))
++		return PTR_ERR(gmu->mmio);
+ 
+ 	res = platform_get_resource_byname(gpu->pdev, IORESOURCE_MEM, "kgsl_3d0_reg_memory");
+ 	if (!res) {
+@@ -2253,13 +2253,14 @@ static int a6xx_gmu_wrapper_pdev_bind(struct a6xx_gpu *a6xx_gpu, struct device *
+ 	gmu->mmio_offset = (u32)(start - res->start);
+ 
+ 	gmu->cxpd = dev_pm_domain_attach_by_name(gmu->dev, "cx");
+-	if (IS_ERR(gmu->cxpd)) {
+-		ret = PTR_ERR(gmu->cxpd);
++	if (IS_ERR_OR_NULL(gmu->cxpd)) {
++		ret = gmu->cxpd ? PTR_ERR(gmu->cxpd) : -ENODEV;
+ 		goto err_mmio;
+ 	}
+ 
+-	if (!device_link_add(gmu->dev, gmu->cxpd,
+-			     DL_FLAG_PM_RUNTIME | DL_FLAG_STATELESS)) {
++	gmu->cxpd_link = device_link_add(gmu->dev, gmu->cxpd,
++					DL_FLAG_PM_RUNTIME | DL_FLAG_STATELESS);
++	if (!gmu->cxpd_link) {
+ 		ret = -ENODEV;
+ 		goto detach_cxpd;
+ 	}
+@@ -2270,9 +2271,9 @@ static int a6xx_gmu_wrapper_pdev_bind(struct a6xx_gpu *a6xx_gpu, struct device *
+ 
+ 	/* Get a link to the GX power domain to reset the GPU */
+ 	gmu->gxpd = dev_pm_domain_attach_by_name(gmu->dev, "gx");
+-	if (IS_ERR(gmu->gxpd)) {
+-		ret = PTR_ERR(gmu->gxpd);
+-		goto err_mmio;
++	if (IS_ERR_OR_NULL(gmu->gxpd)) {
++		ret = gmu->gxpd ? PTR_ERR(gmu->gxpd) : -ENODEV;
++		goto del_link;
+ 	}
+ 
+ 	mutex_init(&gmu->lock);
+@@ -2281,6 +2282,8 @@ static int a6xx_gmu_wrapper_pdev_bind(struct a6xx_gpu *a6xx_gpu, struct device *
+ 
+ 	return 0;
+ 
++del_link:
++	device_link_del(gmu->cxpd_link);
+ detach_cxpd:
+ 	dev_pm_domain_detach(gmu->cxpd, false);
+ 
+@@ -2296,7 +2299,6 @@ static int a6xx_gmu_pdev_bind(struct a6xx_gpu *a6xx_gpu, struct device *dev)
+ 	struct adreno_gpu *adreno_gpu = &a6xx_gpu->base;
+ 	struct msm_gpu *gpu = &adreno_gpu->base;
+ 	struct a6xx_gmu *gmu = &a6xx_gpu->gmu;
+-	struct device_link *link;
+ 	resource_size_t start;
+ 	struct resource *res;
+ 	int ret;
+@@ -2307,7 +2309,9 @@ static int a6xx_gmu_pdev_bind(struct a6xx_gpu *a6xx_gpu, struct device *dev)
+ 	gmu->idle_level = (adreno_gpu->info->quirks & ADRENO_QUIRK_IFPC) ?
+ 		GMU_IDLE_STATE_IFPC : GMU_IDLE_STATE_ACTIVE;
+ 
+-	pm_runtime_enable(gmu->dev);
++	ret = devm_pm_runtime_enable(gmu->dev);
++	if (ret)
++		return ret;
+ 
+ 	/* Get the list of clocks */
+ 	ret = a6xx_gmu_clocks_probe(gmu);
+@@ -2423,22 +2427,26 @@ static int a6xx_gmu_pdev_bind(struct a6xx_gpu *a6xx_gpu, struct device *dev)
+ 
+ 	/* Get the HFI and GMU interrupts */
+ 	gmu->hfi_irq = a6xx_gmu_get_irq(gmu, pdev, "hfi", a6xx_hfi_irq);
+-	gmu->gmu_irq = a6xx_gmu_get_irq(gmu, pdev, "gmu", a6xx_gmu_irq);
+-
+-	if (gmu->hfi_irq < 0 || gmu->gmu_irq < 0) {
+-		ret = -ENODEV;
++	if (gmu->hfi_irq < 0) {
++		ret = gmu->hfi_irq;
+ 		goto err_mmio;
+ 	}
+ 
++	gmu->gmu_irq = a6xx_gmu_get_irq(gmu, pdev, "gmu", a6xx_gmu_irq);
++	if (gmu->gmu_irq < 0) {
++		ret = gmu->gmu_irq;
++		goto err_hfi_irq;
++	}
++
+ 	gmu->cxpd = dev_pm_domain_attach_by_name(gmu->dev, "cx");
+-	if (IS_ERR(gmu->cxpd)) {
+-		ret = PTR_ERR(gmu->cxpd);
+-		goto err_mmio;
++	if (IS_ERR_OR_NULL(gmu->cxpd)) {
++		ret = gmu->cxpd ? PTR_ERR(gmu->cxpd) : -ENODEV;
++		goto err_gmu_irq;
+ 	}
+ 
+-	link = device_link_add(gmu->dev, gmu->cxpd,
+-			       DL_FLAG_PM_RUNTIME | DL_FLAG_STATELESS);
+-	if (!link) {
++	gmu->cxpd_link = device_link_add(gmu->dev, gmu->cxpd,
++					DL_FLAG_PM_RUNTIME | DL_FLAG_STATELESS);
++	if (!gmu->cxpd_link) {
+ 		ret = -ENODEV;
+ 		goto detach_cxpd;
+ 	}
+@@ -2459,9 +2467,15 @@ static int a6xx_gmu_pdev_bind(struct a6xx_gpu *a6xx_gpu, struct device *dev)
+ 	 * crash
+ 	 */
+ 	gmu->gxpd = dev_pm_domain_attach_by_name(gmu->dev, "gx");
++	if (IS_ERR(gmu->gxpd) || (adreno_is_a8xx(adreno_gpu) && !gmu->gxpd)) {
++		ret = gmu->gxpd ? PTR_ERR(gmu->gxpd) : -ENODEV;
++		goto detach_gxpd;
++	}
+ 
+ 	/* Get the power levels for the GMU and GPU */
+-	a6xx_gmu_pwrlevels_probe(gmu);
++	ret = a6xx_gmu_pwrlevels_probe(gmu);
++	if (ret)
++		goto detach_gxpd;
+ 
+ 	ret = a6xx_gmu_acd_probe(gmu);
+ 	if (ret)
+@@ -2485,15 +2499,17 @@ detach_gxpd:
+ 	if (!IS_ERR_OR_NULL(gmu->qmp))
+ 		qmp_put(gmu->qmp);
+ 
+-	device_link_del(link);
++	device_link_del(gmu->cxpd_link);
+ 
+ detach_cxpd:
+ 	dev_pm_domain_detach(gmu->cxpd, false);
+ 
+-err_mmio:
+-	iounmap(gmu->mmio);
++err_gmu_irq:
+ 	free_irq(gmu->gmu_irq, gmu);
++err_hfi_irq:
+ 	free_irq(gmu->hfi_irq, gmu);
++err_mmio:
++	iounmap(gmu->mmio);
+ 
+ err_memory:
+ 	a6xx_gmu_memory_free(gmu);
+@@ -2505,9 +2521,18 @@ static int a6xx_gmu_bind(struct device *dev, struct device *master, void *data)
+ {
+ 	int (*bind)(struct a6xx_gpu *gpu, struct device *dev) = of_device_get_match_data(dev);
+ 	struct msm_drm_private *priv = msm_drm_get_priv(master);
+-	struct msm_gpu *gpu = dev_to_gpu(&priv->gpu_pdev->dev);
++	struct device_node *node __free(device_node) = NULL;
++	struct msm_gpu *gpu;
++
++	if (!bind || !priv || !priv->gpu_pdev)
++		return -ENODEV;
++
++	gpu = dev_to_gpu(&priv->gpu_pdev->dev);
++	if (!gpu)
++		return -ENODEV;
+ 
+-	if (WARN_ON(!gpu))
++	node = of_parse_phandle(priv->gpu_pdev->dev.of_node, "qcom,gmu", 0);
++	if (node != dev->of_node)
+ 		return -ENODEV;
+ 
+ 	return bind(to_a6xx_gpu(to_adreno_gpu(gpu)), dev);
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.h b/drivers/gpu/drm/msm/adreno/a6xx_gmu.h
+index ba83ae1d4..e8a8f8c7f 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.h
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.h
+@@ -77,6 +77,7 @@ struct a6xx_gmu {
+ 
+ 	struct device *gxpd;
+ 	struct device *cxpd;
++	struct device_link *cxpd_link;
+ 
+ 	int idle_level;
+ 
+diff --git a/drivers/gpu/drm/msm/adreno/adreno_device.c b/drivers/gpu/drm/msm/adreno/adreno_device.c
+index 1cee982ba..a4ed9b003 100644
+--- a/drivers/gpu/drm/msm/adreno/adreno_device.c
++++ b/drivers/gpu/drm/msm/adreno/adreno_device.c
+@@ -222,7 +222,6 @@ static int adreno_bind(struct device *dev, struct device *master, void *data)
+ 		return ret;
+ 
+ 	dev->platform_data = &config;
+-	priv->gpu_pdev = to_platform_device(dev);
+ 
+ 	info = adreno_info(config.chip_id);
+ 	/* We shouldn't have gotten this far if we don't recognize the GPU: */
+@@ -230,6 +229,7 @@ static int adreno_bind(struct device *dev, struct device *master, void *data)
+ 		return -ENXIO;
+ 
+ 	config.info = info;
++	priv->gpu_pdev = to_platform_device(dev);
+ 
+ 	DBG("Found GPU: %"ADRENO_CHIPID_FMT, ADRENO_CHIPID_ARGS(config.chip_id));
+ 
+@@ -240,12 +240,16 @@ static int adreno_bind(struct device *dev, struct device *master, void *data)
+ 	gpu = info->funcs->init(drm);
+ 	if (IS_ERR(gpu)) {
+ 		dev_warn(drm->dev, "failed to load adreno gpu\n");
++		priv->gpu_pdev = NULL;
+ 		return PTR_ERR(gpu);
+ 	}
+ 
+ 	ret = dev_pm_opp_of_find_icc_paths(dev, NULL);
+-	if (ret)
++	if (ret) {
++		gpu->funcs->destroy(gpu);
++		priv->gpu_pdev = NULL;
+ 		return ret;
++	}
+ 
+ 	return 0;
+ }
+@@ -256,8 +260,7 @@ static void adreno_unbind(struct device *dev, struct device *master,
+ 	struct msm_drm_private *priv = msm_drm_get_priv(master);
+ 	struct msm_gpu *gpu = dev_to_gpu(dev);
+ 
+-	if (pm_runtime_enabled(dev))
+-		WARN_ON_ONCE(adreno_system_suspend(dev));
++	/* The DRM master stops the GPU before unbinding the GMU. */
+ 	gpu->funcs->destroy(gpu);
+ 
+ 	priv->gpu_pdev = NULL;
+diff --git a/drivers/gpu/drm/msm/msm_gpu_devfreq.c b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
+index 04e614377..d6ac8184c 100644
+--- a/drivers/gpu/drm/msm/msm_gpu_devfreq.c
++++ b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
+@@ -225,9 +225,10 @@ void msm_devfreq_cleanup(struct msm_gpu *gpu)
+ 	cancel_boost_work(df);
+ 
+ 	devfreq_cooling_unregister(gpu->cooling);
+-	dev_pm_qos_remove_request(&df->boost_freq);
++	gpu->cooling = NULL;
+ 	devm_devfreq_remove_device(&gpu->pdev->dev, df->devfreq);
+ 	df->devfreq = NULL;
++	dev_pm_qos_remove_request(&df->boost_freq);
+ }
+ 
+ void msm_devfreq_resume(struct msm_gpu *gpu)

@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 16:56:33 +0800
+Subject: [PATCH] power: supply: piano_mca: Register separate KUnit gauge
+ devices
+
+The charger obtains a managed PM link to each gauge provider. The
+test fixture incorrectly uses the charger itself as the gauge parent,
+so the link becomes a self-link and the battery-state tests fail
+before exercising their intended policy.
+
+Register the two mock suppliers as separate KUnit devices and
+release the acquired gauge links during fixture teardown. No charger
+or gauge production code is changed.
+
+OpenAI Codex identified the existing fixture failure by running the
+original UML suite and verified the repaired fixture with the same
+KUnit test configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/piano_mca_test.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
+index d84b59b39..d308dbee5 100644
+--- a/drivers/power/supply/piano_mca_test.c
++++ b/drivers/power/supply/piano_mca_test.c
+@@ -651,6 +651,7 @@ static int piano_mca_test_init(struct kunit *test)
+ static void piano_mca_test_exit(struct kunit *test)
+ {
+ 	struct piano_mca_test *fixture = test->priv;
++	int i;
+ 
+ 	disable_delayed_work_sync(&fixture->mca.poll);
+ 	disable_delayed_work_sync(&fixture->mca.connector_work);
+@@ -662,6 +663,8 @@ static void piano_mca_test_exit(struct kunit *test)
+ 		fixture->cp_stop_failures = 0;
+ 		piano_mca_cp_stop(&fixture->mca, "test cleanup");
+ 	}
++	for (i = 0; i < ARRAY_SIZE(fixture->mca.gauge_devices); i++)
++		piano_mca_unlink_gauge(&fixture->mca, i);
+ }
+ 
+ static int piano_mca_test_gauge_get(struct power_supply *psy,
+@@ -775,9 +778,13 @@ static int piano_mca_test_register_gauges(struct kunit *test)
+ 			.drv_data = &fixture->gauge[index],
+ 		};
+ 		struct power_supply *supply;
++		struct device *gauge;
+ 
+-		supply = devm_power_supply_register(
+-			fixture->mca.dev, &descriptions[index], &config);
++		/* The MCA consumer and its gauge suppliers are separate devices. */
++		gauge = kunit_device_register(test, descriptions[index].name);
++		if (IS_ERR(gauge))
++			return PTR_ERR(gauge);
++		supply = devm_power_supply_register(gauge, &descriptions[index], &config);
+ 		if (IS_ERR(supply))
+ 			return PTR_ERR(supply);
+ 	}
+-- 
+2.56.1
+

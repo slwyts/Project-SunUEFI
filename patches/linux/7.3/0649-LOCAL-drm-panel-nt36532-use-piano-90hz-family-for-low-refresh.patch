@@ -1,0 +1,163 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 22:17:04 +0800
+Subject: [PATCH] drm/panel: use the Piano 90 Hz timing family for low refresh
+ rates
+
+Both stock P81 BOE and CSOT descriptions derive 50, 48 and 30 Hz from
+the 90 Hz base timing, not from the 120 Hz family. Keep the base
+horizontal timing and pixel clock, extending only vertical front
+porch for these modes. Select the matching B2/B3 panel command pair
+by base horizontal timing so the 120/60, 90/50/48/30 and 144 Hz
+families remain consistent. The DSI link rate stays fixed.
+
+OpenAI Codex compared the original and mainline register/driver
+implementations and built the ARM64 candidate module.
+
+Link: https://github.com/MiCode/vendor_opensource_display-drivers/commit/aa06fd1757c28dce96fbe4e04d4530ec21b52aac
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/gpu/drm/panel/panel-novatek-nt36532.c | 102 +++++++++---------
+ 1 file changed, 53 insertions(+), 49 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36532.c b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
+index 805e02360..05ba93b72 100644
+--- a/drivers/gpu/drm/panel/panel-novatek-nt36532.c
++++ b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
+@@ -619,53 +619,53 @@ static const struct drm_dsc_config csot_dsc_cfg = {
+  * Xiaomi Pad 8 Pro panels, following the downstream "p81 42 02 0a" (BOE)
+  * and "p81 35 02 0b" (CSOT) video mode dual-DSI DSC panel descriptions.
+  *
+- * The link runs at a fixed 1197.5 Mbps per lane and the refresh rate is
+- * selected by the horizontal front porch. With RGB101010 and 8 bpp DSC the
+- * modes below reproduce exactly that link rate. The lower refresh rates
+- * keep the 120 Hz panel timing and extend vertical blanking, as specified
+- * by the downstream dfps_immediate_porch_mode_vfp configuration.
++ * The link runs at a fixed 1197.5 Mbps per lane and the horizontal
++ * front porch selects the base timing. With RGB101010 and 8 bpp DSC
++ * these modes reproduce that link rate.
++ *
++ * The stock 120 Hz family also supports 60 Hz; the 90 Hz family
++ * supports 50, 48 and 30 Hz. Extend only VFP, keeping the base family
++ * pixel clock even where the integer line count rounds the refresh.
+  */
+ #define PIANO_HDISPLAY	3200
+ #define PIANO_HSYNC	32
+ #define PIANO_HBP	32
++#define PIANO_HFP_120	234
++#define PIANO_HFP_90	618
++#define PIANO_HFP_144	42
+ #define PIANO_VDISPLAY	2136
+ #define PIANO_VFP	68
+ #define PIANO_VSYNC	2
+ #define PIANO_VBP	104
+ #define PIANO_VTOTAL	(PIANO_VDISPLAY + PIANO_VFP + PIANO_VSYNC + PIANO_VBP)
+ 
+-#define PIANO_MODE(_hfp, _vfp, _vrefresh) {					\
+-	.clock = (PIANO_HDISPLAY + (_hfp) + PIANO_HSYNC + PIANO_HBP) *		\
+-		 (PIANO_VDISPLAY + (_vfp) + PIANO_VSYNC + PIANO_VBP) *		\
+-		 (_vrefresh) / 1000,						\
+-	.hdisplay = PIANO_HDISPLAY,						\
+-	.hsync_start = PIANO_HDISPLAY + (_hfp),					\
+-	.hsync_end = PIANO_HDISPLAY + (_hfp) + PIANO_HSYNC,			\
+-	.htotal = PIANO_HDISPLAY + (_hfp) + PIANO_HSYNC + PIANO_HBP,		\
+-	.vdisplay = PIANO_VDISPLAY,						\
+-	.vsync_start = PIANO_VDISPLAY + (_vfp),					\
+-	.vsync_end = PIANO_VDISPLAY + (_vfp) + PIANO_VSYNC,			\
+-	.vtotal = PIANO_VDISPLAY + (_vfp) + PIANO_VSYNC + PIANO_VBP,		\
+-	.width_mm = 239,							\
+-	.height_mm = 163,							\
++#define PIANO_DFPS_VFP(_base, _rate) \
++	(PIANO_VFP + PIANO_VTOTAL * (_base) / (_rate) - PIANO_VTOTAL)
++
++#define PIANO_MODE(_hfp, _base, _rate) {					\
++	.clock = (PIANO_HDISPLAY + (_hfp) + PIANO_HSYNC + PIANO_HBP) *	\
++		 PIANO_VTOTAL * (_base) / 1000,				\
++	.hdisplay = PIANO_HDISPLAY,					\
++	.hsync_start = PIANO_HDISPLAY + (_hfp),				\
++	.hsync_end = PIANO_HDISPLAY + (_hfp) + PIANO_HSYNC,		\
++	.htotal = PIANO_HDISPLAY + (_hfp) + PIANO_HSYNC + PIANO_HBP,	\
++	.vdisplay = PIANO_VDISPLAY,					\
++	.vsync_start = PIANO_VDISPLAY + PIANO_DFPS_VFP(_base, _rate),	\
++	.vsync_end = PIANO_VDISPLAY + PIANO_DFPS_VFP(_base, _rate) +	\
++		 PIANO_VSYNC,						\
++	.vtotal = PIANO_VTOTAL * (_base) / (_rate),			\
++	.width_mm = 239,						\
++	.height_mm = 163,						\
+ }
+ 
+-/* All low-rate modes retain the 120 Hz pixel clock and horizontal timing.
+- * Both P81_35 and P81_42 advertise 30/48/50/60/90/120/144 in the stock DT.
+- * These are fixed modes; seamless updates require DSI host/DPU support.
+- */
+-#define PIANO_VFP_MODE(_vrefresh) \
+-	PIANO_MODE(234, PIANO_VFP + PIANO_VTOTAL * 120 / (_vrefresh) - \
+-		   PIANO_VTOTAL, (_vrefresh))
+-
+ static const struct drm_display_mode piano_display_modes[] = {
+-	PIANO_MODE(234, PIANO_VFP, 120),
+-	PIANO_MODE(42, PIANO_VFP, 144),
+-	PIANO_MODE(618, PIANO_VFP, 90),
+-	PIANO_VFP_MODE(60),
+-	PIANO_VFP_MODE(50),
+-	PIANO_VFP_MODE(48),
+-	PIANO_VFP_MODE(30),
++	PIANO_MODE(PIANO_HFP_120, 120, 120),
++	PIANO_MODE(PIANO_HFP_144, 144, 144),
++	PIANO_MODE(PIANO_HFP_90, 90, 90),
++	PIANO_MODE(PIANO_HFP_120, 120, 60),
++	PIANO_MODE(PIANO_HFP_90, 90, 50),
++	PIANO_MODE(PIANO_HFP_90, 90, 48),
++	PIANO_MODE(PIANO_HFP_90, 90, 30),
+ };
+ 
+ static const struct regulator_bulk_data piano_supplies[] = {
+@@ -711,7 +711,25 @@ static int piano_init_sequence(struct nt36532 *ctx,
+ 	struct mipi_dsi_multi_context multi_ctx = { .dsi = to_primary_dsi(ctx) };
+ 	struct mipi_dsi_multi_context *dsi_ctx = &multi_ctx;
+ 	struct drm_dsc_picture_parameter_set pps;
+-	u8 b2 = 0x91, b3 = 0x40;
++	u8 b2, b3;
++
++	/* Panel commands select the base timing, not a VFP-derived rate. */
++	switch (mode->hsync_start - mode->hdisplay) {
++	case PIANO_HFP_120:
++		b2 = 0x91;
++		b3 = 0x40;
++		break;
++	case PIANO_HFP_90:
++		b2 = 0x00;
++		b3 = 0x80;
++		break;
++	case PIANO_HFP_144:
++		b2 = 0x00;
++		b3 = 0x00;
++		break;
++	default:
++		return -EINVAL;
++	}
+ 
+ 	/* ESD init */
+ 	mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x27);
+@@ -819,20 +837,6 @@ static int piano_init_sequence(struct nt36532 *ctx,
+ 	mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x92, 0x10, 0xf0);
+ 	mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x9d, 0x01);
+ 
+-	/* Panel side refresh rate control */
+-	switch (drm_mode_vrefresh(mode)) {
+-	case 144:
+-		b2 = 0x00;
+-		b3 = 0x00;
+-		break;
+-	case 90:
+-		b2 = 0x00;
+-		b3 = 0x80;
+-		break;
+-	default:
+-		/* 120 Hz panel timing, also used for 30/48/50/60 Hz */
+-		break;
+-	}
+ 	/* Stock P81_35 (CSOT) sends B2 before B3; P81_42 (BOE) does the
+ 	 * reverse. Keep each actual panel's command order on every modeset.
+ 	 */

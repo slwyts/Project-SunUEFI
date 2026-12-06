@@ -1,0 +1,297 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 15:00:12 +0800
+Subject: [PATCH] phy: qcom: qmp-combo: Preserve common PHY references on
+ reinit failure
+
+A forced common PHY reinitialization does not acquire a PHY reference.
+On failure, the common init error path nevertheless decrements
+init_count. A later retry or exit can then use unclocked registers or
+release shared resources more than once.
+
+Track whether the common hardware is initialized independently of the
+number of users. Preserve references across forced reinitialization,
+unwind a failed USB PCS start without disabling its shared PIPE clock,
+and return the failure to the Type-C callback.
+
+Built the affected ARM64 object; checked the final series' error paths
+and reference transitions with mocked hardware operations. OpenAI Codex
+assisted with the analysis, implementation and these checks.
+
+Fixes: 896277138c13 ("phy: qcom: qmp-combo: register a typec mux to change the QMPPHY_MODE")
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-combo.c | 88 ++++++++++++++++-------
+ 1 file changed, 62 insertions(+), 26 deletions(-)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+index c90094cd9..bfbe9169f 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+@@ -2586,6 +2586,7 @@ struct qmp_combo {
+ 
+ 	struct mutex phy_mutex;
+ 	int init_count;
++	bool common_initialized;
+ 	enum qmpphy_mode qmpphy_mode;
+ 
+ 	struct phy *usb_phy;
+@@ -3974,7 +3975,10 @@ static int qmp_combo_dp_configure(struct phy *phy, union phy_configure_opts *opt
+ 	struct qmp_combo *qmp = phy_get_drvdata(phy);
+ 	const struct qmp_phy_cfg *cfg = qmp->cfg;
+ 
+-	mutex_lock(&qmp->phy_mutex);
++	guard(mutex)(&qmp->phy_mutex);
++
++	if (dp_opts->set_voltages && !qmp->common_initialized)
++		return -EIO;
+ 
+ 	memcpy(&qmp->dp_opts, dp_opts, sizeof(*dp_opts));
+ 	if (qmp->dp_opts.set_voltages) {
+@@ -3982,8 +3986,6 @@ static int qmp_combo_dp_configure(struct phy *phy, union phy_configure_opts *opt
+ 		qmp->dp_opts.set_voltages = 0;
+ 	}
+ 
+-	mutex_unlock(&qmp->phy_mutex);
+-
+ 	return 0;
+ }
+ 
+@@ -3993,13 +3995,14 @@ static int qmp_combo_dp_calibrate(struct phy *phy)
+ 	const struct qmp_phy_cfg *cfg = qmp->cfg;
+ 	int ret = 0;
+ 
+-	mutex_lock(&qmp->phy_mutex);
++	guard(mutex)(&qmp->phy_mutex);
++
++	if (!qmp->common_initialized)
++		return -EIO;
+ 
+ 	if (cfg->calibrate_dp_phy)
+ 		ret = cfg->calibrate_dp_phy(qmp);
+ 
+-	mutex_unlock(&qmp->phy_mutex);
+-
+ 	return ret;
+ }
+ 
+@@ -4011,8 +4014,14 @@ static int qmp_combo_com_init(struct qmp_combo *qmp, bool force)
+ 	int ret;
+ 	u32 val;
+ 
+-	if (!force && qmp->init_count++)
+-		return 0;
++	if (!force && qmp->init_count++) {
++		if (qmp->common_initialized)
++			return 0;
++
++		/* A failed forced reinitialization does not release its users. */
++		qmp->init_count--;
++		return -EIO;
++	}
+ 
+ 	if (qmp->aon_toggle)
+ 		aon_toggle = qmp->aon_toggle;
+@@ -4104,6 +4113,8 @@ static int qmp_combo_com_init(struct qmp_combo *qmp, bool force)
+ 	qphy_setbits(qmp->pcs, cfg->regs[QPHY_PCS_POWER_DOWN_CONTROL],
+ 			SW_PWRDN);
+ 
++	qmp->common_initialized = true;
++
+ 	return 0;
+ 
+ err_disable_clocks:
+@@ -4113,7 +4124,8 @@ err_assert_reset:
+ err_disable_regulators:
+ 	regulator_bulk_disable(cfg->num_vregs, qmp->vregs);
+ err_decrement_count:
+-	qmp->init_count--;
++	if (!force)
++		qmp->init_count--;
+ 
+ 	return ret;
+ }
+@@ -4125,12 +4137,16 @@ static int qmp_combo_com_exit(struct qmp_combo *qmp, bool force)
+ 	if (!force && --qmp->init_count)
+ 		return 0;
+ 
++	if (!qmp->common_initialized)
++		return 0;
++
+ 	reset_control_bulk_assert(cfg->num_resets, qmp->resets);
+ 
+ 	clk_disable_unprepare(qmp->pipe_clk);
+ 	clk_bulk_disable_unprepare(qmp->num_clks, qmp->clks);
+ 
+ 	regulator_bulk_disable(cfg->num_vregs, qmp->vregs);
++	qmp->common_initialized = false;
+ 
+ 	return 0;
+ }
+@@ -4178,7 +4194,10 @@ static int qmp_combo_dp_power_on(struct phy *phy)
+ 	void __iomem *tx = qmp->dp_tx;
+ 	void __iomem *tx2 = qmp->dp_tx2;
+ 
+-	mutex_lock(&qmp->phy_mutex);
++	guard(mutex)(&qmp->phy_mutex);
++
++	if (!qmp->common_initialized)
++		return -EIO;
+ 
+ 	qmp_combo_dp_serdes_init(qmp);
+ 
+@@ -4193,8 +4212,6 @@ static int qmp_combo_dp_power_on(struct phy *phy)
+ 
+ 	qmp->dp_powered_on = true;
+ 
+-	mutex_unlock(&qmp->phy_mutex);
+-
+ 	return 0;
+ }
+ 
+@@ -4204,8 +4221,9 @@ static int qmp_combo_dp_power_off(struct phy *phy)
+ 
+ 	mutex_lock(&qmp->phy_mutex);
+ 
+-	/* Assert DP PHY power down */
+-	writel(DP_PHY_PD_CTL_PSR_PWRDN, qmp->dp_dp_phy + QSERDES_DP_PHY_PD_CTL);
++	/* Assert DP PHY power down if the common block is still enabled. */
++	if (qmp->common_initialized)
++		writel(DP_PHY_PD_CTL_PSR_PWRDN, qmp->dp_dp_phy + QSERDES_DP_PHY_PD_CTL);
+ 
+ 	qmp->dp_powered_on = false;
+ 
+@@ -4229,6 +4247,9 @@ static int qmp_combo_usb_power_on(struct phy *phy)
+ 	unsigned int val;
+ 	int ret;
+ 
++	if (!qmp->common_initialized)
++		return -EIO;
++
+ 	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY)
+ 		return 0;
+ 
+@@ -4261,8 +4282,13 @@ static int qmp_combo_usb_power_on(struct phy *phy)
+ 	status = pcs + cfg->regs[QPHY_PCS_STATUS];
+ 	ret = readl_poll_timeout(status, val, !(val & PHYSTATUS), 200,
+ 			PHY_INIT_COMPLETE_TIMEOUT);
+-	if (ret)
++	if (ret) {
+ 		dev_err(qmp->dev, "phy initialization timed-out\n");
++		/* The common block owns the pipe clock, also used by USB2. */
++		qphy_setbits(pcs, cfg->regs[QPHY_SW_RESET], SW_RESET);
++		qphy_clrbits(pcs, cfg->regs[QPHY_START_CTRL], SERDES_START | PCS_START);
++		qphy_clrbits(pcs, cfg->regs[QPHY_PCS_POWER_DOWN_CONTROL], SW_PWRDN);
++	}
+ 
+ 	return ret;
+ }
+@@ -4272,6 +4298,9 @@ static int qmp_combo_usb_power_off(struct phy *phy)
+ 	struct qmp_combo *qmp = phy_get_drvdata(phy);
+ 	const struct qmp_phy_cfg *cfg = qmp->cfg;
+ 
++	if (!qmp->common_initialized)
++		return 0;
++
+ 	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY)
+ 		return 0;
+ 
+@@ -4421,7 +4450,7 @@ static int __maybe_unused qmp_combo_runtime_suspend(struct device *dev)
+ 
+ 	dev_vdbg(dev, "Suspending QMP phy, mode:%d\n", qmp->phy_mode);
+ 
+-	if (!qmp->init_count) {
++	if (!qmp->common_initialized) {
+ 		dev_vdbg(dev, "PHY not initialized, bailing out\n");
+ 		return 0;
+ 	}
+@@ -4442,7 +4471,7 @@ static int __maybe_unused qmp_combo_runtime_resume(struct device *dev)
+ 
+ 	dev_vdbg(dev, "Resuming QMP phy, mode:%d\n", qmp->phy_mode);
+ 
+-	if (!qmp->init_count) {
++	if (!qmp->common_initialized) {
+ 		dev_vdbg(dev, "PHY not initialized, bailing out\n");
+ 		return 0;
+ 	}
+@@ -4779,11 +4808,13 @@ static int qmp_combo_typec_switch_set(struct typec_switch_dev *sw,
+ {
+ 	struct qmp_combo *qmp = typec_switch_get_drvdata(sw);
+ 	const struct qmp_phy_cfg *cfg = qmp->cfg;
++	int ret = 0;
++
++	guard(mutex)(&qmp->phy_mutex);
+ 
+ 	if (orientation == qmp->orientation || orientation == TYPEC_ORIENTATION_NONE)
+ 		return 0;
+ 
+-	mutex_lock(&qmp->phy_mutex);
+ 	qmp->orientation = orientation;
+ 
+ 	if (qmp->init_count) {
+@@ -4791,15 +4822,17 @@ static int qmp_combo_typec_switch_set(struct typec_switch_dev *sw,
+ 			qmp_combo_usb_power_off(qmp->usb_phy);
+ 		qmp_combo_com_exit(qmp, true);
+ 
+-		qmp_combo_com_init(qmp, true);
++		ret = qmp_combo_com_init(qmp, true);
++		if (ret)
++			return ret;
++
+ 		if (qmp->usb_init_count)
+-			qmp_combo_usb_power_on(qmp->usb_phy);
++			ret = qmp_combo_usb_power_on(qmp->usb_phy);
+ 		if (qmp->dp_init_count)
+ 			cfg->dp_aux_init(qmp);
+ 	}
+-	mutex_unlock(&qmp->phy_mutex);
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ static int qmp_combo_typec_mux_set(struct typec_mux_dev *mux, struct typec_mux_state *state)
+@@ -4808,6 +4841,7 @@ static int qmp_combo_typec_mux_set(struct typec_mux_dev *mux, struct typec_mux_s
+ 	const struct qmp_phy_cfg *cfg = qmp->cfg;
+ 	enum qmpphy_mode new_mode;
+ 	unsigned int svid;
++	int ret = 0;
+ 
+ 	guard(mutex)(&qmp->phy_mutex);
+ 
+@@ -4855,17 +4889,19 @@ static int qmp_combo_typec_mux_set(struct typec_mux_dev *mux, struct typec_mux_s
+ 		if (qmp->usb_init_count)
+ 			qmp_combo_usb_power_off(qmp->usb_phy);
+ 
+-		if (qmp->dp_init_count)
++		if (qmp->dp_init_count && qmp->common_initialized)
+ 			writel(DP_PHY_PD_CTL_PSR_PWRDN, qmp->dp_dp_phy + QSERDES_DP_PHY_PD_CTL);
+ 
+ 		qmp_combo_com_exit(qmp, true);
+ 		qmp->qmpphy_mode = new_mode;
+ 
+ 		/* Now everything's powered down, power up the right PHYs */
+-		qmp_combo_com_init(qmp, true);
++		ret = qmp_combo_com_init(qmp, true);
++		if (ret)
++			return ret;
+ 
+ 		if (qmp->usb_init_count && new_mode != QMPPHY_MODE_DP_ONLY)
+-			qmp_combo_usb_power_on(qmp->usb_phy);
++			ret = qmp_combo_usb_power_on(qmp->usb_phy);
+ 
+ 		if (new_mode == QMPPHY_MODE_DP_ONLY || new_mode == QMPPHY_MODE_USB3DP) {
+ 			if (qmp->dp_init_count)
+@@ -4875,7 +4911,7 @@ static int qmp_combo_typec_mux_set(struct typec_mux_dev *mux, struct typec_mux_s
+ 		qmp->qmpphy_mode = new_mode;
+ 	}
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ static void qmp_combo_typec_switch_unregister(void *data)
+-- 
+2.56.1
+

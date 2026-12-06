@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 6 Dec 2026 02:28:42 +0800
+Subject: [PATCH] clk: qcom: gdsc: Propagate collapse bit update errors
+
+The collapse-bit helper conversion removed the error check at its
+call site in gdsc_toggle_logic(). A failed collapse vote can now be
+reported as success on the non-waiting VOTABLE OFF path, or be
+overwritten by a later status poll. Another voter may hold the
+physical domain in the requested state even when the AP vote failed.
+
+Return the original error immediately. Do not advance to polling or
+release resources after an unsuccessful collapse request. Preserve
+the existing resource handling after a successful write, including
+when the subsequent status poll fails. This restores the check
+present before the 2022 helper conversion; it is not a wider
+GDSC resource rollback or transaction redesign.
+
+The exact two-line check is also present in Konrad Dybcio's
+<konrad.dybcio@oss.qualcomm.com> October 14, 2026 RFC 12/16
+"clk: qcom: gdsc: Link required power domains". Keep that original
+code contribution and its signed-off RFC as the source of the hunk.
+This standalone correction extracts only that check; it does not
+adopt the RFC's required-domain linking implementation.
+
+Built the affected built-in ARM64 gdsc.o using the running target
+configuration and GCC 16.2. Eleven isolated tests of the actual
+driver functions passed, compared with six before the change.
+These cover successful ON/OFF and VOTABLE OFF operations, provider
+failure before the collapse vote, original write error propagation,
+and retention of resources on failure. This is not evidence that
+the historical Piano PCIe/CESTA or UFS recovery failures exercised
+this error path.
+
+OpenAI Codex assisted the source comparison, exact hunk extraction,
+target-object build and isolated driver-function validation.
+
+Fixes: e73cb8527c59 ("clk: qcom: gdsc: add collapse-bit helper")
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=e73cb8527c597598599119fcd9c7d1752d9e9fd7
+Link: https://lore.kernel.org/r/20261014-topic-qc_clk_dvfs-v1-12-3041b788e9f7@oss.qualcomm.com
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/clk/qcom/gdsc.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/clk/qcom/gdsc.c b/drivers/clk/qcom/gdsc.c
+index b99d70149..b182ca2fc 100644
+--- a/drivers/clk/qcom/gdsc.c
++++ b/drivers/clk/qcom/gdsc.c
+@@ -162,6 +162,8 @@ static int gdsc_toggle_logic(struct gdsc *sc, enum gdsc_status status,
+ 	}
+ 
+ 	ret = gdsc_update_collapse_bit(sc, status == GDSC_OFF);
++	if (ret)
++		return ret;
+ 
+ 	/* If disabling votable gdscs, don't poll on status */
+ 	if ((sc->flags & VOTABLE) && status == GDSC_OFF && !wait) {

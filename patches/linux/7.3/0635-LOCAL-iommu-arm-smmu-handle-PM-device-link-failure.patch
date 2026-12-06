@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 5 Dec 2026 16:56:33 +0800
+Subject: [PATCH] iommu/arm-smmu: Handle failed runtime PM device links
+
+The runtime PM ordering link between a master and its SMMU can fail to
+be created. Do not leave a newly allocated stream mapping accessible
+without this dependency on a power-managed SMMU.
+
+Keep the existing PM reference across allocation and link creation.
+If the SMMU has a power domain, undo the just-allocated mappings
+before releasing that reference, and propagate the error. Check the
+power domain because runtime PM is not yet enabled while the initial
+IOMMU registration discovers existing masters. Keep the existing
+nonfatal behaviour for statically powered suppliers.
+
+OpenAI Codex reviewed the master probe, error handling and inherited
+stream mappings, compiled arm-smmu.o for ARM64, and exercised eleven
+source-derived failure and reference-counting paths.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/iommu/arm/arm-smmu/arm-smmu.c | 22 +++++++++++++++++++---
+ 1 file changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu.c b/drivers/iommu/arm/arm-smmu/arm-smmu.c
+index e7aded3b0..e66bbb263 100644
+--- a/drivers/iommu/arm/arm-smmu/arm-smmu.c
++++ b/drivers/iommu/arm/arm-smmu/arm-smmu.c
+@@ -1981,6 +1981,24 @@ static struct iommu_device *arm_smmu_probe_device(struct device *dev)
+ 		goto out_cfg_free;
+ 
+ 	ret = arm_smmu_master_alloc_smes(dev);
++	if (!ret && !device_link_add(dev, smmu->dev,
++				     DL_FLAG_PM_RUNTIME |
++				     DL_FLAG_AUTOREMOVE_SUPPLIER)) {
++		/*
++		 * Runtime PM is enabled only after the IOMMU has been registered
++		 * and its masters probed. Check for the power domain, not whether
++		 * runtime PM has already been enabled.
++		 */
++		if (smmu->dev->pm_domain) {
++			dev_err(dev, "Failed to link to power-managed SMMU %s\n",
++				dev_name(smmu->dev));
++			arm_smmu_master_free_smes(cfg, fwspec);
++			ret = -ENOLINK;
++		} else {
++			dev_warn(dev, "Failed to link to SMMU %s\n",
++				 dev_name(smmu->dev));
++		}
++	}
+ 	arm_smmu_rpm_put(smmu);
+ 
+ 	if (ret)
+@@ -1993,12 +2011,10 @@ static struct iommu_device *arm_smmu_probe_device(struct device *dev)
+ 	if (ret)
+ 		dev_warn(dev, "DMA context readback attribute unavailable: %d\n", ret);
+ 
+-	device_link_add(dev, smmu->dev,
+-			DL_FLAG_PM_RUNTIME | DL_FLAG_AUTOREMOVE_SUPPLIER);
+-
+ 	return &smmu->iommu;
+ 
+ out_cfg_free:
++	dev_iommu_priv_set(dev, NULL);
+ 	kfree(cfg);
+ out_free:
+ 	return ERR_PTR(ret);
+-- 
+2.56.1
+
