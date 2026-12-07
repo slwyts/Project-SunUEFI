@@ -85,11 +85,11 @@ def build(output, jobs, install_dependencies=False, resume=False, sysroot=None):
         build_env = dict(env, DEB_BUILD_OPTIONS='nocheck parallel=' + str(jobs), DEB_BUILD_PROFILES='')
         dependencies_satisfied = subprocess.run(
             ['chroot', str(root), 'sh', '-c', 'cd ' +
-             shlex.quote(debian.inside(root, work)) + ' && dpkg-checkbuilddeps'],
+             shlex.quote(debian.inside(root, work)) + ' && dpkg-checkbuilddeps -B'],
             stdout=log, stderr=subprocess.STDOUT).returncode == 0
         if install_dependencies and not dependencies_satisfied:
             debian.command(root, build_env, work,
-                           ['apt-get', 'build-dep', '-y', '--no-install-recommends',
+                           ['apt-get', 'build-dep', '--arch-only', '-y', '--no-install-recommends',
                             '-o', 'Debug::pkgProblemResolver=yes', '.'], log)
         if env.get('CC') == 'clang':
             libraries = sorted((root / 'usr/lib').glob('llvm-*/lib/libomp.so'))
