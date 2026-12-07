@@ -1,6 +1,6 @@
 diff -ruN a/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc b/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc
---- a/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc	2026-12-07 00:27:28.923996868 +0800
-+++ b/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc	2026-12-07 00:27:28.924030782 +0800
+--- a/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc	2026-12-07 01:06:30.890048600 +0800
++++ b/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc	2026-12-07 01:06:30.890272602 +0800
 @@ -17,10 +17,18 @@
    #
    # KEP
@@ -21,8 +21,8 @@ diff -ruN a/Silicon/Qualcomm/PakalaPkg/PakalaPkg.dsc.inc b/Silicon/Qualcomm/Paka
  !include QcomPkg/QcomPkg.dsc.inc
  
 diff -ruN a/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c b/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c
---- a/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c	2026-12-07 00:27:28.924013880 +0800
-+++ b/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c	2026-12-07 00:27:28.924043636 +0800
+--- a/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c	2026-12-07 01:06:30.890110697 +0800
++++ b/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c	2026-12-07 01:06:30.890298631 +0800
 @@ -23,14 +23,16 @@
      // Get Current Instruction
      UINT32 Instruction = ARM64_INSTRUCTION (Current);
@@ -45,3 +45,28 @@ diff -ruN a/Silicon/Qualcomm/QcomPkg/Library/ErrataPatchesLib/ErrataPatchesLib.c
      // Flush Cache
      WriteBackInvalidateDataCacheRange ((VOID *)Current, ARM64_INSTRUCTION_LENGTH);
      InvalidateInstructionCacheRange   ((VOID *)Current, ARM64_INSTRUCTION_LENGTH);
+diff -ruN a/Silicon/Silicium/SiliciumPkg/Library/KernelErrataPatcherLib/KernelErrataPatcherLib.c b/Silicon/Silicium/SiliciumPkg/Library/KernelErrataPatcherLib/KernelErrataPatcherLib.c
+--- a/Silicon/Silicium/SiliciumPkg/Library/KernelErrataPatcherLib/KernelErrataPatcherLib.c	2026-12-07 01:06:30.890200937 +0800
++++ b/Silicon/Silicium/SiliciumPkg/Library/KernelErrataPatcherLib/KernelErrataPatcherLib.c	2026-12-07 01:06:30.890351962 +0800
+@@ -98,12 +98,7 @@
+   // Apply Platform Specific Patches
+   ApplyPlatformErrataPatches (mWinloadBase, mWinloadEnd);
+ 
+-  // Reprotect Winload .text Section
+-  Status = SetWinloadProtection (TRUE);
+-  if (EFI_ERROR (Status)) {
+-    DEBUG ((EFI_D_ERROR, "[KEP] Failed to Reprotect Winload .text Section! Status = %r\n", Status));
+-  }
+-
++  // Skip SetWinloadProtection(TRUE) during AllocatePages (matching AuxiliaryOS).
+   return EFI_SUCCESS;
+ }
+ 
+@@ -117,6 +112,7 @@
+   UINT8      *ShellCode;
+   UINTN       ShellCodeSize;
+ 
++  DEBUG ((EFI_D_WARN, "[KEP] ExitBootServices Hook Entered\n"));
+   // Restore Original EBS
+   gBS->ExitBootServices = mOrigExitBootServices;
+ 

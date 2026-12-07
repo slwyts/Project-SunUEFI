@@ -133,7 +133,7 @@
       "repository": "upstream/Mu-Silicium",
       "base_commit": "8471e47f5248ebbffc2e6196b683204163efe155",
       "patch": "mu-silicium/8471e47/0002-enable-piano-errata-and-msr-actlr.patch",
-      "sha256": "45aa523238f5d39257fb58b27d548b67b0ea0d1c4c6168d7d0cc2ad4dac81223",
+      "sha256": "45bf3754b6e0cf352ae539bd8965554fbba9e33e13f956e66728b4246edd92c5",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/sunflower2333/mu_wide_platforms",
