@@ -19,9 +19,11 @@ RECIPE = ROOT / 'linux/bsp/steamos/manager/PKGBUILD'
 def archives():
     commit = CONFIG['commit']
     rust = CONFIG['rust']
+    # The web archive path answers the bot check with 403; the project API serves
+    # the same commit archive and names its root directory after the ref.
     yield ('manager.tar.gz',
-           'https://gitlab.steamos.cloud/holo/steamos-manager/-/archive/'
-           f'{commit}/steamos-manager-{commit}.tar.gz', CONFIG['archive_sha256'])
+           'https://gitlab.steamos.cloud/api/v4/projects/holo%2Fsteamos-manager/'
+           f'repository/archive.tar.gz?sha={commit}', CONFIG['archive_sha256'])
     for name, digest in rust['archives'].items():
         yield (name + '.tar.xz', f'https://static.rust-lang.org/dist/{rust["release_date"]}/'
                f'{name}-{rust["version"]}-aarch64-unknown-linux-gnu.tar.xz', digest)

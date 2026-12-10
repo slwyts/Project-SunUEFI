@@ -45,7 +45,7 @@
   "manager": {
     "version": "26.4.1",
     "commit": "a0d399defebd60db30ba38325d9cf47dbda49bee",
-    "archive_sha256": "e6d909ed5c8074ef7d12a84d6db8be3c759cd4283ab737edfe95ed3ab713d749",
+    "archive_sha256": "82e4f6a8c1fba1cf3d2df9433a6c143dfdf94cb95a67f771bc7afcbf31906a99",
     "rust": {
       "version": "1.99.1",
       "release_date": "2026-10-15",
