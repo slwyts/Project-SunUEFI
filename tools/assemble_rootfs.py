@@ -20,6 +20,17 @@ ROOT = Path(__file__).resolve().parents[1]
 LAYERS = {'mesa', 'runtime', 'modules', 'firmware'}
 
 
+def pacman_upgrade(guest, attempts=3):
+    """Retry when a mirror stalls mid-transaction; pacman keeps what it fetched."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return guest(['pacman', '-Syu', '--noconfirm'])
+        except subprocess.CalledProcessError:
+            if attempt == attempts:
+                raise
+            print(f'pacman -Syu failed; retrying ({attempt}/{attempts})', flush=True)
+
+
 def sha(path):
     value = hashlib.sha256()
     with Path(path).open('rb') as stream:
@@ -288,7 +299,8 @@ def execute(result, *, defer_denial=False):
             conf.write_text(re.sub(r'^\s*Architecture\s*=.*$', 'Architecture = aarch64', text, flags=re.M))
             (root / 'run/pacman-build.conf').write_text(
                 pacman_build_config(root, mirror=result.get('pacman_build_mirror')))
-            guest(['pacman-key', '--init']); guest(['pacman-key', '--populate', 'archlinuxarm']); guest(['pacman', '-Syu', '--noconfirm'])
+            guest(['pacman-key', '--init']); guest(['pacman-key', '--populate', 'archlinuxarm'])
+            pacman_upgrade(guest)
         packages = profile['base_packages'] + result['desktop_profile'][manager + '_packages']; optional = []
         for package in packages + result['desktop_profile'].get('optional_packages', []):
             found = apt_available(guest(['apt-cache', 'policy', package], text=True)) if manager == 'apt' else guest(['pacman', '-Si', package], check=False).returncode == 0

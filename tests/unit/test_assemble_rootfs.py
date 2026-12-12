@@ -58,6 +58,27 @@ class AssembleTests(unittest.TestCase):
                 tool.execute(result)
         self.assertFalse(Path(result['output']).exists())
 
+    def test_pacman_upgrade_retries_a_stalled_mirror(self):
+        attempts = []
+
+        def guest(args):
+            attempts.append(args)
+            if len(attempts) < 3:
+                raise tool.subprocess.CalledProcessError(1, args)
+
+        tool.pacman_upgrade(guest)
+        self.assertEqual(attempts, [['pacman', '-Syu', '--noconfirm']] * 3)
+
+        broken = []
+
+        def stalled(args):
+            broken.append(args)
+            raise tool.subprocess.CalledProcessError(1, args)
+
+        with self.assertRaises(tool.subprocess.CalledProcessError):
+            tool.pacman_upgrade(stalled)
+        self.assertEqual(len(broken), 3)
+
     def test_deepin_needs_eight_explicit_inputs_and_never_guesses_base(self):
         result = tool.plan(self.args('deepin', 'dde'), self.root)
         self.assertEqual(result['status'], 'INPUTS_REQUIRED'); self.assertEqual(len(result['missing_inputs']), 8)
