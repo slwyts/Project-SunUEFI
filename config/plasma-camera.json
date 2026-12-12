@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "arch": {
-    "upstream_package_version": "26.08.3-1",
+    "upstream_package_version": "26.12.0-1",
     "package_release": "1.1",
-    "recipe_url": "https://gitlab.archlinux.org/archlinux/packaging/packages/plasma-camera/-/raw/26.08.3-1/PKGBUILD",
-    "recipe_sha256": "26802a6598f8283657fc9b1f221ecd2c9dd166e6c7c7807da1434abe1f4643ee",
+    "recipe_url": "https://gitlab.archlinux.org/archlinux/packaging/packages/plasma-camera/-/raw/26.12.0-1/PKGBUILD",
+    "recipe_sha256": "1f47098ba34ef8f912b7f5b76fce2152344c92b9cb5094a3dbe66c2d3b1d6440",
     "source": {
-      "url": "https://download.kde.org/stable/release-service/26.08.3/src/plasma-camera-26.08.3.tar.xz",
-      "sha256": "2f67e75b3c5973be3beaaaea4c9a5e1165813bc6f35311bb9e4fce51b1079996",
-      "signature_sha256": "ce5cbdec903d49982ceefdd170fefbcccd33d33cb9910063312c2bb68862bf4f",
+      "url": "https://download.kde.org/stable/release-service/26.12.0/src/plasma-camera-26.12.0.tar.xz",
+      "sha256": "66b789e68d50abdb049cf23b9addc2bfa66bea0a4cb17ec0f42e98332a7a6a90",
+      "signature_sha256": "a5977c8e720fa476381bea2ceb760bf4661fbaf1a382f30ef0c53000cdaea45c",
       "release_signer": "D81C0CB38EB725EF6691C385BB463350D6EF31EF",
       "key_url": "https://keys.openpgp.org/vks/v1/by-fingerprint/D81C0CB38EB725EF6691C385BB463350D6EF31EF",
       "key_sha256": "854b9a67153e60c1bf0e7c36c9cd15426d65d9a6b1adf8226653102250cc922d"

@@ -3,7 +3,7 @@
 @@ -2,9 +2,10 @@
  
  pkgname=plasma-camera
- pkgver=26.08.3
+ pkgver=26.12.0
 -pkgrel=1
 +pkgrel=@RELEASE@
 +_steamos=@STEAMOS@
@@ -34,7 +34,7 @@
 +  qt6-svg
  )
 -source=(https://download.kde.org/stable/release-service/$pkgver/src/$pkgname-$pkgver.tar.xz{,.sig})
--sha256sums=('2f67e75b3c5973be3beaaaea4c9a5e1165813bc6f35311bb9e4fce51b1079996'
+-sha256sums=('66b789e68d50abdb049cf23b9addc2bfa66bea0a4cb17ec0f42e98332a7a6a90'
 -            'SKIP')
 -validpgpkeys=(CA262C6C83DE4D2FB28A332A3A6A4DB839EAA6D7  # Albert Astals Cid <aacid@kde.org>
 -              F23275E4BF10AFC1DF6914A6DBD2CE893E2D1C87  # Christoph Feck <cfeck@kde.org>
