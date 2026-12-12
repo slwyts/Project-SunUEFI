@@ -59,10 +59,15 @@ class PlasmaCameraArchTests(unittest.TestCase):
         policy = json.loads(builder.CONFIG.read_text())['arch']
         upstream, _ = policy['upstream_package_version'].rsplit('-', 1)
         series = ROOT / 'patches/plasma-camera'
+        debian_series = series / '26.08.2/series.json'
         pacman_series = series / upstream / 'series.json'
-        debian = builder.source_patches(series / '26.08.2/series.json')
-        pacman = builder.source_patches(pacman_series)
-        self.assertEqual([path.resolve() for path in pacman], [path.resolve() for path in debian])
+        debian = {path.name: path.resolve() for path in builder.source_patches(debian_series)}
+        pacman = {path.name: path.resolve() for path in builder.source_patches(pacman_series)}
+        self.assertEqual(pacman, {name: debian[name] for name in pacman})
+        merged = {Path(row['file']).name
+                  for row in json.loads(debian_series.read_text())['patches']
+                  if row['upstream']['status'] == 'merged'}
+        self.assertEqual(set(debian) - set(pacman), merged & set(debian))
         self.assertIn('steamos', json.loads(pacman_series.read_text())['targets'])
 
     def test_steamos_selects_installed_qt_and_arch_checks_the_source_release(self):
