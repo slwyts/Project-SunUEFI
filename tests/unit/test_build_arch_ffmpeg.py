@@ -9,14 +9,15 @@ import build_arch_ffmpeg as ffmpeg
 
 
 class ArchFFmpegTests(unittest.TestCase):
-    def test_source_must_match_the_installed_package(self):
+    def test_series_upgrades_the_installed_package(self):
         for package, upstream in (('2:8.1.2-7', '8.1.2'),
+                                  ('2:9.0.1-4', '9.0.2'),
                                   ('2:9.0.2-5', '9.0.2'),
                                   ('2:9.1-1', '9.1')):
             with self.subTest(package=package):
                 _, series = ffmpeg.source_series(package)
                 self.assertEqual(series['upstream_version'], upstream)
-        with self.assertRaisesRegex(ValueError, 'needs source 8.1.3'):
+        with self.assertRaisesRegex(ValueError, 'Port the BSP fixes'):
             ffmpeg.source_series('2:8.1.3-1')
         with self.assertRaisesRegex(ValueError, 'Port the BSP fixes'):
             ffmpeg.source_series('2:9.99-1')

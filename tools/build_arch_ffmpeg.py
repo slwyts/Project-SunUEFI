@@ -24,25 +24,45 @@ from package.archive import pacman_identity
 ROOT = Path(__file__).resolve().parents[1]
 
 
+LEGACY_8 = ROOT / 'linux/bsp/patches/ffmpeg/series-8.json'
+SERIES = ROOT / 'patches/ffmpeg'
+UPSTREAM = re.compile(r'[0-9]+(?:\.[0-9]+)+')
+
+
+def version_key(version):
+    return tuple(int(part) for part in version.split('.'))
+
+
+def installed_version(package_version):
+    return package_version.rsplit(':', 1)[-1].rsplit('-', 1)[0]
+
+
+def published_series():
+    paths = [LEGACY_8, *sorted(SERIES.glob('*/series.json'))]
+    series = [(path, json.loads(path.read_text())) for path in paths if path.is_file()]
+    return [(version_key(row['upstream_version']), path)
+            for path, row in series if UPSTREAM.fullmatch(row['upstream_version'])]
+
+
 def patch_series(package_version):
-    version, _, release = package_version.rsplit(':', 1)[-1].rpartition('-')
-    if release and re.fullmatch(r'8\.1(?:\.\d+)?', version):
-        return ROOT / 'linux/bsp/patches/ffmpeg/series-8.json'
-    if release and re.fullmatch(r'9\.\d+(?:\.\d+)?', version):
-        series = ROOT / 'patches/ffmpeg' / version / 'series.json'
-        if series.is_file():
-            return series
-    raise ValueError('Port the BSP fixes to the installed FFmpeg ABI before replacing ' + package_version)
+    """Pick the lowest series that still upgrades the installed package.
+
+    SteamOS and Arch move their FFmpeg release independently of this repository.
+    A newer patch series may replace an older installed release; an older series
+    never may, because replacing a newer package with it would downgrade it.
+    """
+    installed = version_key(installed_version(package_version))
+    candidates = [(upstream, path) for upstream, path in published_series()
+                  if upstream[0] == installed[0] and upstream >= installed]
+    if not candidates:
+        raise ValueError('Port the BSP fixes to the installed FFmpeg ABI before replacing '
+                         + package_version)
+    return min(candidates)[1]
 
 
 def source_series(package_version):
     path = patch_series(package_version)
-    series = json.loads(path.read_text())
-    upstream = package_version.split(':')[-1].rsplit('-', 1)[0]
-    if upstream != series['upstream_version']:
-        raise ValueError(f"Installed FFmpeg {package_version} needs source {upstream}; "
-                         f"the patch series is for {series['upstream_version']}")
-    return path, series
+    return path, json.loads(path.read_text())
 
 
 def installed_package(root):
