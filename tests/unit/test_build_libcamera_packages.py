@@ -71,12 +71,13 @@ class LibcameraPackageTests(unittest.TestCase):
             self.assertEqual(rules.read_text(), f'\tsign {qualifier}\n\tverify {qualifier}\n')
 
     @unittest.skipUnless(shutil.which('dpkg'), 'Debian version comparison needs dpkg')
-    def test_local_revision_sorts_before_the_first_official_release(self):
+    def test_local_revision_supersedes_the_retargeted_recipe(self):
         data = builder.policy()
         upstream = builder.upstream_version(data)
         version = builder.base_package_version(data)
-        for old, new in ((data['debian']['recipe_source_version'], version), (version, upstream + '-1')):
-            subprocess.run(['dpkg', '--compare-versions', old, 'lt', new], check=True)
+        subprocess.run(['dpkg', '--compare-versions',
+                        data['debian']['recipe_source_version'], 'lt', version], check=True)
+        self.assertEqual(version.split('-', 1)[0], upstream)
 
     def test_pacman_target_is_selected_from_the_build_root(self):
         with tempfile.TemporaryDirectory() as directory:

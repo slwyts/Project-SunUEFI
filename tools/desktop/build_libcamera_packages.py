@@ -126,7 +126,8 @@ def prepare_packaging(source, data, patches, version):
     control = packaging / 'control'
     original = control.read_text()
     old_name, new_name = PACKAGE + old, PACKAGE + new
-    if f'\nPackage: {old_name}\n' not in original or new_name in original:
+    # The recipe may already ship the target ABI once Debian released this upstream.
+    if f'\nPackage: {old_name}\n' not in original or (old_name != new_name and new_name in original):
         raise ValueError('The signed Debian recipe no longer uses the expected libcamera ABI')
     meson = re.search(r"(?m)^\s*meson_version\s*:\s*'(>= [\d.]+)'", (source / 'meson.build').read_text())
     if not meson:

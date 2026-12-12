@@ -9,8 +9,8 @@
     "sha256": "a12cb93dfa08d9f9d598f06b9efc408cc86a909ff00db634b670254438f2e654"
   },
   "debian": {
-    "recipe_source_version": "0.7.2-1",
-    "package_revision": "0+sunuefi5"
+    "recipe_source_version": "0.8.0-4",
+    "package_revision": "5+sunuefi5"
   },
   "arch": {
     "package_release": "1",
