@@ -5,7 +5,12 @@
   "patches": [
     {
       "file": "0002-record-captured-frames.patch",
-      "sha256": "107932c119cf8d34b65148aa6e898a48ef005b78ec70f5150387e9a31aadac2b"
+      "sha256": "107932c119cf8d34b65148aa6e898a48ef005b78ec70f5150387e9a31aadac2b",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/KDE/plasma-camera/blob/c4a0e0acb99cdfcc61c1ead2cb91b142914df9a6/src/plasmacameramanager.cpp",
+        "drop_when": "Plasma Camera selects a real libcamera recording configuration, submits each captured frame with its own timestamp, and restores preview after recording."
+      }
     }
   ]
 }
