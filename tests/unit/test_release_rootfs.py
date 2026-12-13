@@ -417,5 +417,46 @@ class ReleaseRootTests(unittest.TestCase):
         with self.assertRaisesRegex(adapter.Refused, 'changed during inspection'):
             self.canonical_label([value, value.replace('PIANOROOT', 'OTHER')])
 
+class SignedSidPackageTests(unittest.TestCase):
+    INDEX = (
+        'Package: busybox-static\n'
+        'Architecture: arm64\n'
+        'Version: 1.38.0-4\n'
+        'Filename: pool/main/b/busybox/busybox-static_1.38.0-4_arm64.deb\n'
+        'SHA256: ' + 'a' * 64 + '\n'
+        '\n'
+        'Package: busybox-static\n'
+        'Architecture: amd64\n'
+        'Version: 1.38.0-4\n'
+        'Filename: pool/main/b/busybox/busybox-static_1.38.0-4_amd64.deb\n'
+        'SHA256: ' + 'b' * 64 + '\n'
+    )
+
+    def test_arm64_record_wins_over_other_architectures(self):
+        records = builder.select_sid_packages(self.INDEX, ['busybox-static'])
+        self.assertEqual(records['busybox-static'], {
+            'filename': 'busybox-static_1.38.0-4_arm64.deb',
+            'url': builder.DEBIAN_MIRROR + '/pool/main/b/busybox/busybox-static_1.38.0-4_arm64.deb',
+            'version': '1.38.0-4',
+            'sha256': 'a' * 64,
+        })
+
+    def test_missing_package_is_reported(self):
+        with self.assertRaisesRegex(ValueError, 'no ARM64 package: libc6'):
+            builder.select_sid_packages(self.INDEX, ['busybox-static', 'libc6'])
+
+    def test_conflicting_duplicate_is_rejected(self):
+        duplicate = self.INDEX + ('\nPackage: busybox-static\nArchitecture: arm64\nVersion: 1.38.0-5\n'
+                                  'Filename: pool/main/b/busybox/busybox-static_1.38.0-5_arm64.deb\n'
+                                  'SHA256: ' + 'c' * 64 + '\n')
+        with self.assertRaisesRegex(ValueError, 'more than once'):
+            builder.select_sid_packages(duplicate, ['busybox-static'])
+
+    def test_bootstrap_configuration_names_packages_without_versions(self):
+        config = json.loads((PROJECT / 'config/release.json').read_text())
+        self.assertEqual(config['bootstrap_packages'], [
+            'busybox-static', 'util-linux', 'libblkid1', 'libmount1',
+            'libc6', 'libselinux1', 'libsystemd0', 'libpcre2-8-0',
+        ])
 
 if __name__ == '__main__': unittest.main()

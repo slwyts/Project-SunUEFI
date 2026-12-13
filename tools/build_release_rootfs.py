@@ -5,16 +5,20 @@ from contextlib import contextmanager, ExitStack
 from datetime import datetime, timezone
 import fcntl
 import gzip
+import hashlib
 import json
+import lzma
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 import build_piano_disk_bootstrap as disk
 import build_piano_runtime_helpers as runtime
@@ -684,14 +688,84 @@ def mutter_packages(folder, rootfs=None):
             'packages': rows, 'device_verified': False}
 
 
+def fetch_sid(path, limit):
+    request = urllib.request.Request(DEBIAN_MIRROR + '/dists/sid/' + path,
+                                     headers={'User-Agent': 'sunuefi-build'})
+    with urllib.request.urlopen(request, timeout=120) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError('Debian sid file exceeds its size bound: ' + path)
+    return data
+
+
+def select_sid_packages(index, names):
+    """Pick one ARM64 record per package from the signed sid Packages index."""
+    records = {}
+    for stanza in index.split('\n\n'):
+        fields = {}
+        for line in stanza.splitlines():
+            key, separator, value = line.partition(': ')
+            if separator and key and not key.startswith(' '):
+                fields.setdefault(key, value)
+        name = fields.get('Package')
+        if name not in names or fields.get('Architecture') != 'arm64':
+            continue
+        if name in records:
+            if records[name]['version'] == fields.get('Version'):
+                continue
+            raise ValueError('The Debian sid index lists ' + name + ' more than once')
+        records[name] = {'filename': Path(fields['Filename']).name,
+                         'url': DEBIAN_MIRROR + '/' + fields['Filename'],
+                         'version': fields['Version'], 'sha256': fields['SHA256']}
+    missing = sorted(set(names) - set(records))
+    if missing:
+        raise ValueError('The signed Debian sid index has no ARM64 package: ' + ', '.join(missing))
+    return records
+
+
+def signed_sid_packages(names):
+    """Resolve the shared bootstrap tools from the signed sid index, not a pin.
+
+    The archive prunes earlier uploads, so a fixed URL stops resolving as soon
+    as Debian rebuilds a package. Reading the signed index keeps the build on
+    whatever sid currently ships and authenticates the result through the
+    archive signature plus each package's index checksum.
+    """
+    keyring = Path('/usr/share/keyrings/debian-archive-keyring.gpg')
+    if not keyring.is_file():
+        raise ValueError('The build host needs the Debian archive keyring')
+    with tempfile.TemporaryDirectory(prefix='sid-bootstrap-') as folder:
+        work = Path(folder)
+        (work / 'InRelease').write_bytes(fetch_sid('InRelease', 8 << 20))
+        run(['gpgv', '--keyring', str(keyring), '--output', str(work / 'Release'),
+             str(work / 'InRelease')])
+        release = (work / 'Release').read_text()
+    section = re.search(r'^SHA256:\n((?:[ \t]+[^\n]+(?:\n|$))+)', release, re.M)
+    if not section:
+        raise ValueError('The Debian sid Release has no SHA256 section')
+    hashes = {}
+    for line in section[1].splitlines():
+        digest, size, path = line.split()
+        hashes[path] = (int(size), digest)
+    index = 'main/binary-arm64/Packages.xz'
+    if index not in hashes:
+        raise ValueError('The Debian sid Release has no ARM64 Packages index')
+    size, digest = hashes[index]
+    data = fetch_sid(index, size)
+    if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError('The Debian sid Packages index differs from its signed Release')
+    return select_sid_packages(lzma.decompress(data).decode(), names)
+
+
 def bootstrap_tools():
-    """Extract fixed tools without installing them into any target rootfs."""
+    """Extract the shared bootstrap tools without installing them into a target."""
     from prepare_steamos_rootfs import download
-    packages = json.loads(POLICY.read_text())['bootstrap_packages']
+    names = json.loads(POLICY.read_text())['bootstrap_packages']
     folder = ROOT / 'build/source-cache/bootstrap'
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / 'download.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        packages = signed_sid_packages(names)
         archives = {}
         for name, row in packages.items():
             archive = folder / (row['sha256'] + '.deb')
