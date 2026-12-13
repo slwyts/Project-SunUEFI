@@ -26,8 +26,8 @@
       "sha256": "75557252326f9a911a4a0b7f4ee99b61cb73d9a92a25b7c93dd8bab16373e048"
     },
     "libc6": {
-      "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.43-7_arm64.deb",
-      "sha256": "2315e75157bf67622bb435724de8be3c4c6f5bb33f3f26e8310842ea66093c74"
+      "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.43-9_arm64.deb",
+      "sha256": "10eb463e7550e65e33ac04eb4abf73d0e08b10cb6a1156e74d9dee9a883ebb60"
     },
     "libselinux1": {
       "url": "https://deb.debian.org/debian/pool/main/libs/libselinux/libselinux1_3.11-2.1+b1_arm64.deb",
