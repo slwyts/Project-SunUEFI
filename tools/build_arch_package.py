@@ -5,11 +5,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 
 from build_nyarch_apps import ROOT, guest_environment, run
 from build_release_rootfs import build_resolver
@@ -77,6 +80,65 @@ def verify_sources(guest, folder):
             time.sleep(wait)
 
 
+def source_entries(guest, folder):
+    """List the recipe's remote sources with the checksums it expects."""
+    script = ('source "$1/PKGBUILD"; '
+              'for index in "${!source[@]}"; do '
+              'printf "%s\\t%s\\n" "${source[index]}" "${sha256sums[index]}"; done')
+    output = guest(['bash', '-c', script, 'sources', folder],
+                   capture_output=True, text=True).stdout
+    entries = []
+    for line in output.splitlines():
+        entry, _, checksum = line.partition('\t')
+        name, separator, url = entry.partition('::')
+        if not separator:
+            name, url = entry, entry
+        if not re.match(r'https?://', url):
+            continue
+        filename = name if separator else url.rsplit('/', 1)[-1]
+        filename = filename.split('?', 1)[0]
+        if not filename or '/' in filename or filename in ('.', '..'):
+            raise ValueError('Unsupported remote source name: ' + entry)
+        entries.append((filename, url, None if checksum in ('', 'SKIP') else checksum))
+    return entries
+
+
+def download_source(url, target, checksum):
+    partial = target.with_name(target.name + '.partial')
+    with urllib.request.urlopen(url, timeout=120) as response, partial.open('wb') as stream:
+        shutil.copyfileobj(response, stream)
+    if checksum is not None:
+        with partial.open('rb') as stream:
+            actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+        if actual != checksum:
+            partial.unlink()
+            raise ValueError('Package source checksum differs: ' + url)
+    partial.replace(target)
+
+
+def stage_sources(guest, folder, work):
+    """Fetch remote sources with the host's certificates before the chroot builds.
+
+    Package builds run inside distribution roots whose certificate store can lag
+    behind the mirrors, and makepkg then aborts on a certificate it cannot
+    validate. The host downloads the same files, and makepkg reuses and checks
+    them from its source directory.
+    """
+    for filename, url, checksum in source_entries(guest, folder):
+        target = work / filename
+        if target.is_file():
+            continue
+        print('Downloading ' + filename + ' from ' + url, flush=True)
+        for attempt in range(3):
+            try:
+                download_source(url, target, checksum)
+                break
+            except (OSError, urllib.error.URLError):
+                if attempt == 2:
+                    raise
+                time.sleep(5 * (attempt + 1))
+
+
 def build(root, recipe, output, resume=False, jobs=None, validate=None, *,
           check=False, install_options=(), install=True):
     root, recipe, output = root.resolve(), recipe.resolve(), output.resolve()
@@ -117,6 +179,7 @@ def build(root, recipe, output, resume=False, jobs=None, validate=None, *,
         if subprocess.run(['chroot', root, 'id', '-u', 'sunuefi-package'],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
             guest(['useradd', '-m', '-u', '60002', 'sunuefi-package'])
+        stage_sources(guest, folder, work)
         guest(['chown', '-R', 'sunuefi-package:sunuefi-package', folder])
         if not (work / '.sunuefi-built').exists():
             verify_sources(guest, folder)
