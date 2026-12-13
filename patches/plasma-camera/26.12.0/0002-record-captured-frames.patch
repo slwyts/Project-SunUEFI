@@ -1,5 +1,5 @@
---- a/src/contents/ui/camera/CameraControls.qml	2026-12-13 22:32:24.949842700 +0800
-+++ b/src/contents/ui/camera/CameraControls.qml	2026-12-13 22:32:25.205228900 +0800
+--- a/src/contents/ui/camera/CameraControls.qml	2026-12-13 23:43:54.316305000 +0800
++++ b/src/contents/ui/camera/CameraControls.qml	2026-12-13 23:43:54.448398100 +0800
 @@ -144,6 +144,7 @@
                      icon.name: "settings-configure"
                      icon.color: "white"
@@ -23,8 +23,8 @@
 -}
 \ No newline at end of file
 +}
---- a/src/contents/ui/camera/CameraPage.qml	2026-12-13 22:32:24.949842700 +0800
-+++ b/src/contents/ui/camera/CameraPage.qml	2026-12-13 22:32:25.210417600 +0800
+--- a/src/contents/ui/camera/CameraPage.qml	2026-12-13 23:43:54.318306200 +0800
++++ b/src/contents/ui/camera/CameraPage.qml	2026-12-13 23:43:54.449762700 +0800
 @@ -70,7 +70,7 @@
                  else if (root.captureMode === CameraPage.CaptureMode.Video)
                      return "camera-photo-symbolic";
@@ -57,8 +57,8 @@
              }
          }
  
---- a/src/contents/ui/main.qml	2026-12-13 22:32:24.948503400 +0800
-+++ b/src/contents/ui/main.qml	2026-12-13 22:32:25.198093200 +0800
+--- a/src/contents/ui/main.qml	2026-12-13 23:43:54.313098600 +0800
++++ b/src/contents/ui/main.qml	2026-12-13 23:43:54.445614200 +0800
 @@ -19,6 +19,27 @@
      minimumWidth: 350
      title: i18n("Camera")
@@ -87,8 +87,8 @@
      pageStack.columnView.columnResizeMode: Kirigami.ColumnView.SingleColumn
      pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.None
      pageStack.initialPage: CameraPage {
---- a/src/plasmacamera/worker.cpp	2026-12-13 22:32:24.942108000 +0800
-+++ b/src/plasmacamera/worker.cpp	2026-12-13 22:32:25.192716900 +0800
+--- a/src/plasmacamera/worker.cpp	2026-12-13 23:43:54.311946300 +0800
++++ b/src/plasmacamera/worker.cpp	2026-12-13 23:43:54.443613900 +0800
 @@ -3,6 +3,13 @@
  
  #include "worker.h"
@@ -860,8 +860,8 @@
          }
          ret = request->addBuffer(m_stream, buffer.get());
          if (ret < 0) {
---- a/src/plasmacamera/worker.h	2026-12-13 22:32:24.942108000 +0800
-+++ b/src/plasmacamera/worker.h	2026-12-13 22:32:25.196978200 +0800
+--- a/src/plasmacamera/worker.h	2026-12-13 23:43:54.311946300 +0800
++++ b/src/plasmacamera/worker.h	2026-12-13 23:43:54.444614700 +0800
 @@ -3,15 +3,15 @@
  
  #pragma once
@@ -1005,8 +1005,8 @@
  
      Settings m_settings;
  };
---- a/src/plasmacamera.cpp	2026-12-13 22:32:24.879269100 +0800
-+++ b/src/plasmacamera.cpp	2026-12-13 22:32:25.045078100 +0800
+--- a/src/plasmacamera.cpp	2026-12-13 23:43:54.246553300 +0800
++++ b/src/plasmacamera.cpp	2026-12-13 23:43:54.365930000 +0800
 @@ -3,6 +3,7 @@
  // SPDX-License-Identifier: GPL-2.0-or-later
  
@@ -1060,8 +1060,8 @@
  
      } else {
          // If we are currently not in Running, then wait until we setState to Running to stop the camera.
---- a/src/plasmacamera.h	2026-12-13 22:32:24.879269100 +0800
-+++ b/src/plasmacamera.h	2026-12-13 22:32:25.045078100 +0800
+--- a/src/plasmacamera.h	2026-12-13 23:43:54.247553600 +0800
++++ b/src/plasmacamera.h	2026-12-13 23:43:54.366929100 +0800
 @@ -18,7 +18,6 @@
  /*
   * TODO: image rotation
@@ -1089,8 +1089,8 @@
      void stillCaptureFrames(const QQueue<QImage> &frames); // connect to this to get captures
  
      // Focus
---- a/src/plasmacameramanager.cpp	2026-12-13 22:32:24.880473400 +0800
-+++ b/src/plasmacameramanager.cpp	2026-12-13 22:32:25.046468400 +0800
+--- a/src/plasmacameramanager.cpp	2026-12-13 23:43:54.248037800 +0800
++++ b/src/plasmacameramanager.cpp	2026-12-13 23:43:54.374199500 +0800
 @@ -9,6 +9,7 @@
  #include "plasmacameramanager.h"
  
@@ -1272,7 +1272,7 @@
          return;
      }
  
-@@ -511,17 +525,12 @@
+@@ -511,17 +525,15 @@
      Q_EMIT isRecordingVideoChanged();
  }
  
@@ -1285,14 +1285,15 @@
      }
  
 -    m_currentFrame = image;
--    Q_EMIT viewfinderFrameChanged();
--
++    m_currentFrame = frame.toImage();
+     Q_EMIT viewfinderFrameChanged();
+ 
 -    QVideoFrame frame = QVideoFrame(image);
 -
      // Do software rotation
      // From testing, most drivers don't seem to implement hardware orientation correctly (CameraConfiguration::orientation),
      // it either isn't supported or just crashes. So we will just use software rotation for best hardware compatibility.
-@@ -542,12 +551,26 @@
+@@ -542,12 +554,26 @@
      // Mirror output if requested
      frame.setMirrored(m_plasmaCamera->mirrorOutput());
  
@@ -1325,7 +1326,7 @@
  }
  
  void PlasmaCameraManager::processCaptureImage(const QQueue<QImage> &frames)
-@@ -633,28 +656,6 @@
+@@ -633,28 +659,6 @@
      }
  }
  
@@ -1354,7 +1355,7 @@
  void PlasmaCameraManager::updateFromOrientationSensor()
  {
      QOrientationReading *reading = m_orientationSensor.reading();
-@@ -690,7 +691,7 @@
+@@ -690,7 +694,7 @@
  {
      const int newImageCaptureId = m_imageCaptureNum + 1;
  
@@ -1363,8 +1364,8 @@
          setError(
              newImageCaptureId,
              NotReadyError,
---- a/src/plasmacameramanager.h	2026-12-13 22:32:24.881118100 +0800
-+++ b/src/plasmacameramanager.h	2026-12-13 22:32:25.051126000 +0800
+--- a/src/plasmacameramanager.h	2026-12-13 23:43:54.249236200 +0800
++++ b/src/plasmacameramanager.h	2026-12-13 23:43:54.379894800 +0800
 @@ -220,9 +220,8 @@
      void setSettings(const Settings &settings);
  
@@ -1386,11 +1387,10 @@
      // error handling
      Error m_error = NoError;
      QString m_errorString;
-@@ -268,14 +270,12 @@
-     // preview and video recording
+@@ -269,13 +271,12 @@
      PlasmaCamera *m_plasmaCamera = nullptr;
  
--    QImage m_currentFrame;
+     QImage m_currentFrame;
 -    QVideoFrame m_videoFrame;
      QVideoSink *m_videoSink = nullptr;
 -    int m_frameRecordingCount = 0;
@@ -1404,7 +1404,7 @@
      QMediaFormat m_format;
      QVideoFrameInput m_videoInput;
      QMediaRecorder *m_recorder = nullptr;
-@@ -296,5 +296,6 @@
+@@ -296,5 +297,6 @@
      QString m_imageCaptureFileName;
  
      bool m_isSavingVideo = false;

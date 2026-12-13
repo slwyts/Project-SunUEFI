@@ -5,7 +5,7 @@
   "patches": [
     {
       "file": "0002-record-captured-frames.patch",
-      "sha256": "107932c119cf8d34b65148aa6e898a48ef005b78ec70f5150387e9a31aadac2b",
+      "sha256": "a102461ec2c15fee47292351326d691b56096b200e8df16312071d35e882942e",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/KDE/plasma-camera/blob/c4a0e0acb99cdfcc61c1ead2cb91b142914df9a6/src/plasmacameramanager.cpp",
