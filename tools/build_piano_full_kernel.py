@@ -133,6 +133,16 @@ def release_kernel_policy(root=None):
     if type(abi) is not int or type(package) is not int or not 0<abi<=package:
         raise ValueError('Set kernel abi_epoch and package_epoch in config/release.json; '
                          'package_epoch must not precede abi_epoch')
+    if os.environ.get('SUNUEFI_BUILD_ENVIRONMENT_ID'):
+        record=root/'build/ci-builder/manifest.json'
+        created=json.loads(record.read_text()).get('image_created') if record.is_file() else None
+        if type(created) is not int or created<=0:
+            raise ValueError('The shared builder image record must include image_created; '
+                             'download the builder input before reading the kernel policy')
+        if created>abi:
+            policy['abi_epoch']=created
+        if policy['package_epoch']<policy['abi_epoch']:
+            policy['package_epoch']=policy['abi_epoch']
     return policy
 
 

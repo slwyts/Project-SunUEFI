@@ -39,6 +39,13 @@ class CiContainerTests(unittest.TestCase):
                 self.assertNotEqual(ci_container.cache_key(self.root), original)
                 path.write_bytes(before)
 
+    def test_image_creation_time_is_read_as_unix_seconds(self):
+        self.assertEqual(ci_container.created_epoch('2026-12-14T11:09:27.123456789Z'), 1797246567)
+        self.assertEqual(ci_container.created_epoch('2026-12-14T11:09:27Z'), 1797246567)
+        self.assertEqual(ci_container.created_epoch('2026-12-14T12:09:27.5+01:00'), 1797246567)
+        with self.assertRaises(ValueError):
+            ci_container.created_epoch('yesterday')
+
     def test_corrupt_archive_is_rejected_before_docker_load(self):
         directory = self.root / 'build/ci-builder'
         directory.mkdir(parents=True)

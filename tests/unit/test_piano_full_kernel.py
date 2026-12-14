@@ -120,6 +120,29 @@ class KernelPolicyCacheTests(unittest.TestCase):
         self.assertEqual(environment['SOURCE_DATE_EPOCH'],str(epoch))
         self.assertTrue(environment['KBUILD_BUILD_TIMESTAMP'].endswith('+00:00'))
 
+    def test_builder_image_creation_time_sets_the_release_epoch_floor(self):
+        with tempfile.TemporaryDirectory(prefix='kernel-environment-') as directory:
+            root=Path(directory);(root/'config').mkdir()
+            (root/'build/ci-builder').mkdir(parents=True)
+            release=json.loads((ROOT/'config/release.json').read_text())
+            config=root/'config/release.json'
+            config.write_text(json.dumps(release))
+            record=root/'build/ci-builder/manifest.json'
+            configured=release['kernel']['abi_epoch']
+            environment={'SUNUEFI_BUILD_ENVIRONMENT_ID':'sha256:'+'1'*64}
+            with patch.dict(full.os.environ, environment):
+                record.write_text(json.dumps({'image_created':configured+100}))
+                effective=full.kernel_policy_identity(root,with_packages=True)['policy']
+                self.assertEqual(effective['abi_epoch'],configured+100)
+                self.assertEqual(effective['package_epoch'],configured+100)
+                record.write_text(json.dumps({'image_created':configured-100}))
+                self.assertEqual(full.release_kernel_policy(root)['abi_epoch'],configured)
+                record.unlink()
+                with self.assertRaisesRegex(ValueError,'image_created'):
+                    full.release_kernel_policy(root)
+            record.write_text(json.dumps({'image_created':configured+100}))
+            self.assertEqual(full.release_kernel_policy(root)['abi_epoch'],configured)
+
     def test_legacy_whole_file_hash_does_not_prove_the_kernel_section(self):
         policy=full.kernel_policy_identity(ROOT)
         legacy={'inputs':{'config/release.json':full.sha(ROOT/'config/release.json')}}

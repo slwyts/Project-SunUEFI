@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Reuse the exact local builder image between CI jobs without registry pushes."""
 import argparse
+from datetime import datetime
 import fcntl
 import hashlib
 import json
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
 
@@ -29,6 +31,22 @@ def image_id():
         ['docker', 'image', 'inspect', '--format={{.Id}}', 'sunuefi-builder'], text=True).strip()
 
 
+def created_epoch(value):
+    """Convert Docker's RFC3339 image timestamp to whole Unix seconds."""
+    match = re.fullmatch(r'(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})', value)
+    if not match:
+        raise ValueError('Unexpected builder image creation time: ' + value)
+    fraction = (match[2] or '0')[:6].ljust(6, '0')
+    zone = '+00:00' if match[3] == 'Z' else match[3]
+    return int(datetime.fromisoformat(match[1] + '.' + fraction + zone).timestamp())
+
+
+def image_created():
+    value = subprocess.check_output(
+        ['docker', 'image', 'inspect', '--format={{.Created}}', 'sunuefi-builder'], text=True).strip()
+    return created_epoch(value)
+
+
 def prepare(load_only=False):
     directory = ROOT / 'build/ci-builder'
     directory.mkdir(parents=True, exist_ok=True)
@@ -38,10 +56,13 @@ def prepare(load_only=False):
         fcntl.flock(lock, fcntl.LOCK_EX)
         record = json.loads(marker.read_text()) if marker.is_file() else None
         if (record and record.get('inputs') == identity and archive.is_file() and
-                sha(archive) == record.get('archive_sha256')):
+                sha(archive) == record.get('archive_sha256') and
+                type(record.get('image_created')) is int):
             subprocess.run(['docker', 'load', '--input', archive], check=True)
             if image_id() != record['image_id']:
                 raise ValueError('Loaded builder image differs from its cache record')
+            if image_created() != record['image_created']:
+                raise ValueError('Loaded builder image creation time differs from its cache record')
         elif load_only:
             raise ValueError('Shared builder image cache is missing or changed; rerun the environment job')
         else:
@@ -52,7 +73,8 @@ def prepare(load_only=False):
             temporary.replace(archive)
             if source_identity(ROOT, INPUTS) != identity:
                 raise ValueError('Builder recipe changed while creating the image')
-            record = {'inputs': identity, 'image_id': image_id(), 'archive_sha256': sha(archive)}
+            record = {'inputs': identity, 'image_id': image_id(),
+                      'image_created': image_created(), 'archive_sha256': sha(archive)}
             atomic_json(marker, record)
     return record['image_id']
 

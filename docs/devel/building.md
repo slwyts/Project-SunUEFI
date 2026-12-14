@@ -380,9 +380,12 @@ CI 在 ARM64 构建器打包。交叉构建需要 ARM64 GNU 工具链及 libc；
 headers 包校验 `Module.symvers`、生成头文件和构建工具架构；只发布内核和
 外部模块 headers，不发布随 `bindeb-pkg` 生成的 `linux-libc-dev`。
 内核 release 包含源码、配置和编译工具的摘要及 `config/release.json` 中
-固定的 `abi_epoch`，不使用项目最新提交的时间。同一组输入清空缓存重建时，
-模块目录不变。发布新的内核二进制或 headers 时，把 `abi_epoch` 更新为
-比上一版大的 Unix 时间，并将 `package_epoch` 推进到不早于它的值。
+固定的 `abi_epoch`，不使用项目最新提交的时间。同一组输入、同一构建镜像
+清空缓存重建时，模块目录不变。使用 CI 构建镜像时，有效 `abi_epoch` 取
+配置值与镜像构建时间中较大的那个，`package_epoch` 不小于有效 `abi_epoch`；
+构建镜像重建后内核包版本随之增大，已安装设备照常升级，发布也接受重建后
+的包体。发布新的内核二进制或 headers 时，把配置里的 `abi_epoch` 更新为
+比当前有效值大的 Unix 时间，并将 `package_epoch` 推进到不早于它的值。
 `linux-piano-dtb-<release>` 随同发布完整板级 DTB；`piano-boot-config`
 连接 Debian 内核钩子或 pacman 事务钩子、发行版 initramfs 工具和 `kernel-install`。
 只更新板级 DTB、元包或引导配置时，只推进 `package_epoch`。软件包版本按
