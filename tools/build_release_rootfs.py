@@ -737,8 +737,8 @@ def signed_sid_packages(names):
     with tempfile.TemporaryDirectory(prefix='sid-bootstrap-') as folder:
         work = Path(folder)
         (work / 'InRelease').write_bytes(fetch_sid('InRelease', 8 << 20))
-        run(['gpgv', '--keyring', str(keyring), '--output', str(work / 'Release'),
-             str(work / 'InRelease')])
+        subprocess.run(['gpgv', '--keyring', str(keyring), '--output', str(work / 'Release'),
+                        str(work / 'InRelease')], check=True)
         release = (work / 'Release').read_text()
     section = re.search(r'^SHA256:\n((?:[ \t]+[^\n]+(?:\n|$))+)', release, re.M)
     if not section:
