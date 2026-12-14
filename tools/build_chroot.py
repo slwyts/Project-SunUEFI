@@ -27,24 +27,32 @@ def arch_mirror_url(url):
     return url.rstrip('/')
 
 
-def pacman_build_config(root, *, mirror=None):
-    """Select an Arch build mirror without editing the installed configuration."""
+def arch_mirror_urls(urls):
+    """Validate the ordered Arch Linux ARM build mirrors."""
+    if not isinstance(urls, (list, tuple)) or not urls:
+        raise ValueError('The Arch Linux ARM build mirrors must be a nonempty HTTPS list')
+    return [arch_mirror_url(url) for url in urls]
+
+
+def pacman_build_config(root, *, mirrors=None):
+    """Select Arch build mirrors without editing the installed configuration."""
     root = Path(root)
-    if mirror is None and root.name == 'rootfs':
+    if mirrors is None and root.name == 'rootfs':
         manifest = root.parent / 'manifest.json'
         if manifest.is_file():
             record = json.loads(manifest.read_text())
             if record.get('distro') == 'arch':
-                mirror = record.get('pacman_build_mirror')
+                mirrors = record.get('pacman_build_mirrors')
 
     text = (root / 'etc/pacman.conf').read_text()
     # The host mount paths are not reachable from the build chroot.
     text = re.sub(r'^\s*CheckSpace\s*$', '# CheckSpace (build chroot)', text, flags=re.M)
-    if mirror is None:
+    if mirrors is None:
         return text
-    server = arch_mirror_url(mirror) + '/$arch/$repo'
+    servers = [arch_mirror_url(mirror) + '/$arch/$repo' for mirror in arch_mirror_urls(mirrors)]
     text, includes = re.subn(r'^([ \t]*)Include[ \t]*=[ \t]*/etc/pacman\.d/mirrorlist[ \t]*(?:#.*)?$',
-                            lambda match: match[1] + 'Server = ' + server, text, flags=re.M)
+                            lambda match: '\n'.join(match[1] + 'Server = ' + server
+                                                    for server in servers), text, flags=re.M)
     if not includes:
         raise ValueError('Arch Linux ARM configuration does not include /etc/pacman.d/mirrorlist')
     return text

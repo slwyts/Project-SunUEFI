@@ -19,7 +19,7 @@ import build_release_rootfs as release
 from build_piano_runtime_helpers import source_patches
 from build import arch_mesa, overlay_cache, overlay_packages, overlay_release, sensors
 from build.denial import image_manifest
-from build_chroot import arch_mirror_url
+from build_chroot import arch_mirror_urls
 import stage_arch_piano
 from build_steamos_rootfs import kde_package_is_current, sensor_recipes
 from prepare_steamos_rootfs import download
@@ -59,18 +59,27 @@ def build(args):
     if os.geteuid() or not output.is_relative_to(ROOT / 'build/distros'):
         raise ValueError('Use root and an output below build/distros')
     cfg = json.loads((ROOT / 'config/nyarch.json').read_text())
-    mirror = arch_mirror_url(cfg['pacman_build_mirror'])
-    base_url = mirror + '/os/ArchLinuxARM-aarch64-latest.tar.gz'
+    mirrors = arch_mirror_urls(cfg['pacman_build_mirrors'])
+    base_url = mirrors[0] + '/os/ArchLinuxARM-aarch64-latest.tar.gz'
     policy = json.loads((ROOT / 'config/release.json').read_text())
     inputs = ROOT / 'build/nyarch-inputs'
     inputs.mkdir(parents=True, exist_ok=True)
     archive = inputs / 'ArchLinuxARM-aarch64.tar.gz'
     if not archive.exists():
         partial = archive.with_suffix('.partial')
-        with urllib.request.urlopen(base_url, timeout=90) as source, \
-                partial.open('wb') as output_stream:
-            shutil.copyfileobj(source, output_stream)
-        partial.replace(archive)
+        for index, mirror in enumerate(mirrors):
+            candidate = mirror + '/os/ArchLinuxARM-aarch64-latest.tar.gz'
+            try:
+                with urllib.request.urlopen(candidate, timeout=90) as source, \
+                        partial.open('wb') as output_stream:
+                    shutil.copyfileobj(source, output_stream)
+                partial.replace(archive)
+                base_url = candidate
+                break
+            except OSError:
+                partial.unlink(missing_ok=True)
+                if index == len(mirrors) - 1:
+                    raise
     # This bootstrap is rolling, like the pacman repositories. Record the
     # actual digest; the resulting root records repository/package versions.
     base_hash = release.digest(archive)
@@ -84,7 +93,7 @@ def build(args):
             '--base-url', base_url, '--base-sha256', base_hash])
         plan = assemble_rootfs.plan(options)
         # The saved plan also selects the mirror for subsequent package builds.
-        plan['pacman_build_mirror'] = mirror
+        plan['pacman_build_mirrors'] = mirrors
         assemble_rootfs.execute(plan, defer_denial=denial)
     else:
         manifest = output / 'manifest.json'
@@ -93,7 +102,7 @@ def build(args):
         record = json.loads(manifest.read_text())
         if record.get('desktop') != ('denial' if denial else 'gnome'):
             raise ValueError('Resume must use the same desktop as the existing build')
-        if record.get('pacman_build_mirror') != mirror:
+        if record.get('pacman_build_mirrors') != mirrors:
             raise ValueError('The Arch build mirror has changed; choose a new output directory')
 
     kernel = ROOT / 'artifacts/kernels/release'

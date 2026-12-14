@@ -128,7 +128,7 @@ class OverlayCacheTests(unittest.TestCase):
             config = root / 'config'
             config.mkdir()
             mirror = 'https://arch.example/archlinuxarm'
-            (config / 'nyarch.json').write_text(json.dumps({'pacman_build_mirror': mirror}))
+            (config / 'nyarch.json').write_text(json.dumps({'pacman_build_mirrors': [mirror]}))
             (config / 'release.json').write_text('{"sensors": {}}')
             source = root / 'build/release/source-manifest.json'
             source.parent.mkdir()
@@ -141,7 +141,7 @@ class OverlayCacheTests(unittest.TestCase):
                                    packages_only=out, resume=False)
 
             def assemble(plan, *, defer_denial):
-                self.assertEqual(plan['pacman_build_mirror'], mirror)
+                self.assertEqual(plan['pacman_build_mirrors'], [mirror])
                 self.assertFalse(defer_denial)
                 directory = root / 'build/distros/overlays' / target / 'applications'
                 directory.mkdir(parents=True)

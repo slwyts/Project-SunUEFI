@@ -1,5 +1,9 @@
 {
-  "pacman_build_mirror": "https://mirrors.dotsrc.org/archlinuxarm",
+  "pacman_build_mirrors": [
+    "https://mirrors.dotsrc.org/archlinuxarm",
+    "https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm",
+    "https://mirror.nju.edu.cn/archlinuxarm"
+  ],
   "base_policy": "HTTPS bootstrap; SHA256 recorded per build; signed pacman repositories",
   "desktop_repository": "https://github.com/NyarchLinux/NyarchLinux.git",
   "desktop_commit": "5088f5cbd80131176cdb2a669e8cfb7ce580312a",

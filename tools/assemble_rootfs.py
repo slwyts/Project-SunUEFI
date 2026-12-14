@@ -298,7 +298,7 @@ def execute(result, *, defer_denial=False):
             if not re.search(r'^\s*SigLevel\s*=\s*Required\b', text, re.M) or re.search(r'^\s*SigLevel\s*=.*Never', text, re.M): raise ValueError('Pacman repository signatures must remain required')
             conf.write_text(re.sub(r'^\s*Architecture\s*=.*$', 'Architecture = aarch64', text, flags=re.M))
             (root / 'run/pacman-build.conf').write_text(
-                pacman_build_config(root, mirror=result.get('pacman_build_mirror')))
+                pacman_build_config(root, mirrors=result.get('pacman_build_mirrors')))
             guest(['pacman-key', '--init']); guest(['pacman-key', '--populate', 'archlinuxarm'])
             pacman_upgrade(guest)
         packages = profile['base_packages'] + result['desktop_profile'][manager + '_packages']; optional = []

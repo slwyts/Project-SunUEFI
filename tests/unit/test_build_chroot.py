@@ -31,7 +31,7 @@ class PacmanBuildConfigTests(unittest.TestCase):
             mirrorlist.write_bytes(mirrors)
             mirror = 'https://arch.example/archlinuxarm'
 
-            temporary = pacman_build_config(root, mirror=mirror)
+            temporary = pacman_build_config(root, mirrors=[mirror])
             self.assertIn('SigLevel = Required DatabaseOptional\n', temporary)
             self.assertIn('Include = /etc/pacman.d/sunuefi.conf\n', temporary)
             self.assertIn('Include = /etc/pacman.d/denial.conf\n', temporary)
@@ -39,7 +39,7 @@ class PacmanBuildConfigTests(unittest.TestCase):
             self.assertNotIn('/etc/pacman.d/mirrorlist', temporary)
 
             manifest = root.parent / 'manifest.json'
-            record = {'distro': 'arch', 'pacman_build_mirror': mirror}
+            record = {'distro': 'arch', 'pacman_build_mirrors': [mirror]}
             manifest.write_text(json.dumps(record))
             self.assertEqual(pacman_build_config(root), temporary)
             manifest.write_text(json.dumps({**record, 'distro': 'steamos'}))
@@ -54,7 +54,7 @@ class PacmanBuildConfigTests(unittest.TestCase):
             (root / 'etc').mkdir()
             (root / 'etc/pacman.conf').write_text('[core]\nInclude = /etc/pacman.d/mirrorlist\n')
             with self.assertRaisesRegex(ValueError, 'public HTTPS'):
-                pacman_build_config(root, mirror='http://arch.example')
+                pacman_build_config(root, mirrors=['http://arch.example'])
 
 
 @unittest.skipUnless(os.geteuid() == 0 and shutil.which('cc') and shutil.which('unshare'),
