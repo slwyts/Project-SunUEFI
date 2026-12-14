@@ -459,4 +459,38 @@ class SignedSidPackageTests(unittest.TestCase):
             'libc6', 'libselinux1', 'libsystemd0', 'libpcre2-8-0',
         ])
 
+    def test_signed_release_supplies_the_index_and_package(self):
+        import hashlib
+        import lzma
+        index = ('Package: busybox-static\nArchitecture: arm64\nVersion: 1:1.38.0-4\n'
+                 'Filename: pool/main/b/busybox/busybox-static_1.38.0-4_arm64.deb\n'
+                 'SHA256: ' + 'a' * 64 + '\n')
+        data = lzma.compress(index.encode())
+        release = ('SHA256:\n ' + hashlib.sha256(data).hexdigest() + ' ' + str(len(data)) +
+                   ' main/binary-arm64/Packages.xz\n')
+        commands = []
+
+        def fetch(path, limit):
+            return b'signed-inrelease' if path == 'InRelease' else data
+
+        def gpgv(command, **kwargs):
+            commands.append(command)
+            Path(command[command.index('--output') + 1]).write_text(release)
+
+        with tempfile.TemporaryDirectory() as folder:
+            keyring = Path(folder) / 'debian-archive-keyring.gpg'
+            keyring.write_bytes(b'keyring')
+            with patch.object(builder, 'DEBIAN_KEYRING', keyring), \
+                    patch.object(builder, 'fetch_sid', side_effect=fetch), \
+                    patch.object(builder.subprocess, 'run', side_effect=gpgv):
+                records = builder.signed_sid_packages(['busybox-static'])
+        self.assertEqual(commands[0][0], 'gpgv')
+        self.assertEqual(records['busybox-static']['version'], '1:1.38.0-4')
+        self.assertEqual(records['busybox-static']['sha256'], 'a' * 64)
+
+    def test_missing_host_keyring_is_reported(self):
+        with patch.object(builder, 'DEBIAN_KEYRING', Path('/nonexistent/keyring.gpg')):
+            with self.assertRaisesRegex(ValueError, 'Debian archive keyring'):
+                builder.signed_sid_packages(['busybox-static'])
+
 if __name__ == '__main__': unittest.main()

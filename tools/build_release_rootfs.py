@@ -38,6 +38,7 @@ from prepare_release_kernel import release_series
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / 'config/release.json'
 DEBIAN_MIRROR = 'https://deb.debian.org/debian'
+DEBIAN_KEYRING = Path('/usr/share/keyrings/debian-archive-keyring.gpg')
 REGDB_PATH = '/lib/firmware/regulatory.db'
 
 
@@ -731,7 +732,7 @@ def signed_sid_packages(names):
     whatever sid currently ships and authenticates the result through the
     archive signature plus each package's index checksum.
     """
-    keyring = Path('/usr/share/keyrings/debian-archive-keyring.gpg')
+    keyring = DEBIAN_KEYRING
     if not keyring.is_file():
         raise ValueError('The build host needs the Debian archive keyring')
     with tempfile.TemporaryDirectory(prefix='sid-bootstrap-') as folder:
