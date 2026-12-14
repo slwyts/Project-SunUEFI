@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Debian trixie | 构建草案 | 构建草案 | 不可用：无已审配方 |
 | Ubuntu noble／24.04 LTS | 构建草案 | 构建草案 | 不可用：不添加 DDE PPA |
-| Arch Linux ARM aarch64 | 构建草案 | 构建草案，Maliit按包可用性 | 不可用：无已审配方 |
+| Arch Linux ARM aarch64 | 构建草案 | 构建草案，屏幕键盘按包可用性 | 不可用：无已审配方 |
 | Deepin ARM64 | 未开放 | 未开放 | 需显式签名 base 与目标仓库包检查 |
 
 “构建草案”不是 Piano 启动确认。APT/pacman 执行前会检查必需包，缺项会失败，不使用 ignore-missing 或关闭签名。默认软件源仍会更新，记录包清单及仓库元数据，不宣称完整位级复现。

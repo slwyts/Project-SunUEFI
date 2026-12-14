@@ -25,7 +25,7 @@ KDE_PACKAGES = [
     'fonts-noto', 'poppler-data', 'xdg-desktop-portal-kde', 'xdg-desktop-portal-gtk',
     'fcitx5', 'fcitx5-chinese-addons',
     'fcitx5-frontend-gtk3', 'fcitx5-frontend-gtk4', 'fcitx5-frontend-qt5',
-    'fcitx5-frontend-qt6', 'kde-config-fcitx5', 'maliit-keyboard',
+    'fcitx5-frontend-qt6', 'kde-config-fcitx5', 'plasma-keyboard',
     'libpam-kwallet5', 'systemd-coredump',
 ]
 DENIAL_PACKAGES = ['sddm', 'zenity', 'fonts-noto-cjk']

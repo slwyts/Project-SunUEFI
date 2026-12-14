@@ -205,9 +205,16 @@ def configure_desktop(root, result, guest, optional):
     elif desktop == 'kde':
         path = skeleton / '.config/plasma-workspace/env/sunuefi-scale.sh'; path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f'export QT_SCALE_FACTOR="${{QT_SCALE_FACTOR:-{scale / 100:g}}}"\n')
-        entry = root / 'usr/share/applications/com.github.maliit.keyboard.desktop'
-        if 'maliit-keyboard' in optional and entry.is_file():
-            path = skeleton / '.config/kwinrc'; path.write_text('[Wayland]\nInputMethod=/usr/share/applications/com.github.maliit.keyboard.desktop\n')
+        osk = {
+            'plasma-keyboard': 'org.kde.plasma.keyboard.desktop',
+            'maliit-keyboard': 'com.github.maliit.keyboard.desktop',
+        }
+        for package, name in osk.items():
+            entry = root / 'usr/share/applications' / name
+            if package in optional and entry.is_file():
+                path = skeleton / '.config/kwinrc'
+                path.write_text('[Wayland]\nInputMethod=/usr/share/applications/' + name + '\n')
+                break
     else:
         (skeleton / 'SUNUEFI-FIRST-SETUP.txt').write_text('Set display scaling in DDE Settings. OSK and sensor rotation have not been verified.\n')
     manager = 'arch' if result['distro'] == 'arch' else 'apt'; dm = result['desktop_profile']['display_manager'][manager]
