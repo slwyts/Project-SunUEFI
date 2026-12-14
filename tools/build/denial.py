@@ -1,4 +1,5 @@
 """Install Denial's signed native packages and configure the tablet session."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -207,6 +208,21 @@ def configure_session(rootfs, put):
         (ROOT / 'linux/desktops/kde' / name).read_text())
 
 
+def release_engine(rootfs, folder, engine):
+    """Fetch the engine archive from the pinned signed Denial release."""
+    from urllib.parse import quote
+    from build.denial_overlay import release_url
+    from package.archive import debian_identity
+    from prepare_steamos_rootfs import download
+
+    source = json.loads((ROOT / 'config/denial.json').read_text())['source']
+    path = folder / engine['file']
+    download(release_url(source) + quote(engine['file'], safe=''), path, engine['sha256'])
+    if debian_identity(path) != (ENGINE, engine['version'], 'arm64'):
+        raise ValueError('Denial release archive differs from the pinned engine package')
+    return '/' + path.relative_to(rootfs).as_posix()
+
+
 def install_published_debian(rootfs, run, apt, manifest, install):
     from build_release_rootfs import target
 
@@ -220,11 +236,7 @@ def install_published_debian(rootfs, run, apt, manifest, install):
         project.mkdir()
         upstream.mkdir()
         paths = download_debian(rootfs, project, packages, run)
-        paths += download_debian(
-            rootfs, upstream, {engine['file']: {
-                'name': ENGINE, 'version': engine['version'], 'architecture': 'arm64',
-                'sha256': engine['sha256'],
-            }}, run, source=APT_SOURCE)
+        paths.append(release_engine(rootfs, upstream, engine))
         run([*apt, *install, '--reinstall', *paths])
     verify_compositor(rootfs, binary, lambda args: run(['chroot', rootfs, *args]))
     return {**{row['name']: row['version'] for row in packages.values()}, ENGINE: engine['version']}
