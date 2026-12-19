@@ -1,0 +1,189 @@
+Subject: [PATCH] v4l2loopback: enumerate discrete sizes for camera readers
+
+Chromium 156 skips stepwise sizes on both the direct V4L2 and WebRTC
+PipeWire paths. A registered camera offering only that range disappears
+from the device list even though it can deliver NV12 frames.
+
+Follow the approach proposed and tested by double-hash in issue #34.
+List the current image, the initial producer output, registered modes
+and common scaled sizes. Include the common sizes used by Chromium 159
+so switching to discrete enumeration does not lose those choices.
+Filter duplicates and require a supported interval for each size.
+
+Keep the initial dimensions across reader renegotiations. Reset them
+on the first registration of a new producer. Check registration and
+limits under image_mutex for both size and interval enumeration.
+Leave ordinary loopbacks, TRY_FMT and the format handover unchanged.
+
+Link: https://github.com/slwyts/Project-SunUEFI/issues/34
+---
+--- a/v4l2loopback.c
++++ b/v4l2loopback.c
+@@ -404,6 +404,7 @@
+ 	struct v4l2_pix_format producer_limits, requested_format;
+ 	struct v4l2_loopback_producer_format producer_formats[MAX_PRODUCER_FORMATS];
+ 	unsigned int producer_format_count;
++	struct v4l2_frmsize_discrete producer_default;
+ 	struct v4l2_fract requested_interval;
+ 	struct completion format_complete;
+ 	int format_result;
+@@ -1023,28 +1024,89 @@
+ 	return distance == U64_MAX ? -EINVAL : 0;
+ }
+ 
++/* Caller holds image_mutex while enumerating the registered camera. */
++static bool is_camera_reader(struct v4l2_loopback_device *dev,
++			     struct v4l2_loopback_opener *opener)
++{
++	return dev->format_producer && dev->format_producer != opener &&
++	       !dev->keep_format;
++}
++
++static bool valid_camera_size(struct v4l2_loopback_device *dev, u32 w, u32 h)
++{
++	return w >= 16 && w <= dev->producer_limits.width && !(w & 15) &&
++	       h >= 4 && h <= dev->producer_limits.height && !(h & 1);
++}
++
++/* Older capture clients ignore an entire camera if it only offers a
++ * stepwise range. Keep the current and initial output sizes discoverable
++ * alongside the sensor modes and common scaled video sizes.
++ */
++static int enum_camera_size(struct v4l2_loopback_device *dev,
++			    struct v4l2_frmsizeenum *argp)
++{
++	static const struct v4l2_frmsize_discrete common[] = {
++		{ 3840, 2160 }, { 2560, 1440 }, { 1920, 1080 }, { 1600, 1200 },
++		{ 1280, 960 },  { 1280, 720 },  { 1024, 768 },  { 960, 540 },
++		{ 800, 600 },   { 640, 480 },   { 640, 360 },   { 352, 288 },
++		{ 320, 240 },   { 320, 180 },   { 160, 120 },
++	};
++	struct v4l2_frmsize_discrete sizes[2 + MAX_PRODUCER_FORMATS +
++					   ARRAY_SIZE(common)] = {
++		{ dev->pix_format.width, dev->pix_format.height },
++		dev->producer_default,
++	};
++	struct v4l2_fract interval;
++	unsigned int i, j, n = 2, index = 0;
++
++	if (argp->pixel_format != dev->producer_limits.pixelformat)
++		return -EINVAL;
++
++	for (i = 0; i < dev->producer_format_count; i++) {
++		const struct v4l2_pix_format *pix = &dev->producer_formats[i].pix;
++
++		sizes[n++] = (struct v4l2_frmsize_discrete){ pix->width, pix->height };
++	}
++	memcpy(&sizes[n], common, sizeof(common));
++	n += ARRAY_SIZE(common);
++
++	for (i = 0; i < n; i++) {
++		u32 w = sizes[i].width, h = sizes[i].height;
++
++		if (!valid_camera_size(dev, w, h) ||
++		    producer_interval(dev, w, h, 0, &interval))
++			continue;
++		for (j = 0; j < i; j++)
++			if (sizes[j].width == w && sizes[j].height == h)
++				break;
++		if (j != i)
++			continue;
++		if (index++ != argp->index)
++			continue;
++		argp->type = V4L2_FRMSIZE_TYPE_DISCRETE;
++		argp->discrete = sizes[i];
++		return 0;
++	}
++	return -EINVAL;
++}
++
+ static int vidioc_enum_framesizes(struct file *file, void *fh,
+ 				  struct v4l2_frmsizeenum *argp)
+ {
+ 	struct v4l2_loopback_device *dev = v4l2loopback_getdevice(file);
+ 	struct v4l2_loopback_opener *opener = v4l2l_f_to_opener(file, fh);
+ 
+-	/* there can be only one... */
++	mutex_lock(&dev->image_mutex);
++	if (is_camera_reader(dev, opener)) {
++		int result = enum_camera_size(dev, argp);
++
++		mutex_unlock(&dev->image_mutex);
++		return result;
++	}
++	mutex_unlock(&dev->image_mutex);
++
+ 	if (argp->index)
+ 		return -EINVAL;
+-	if (dev->format_producer && !dev->keep_format &&
+-	    opener != dev->format_producer) {
+-		if (argp->pixel_format != dev->producer_limits.pixelformat)
+-			return -EINVAL;
+-		argp->type = V4L2_FRMSIZE_TYPE_STEPWISE;
+-		argp->stepwise.min_width = 16;
+-		argp->stepwise.max_width = dev->producer_limits.width;
+-		argp->stepwise.step_width = 16;
+-		argp->stepwise.min_height = 4;
+-		argp->stepwise.max_height = dev->producer_limits.height;
+-		argp->stepwise.step_height = 2;
+-		return 0;
+-	}
+ 
+ 	if (dev->keep_format || has_other_owners(opener, dev)) {
+ 		/* only current frame size supported */
+@@ -1124,23 +1186,20 @@
+ 	struct v4l2_loopback_device *dev = v4l2loopback_getdevice(file);
+ 	struct v4l2_loopback_opener *opener = v4l2l_f_to_opener(file, fh);
+ 
+-	if (dev->format_producer && !dev->keep_format &&
+-	    opener != dev->format_producer) {
+-		int result;
+-
+-		if (argp->pixel_format != dev->producer_limits.pixelformat ||
+-		    argp->width < 16 || argp->width > dev->producer_limits.width ||
+-		    argp->height < 4 || argp->height > dev->producer_limits.height ||
+-		    (argp->width & 15) || (argp->height & 1))
+-			return -EINVAL;
++	mutex_lock(&dev->image_mutex);
++	if (is_camera_reader(dev, opener)) {
++		int result = -EINVAL;
+ 
+-		argp->type = V4L2_FRMIVAL_TYPE_DISCRETE;
+-		mutex_lock(&dev->image_mutex);
+-		result = producer_interval(dev, argp->width, argp->height,
+-					   argp->index, &argp->discrete);
++		if (argp->pixel_format == dev->producer_limits.pixelformat &&
++		    valid_camera_size(dev, argp->width, argp->height)) {
++			argp->type = V4L2_FRMIVAL_TYPE_DISCRETE;
++			result = producer_interval(dev, argp->width, argp->height,
++						   argp->index, &argp->discrete);
++		}
+ 		mutex_unlock(&dev->image_mutex);
+ 		return result;
+ 	}
++	mutex_unlock(&dev->image_mutex);
+ 
+ 	/* The original loopback path only reports one interval. */
+ 	if (argp->index)
+@@ -2051,6 +2110,12 @@
+ 		opener->io_method = V4L2L_IO_MMAP;
+ 		prepare_buffer_queue(dev, req_count);
+ 		dev->used_buffer_count = opener->buffer_count = req_count;
++		/* Both MMAP and write() allocate output buffers here. */
++		if (opener == dev->format_producer && !dev->producer_default.width &&
++		    V4L2_TYPE_IS_OUTPUT(reqbuf->type)) {
++			dev->producer_default.width = dev->pix_format.width;
++			dev->producer_default.height = dev->pix_format.height;
++		}
+ 	}
+ exit_reqbufs_unlock:
+ 	mutex_unlock(&dev->image_mutex);
+@@ -2557,6 +2622,8 @@
+ 				mutex_unlock(&dev->image_mutex);
+ 				return -ENOSPC;
+ 			}
++			if (!count)
++				dev->producer_default = (struct v4l2_frmsize_discrete){};
+ 			if (!count || (dev->pix_format.width >= dev->producer_limits.width &&
+ 				       dev->pix_format.height >= dev->producer_limits.height))
+ 				dev->producer_limits = dev->pix_format;
