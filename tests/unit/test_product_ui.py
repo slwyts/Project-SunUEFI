@@ -84,7 +84,7 @@ class ProductUiTests(unittest.TestCase):
     def fixture(self,directory):
         root=Path(directory)
         from prepare_product_console import SOURCE,PKG,STRINGS
-        for folder in (SOURCE,Path('uefi/components/simple-init')):
+        for folder in (SOURCE,Path('uefi/core/product'),Path('uefi/components/simple-init')):
             shutil.copytree(ROOT/folder,root/folder)
         for relative in (*[PKG/name for name in STRINGS],Path(prepare.SI)/'src/boot/bootdef.c'):
             path=root/relative;path.parent.mkdir(parents=True,exist_ok=True)

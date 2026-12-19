@@ -109,6 +109,8 @@ int main(int Argc,char **Argv){
     assert(PianoProductBootLogStage("UFS CAPACITY",EFI_DEVICE_ERROR,528)==EFI_SUCCESS);
     assert(PianoProductBootLogStage("USB",EFI_SUCCESS,1132)==EFI_SUCCESS);
     assert(PianoProductBootLogStage("MENU",EFI_NOT_STARTED,1140)==EFI_SUCCESS);Preview(Argv[1]);
+    assert(PianoProductBootLogMessage(L"正在准备启动",L"Esc：启动选项  F12：固件设置",EFI_SUCCESS,FALSE)==EFI_SUCCESS);
+    char Preparing[1024];snprintf(Preparing,sizeof(Preparing),"%s-preparing.ppm",Argv[1]);Preview(Preparing);
     assert(PianoProductBootLogStage("UFS CAPACITY 0",EFI_DEVICE_ERROR,528)==EFI_SUCCESS);
     assert(PianoProductBootLogMessage(L"未能启动系统",L"存储初始化失败  L0 OCS00 T21 R01 S02 K02 A04 Q02 F00 N0 P33",EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
     UINT32 Scale=MIN(Width,Height)/440,X=Width*7/100,Y=Height*26/100;
