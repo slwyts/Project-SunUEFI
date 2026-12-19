@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:12 +0800
+Subject: [PATCH] dt-bindings: media: samsung,s5kjn1: describe the MCLK power
+ domain
+
+Piano gates the rear camera input clock through the Titan top
+domain. Runtime PM holds this domain while the sensor uses MCLK,
+as for the front OV32D40. This describes the clock dependency,
+not a power rail for the external sensor.
+Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-camera.dts
+
+OpenAI Codex drafted the binding from the driver and checked it
+with dt-doc-validate and the compiled Piano device tree.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../devicetree/bindings/media/i2c/samsung,s5kjn1.yaml         | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/media/i2c/samsung,s5kjn1.yaml b/Documentation/devicetree/bindings/media/i2c/samsung,s5kjn1.yaml
+index 8f368ae044..189f02fd12 100644
+--- a/Documentation/devicetree/bindings/media/i2c/samsung,s5kjn1.yaml
++++ b/Documentation/devicetree/bindings/media/i2c/samsung,s5kjn1.yaml
+@@ -30,6 +30,10 @@ properties:
+     description: MCLK supply clock.
+     maxItems: 1
+ 
++  power-domains:
++    description: Power domain needed to supply the sensor input clock.
++    maxItems: 1
++
+   reset-gpios:
+     description: Active low GPIO connected to RESET pad of the sensor.
+     maxItems: 1

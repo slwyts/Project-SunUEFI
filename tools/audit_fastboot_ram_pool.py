@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from compose_piano_dtb import read_fdt
+from fdt import read_fdt
 
 U64 = 1 << 64
 GIB = 1 << 30

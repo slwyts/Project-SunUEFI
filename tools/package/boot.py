@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Build versioned Piano DTB and standard kernel-install integration packages."""
 from contextlib import contextmanager
-import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import tarfile
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 BOOT_SPACE_HOOK = Path(__file__).with_name('85-piano-boot-space.install')
@@ -40,28 +38,10 @@ def boot_package_workspace(build):
         shutil.rmtree(work)
 
 
-def prepare_dtb(manifest, build):
-    from package_release import (apply_cpu_model_overlay, normalize_mainline_bindings,
-                                 prepare_dtb_includes, select_panel_vendor)
-    policy = json.loads((ROOT / 'config/release.json').read_text())['kernel']
-    with tempfile.TemporaryDirectory(prefix='kernel-dtb-', dir=build) as temporary:
-        work = Path(temporary)
-        dtb = work / 'board.dtb'
-        shutil.copyfile(ROOT / 'vendor/piano-linux/board.dtb', dtb)
-        apply_cpu_model_overlay(dtb, ROOT / policy['cpu_model_overlay'], work)
-        includes, _ = prepare_dtb_includes(Path(manifest['source_worktree']), manifest['source_commit'], work)
-        for overlay in policy['additional_dtb_overlays']:
-            apply_cpu_model_overlay(dtb, ROOT / overlay, work, cpu_only=False, include_dirs=includes)
-        normalize_mainline_bindings(dtb)
-        select_panel_vendor(dtb, policy['preferred_display_mode']['panel_vendor'])
-        return dtb.read_bytes()
-
-
 def add_packages(plan, output, manifest, digest, *, image_modules=()):
     """Build the device tree, boot configuration and kernel metapackages."""
     release = plan['kernel_release']
     name = dtb_package_name(release)
-    dtb = prepare_dtb(manifest, Path(plan['build']))
     version = plan['version']
     abi_version = plan['abi_version']
     revision = plan['revision']
@@ -209,7 +189,10 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
         destination = ('usr/lib/linux-image-' + release if plan['format'] == 'debian' else
                        'usr/lib/modules/' + release + '/dtb')
         (tree / destination / 'piano').mkdir(parents=True)
-        (tree / destination / 'piano/board.dtb').write_bytes(dtb)
+        dtb = tree / destination / 'piano/board.dtb'
+        shutil.copyfile(Path(plan['kernel']) / 'board.dtb', dtb)
+        if digest(dtb) != manifest['dtb']['sha256']:
+            raise ValueError('Kernel DTB hash mismatch')
         trees = [(name, tree, 'Matched Piano device tree', '')]
         config = work / 'boot'
         for relative, text in install.items():

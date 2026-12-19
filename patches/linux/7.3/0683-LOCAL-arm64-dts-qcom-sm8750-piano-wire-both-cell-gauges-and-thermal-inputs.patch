@@ -1,0 +1,199 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:08 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: wire both cell gauges and
+ thermal inputs
+
+The battery uses two BQ27Z561 gauges and one SC8541. Keep the cell
+monitors behind a single battery and pass the six thermistors, the
+connector isolation line and the existing current limits to GLINK.
+The charger thermistor pin must remain under firmware control.
+
+Based on the Piano battery and board identity overlays by slwyts and
+Cryolitia PukNgae, and the SE5 and SE11 wiring from bluseliu50.
+Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-subsys.dts
+Link: https://github.com/slwyts/Project-SunUEFI/blob/3d0bb37186d80c98cd9e99f67e0e1b9131bea6ad/linux/dts/piano-battery.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../dts/qcom/sm8750-xiaomi-piano-battery.dtsi | 156 ++++++++++++++++++
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     |   2 +
+ 2 files changed, 158 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
+new file mode 100644
+index 0000000000..e6c3b01477
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
+@@ -0,0 +1,156 @@
++// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++
++/ {
++	battery {
++		compatible = "xiaomi,piano-battery";
++		power-supplies = <&piano_battery_cell0 &piano_battery_cell1>;
++	};
++
++	thermal-zones {
++		skin-thermal {
++			polling-delay-passive = <0>;
++			polling-delay = <2000>;
++			thermal-sensors = <&pmic_glink>;
++		};
++	};
++};
++
++&i2c5 {
++	clock-frequency = <400000>;
++	status = "okay";
++
++	piano_battery_cell0: fuel-gauge@55 {
++		compatible = "ti,bq27z561";
++		reg = <0x55>;
++		#io-channel-cells = <1>;
++		ti,cell-monitor;
++		ti,health-alerts;
++		ti,authentication-key = [
++			02 b3 a8 5e a4 c1 a6 db 6f bd 1f d5 76 7c 1a 42
++			31 4f 37 ba 7c 94 60 c9 ed 79 a1 2b b2 b5 d9 9c
++		];
++	};
++
++	charger@6a {
++		compatible = "southchip,sc8541";
++		reg = <0x6a>;
++	};
++};
++
++&i2c11 {
++	clock-frequency = <400000>;
++	status = "okay";
++
++	piano_battery_cell1: fuel-gauge@55 {
++		compatible = "ti,bq27z561";
++		reg = <0x55>;
++		#io-channel-cells = <1>;
++		ti,cell-monitor;
++		ti,health-alerts;
++		ti,authentication-key = [
++			02 b3 a8 5e a4 c1 a6 db 6f bd 1f d5 76 7c 1a 42
++			31 4f 37 ba 7c 94 60 c9 ed 79 a1 2b b2 b5 d9 9c
++		];
++	};
++};
++
++&pm8550_gpios {
++	connector_therm: connector-therm-state {
++		pins = "gpio4";
++		function = "normal";
++		bias-high-impedance;
++	};
++
++	connector_isolation: connector-isolation-state {
++		pins = "gpio9";
++		function = "normal";
++		power-source = <0>;
++		output-enable;
++	};
++};
++
++&pmic_glink {
++	xiaomi,mca-pd-protocol-version = <2>;
++	#thermal-sensor-cells = <0>;
++	#cooling-cells = <2>;
++	io-channels = <&piano_battery_cell0 0>, <&piano_battery_cell1 0>,
++		      <&pmk8550_vadc ADC5_GEN3_AMUX1_GPIO_100K_PU(7)>,
++		      <&pmk8550_vadc ADC5_GEN3_AMUX4_GPIO_100K_PU(7)>,
++		      <&pmk8550_vadc ADC5_GEN3_AMUX3_THM_100K_PU(1)>,
++		      <&pmk8550_vadc ADC5_GEN3_AMUX1_THM_100K_PU(1)>,
++		      <&pmk8550_vadc ADC5_GEN3_AMUX4_THM_100K_PU(7)>,
++		      <&pmk8550_vadc ADC5_GEN3_AMUX2_GPIO_100K_PU(1)>;
++	io-channel-names = "battery0", "battery1", "quiet-therm",
++			   "charger-therm", "wifi-therm", "cpu-therm",
++			   "connector-therm", "connector-therm2";
++	connector-isolation-gpios = <&pm8550_gpios 9 GPIO_ACTIVE_HIGH>;
++	pinctrl-0 = <&typec_orientation &connector_isolation>;
++	xiaomi,charge-current-limits-microamp = <
++		12400000 10500000 9000000 8000000 7000000 6200000
++		5500000 5000000 4400000
++		3600000 3000000 2500000 2000000 1500000 1000000
++		700000 0
++	>;
++};
++
++&pmih0108_gpios {
++	quiet_therm: quiet-therm-state {
++		pins = "gpio6";
++		function = "normal";
++		bias-high-impedance;
++	};
++};
++
++&pmk8550_vadc {
++	/* Firmware configures GPIO12 and denies AP writes to that pin. */
++	pinctrl-names = "default";
++	pinctrl-0 = <&connector_therm &quiet_therm>;
++
++	channel@144 {
++		reg = <ADC5_GEN3_AMUX1_THM_100K_PU(1)>;
++		label = "pm8550_cpu_therm";
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		qcom,hw-settle-time = <200>;
++	};
++
++	channel@146 {
++		reg = <ADC5_GEN3_AMUX3_THM_100K_PU(1)>;
++		label = "pm8550_wifi_therm";
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		qcom,hw-settle-time = <200>;
++	};
++
++	channel@14b {
++		reg = <ADC5_GEN3_AMUX2_GPIO_100K_PU(1)>;
++		label = "pm8550_conn_therm2";
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		qcom,hw-settle-time = <200>;
++	};
++
++	channel@747 {
++		reg = <ADC5_GEN3_AMUX4_THM_100K_PU(7)>;
++		label = "pmih010x_conn_therm";
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		qcom,adc5-gen4;
++	};
++
++	channel@74a {
++		reg = <ADC5_GEN3_AMUX1_GPIO_100K_PU(7)>;
++		label = "pmih010x_quiet_therm";
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		qcom,adc5-gen4;
++	};
++
++	channel@74d {
++		reg = <ADC5_GEN3_AMUX4_GPIO_100K_PU(7)>;
++		label = "pmih010x_charger1_therm";
++		qcom,pre-scaling = <1 1>;
++		qcom,ratiometric;
++		qcom,adc5-gen4;
++	};
++};
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index ef6220e218..71c8fc45fb 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -1571,3 +1571,5 @@ &usb_hsphy {
+ 
+ 	status = "okay";
+ };
++
++#include "sm8750-xiaomi-piano-battery.dtsi"

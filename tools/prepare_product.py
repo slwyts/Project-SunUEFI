@@ -488,7 +488,7 @@ def prepare(root=ROOT):
     shutil.copytree(root/'uefi/components/acpi',target/'AcpiTables')
     app=target/'Applications/ProductCore';app.mkdir(parents=True)
     for name in SOURCE_NAMES:shutil.copyfile(core_source(name, root),app/name)
-    from compose_piano_dtb import read_fdt
+    from fdt import read_fdt
     nodes=read_fdt((root/vendor_inputs.XBL_DTB).read_bytes())['tree']
     tables=[props['table'] for path,props in nodes.items()
             if path.endswith('/usb0/ss_phy_cfg') and 'table' in props]

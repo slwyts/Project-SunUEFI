@@ -8,9 +8,8 @@
 | --- | --- | --- | --- |
 | 产品固件 | `vendor/piano/`（板级 DTB、xbl-config DTB、原生 PE/DEPEX） | `tools/piano_vendor_inputs.py` 核对哈希 | 仓库已内置清理后的板级文件；通过 `python3 tools/piano_vendor_inputs.py` 验证 |
 | 救援 RAM 内核 | 对应提交的内核源码、config、编译器，静态 ARM64 BusyBox | `linux/kernel-profiles.json` | `python3 tools/build_kernel.py` |
-| 完整 Linux 内核 | 干净的内核 worktree、公共配置、编译器 | `build/release/source-manifest.json` | `./build.sh linux` |
-| 完整设备树 | ROM base DTB、live DTB、overlay、dtc/fdtoverlay | `tools/build_piano_full_dtb.py` | `python3 tools/compose_piano_dtb.py` |
-| 磁盘根系统与 ESP | ARM64 根文件系统、内核与模块、BusyBox、DTB | `tools/package_release.py` 配套校验 | `./build.sh package` |
+| Linux 内核、模块和[板级设备树](linux/kernel.md#板级设备树) | 稳定版内核源码、[补丁系列](../../patches/linux/7.3/series.json)、内核配置和编译器 | `build/release/source-manifest.json`、`artifacts/kernels/release/manifest.json` | `./build.sh linux` |
+| 磁盘根系统与 ESP | ARM64 根文件系统、内核与模块、BusyBox、`artifacts/kernels/release/board.dtb` | `tools/package_release.py` 配套校验 | `./build.sh package` |
 
 ## 原厂提取与原生模块
 

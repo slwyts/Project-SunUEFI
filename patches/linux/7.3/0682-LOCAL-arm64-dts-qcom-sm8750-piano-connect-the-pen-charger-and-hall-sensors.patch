@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:07 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: connect the pen charger and
+ Hall sensors
+
+Reuse the SM8750 SE13 controller for the SC96231. Connect the 6.5 V
+boost regulator to the PMIC GLINK supply and use both Hall inputs
+and the falling-edge wake interrupt from the Piano pen overlay.
+
+Based on the SC96231 description by slwyts and Cryolitia PukNgae.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/9dcd9fbc808a9a8dde62605e5559007a63c805c3/linux/dts/piano-pen-charger.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 44 +++++++++++++++++++
+ 1 file changed, 44 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index dd7710f15a..ef6220e218 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -992,6 +992,25 @@ backlight_secondary: backlight@11 {
+ 	};
+ };
+ 
++&i2c13 {
++	clock-frequency = <400000>;
++	status = "okay";
++
++	charger@38 {
++		compatible = "southchip,sc96231";
++		reg = <0x38>;
++		interrupts-extended = <&tlmm 78 IRQ_TYPE_EDGE_FALLING>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&piano_pen_irqs>, <&piano_pen_controls>;
++		vin-supply = <&piano_pen_boost>;
++		enable-gpios = <&tlmm 14 GPIO_ACTIVE_HIGH>;
++		lp-enable-gpios = <&tlmm 99 GPIO_ACTIVE_HIGH>;
++		hall-gpios = <&tlmm 200 GPIO_ACTIVE_LOW>,
++			     <&tlmm 196 GPIO_ACTIVE_LOW>;
++		wakeup-source;
++	};
++};
++
+ &i2c_hub_3 {
+ 	clock-frequency = <400000>;
+ 	status = "okay";
+@@ -1193,6 +1212,21 @@ typec_orientation: typec-orientation-state {
+ 		output-disable;
+ 	};
+ 
++	piano_pen_irqs: pen-charger-irqs-state {
++		pins = "gpio78", "gpio196", "gpio200";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++		output-disable;
++	};
++
++	piano_pen_controls: pen-charger-controls-state {
++		pins = "gpio14", "gpio99";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
+ 	piano_fp_irq: fingerprint-irq-state {
+ 		pins = "gpio85";
+ 		function = "gpio";
+@@ -1231,6 +1265,16 @@ disp0_reset_n_suspend: disp0-reset-n-suspend-state {
+ 	};
+ };
+ 
++&pmic_glink {
++	regulators {
++		piano_pen_boost: pen-boost {
++			regulator-name = "piano-pen-boost";
++			regulator-min-microvolt = <6500000>;
++			regulator-max-microvolt = <6500000>;
++		};
++	};
++};
++
+ &pon_pwrkey {
+ 	status = "okay";
+ };

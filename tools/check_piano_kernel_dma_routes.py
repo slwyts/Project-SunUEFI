@@ -5,14 +5,19 @@ import json
 import re
 from pathlib import Path
 
-DEVICES = {'a600000.ssusb': 0x40, '1d84000.ufshc': 0x60,
-           'a00000.qcom,gpi-dma': 0xb6, 'ac0000.qcom,qupv3_1_geni_se': 0xa3,
-           '800000.qcom,gpi-dma': 0x436, '8c0000.qcom,qupv3_2_geni_se': 0x423}
-NODES = {'a600000.ssusb': '/soc/ssusb@a600000', '1d84000.ufshc': '/soc/ufshc@1d84000',
-         'a00000.qcom,gpi-dma': '/soc/qcom,gpi-dma@a00000',
-         'ac0000.qcom,qupv3_1_geni_se': '/soc/qcom,qupv3_1_geni_se@ac0000',
-         '800000.qcom,gpi-dma': '/soc/qcom,gpi-dma@800000',
-         '8c0000.qcom,qupv3_2_geni_se': '/soc/qcom,qupv3_2_geni_se@8c0000'}
+DEVICES = {
+    'a600000.usb': 0x40,
+    '1d84000.ufs': 0x60,
+    'a00000.dma-controller': 0xb6,
+    'ac0000.geniqup': 0xa3,
+    '800000.dma-controller': 0x436,
+    '8c0000.geniqup': 0x423,
+}
+
+
+def device_node(device):
+    address, name = device.split('.', 1)
+    return f'/soc@0/{name}@{address}'
 
 
 def verify(text, sid):
@@ -65,7 +70,7 @@ def main():
     try:
         for device in args.devices:
             directory = Path('/sys/bus/platform/devices') / device
-            expected_node = Path('/sys/firmware/devicetree/base' + NODES[device])
+            expected_node = Path('/sys/firmware/devicetree/base' + device_node(device))
             if (directory / 'of_node').resolve(strict=True) != expected_node.resolve(strict=True):
                 raise ValueError('platform device is not the expected actual DT master: ' + device)
             path = directory / 'piano_dma_route'

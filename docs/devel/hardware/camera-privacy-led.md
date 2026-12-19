@@ -1,6 +1,6 @@
 # Piano 实体摄像头隐私灯
 
-隐私灯通过当前 [media 补丁](../../../patches/linux/7.3/0424-LOCAL-media-i2c-keep-piano-privacy-led-on-until-sensors-quiesce.patch)与 [设备树 overlay](../../../linux/dts/piano-camera-privacy-led.dtso)接入默认产品，版本以 [Linux 补丁链](../../../patches/linux/7.3/series.json)为准。Linux 下前后摄像头开流、停流与共享灯的驱动和脉宽调制（PWM）行为已经验证；实体发光尚未进行光学确认。
+隐私灯通过当前 [media 补丁](../../../patches/linux/7.3/0424-LOCAL-media-i2c-keep-piano-privacy-led-on-until-sensors-quiesce.patch)与 [相机设备树](../../../patches/linux/7.3/0688-LOCAL-arm64-dts-qcom-sm8750-piano-connect-both-cameras-to-camss.patch)接入默认产品，版本以 [Linux 补丁链](../../../patches/linux/7.3/series.json)为准。Linux 下前后摄像头开流、停流与共享灯的驱动和脉宽调制（PWM）行为已经验证；实体发光尚未进行光学确认。
 
 原厂 Android 的相机预览使 PM8550 LPG2 的 `green` 亮度从 0 变成 4，回到 Home、相机关闭后变回 0；满量程为 255。其间 LightsService 的八个灯颜色全部保持 0， lights HAL 也只提供类型 0～7。这里直接使用已对应的 LED 硬件通道，不模拟 Android framework，也不增加后台守护进程。Linux 使用同样的 255 级硬件 PWM 换算，将 LED class 的亮度上限设为 4。
 
@@ -25,7 +25,7 @@
 
 ## 最小构建与剩余验证
 
-五个修改对象均通过 ARM64 编译：`v4l2-subdev.o`、`ov32d40.o`、`s5kjn1.o`、`leds-qcom-lpg.o`、`camss-video.o`。DT overlay 通过 dtc 编译，并成功合并到现有完整 Piano DT；前后 sensor 的 privacy phandle 指向同一个 LPG2 节点。
+五个修改对象均通过 ARM64 编译：`v4l2-subdev.o`、`ov32d40.o`、`s5kjn1.o`、`leds-qcom-lpg.o`、`camss-video.o`。核对 Kbuild 编译的设备树时，前后传感器的 `leds` 属性应指向同一个 LPG2 节点。
 
 2026-10-09，`7.2.9-piano-gnome-g5902d3af6f62` 实机前摄和后摄分别正常开流，亮度均为 `0 → 4 → 0`。两路同时工作时亮度保持 4，关闭前摄而后摄仍活动时保持 4，全部关闭后才变为 0。PWM 读回为启用、占空 13334/851667 ns，约等于原厂的 4/255；全部关闭后读回为禁用。测试帧均丢弃，没有保存照片或视频。这些结果证明控制器和驱动联动，不代替实体发光的光学测量；异常 I/O 路径没有在硬件上故意注入故障。
 

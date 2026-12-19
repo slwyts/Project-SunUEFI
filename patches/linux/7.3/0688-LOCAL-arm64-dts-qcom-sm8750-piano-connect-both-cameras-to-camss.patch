@@ -1,0 +1,443 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:13 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: connect both cameras to CAMSS
+
+Wire the S5KJN1 on CCI0 and the OV32D40 on SE9 through CSI PHY1
+and PHY4. Reuse the SM8750 clock and PHY providers and describe
+the additional Bayer clocks and QTB ports used by the capture path.
+Keep the two flash groups and shared privacy LED with the sensors.
+
+Use the same LDO limits as the Piano sensor overlays. L1I must not
+exceed 1.1 V, so request the 1.096 V setting.
+
+Adapted from bluseliu50's camera wiring and the sensor, flash and
+privacy LED changes by slwyts and Cryolitia PukNgae.
+Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-camera.dts
+Link: https://github.com/slwyts/Project-SunUEFI/blob/e19682aae705d4bc5183f547fd7575fb3fdf2d7b/linux/dts/piano-camera-csi2-phys.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../dts/qcom/sm8750-xiaomi-piano-camera.dtsi  | 322 ++++++++++++++++++
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     |  40 +--
+ 2 files changed, 335 insertions(+), 27 deletions(-)
+ create mode 100644 arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-camera.dtsi
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-camera.dtsi b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-camera.dtsi
+new file mode 100644
+index 0000000000..4ea56b9853
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-camera.dtsi
+@@ -0,0 +1,322 @@
++// SPDX-License-Identifier: GPL-2.0-only
++
++#include <dt-bindings/media/video-interfaces.h>
++
++/ {
++	cam_wide_avdd: cam-wide-avdd-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "cam_wide_avdd";
++		regulator-min-microvolt = <2800000>;
++		regulator-max-microvolt = <2800000>;
++		gpio = <&tlmm 175 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		startup-delay-us = <100>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_wide_avdd_pins>;
++	};
++
++	cam_front_avdd: cam-front-avdd-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "cam_front_avdd";
++		regulator-min-microvolt = <2800000>;
++		regulator-max-microvolt = <2800000>;
++		gpio = <&tlmm 176 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		startup-delay-us = <100>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_front_avdd_pins>;
++	};
++};
++
++&apps_smmu {
++	#address-cells = <2>;
++	#size-cells = <2>;
++	ranges;
++
++	/* The camera stream needs both QTB ports halted before DMA isolation. */
++	tbu@17d2000 {
++		compatible = "qcom,qtb500";
++		reg = <0 0x017d2000 0 0x1000>;
++		qcom,stream-id-range = <0x1c00 0x400>;
++		qcom,num-qtb-ports = <2>;
++	};
++};
++
++&camss {
++	/* The PIX path also uses the Bayer and non-real-time CAMNOC clocks. */
++	clocks = <&camcc CAM_CC_CAMNOC_NRT_AXI_CLK>,
++		 <&camcc CAM_CC_CAMNOC_RT_AXI_CLK>,
++		 <&camcc CAM_CC_CAM_TOP_AHB_CLK>,
++		 <&camcc CAM_CC_CAM_TOP_FAST_AHB_CLK>,
++		 <&camcc CAM_CC_CAMNOC_RT_TFE_0_MAIN_CLK>,
++		 <&camcc CAM_CC_CAMNOC_RT_TFE_1_MAIN_CLK>,
++		 <&camcc CAM_CC_CAMNOC_RT_TFE_2_MAIN_CLK>,
++		 <&camcc CAM_CC_CAMNOC_RT_IFE_LITE_CLK>,
++		 <&camcc CAM_CC_CAMNOC_RT_TFE_0_BAYER_CLK>,
++		 <&camcc CAM_CC_CAMNOC_RT_TFE_1_BAYER_CLK>,
++		 <&camcc CAM_CC_CAMNOC_RT_TFE_2_BAYER_CLK>,
++		 <&camcc CAM_CC_CSID_CLK>,
++		 <&camcc CAM_CC_CSID_CSIPHY_RX_CLK>,
++		 <&gcc GCC_CAMERA_HF_AXI_CLK>,
++		 <&camcc CAM_CC_TFE_0_MAIN_CLK>,
++		 <&camcc CAM_CC_TFE_0_MAIN_FAST_AHB_CLK>,
++		 <&camcc CAM_CC_TFE_1_MAIN_CLK>,
++		 <&camcc CAM_CC_TFE_1_MAIN_FAST_AHB_CLK>,
++		 <&camcc CAM_CC_TFE_2_MAIN_CLK>,
++		 <&camcc CAM_CC_TFE_2_MAIN_FAST_AHB_CLK>,
++		 <&camcc CAM_CC_TFE_0_BAYER_CLK>,
++		 <&camcc CAM_CC_TFE_0_BAYER_FAST_AHB_CLK>,
++		 <&camcc CAM_CC_TFE_1_BAYER_CLK>,
++		 <&camcc CAM_CC_TFE_1_BAYER_FAST_AHB_CLK>,
++		 <&camcc CAM_CC_TFE_2_BAYER_CLK>,
++		 <&camcc CAM_CC_TFE_2_BAYER_FAST_AHB_CLK>,
++		 <&camcc CAM_CC_IFE_LITE_CLK>,
++		 <&camcc CAM_CC_IFE_LITE_AHB_CLK>,
++		 <&camcc CAM_CC_IFE_LITE_CPHY_RX_CLK>,
++		 <&camcc CAM_CC_IFE_LITE_CSID_CLK>,
++		 <&camcc CAM_CC_QDSS_DEBUG_XO_CLK>;
++	clock-names = "camnoc_nrt_axi", "camnoc_rt_axi", "cpas_ahb", "cpas_fast_ahb",
++		      "cpas_vfe0", "cpas_vfe1", "cpas_vfe2", "cpas_vfe_lite",
++		      "cpas_vfe0_bayer", "cpas_vfe1_bayer", "cpas_vfe2_bayer",
++		      "csid", "csiphy_rx", "gcc_axi_hf",
++		      "vfe0", "vfe0_fast_ahb", "vfe1", "vfe1_fast_ahb",
++		      "vfe2", "vfe2_fast_ahb", "vfe0_bayer", "vfe0_bayer_fast_ahb",
++		      "vfe1_bayer", "vfe1_bayer_fast_ahb", "vfe2_bayer",
++		      "vfe2_bayer_fast_ahb", "vfe_lite", "vfe_lite_ahb",
++		      "vfe_lite_cphy_rx", "vfe_lite_csid", "qdss_debug_xo";
++	status = "okay";
++};
++
++&cci0 {
++	pinctrl-0 = <&cam_cci0_1>;
++	pinctrl-1 = <&cci0_1_sleep>;
++	status = "okay";
++};
++
++&cci0_i2c1 {
++	cam_wide_vcm: vcm@c {
++		compatible = "giantec,gt9764ba";
++		reg = <0x0c>;
++		vin-supply = <&vreg_l6b_1p8>;
++		vdd-supply = <&vreg_l7b_2p8>;
++	};
++
++	camera@10 {
++		compatible = "samsung,s5kjn1";
++		reg = <0x10>;
++		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
++		clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK1_CLK>;
++		assigned-clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK1_CLK>;
++		assigned-clock-rates = <19200000>;
++		reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_wide>;
++		afvdd-supply = <&vreg_l7b_2p8>;
++		vdda-supply = <&cam_wide_avdd>;
++		vddd-supply = <&vreg_l1i_1p1>;
++		vddio-supply = <&vreg_l6b_1p8>;
++		flash-leds = <&piano_camera_flash0 &piano_camera_flash1>;
++		leds = <&piano_privacy_led>;
++		led-names = "privacy";
++		orientation = <1>;
++		rotation = <180>;
++		lens-focus = <&cam_wide_vcm>;
++
++		port {
++			cam_wide_ep: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <857600000>;
++				remote-endpoint = <&csiphy1_in>;
++			};
++		};
++	};
++};
++
++&csiphy1 {
++	vdda-0p9-supply = <&vreg_l1f_0p88>;
++	vdda-1p2-supply = <&vreg_l3g_1p2>;
++	status = "okay";
++};
++
++&csiphy1_in_port {
++	csiphy1_in: endpoint {
++		bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
++		data-lanes = <1 2 3 4>;
++		remote-endpoint = <&cam_wide_ep>;
++	};
++};
++
++&csiphy1_out_port {
++	csiphy1_out: endpoint {
++		remote-endpoint = <&camss_in1>;
++	};
++};
++
++&camss_csiphy1_in_port {
++	camss_in1: endpoint {
++		data-lanes = <1 2 3 4>;
++		remote-endpoint = <&csiphy1_out>;
++	};
++};
++
++&csiphy4 {
++	vdda-0p9-supply = <&vreg_l3i_0p88>;
++	vdda-1p2-supply = <&vreg_l3g_1p2>;
++	status = "okay";
++};
++
++&csiphy4_in_port {
++	csiphy4_in: endpoint {
++		bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
++		data-lanes = <1 2 3 4>;
++		remote-endpoint = <&cam_front_ep>;
++	};
++};
++
++&csiphy4_out_port {
++	csiphy4_out: endpoint {
++		remote-endpoint = <&camss_in4>;
++	};
++};
++
++&camss_csiphy4_in_port {
++	camss_in4: endpoint {
++		data-lanes = <1 2 3 4>;
++		remote-endpoint = <&csiphy4_out>;
++	};
++};
++
++&i2c9 {
++	clock-frequency = <1000000>;
++	pinctrl-0 = <&cam_i2c9>;
++	status = "okay";
++
++	camera@10 {
++		compatible = "ovti,ov32d40";
++		reg = <0x10>;
++		power-domains = <&camcc CAM_CC_TITAN_TOP_GDSC>;
++		clocks = <&cambistmclkcc CAM_BIST_MCLK_CC_MCLK4_CLK>;
++		reset-gpios = <&tlmm 7 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_front>;
++		vddio-supply = <&vreg_l10b_1p8>;
++		dvdd-supply = <&vreg_l2g_1p2>;
++		avdd-supply = <&cam_front_avdd>;
++		leds = <&piano_privacy_led>;
++		led-names = "privacy";
++		orientation = <0>;
++		rotation = <0>;
++
++		port {
++			cam_front_ep: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <842400000>;
++				remote-endpoint = <&csiphy4_in>;
++			};
++		};
++	};
++};
++
++&pm8550_flash {
++	status = "okay";
++
++	piano_camera_flash0: led-0 {
++		function = "flash";
++		function-enumerator = <0>;
++		led-sources = <1 4>;
++		led-max-microamp = <100000>;
++		flash-max-microamp = <400000>;
++		flash-max-timeout-us = <300000>;
++	};
++
++	piano_camera_flash1: led-1 {
++		function = "flash";
++		function-enumerator = <1>;
++		led-sources = <2 3>;
++		led-max-microamp = <100000>;
++		flash-max-microamp = <400000>;
++		flash-max-timeout-us = <300000>;
++	};
++};
++
++&pm8550_pwm {
++	#address-cells = <1>;
++	#size-cells = <0>;
++	status = "okay";
++
++	piano_privacy_led: led@2 {
++		reg = <2>;
++		max-brightness = <4>;
++	};
++};
++
++&tlmm {
++	cam_cci0_1: cam-cci0-1-state {
++		sda-pins {
++			pins = "gpio115";
++			function = "cci_i2c_sda";
++			drive-strength = <4>;
++			bias-disable;
++		};
++
++		scl-pins {
++			pins = "gpio116";
++			function = "cci_i2c_scl";
++			drive-strength = <4>;
++			bias-disable;
++		};
++	};
++
++	cam_front: cam-front-state {
++		mclk-pins {
++			pins = "gpio93";
++			function = "cam_aon_mclk4";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		reset-pins {
++			pins = "gpio7";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
++
++	cam_front_avdd_pins: cam-front-avdd-state {
++		pins = "gpio176";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	cam_wide: cam-wide-state {
++		mclk-pins {
++			pins = "gpio90";
++			function = "cam_mclk";
++			drive-strength = <4>;
++			bias-disable;
++		};
++
++		reset-pins {
++			pins = "gpio6";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
++
++	cam_wide_avdd_pins: cam-wide-avdd-state {
++		pins = "gpio175";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	cam_i2c9: cam-i2c9-state {
++		pins = "gpio4", "gpio5";
++		function = "qup2_se1";
++		drive-strength = <2>;
++		bias-disable;
++	};
++};
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index e92a57648c..7d98044cf6 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -25,6 +25,7 @@
+ #include "pmr735d_a.dtsi"
+ #include "sm8750-pmics.dtsi"
+ #include "sm8750-xiaomi-piano-audio.dtsi"
++#include "sm8750-xiaomi-piano-camera.dtsi"
+ 
+ / {
+ 	model = "Xiaomi Pad 8 Pro";
+@@ -628,21 +629,15 @@ vreg_l5b_3p1: ldo5 {
+ 		vreg_l6b_1p8: ldo6 {
+ 			regulator-name = "vreg_l6b_1p8";
+ 			regulator-min-microvolt = <1800000>;
+-			regulator-max-microvolt = <3008000>;
++			regulator-max-microvolt = <1800000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l7b_1p8: ldo7 {
+-			regulator-name = "vreg_l7b_1p8";
+-			regulator-min-microvolt = <1800000>;
+-			regulator-max-microvolt = <3008000>;
++		vreg_l7b_2p8: ldo7 {
++			regulator-name = "vreg_l7b_2p8";
++			regulator-min-microvolt = <2800000>;
++			regulator-max-microvolt = <2800000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+ 		vreg_l8b_1p8: ldo8 {
+@@ -667,9 +662,6 @@ vreg_l10b_1p8: ldo10 {
+ 			regulator-min-microvolt = <1800000>;
+ 			regulator-max-microvolt = <1800000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+ 		vreg_l11b_1p8: ldo11 {
+@@ -882,14 +874,11 @@ vreg_l1g_0p91: ldo1 {
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l2g_1p8: ldo2 {
+-			regulator-name = "vreg_l2g_1p8";
++		vreg_l2g_1p2: ldo2 {
++			regulator-name = "vreg_l2g_1p2";
+ 			regulator-min-microvolt = <1200000>;
+-			regulator-max-microvolt = <1860000>;
++			regulator-max-microvolt = <1200000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+ 		vreg_l3g_1p2: ldo3 {
+@@ -929,14 +918,11 @@ vreg_s8i_0p9: smps8 {
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l1i_1p2: ldo1 {
+-			regulator-name = "vreg_l1i_1p2";
+-			regulator-min-microvolt = <1200000>;
+-			regulator-max-microvolt = <1200000>;
++		vreg_l1i_1p1: ldo1 {
++			regulator-name = "vreg_l1i_1p1";
++			regulator-min-microvolt = <1096000>;
++			regulator-max-microvolt = <1096000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+ 		vreg_l2i_1p2: ldo2 {

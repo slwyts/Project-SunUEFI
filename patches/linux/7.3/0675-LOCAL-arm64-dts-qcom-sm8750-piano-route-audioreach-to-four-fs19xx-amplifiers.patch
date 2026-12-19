@@ -1,0 +1,593 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:00 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: route AudioReach to four
+ FS19xx amplifiers
+
+The board uses four I2C amplifiers on the secondary TDM interface.
+Replace the reference SoundWire codecs and their USB headset mux.
+Use the APM and PRM ports expected by the bundled DSP firmware and
+retain the PCM stream IDs. Route capture through the VA macro at the
+factory 2.4 MHz microphone clock and add DisplayPort playback.
+
+Adapted from bluseliu50's AudioReach and FS19xx overlay. Keep its
+GPL-2.0-only terms for the audio include.
+Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-audio.dts
+Link: https://github.com/slwyts/Project-SunUEFI/blob/542b7bcaf0ec4a3a56eaacd6a17f640e7cd047d4/linux/dts/piano-audio-dmic-clock.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../dts/qcom/sm8750-xiaomi-piano-audio.dtsi   | 194 +++++++++++
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 319 +-----------------
+ 2 files changed, 197 insertions(+), 316 deletions(-)
+ create mode 100644 arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-audio.dtsi
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-audio.dtsi b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-audio.dtsi
+new file mode 100644
+index 0000000000..b5b212893f
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-audio.dtsi
+@@ -0,0 +1,194 @@
++// SPDX-License-Identifier: GPL-2.0-only
++
++/ {
++	sound {
++		compatible = "xiaomi,piano-sndcard", "qcom,sm8750-sndcard",
++			     "qcom,sm8450-sndcard";
++		model = "Xiaomi Pad 8 Pro";
++		pinctrl-names = "default";
++		pinctrl-0 = <&tdm1_default>;
++
++		speaker-dai-link {
++			link-name = "Speaker Playback";
++
++			codec {
++				sound-dai = <&spk_top_left>, <&spk_top_right>,
++					    <&spk_bottom_left>, <&spk_bottom_right>;
++				dai-tdm-slot-num = <4>;
++				dai-tdm-slot-width = <32>;
++			};
++
++			cpu {
++				sound-dai = <&q6apmbedai SECONDARY_TDM_RX_0>;
++				dai-tdm-slot-num = <4>;
++				dai-tdm-slot-width = <32>;
++				dai-tdm-slot-rx-mask = <1 1 1 1>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++
++		va-dai-link {
++			link-name = "VA Capture";
++
++			codec {
++				sound-dai = <&lpass_vamacro 0>;
++			};
++
++			cpu {
++				sound-dai = <&q6apmbedai VA_CODEC_DMA_TX_0>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++
++		dp-dai-link {
++			link-name = "DisplayPort Playback";
++
++			codec {
++				sound-dai = <&mdss_dp0>;
++			};
++
++			cpu {
++				sound-dai = <&q6apmbedai DISPLAY_PORT_RX>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++	};
++};
++
++&i2c_hub_0 {
++	clock-frequency = <400000>;
++	status = "okay";
++
++	spk_bottom_left: audio-codec@34 {
++		compatible = "foursemi,fs19xx";
++		reg = <0x34>;
++		#sound-dai-cells = <0>;
++		reset-gpios = <&tlmm 128 GPIO_ACTIVE_LOW>;
++		firmware-name = "qcom/sm8750/xiaomi/piano/fs19xx.fsm";
++		sound-name-prefix = "Bottom Left";
++	};
++
++	spk_top_left: audio-codec@35 {
++		compatible = "foursemi,fs19xx";
++		reg = <0x35>;
++		#sound-dai-cells = <0>;
++		reset-gpios = <&tlmm 129 GPIO_ACTIVE_LOW>;
++		firmware-name = "qcom/sm8750/xiaomi/piano/fs19xx.fsm";
++		sound-name-prefix = "Top Left";
++	};
++
++	spk_bottom_right: audio-codec@36 {
++		compatible = "foursemi,fs19xx";
++		reg = <0x36>;
++		#sound-dai-cells = <0>;
++		reset-gpios = <&tlmm 107 GPIO_ACTIVE_LOW>;
++		firmware-name = "qcom/sm8750/xiaomi/piano/fs19xx.fsm";
++		sound-name-prefix = "Bottom Right";
++	};
++
++	spk_top_right: audio-codec@37 {
++		compatible = "foursemi,fs19xx";
++		reg = <0x37>;
++		#sound-dai-cells = <0>;
++		reset-gpios = <&tlmm 108 GPIO_ACTIVE_LOW>;
++		firmware-name = "qcom/sm8750/xiaomi/piano/fs19xx.fsm";
++		sound-name-prefix = "Top Right";
++	};
++};
++
++&lpass_vamacro {
++	vdd-micb-supply = <&vreg_l1b_1p8>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&dmic01_default>, <&dmic23_default>;
++	qcom,dmic-sample-rate = <2400000>;
++};
++
++/* The factory AudioReach firmware listens on client ports 3 and 7. */
++&remoteproc_adsp {
++	glink-edge {
++		gpr {
++			/delete-node/ service@1;
++			/delete-node/ service@2;
++
++			q6apm: service@3 {
++				compatible = "qcom,q6apm";
++				reg = <3>;
++				#sound-dai-cells = <0>;
++				qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++
++				q6apmbedai: bedais {
++					compatible = "qcom,q6apm-lpass-dais";
++					#sound-dai-cells = <1>;
++					#address-cells = <1>;
++					#size-cells = <0>;
++
++					dai@28 {
++						reg = <SECONDARY_TDM_RX_0>;
++						clocks = <&q6prmcc LPASS_CLK_ID_SEC_TDM_IBIT
++								   LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++						clock-names = "bclk";
++					};
++				};
++
++				dais {
++					compatible = "qcom,q6apm-dais";
++					iommus = <&apps_smmu 0x1001 0x80>,
++						 <&apps_smmu 0x1041 0x20>;
++				};
++			};
++
++			service@7 {
++				compatible = "qcom,q6prm";
++				reg = <7>;
++				qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++
++				q6prmcc: clock-controller {
++					compatible = "qcom,q6prm-lpass-clocks";
++					#clock-cells = <2>;
++				};
++			};
++		};
++	};
++};
++
++&tlmm {
++
++	tdm1_default: tdm1-default-state {
++		sck-pins {
++			pins = "gpio121";
++			function = "i2s1_sck";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		data0-pins {
++			pins = "gpio122";
++			function = "i2s1_data0";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		ws-pins {
++			pins = "gpio123";
++			function = "i2s1_ws";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		data1-pins {
++			pins = "gpio124";
++			function = "i2s1_data1";
++			drive-strength = <8>;
++			bias-disable;
++		};
++	};
++};
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 28d773716d..7d67fb47b0 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -24,6 +24,7 @@
+ #include "pmk8550.dtsi"
+ #include "pmr735d_a.dtsi"
+ #include "sm8750-pmics.dtsi"
++#include "sm8750-xiaomi-piano-audio.dtsi"
+ 
+ / {
+ 	model = "Xiaomi Pad 8 Pro";
+@@ -124,152 +125,6 @@ pmic_glink_ss_in: endpoint {
+ 						remote-endpoint = <&usb_dp_qmpphy_out>;
+ 					};
+ 				};
+-
+-				port@2 {
+-					reg = <2>;
+-
+-					pmic_glink_sbu: endpoint {
+-						remote-endpoint = <&wcd_usbss_sbu_mux>;
+-					};
+-				};
+-			};
+-		};
+-	};
+-
+-	/*
+-	 * WCD9395 headset codec. Reset pin and supplies match stock vbdtb
+-	 * (tlmm 101 wcd939x_reset_active; L15B/BOB1/L2I rails, dtbo
+-	 * fragment@110). Headset audio exits via the USB-C mux above.
+-	 * (R)
+-	 */
+-	wcd939x: audio-codec {
+-		compatible = "qcom,wcd9395-codec", "qcom,wcd9390-codec";
+-
+-		pinctrl-0 = <&wcd_default>;
+-		pinctrl-names = "default";
+-
+-		qcom,micbias1-microvolt = <1800000>;
+-		qcom,micbias2-microvolt = <1800000>;
+-		qcom,micbias3-microvolt = <1800000>;
+-		qcom,micbias4-microvolt = <1800000>;
+-		qcom,mbhc-buttons-vthreshold-microvolt = <75000 150000 237000 500000 500000 500000 500000 500000>;
+-		qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
+-		qcom,mbhc-headphone-vthreshold-microvolt = <50000>;
+-		qcom,rx-device = <&wcd_rx>;
+-		qcom,tx-device = <&wcd_tx>;
+-
+-		reset-gpios = <&tlmm 101 GPIO_ACTIVE_LOW>;		/* (R) */
+-
+-		vdd-buck-supply = <&vreg_l15b_1p8>;			/* (R) */
+-		vdd-rxtx-supply = <&vreg_l15b_1p8>;			/* (R) */
+-		vdd-io-supply = <&vreg_l15b_1p8>;			/* (R) */
+-		vdd-mic-bias-supply = <&vreg_bob1>;			/* (R) */
+-		vdd-px-supply = <&vreg_l2i_1p2>;			/* (R) */
+-
+-		#sound-dai-cells = <1>;
+-
+-		mode-switch;
+-		orientation-switch;
+-
+-		port {
+-			wcd_codec_headset_in: endpoint {
+-				remote-endpoint = <&wcd_usbss_headset_out>;
+-			};
+-		};
+-	};
+-
+-	/*
+-	 * Audioreach sound card, MTP link set with the quad-speaker
+-	 * pattern from x1e80100-yoga-slim7x (both WSA buses on one
+-	 * wsa-dai-link). Speaker amps: stock dtbo instantiates WSA884x
+-	 * candidates on swr0/swr3 (wsa884x@02170220/21, with WSA883x
+-	 * fallback variants); WSA884x chosen as primary guess.
+-	 */
+-	sound {
+-		compatible = "qcom,sm8750-sndcard", "qcom,sm8450-sndcard";
+-		model = "Xiaomi Pad 8 Pro";
+-
+-		audio-routing = "SpkrFL IN", "WSA WSA_SPK1 OUT",
+-				"SpkrFR IN", "WSA WSA_SPK2 OUT",
+-				"SpkrRL IN", "WSA2 WSA_SPK1 OUT",
+-				"SpkrRR IN", "WSA2 WSA_SPK2 OUT",
+-				"IN1_HPHL", "HPHL_OUT",
+-				"IN2_HPHR", "HPHR_OUT",
+-				"AMIC2", "MIC BIAS2",
+-				"VA DMIC0", "MIC BIAS3",
+-				"VA DMIC1", "MIC BIAS3",
+-				"VA DMIC2", "MIC BIAS1",
+-				"VA DMIC3", "MIC BIAS1",
+-				"VA DMIC0", "VA MIC BIAS3",
+-				"VA DMIC1", "VA MIC BIAS3",
+-				"VA DMIC2", "VA MIC BIAS1",
+-				"VA DMIC3", "VA MIC BIAS1",
+-				"TX SWR_INPUT1", "ADC2_OUTPUT";
+-
+-		wcd-playback-dai-link {
+-			link-name = "WCD Playback";
+-
+-			codec {
+-				sound-dai = <&wcd939x 0>, <&swr1 0>, <&lpass_rxmacro 0>;
+-			};
+-
+-			cpu {
+-				sound-dai = <&q6apmbedai RX_CODEC_DMA_RX_0>;
+-			};
+-
+-			platform {
+-				sound-dai = <&q6apm>;
+-			};
+-		};
+-
+-		wcd-capture-dai-link {
+-			link-name = "WCD Capture";
+-
+-			codec {
+-				sound-dai = <&wcd939x 1>, <&swr2 0>, <&lpass_txmacro 0>;
+-			};
+-
+-			cpu {
+-				sound-dai = <&q6apmbedai TX_CODEC_DMA_TX_3>;
+-			};
+-
+-			platform {
+-				sound-dai = <&q6apm>;
+-			};
+-		};
+-
+-		wsa-dai-link {
+-			link-name = "WSA Playback";
+-
+-			codec {
+-				sound-dai = <&spkr_fl>, <&spkr_fr>,
+-					    <&swr0 0>, <&lpass_wsamacro 0>,
+-					    <&spkr_rl>, <&spkr_rr>,
+-					    <&swr3 0>, <&lpass_wsa2macro 0>;
+-			};
+-
+-			cpu {
+-				sound-dai = <&q6apmbedai WSA_CODEC_DMA_RX_0>;
+-			};
+-
+-			platform {
+-				sound-dai = <&q6apm>;
+-			};
+-		};
+-
+-		va-dai-link {
+-			link-name = "VA Capture";
+-
+-			codec {
+-				sound-dai = <&lpass_vamacro 0>;
+-			};
+-
+-			cpu {
+-				sound-dai = <&q6apmbedai VA_CODEC_DMA_TX_0>;
+-			};
+-
+-			platform {
+-				sound-dai = <&q6apm>;
+ 			};
+ 		};
+ 	};
+@@ -1077,46 +932,6 @@ &gpu_zap_shader {
+ 	firmware-name = "qcom/sm8750/xiaomi/piano/gen80000_zap.mbn";
+ };
+ 
+-&i2c3 {
+-	status = "okay";
+-
+-	/*
+-	 * WCD9395 USBSS SBU/orientation switch for the USB-C connector.
+-	 * Presence on piano confirmed downstream (sun.dtsi wcd939x_i2c@e,
+-	 * referenced by &usb0 qcom,wcd_usbss). (R)
+-	 */
+-	wcd_usbss: typec-mux@e {
+-		compatible = "qcom,wcd9395-usbss", "qcom,wcd9390-usbss";
+-		reg = <0xe>;				/* (R) */
+-
+-		vdd-supply = <&vreg_l15b_1p8>;		/* (M) */
+-		reset-gpios = <&tlmm 152 GPIO_ACTIVE_HIGH>;	/* (M) */
+-
+-		mode-switch;
+-		orientation-switch;
+-
+-		ports {
+-			#address-cells = <1>;
+-			#size-cells = <0>;
+-
+-			port@0 {
+-				reg = <0>;
+-
+-				wcd_usbss_sbu_mux: endpoint {
+-					remote-endpoint = <&pmic_glink_sbu>;
+-				};
+-			};
+-			port@1 {
+-				reg = <1>;
+-
+-				wcd_usbss_headset_out: endpoint {
+-					remote-endpoint = <&wcd_codec_headset_in>;
+-				};
+-			};
+-		};
+-	};
+-};
+-
+ &i2c8 {
+ 	clock-frequency = <400000>;
+ 	status = "okay";
+@@ -1150,108 +965,14 @@ &iris {
+ 	status = "okay";
+ };
+ 
+-/*
+- * ADSP (audio + sensors + battery services via pmic-glink) and CDSP.
+- * Firmware from the stock NON-HLOS image, staged by the test-image
+- * builder as qcom/sm8750/ .mbn headers plus bXX segments. MPSS stays
+- * off: piano is a Wi-Fi-only SKU. (R)
+- */
+ &remoteproc_adsp {
+-	firmware-name = "qcom/sm8750/adsp.mbn",
+-			"qcom/sm8750/adsp_dtb.mbn";
+-
++	firmware-name = "adsp.mdt", "adsp_dtb.mdt";
+ 	status = "okay";
+ };
+ 
+ &remoteproc_cdsp {
+-	firmware-name = "qcom/sm8750/cdsp.mbn",
+-			"qcom/sm8750/cdsp_dtb.mbn";
+-
+-	status = "okay";
+-};
+-
+-&lpass_vamacro {
+-	vdd-micb-supply = <&vreg_l1b_1p8>;		/* (M) */
+-	qcom,dmic-sample-rate = <4800000>;		/* (M) */
+-};
+-
+-/*
+- * WSA884x amps, primary candidate per stock dtbo (OQ#21: exact amp
+- * family/address confirmed on first SDW enumeration). Enable pins are
+- * shared across buses: tlmm 76 drives amps 0/2, tlmm 77 amps 1/3.
+- */
+-&swr0 {
+-	status = "okay";
+-
+-	spkr_fl: speaker@0,1 {
+-		compatible = "sdw20217020400";
+-		reg = <0 1>;
+-		reset-gpios = <&tlmm 76 GPIO_ACTIVE_LOW>;
+-		#sound-dai-cells = <0>;
+-		sound-name-prefix = "SpkrFL";
+-		vdd-1p8-supply = <&vreg_l15b_1p8>;
+-		vdd-io-supply = <&vreg_l2i_1p2>;
+-		qcom,port-mapping = <1 2 3 7 10 13>;
+-	};
+-
+-	spkr_fr: speaker@0,2 {
+-		compatible = "sdw20217020400";
+-		reg = <0 2>;
+-		reset-gpios = <&tlmm 77 GPIO_ACTIVE_LOW>;
+-		#sound-dai-cells = <0>;
+-		sound-name-prefix = "SpkrFR";
+-		vdd-1p8-supply = <&vreg_l15b_1p8>;
+-		vdd-io-supply = <&vreg_l2i_1p2>;
+-		qcom,port-mapping = <4 5 6 7 11 13>;
+-	};
+-};
+-
+-&swr1 {
+-	status = "okay";
+-
+-	/* WCD9395 RX */
+-	wcd_rx: codec@0,4 {
+-		compatible = "sdw20217010e00";
+-		reg = <0 4>;
+-		qcom,rx-port-mapping = <1 2 3 4 5 9>;
+-	};
+-};
+-
+-&swr2 {
+-	status = "okay";
+-
+-	/* WCD9395 TX */
+-	wcd_tx: codec@0,3 {
+-		compatible = "sdw20217010e00";
+-		reg = <0 3>;
+-		qcom,tx-port-mapping = <2 2 3 4>;
+-	};
+-};
+-
+-&swr3 {
++	firmware-name = "cdsp.mdt", "cdsp_dtb.mdt";
+ 	status = "okay";
+-
+-	spkr_rl: speaker@0,1 {
+-		compatible = "sdw20217020400";
+-		reg = <0 1>;
+-		reset-gpios = <&tlmm 76 GPIO_ACTIVE_LOW>;
+-		#sound-dai-cells = <0>;
+-		sound-name-prefix = "SpkrRL";
+-		vdd-1p8-supply = <&vreg_l15b_1p8>;
+-		vdd-io-supply = <&vreg_l2i_1p2>;
+-		qcom,port-mapping = <1 2 3 7 10 13>;
+-	};
+-
+-	spkr_rr: speaker@0,2 {
+-		compatible = "sdw20217020400";
+-		reg = <0 2>;
+-		reset-gpios = <&tlmm 77 GPIO_ACTIVE_LOW>;
+-		#sound-dai-cells = <0>;
+-		sound-name-prefix = "SpkrRR";
+-		vdd-1p8-supply = <&vreg_l15b_1p8>;
+-		vdd-io-supply = <&vreg_l2i_1p2>;
+-		qcom,port-mapping = <4 5 6 7 11 13>;
+-	};
+ };
+ 
+ &mdss {
+@@ -1368,41 +1089,7 @@ &pmih0108_eusb2_repeater {
+ 	status = "okay";
+ };
+ 
+-&qup_i2c3_data_clk {
+-	/* Use internal I2C pull-up */
+-	bias-pull-up = <2200>;
+-};
+-
+ &tlmm {
+-	/*
+-	 * WCD9395 codec reset (tlmm 101) and WSA speaker-amper enables
+-	 * (tlmm 76 = amps 0/2, tlmm 77 = amps 1/3), stock vbdtb
+-	 * wcd939x_reset_active / spkr_02|13_sd_n_active. (R)
+-	 */
+-	wcd_default: wcd-reset-n-active-state {
+-		pins = "gpio101";
+-		function = "gpio";
+-		drive-strength = <16>;
+-		bias-disable;
+-		output-low;
+-	};
+-
+-	spkr_0_sd_n_active: spkr-0-sd-n-active-state {
+-		pins = "gpio76";
+-		function = "gpio";
+-		drive-strength = <16>;
+-		bias-disable;
+-		output-low;
+-	};
+-
+-	spkr_1_sd_n_active: spkr-1-sd-n-active-state {
+-		pins = "gpio77";
+-		function = "gpio";
+-		drive-strength = <16>;
+-		bias-disable;
+-		output-low;
+-	};
+-
+ 	disp0_reset_n_active: disp0-reset-n-active-state {
+ 		pins = "gpio98";
+ 		function = "gpio";

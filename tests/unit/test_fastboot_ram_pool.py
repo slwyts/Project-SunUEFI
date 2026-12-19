@@ -7,7 +7,8 @@ import json
 import struct
 import unittest
 from audit_fastboot_ram_pool import audit, interval, merge, subtract, trace
-from compose_piano_dtb import write_fdt
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures"))
+from fdt_builder import write_fdt
 
 
 def reg(base, size):

@@ -11,8 +11,8 @@
   "kernel_version": "7.3.8",
   "base_commit": "5c986616994475d0e5f56f22dfddd2fadcd2c07b",
   "base_tree": "c07f927f90ab14b0f163035fa3723b50e1cf6ad3",
-  "target_tree": "8c2623d4dfc7843a7592f6627254959208a72863",
-  "original_target_commit": "a8fc88615f72b71024cbaf63900ec29cbf6b18ce",
+  "target_tree": "44bfdb4205d1142a48aae0f25fe5fee8ca2ea845",
+  "original_target_commit": "fd2ef90ba37bf90b9556b51cb6eb5f4b867b5c88",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -5896,6 +5896,370 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0dbe5039438bf76c13",
         "drop_when": "The selected base provides the equivalent behavior of \"power: sequencing: qcom-wcn: keep regulator votes consistent with disable\" without this local patch; confirm the affected path and its failure handling on Piano."
+      }
+    },
+    {
+      "file": "0664-LOCAL-arm64-dts-qcom-sm8750-piano-select-the-board-through-uefi.patch",
+      "sha256": "da9da21f2351bfe1e58a444f370f6e8dce7f9bd045378ba734900cdaefde9e1a",
+      "original_commit": "bdfc592f261ea1b9134444715ae4606eb7aa9366",
+      "original_parent": "a8fc88615f72b71024cbaf63900ec29cbf6b18ce",
+      "committer_date": "2026-12-19T22:54:49+08:00",
+      "tree": "6bb85e737a197553aa5baac452c666431b006fd6",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/linux-piano/commit/5c2c95fddbe9c29720b7b4e84119357358e9f0cb",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: select the board through UEFI\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0665-LOCAL-arm64-dts-qcom-sm8750-piano-match-firmware-memory-reservations.patch",
+      "sha256": "88c1ed3bb1057a36a3db53e4666169af4988c0f39c4f8781ac49f86084b65864",
+      "original_commit": "18ef2b97e91fc377e0257035060150fae9fb63e0",
+      "original_parent": "bdfc592f261ea1b9134444715ae4606eb7aa9366",
+      "committer_date": "2026-12-19T22:54:50+08:00",
+      "tree": "a7620892f432d8fd34997e03a034017476bfa64c",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/759d0d09069f4624a46731aa9bbb33e67cef7eb9/linux/dts/piano-cma.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: match firmware memory reservations\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0666-LOCAL-arm64-dts-qcom-sm8750-piano-reserve-firmware-gpios-on-tlmm.patch",
+      "sha256": "674900f2c6c5977dfdc0fd1760cfb988314c4ca3415f7c8301da4c817e762429",
+      "original_commit": "64fd59d57696be347996cdbad1e695d26a3a03f2",
+      "original_parent": "18ef2b97e91fc377e0257035060150fae9fb63e0",
+      "committer_date": "2026-12-19T22:54:51+08:00",
+      "tree": "af3421d097869480ddbf045ecb046b049afbb6fb",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/linux-piano/commit/5c2c95fddbe9c29720b7b4e84119357358e9f0cb",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: reserve firmware GPIOs on TLMM\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0667-LOCAL-dt-bindings-regulator-qcom-qca6390-pmu-describe-wcn7861-power-votes.patch",
+      "sha256": "7cfc0fc84638f6c490330ba5bd1777ab2816f35f54b1c94ed9380b0755cc2d4b",
+      "original_commit": "c5e8cf3032044a2b258b2173e710258c68cd06af",
+      "original_parent": "64fd59d57696be347996cdbad1e695d26a3a03f2",
+      "committer_date": "2026-12-19T22:54:52+08:00",
+      "tree": "f2b110ecc337aa014d7e0c9c085ed30a0359d515",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/linux-piano/commit/d2f590d28247dd751bf5c413d94625271ae394a4",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"dt-bindings: regulator: qcom,qca6390-pmu: describe WCN7861 power votes\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0668-LOCAL-arm64-dts-qcom-sm8750-piano-describe-wcn7861-power-and-bluetooth.patch",
+      "sha256": "6ffdbec52b42ed6e9a886c61e730b6fb66a6fe18e70da81a134aaa574555d65b",
+      "original_commit": "642e09315a7c9e2cbcc07856a422037bf494996c",
+      "original_parent": "c5e8cf3032044a2b258b2173e710258c68cd06af",
+      "committer_date": "2026-12-19T22:54:53+08:00",
+      "tree": "a40157ed91b4757754381794fb5ad2988cb7f8f8",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/f07b6264d70a3a95597ef55f9bd9ddef72123230/linux/dts/piano-wlan-pdc-pins.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: describe WCN7861 power and Bluetooth\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0669-LOCAL-arm64-dts-qcom-sm8750-piano-connect-the-dual-dsi-nt36532-panel.patch",
+      "sha256": "01520dff6f8baaa20659d882f2e1105d26f4d7208d1b1060b05e1f7e9ad8d33a",
+      "original_commit": "efb39c13370fe50e9737a785e0b5be0ce93050cf",
+      "original_parent": "642e09315a7c9e2cbcc07856a422037bf494996c",
+      "committer_date": "2026-12-19T22:54:54+08:00",
+      "tree": "09324064d875b030bf6d6433075a2b84671dcf96",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/b27b59f787d4f7ebb2e61f76de3830e89dc7ffc3/linux/dts/piano-touch-panel.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: connect the dual DSI NT36532 panel\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0670-LOCAL-arm64-dts-qcom-sm8750-piano-describe-ufs-multi-queue-resources.patch",
+      "sha256": "46b51956051e616dcf57c744a9d151b54ce413838f0f5b2a6caf4e6ef7a26a50",
+      "original_commit": "adc825b025de0827f1183a95c6efcaf2bbbc2913",
+      "original_parent": "efb39c13370fe50e9737a785e0b5be0ce93050cf",
+      "committer_date": "2026-12-19T22:54:55+08:00",
+      "tree": "be0dc3f6604d4b6a20aa50bb2ebf6ccae263d59f",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/0ff7bde8de0d9da359df3dd4cdfd0d41574d4e3c/linux/dts/piano-ufs-mcq.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: describe UFS multi-queue resources\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0671-LOCAL-arm64-dts-qcom-sm8750-piano-enable-gpi-dma-for-qup1.patch",
+      "sha256": "229e7b9d9f1222bbd54548b90e143a7af14c242eee8d4103cd33846a45cd55c7",
+      "original_commit": "27e7c9276565a1bf39540af84dde17ec7d3e39ee",
+      "original_parent": "adc825b025de0827f1183a95c6efcaf2bbbc2913",
+      "committer_date": "2026-12-19T22:54:56+08:00",
+      "tree": "e9db1a5a78af090b10efe74db7098a65114a0568",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/b27b59f787d4f7ebb2e61f76de3830e89dc7ffc3/linux/dts/piano-touch-panel.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: enable GPI DMA for QUP1\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0672-LOCAL-arm64-dts-qcom-sm8750-piano-enable-adreno-graphics.patch",
+      "sha256": "3620b57b0a106b1bbd1b4f9116c854ee30afc24b7bfb93c1f823154e67eb1650",
+      "original_commit": "93549e65b2ba5cabaf24a0a4eced033ab995560f",
+      "original_parent": "27e7c9276565a1bf39540af84dde17ec7d3e39ee",
+      "committer_date": "2026-12-19T22:54:57+08:00",
+      "tree": "4afac07ef9458f988400df8b2efe732e36447d8d",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/b2199e20f91a995d85bb599fbd76d8cddba29396/linux/dts/piano-gpu-gx-domain.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: enable Adreno graphics\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0673-LOCAL-arm64-dts-qcom-sm8750-piano-enable-the-iris-video-codec.patch",
+      "sha256": "9a38d2296e70306a3e390dae34a649aa9dc4000122bedcc5af25ab7732f69d2f",
+      "original_commit": "b50b3ae5bd7e9e255aed0ff2f6d68c0470d3feeb",
+      "original_parent": "93549e65b2ba5cabaf24a0a4eced033ab995560f",
+      "committer_date": "2026-12-19T22:54:58+08:00",
+      "tree": "98a1ab531936d6584330db92d69804e85f48ce3f",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/fa0e653eca7ef3541e1666138833a9b69fc6b882/linux/dts/piano-video-interconnects.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: enable the Iris video codec\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0674-LOCAL-arm64-dts-qcom-sm8750-piano-connect-displayport-over-usb-c.patch",
+      "sha256": "c5fbb4489be1dcfdb9b2ea4e80f4dad087f652775339f8ca6dc96bd5e7b17f46",
+      "original_commit": "4fb807e31ca287056e293393bad3ca24cca2e5d0",
+      "original_parent": "b50b3ae5bd7e9e255aed0ff2f6d68c0470d3feeb",
+      "committer_date": "2026-12-19T22:54:59+08:00",
+      "tree": "91890301a0f7cf510a2d41cfe17afea6473a891c",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/542e3cf37973e4b9aeecfe48e0c1945777052ecf/linux/dts/piano-displayport.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: connect DisplayPort over USB-C\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0675-LOCAL-arm64-dts-qcom-sm8750-piano-route-audioreach-to-four-fs19xx-amplifiers.patch",
+      "sha256": "ccd891e1c344a1c617c54bbce45f062c9016dac172745f99ba284e9f69663a8a",
+      "original_commit": "306c5f5d7b01c877a436d41e9260258748c35db0",
+      "original_parent": "4fb807e31ca287056e293393bad3ca24cca2e5d0",
+      "committer_date": "2026-12-19T22:55:00+08:00",
+      "tree": "9c4a064112ed3e03b9ff599383157ad9fab5cfdb",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/542b7bcaf0ec4a3a56eaacd6a17f640e7cd047d4/linux/dts/piano-audio-dmic-clock.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: route AudioReach to four FS19xx amplifiers\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0676-LOCAL-arm64-dts-qcom-sm8750-piano-wire-power-volume-and-lid-switches.patch",
+      "sha256": "8c847ab577615b09573ebf69aea8cafc7e04a007147e118215107bd37cc5414f",
+      "original_commit": "09c592844aeed24a2737167542ea2723be490faa",
+      "original_parent": "306c5f5d7b01c877a436d41e9260258748c35db0",
+      "committer_date": "2026-12-19T22:55:01+08:00",
+      "tree": "d1d16c9dd384f6a1c465630b1a22accf2540e007",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-subsys.dts",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: wire power, volume and lid switches\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0677-LOCAL-arm64-dts-qcom-sm8750-piano-connect-the-nanosic-keyboard-controller.patch",
+      "sha256": "b0348977c4565d9cca5615320135514c8648ee1fc00ca89d0e104c0973b86c42",
+      "original_commit": "46513ab4f3dd0fd9f57c9055b7739f5d6e692a3f",
+      "original_parent": "09c592844aeed24a2737167542ea2723be490faa",
+      "committer_date": "2026-12-19T22:55:02+08:00",
+      "tree": "43769b01b4010bed371959dd3d74ca8b5665b271",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-keyboard.dts",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: connect the Nanosic keyboard controller\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0678-LOCAL-arm64-dts-qcom-sm8750-piano-supply-the-goodix-fingerprint-controller.patch",
+      "sha256": "68f85ff3773168bcab5f8991916a571dfb1487da98d300c16734e759ef607c3e",
+      "original_commit": "2bfaf29bb4f9af94aecedabe57495657e37b48dc",
+      "original_parent": "46513ab4f3dd0fd9f57c9055b7739f5d6e692a3f",
+      "committer_date": "2026-12-19T22:55:03+08:00",
+      "tree": "48cb31c92beea17b0bf344d3998a8ff16bbda9fc",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/f69dc334cc7af6ea39d30a79e9b33aad5f52687f/linux/dts/piano-fingerprint.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: supply the Goodix fingerprint controller\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0679-LOCAL-arm64-dts-qcom-sm8750-piano-drive-the-ir-emitter-through-spi15.patch",
+      "sha256": "7efd65b3cfbd0966014e4916c2c59d0defa151f1b9496f8393995bc5e74b3868",
+      "original_commit": "e3a872c1f162d6c07d8f235e71913f19982fe6a5",
+      "original_parent": "2bfaf29bb4f9af94aecedabe57495657e37b48dc",
+      "committer_date": "2026-12-19T22:55:04+08:00",
+      "tree": "8d55c514cf9c069878f5e047fda9988a312adb09",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/766ab7ca35d10e3b8543ba75410e2afc65cf9c00/linux/dts/piano-ir-spi-controller.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: drive the IR emitter through SPI15\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0680-LOCAL-dt-bindings-power-supply-describe-piano-otg-boost-selection.patch",
+      "sha256": "fd9c9290e8b246cbff6b2ddf7a518d9b092b195cfb5e95f4284b7ee075dc9f89",
+      "original_commit": "526d553ef70cd104b449341a9538150ac408fc9a",
+      "original_parent": "e3a872c1f162d6c07d8f235e71913f19982fe6a5",
+      "committer_date": "2026-12-19T22:55:05+08:00",
+      "tree": "484f278a1301072a5d09a2ffe492f96ee4b36e16",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/commit/34d8e6f1cc0261cb99c770eec6b25e4f5dd9fb46",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"dt-bindings: power: supply: describe Piano OTG boost selection\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0681-LOCAL-arm64-dts-qcom-sm8750-piano-describe-usb-orientation-and-otg-power.patch",
+      "sha256": "f61eb60a523eba342b34876f6b87452f5b439c6270d8457679ff0816c6124f26",
+      "original_commit": "8be301ed82a51622116f7a158a4529a7c2f22ff4",
+      "original_parent": "526d553ef70cd104b449341a9538150ac408fc9a",
+      "committer_date": "2026-12-19T22:55:06+08:00",
+      "tree": "8e49f4fbdd35013c756527766f684d4b1b164528",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/63fb84044b428f22b3a3989833deeb415b7ed268/linux/dts/piano-usb-typec.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: describe USB orientation and OTG power\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0682-LOCAL-arm64-dts-qcom-sm8750-piano-connect-the-pen-charger-and-hall-sensors.patch",
+      "sha256": "6af545f036a3e2fc33fdcbf5a54469e85ef0507d8c417aa994185e79dd06f7a2",
+      "original_commit": "30c4a62ed5814b55193f8d8a6cbb1eca177b685c",
+      "original_parent": "8be301ed82a51622116f7a158a4529a7c2f22ff4",
+      "committer_date": "2026-12-19T22:55:07+08:00",
+      "tree": "55d6005e1b278bcf1d6415e6165d9ccd7df29f30",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/9dcd9fbc808a9a8dde62605e5559007a63c805c3/linux/dts/piano-pen-charger.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: connect the pen charger and Hall sensors\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0683-LOCAL-arm64-dts-qcom-sm8750-piano-wire-both-cell-gauges-and-thermal-inputs.patch",
+      "sha256": "e2a52b3684632bc04a682d2b768a5059470989ddb9ba1dfffd1bbfad729516e7",
+      "original_commit": "fcb734cb53a5f91f2762c6602fc6147ac2d3ca45",
+      "original_parent": "30c4a62ed5814b55193f8d8a6cbb1eca177b685c",
+      "committer_date": "2026-12-19T22:55:08+08:00",
+      "tree": "efc07914baf1df68595eec3b355dc60ed2e6cd37",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/3d0bb37186d80c98cd9e99f67e0e1b9131bea6ad/linux/dts/piano-battery.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: wire both cell gauges and thermal inputs\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0684-LOCAL-arm64-dts-qcom-sm8750-piano-add-the-cluster-cooling-trips.patch",
+      "sha256": "ac3cb0102563bc0f4259e4f30f7f8c715aa184972ef1a55f5c92d7c09d7dd03a",
+      "original_commit": "d5ce0bd7bfdce740f5c787ac189b8c08f3a96821",
+      "original_parent": "fcb734cb53a5f91f2762c6602fc6147ac2d3ca45",
+      "committer_date": "2026-12-19T22:55:09+08:00",
+      "tree": "0bf9f90f583d47c01152d24b9b72a4ff1569ee93",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/b2ea102f4cae328c744737bf1d76510e2e16fe48/linux/dts/piano-tsens.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: add the cluster cooling trips\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0685-LOCAL-arm64-dts-qcom-sm8750-piano-describe-the-ddr-and-llcc-frequency-voter.patch",
+      "sha256": "95a1a6fb9ba768a27fd8847db733ee9ececeb9903e55c6598d7272ebc51b9345",
+      "original_commit": "2b8f1673420a09cc81fea1636e606b2ba7883c81",
+      "original_parent": "d5ce0bd7bfdce740f5c787ac189b8c08f3a96821",
+      "committer_date": "2026-12-19T22:55:10+08:00",
+      "tree": "a1d8a08d028dd21ec68b99df9a1a9e6b5414711a",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/b2199e20f91a995d85bb599fbd76d8cddba29396/linux/dts/piano-memory-frequency-voter.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: describe the DDR and LLCC frequency voter\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0686-LOCAL-dt-bindings-iommu-arm-smmu-describe-the-sm8750-camera-qtb.patch",
+      "sha256": "71c7dd435971b3c33627068d90cefe2a16131bff923979cfe602304b1084e679",
+      "original_commit": "dde68ff244b41fa237d350abc49f9d4fd8694e04",
+      "original_parent": "2b8f1673420a09cc81fea1636e606b2ba7883c81",
+      "committer_date": "2026-12-19T22:55:11+08:00",
+      "tree": "9520aaba15b9bd0aa771a37bca0461acade09437",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/piano-w-oss/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c#L1194-L1232",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"dt-bindings: iommu: arm,smmu: describe the SM8750 camera QTB\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0687-LOCAL-dt-bindings-media-samsung-s5kjn1-describe-the-mclk-power-domain.patch",
+      "sha256": "a4ebe1cb2a40f679d20345b2672890ea4d9e592de15c2f469d33ea450b586131",
+      "original_commit": "b19dc76aa46aaa4b1c5c2c2973d8484f68042de4",
+      "original_parent": "dde68ff244b41fa237d350abc49f9d4fd8694e04",
+      "committer_date": "2026-12-19T22:55:12+08:00",
+      "tree": "9122b2e16deec77b460815802c64a18c3ec3a34a",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-camera.dts",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"dt-bindings: media: samsung,s5kjn1: describe the MCLK power domain\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0688-LOCAL-arm64-dts-qcom-sm8750-piano-connect-both-cameras-to-camss.patch",
+      "sha256": "fa5e4a1bc0c637f98c8f1b25437fee1dcd8c9ed1c97b4ac35164bb7ee0b1d44e",
+      "original_commit": "7568627831da25595e684730d3f5f4e5aa2773a2",
+      "original_parent": "b19dc76aa46aaa4b1c5c2c2973d8484f68042de4",
+      "committer_date": "2026-12-19T22:55:13+08:00",
+      "tree": "58c0c15ec709fe75640a458c4ffe80403b497cb6",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/e19682aae705d4bc5183f547fd7575fb3fdf2d7b/linux/dts/piano-camera-csi2-phys.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: connect both cameras to CAMSS\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0689-LOCAL-dt-bindings-arm-describe-the-processor-model-on-oryon-cpus.patch",
+      "sha256": "de87cb4559c0cae95d134aef7633c73055527f3a7f904f8b0805b215edf5b998",
+      "original_commit": "f2e25fcbf7f8fd1c643e15b6adece48160da5bb2",
+      "original_parent": "7568627831da25595e684730d3f5f4e5aa2773a2",
+      "committer_date": "2026-12-19T22:55:14+08:00",
+      "tree": "247382b6a64d6cbc86a001fe975c39c329045f05",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0dbe5039438bf76c13",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"dt-bindings: arm: describe the processor model on Oryon CPUs\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0690-LOCAL-arm64-dts-qcom-sm8750-piano-expose-the-snapdragon-8-elite-model.patch",
+      "sha256": "a6c1c3d1cfa3d7828fe90ab57eaf28e00044a06904416ee929eb30e65ad87cbe",
+      "original_commit": "7b224615a1812ffd97a30e54dcd1daf6c1546d95",
+      "original_parent": "f2e25fcbf7f8fd1c643e15b6adece48160da5bb2",
+      "committer_date": "2026-12-19T22:55:15+08:00",
+      "tree": "8ab70e5c598966d3ab2cc3cba5f7a0b4e9ef132f",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/fd61f86f58ac9a663358860f4086eb11230686f1/linux/dts/piano-cpu-model.dtso",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: expose the Snapdragon 8 Elite model\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0691-LOCAL-arm64-dts-qcom-sm8750-piano-limit-rpmh-votes-to-wired-supplies.patch",
+      "sha256": "4f785c14fc0a04eb982418aaa1d4d3b1c5042e6ce084801a4cb229e02ff55469",
+      "original_commit": "fd2ef90ba37bf90b9556b51cb6eb5f4b867b5c88",
+      "original_parent": "7b224615a1812ffd97a30e54dcd1daf6c1546d95",
+      "committer_date": "2026-12-19T22:55:16+08:00",
+      "tree": "44bfdb4205d1142a48aae0f25fe5fee8ca2ea845",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-wlanbt.dts",
+        "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: limit RPMh votes to wired supplies\" and the Piano DTB retains the same hardware description."
       }
     }
   ],

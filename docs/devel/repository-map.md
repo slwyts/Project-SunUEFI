@@ -13,12 +13,13 @@
 | `uefi/platforms/pianoProbePkg/` | 手写模板 | 诊断平台模板，也是产品组装的基线 |
 | `uefi/platforms/pianoProductPkg/` | 脚本生成 | 产品构建的临时平台，不提交，不要手工修改里面的文件 |
 | `config/` | 手写配置 | 内核版本、固件清单、发行版依赖等配置，直接修改 |
-| `linux/configs/`、`linux/dts/` | 手写配置 | 内核配置片段与设备树 overlay，直接修改 |
+| `linux/configs/` | 手写配置 | 内核配置片段，直接修改 |
+| `patches/linux/7.3/` | 内核补丁 | [板级设备树](linux/kernel.md#板级设备树)、驱动和绑定，按 [series.json](../../patches/linux/7.3/series.json) 中的顺序应用 |
 | `linux/bsp/`、`linux/rootfs/`、`linux/desktops/` | 手写配方 | 多发行版支持、根系统装配与桌面环境配置，直接修改 |
 | `tools/` | 手写脚本 | 构建、打包、检查脚本，直接修改 |
 | `tests/` | 手写测试 | 主机端 Python 和原生 C 测试，直接修改 |
 | `upstream/` | 子模块 | 固定提交的上游源码，不要直接在里面修改，改动通过 `patches/` 表达 |
-| `vendor/piano/` | 输入文件 | 板级 DTB、xbl-config DTB 和原厂 PE，由 `tools/piano_vendor_inputs.py` 校验 |
+| `vendor/piano/` | 输入文件 | UEFI 所需的原厂 DTB、xbl-config DTB 和原厂 PE，由 `tools/piano_vendor_inputs.py` 校验 |
 | `build/firmware-workspace/` | 脚本生成 | 产品固件的临时构建副本，不提交 |
 | `build/`、`artifacts/` | 脚本生成 | 构建产物与中间文件，不提交 |
 | `docs/` | 手写文档 | 用户和开发者文档，直接修改 |

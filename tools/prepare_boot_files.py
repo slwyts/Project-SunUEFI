@@ -16,6 +16,8 @@ import subprocess
 import tempfile
 from urllib.parse import urlsplit
 
+from fdt import fdt_info
+
 ROOT=Path(__file__).resolve().parent.parent
 TEMPLATE=ROOT/'uefi/components/piano-boot/simpleinit.static.uefi.json'
 LOAD_LIMIT=0x8000000  # Fixed SimpleInit linux-boot/loader.c rejects >=128 MiB.
@@ -56,55 +58,6 @@ def image_info(path,kernel=True,*,simpleinit_limit=True):
     require(struct.unpack_from('<H',header,24)[0]==0x20b,f'{path}: not PE32+')
     require(struct.unpack_from('<H',header,92)[0]==10,f'{path}: not an EFI application')
     return {'bytes':size,'sha256':digest(path),'arm64_magic':kernel,'efi_stub':True}
-
-def fdt_info(path):
-    data=Path(path).read_bytes()
-    require(40<=len(data)<=0x200000,f'{path}: DTB size outside ARM64 contract')
-    magic,total,off_struct,off_strings,off_reserve,version,last_version,_,strings_size,struct_size=struct.unpack_from('>10I',data)
-    require(magic==0xd00dfeed and total==len(data),f'{path}: incomplete/concatenated FDT')
-    require(version>=17 and last_version<=17,f'{path}: unsupported FDT version')
-    require(off_struct%4==0 and off_reserve%8==0,f'{path}: bad FDT alignment')
-    for offset,size in ((off_struct,struct_size),(off_strings,strings_size)):
-        require(offset>=40 and offset+size<=total,f'{path}: FDT block exceeds file')
-    reserve=off_reserve
-    while True:
-        require(reserve>=40 and reserve+16<=total,f'{path}: unterminated FDT reserve map')
-        address,size=struct.unpack_from('>QQ',data,reserve);reserve+=16
-        if address==0 and size==0:break
-    cursor=off_struct;end=off_struct+struct_size;strings=data[off_strings:off_strings+strings_size]
-    for first,last in ((off_struct,off_struct+struct_size),(off_strings,off_strings+strings_size)):
-        require(reserve<=first or off_reserve>=last,f'{path}: overlapping FDT reserve/block data')
-    require(off_struct+struct_size<=off_strings or off_strings+strings_size<=off_struct,f'{path}: overlapping FDT structure/strings')
-    stack=[];props={};ended=False;root_seen=False
-    while cursor+4<=end:
-        token=struct.unpack_from('>I',data,cursor)[0];cursor+=4
-        if token==1:
-            stop=data.find(b'\0',cursor,end);require(stop>=cursor,f'{path}: unterminated FDT node')
-            name=data[cursor:stop].decode('ascii')
-            if not stack:
-                require(not root_seen and not name,f'{path}: invalid/multiple FDT root');root_seen=True
-            stack.append(name);cursor=(stop+4)&~3
-        elif token==2:
-            require(bool(stack),f'{path}: unbalanced FDT nodes');stack.pop()
-        elif token==3:
-            require(stack and cursor+8<=end,f'{path}: property outside FDT node')
-            size,name_offset=struct.unpack_from('>II',data,cursor);cursor+=8
-            require(name_offset<len(strings) and cursor+size<=end,f'{path}: invalid FDT property bounds')
-            stop=strings.find(b'\0',name_offset);require(stop>=name_offset,f'{path}: unterminated property name')
-            name=strings[name_offset:stop].decode('ascii');node='/'+('/'.join(stack[1:]))
-            props[(node,name)]=data[cursor:cursor+size];cursor=(cursor+size+3)&~3
-        elif token==4:continue
-        elif token==9:
-            require(root_seen and not stack,f'{path}: FDT ends before root is complete');ended=True;break
-        else:raise ValueError(f'{path}: invalid FDT token {token}')
-    require(ended,f'{path}: missing FDT_END')
-    def strings_at(node,key):
-        value=props.get((node,key),b'')
-        require(not value or value[-1]==0,f'{path}: invalid FDT string {node}/{key}')
-        return [s.decode('utf-8') for s in value.rstrip(b'\0').split(b'\0') if s]
-    return {'bytes':len(data),'sha256':digest(path),'complete_fdt':True,
-        'model':strings_at('/','model'),'compatible':strings_at('/','compatible'),
-        'chosen_bootargs':strings_at('/chosen','bootargs'),'board_topology_verified':False}
 
 def initramfs_info(path):
     path=Path(path);require(0<path.stat().st_size<LOAD_LIMIT,f'{path}: initramfs outside SimpleInit load bounds')

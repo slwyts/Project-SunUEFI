@@ -5,7 +5,7 @@ import hashlib
 import json
 import shutil
 import struct
-from compose_piano_dtb import read_fdt
+from fdt import read_fdt
 
 FW_SHA256 = '31382287ce3c5842f6df299589233459056043878deb1d27f7ef6b7f104ce271'
 

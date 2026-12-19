@@ -10,7 +10,7 @@ ADSP，不改其他设备固件，也不写入 Android 固件分区。
 
 配套 MCA PD 协议为版本 2：HyperOS 4 在 `0x2100b` 插入了属性，
 后续 PD 档位查询、PPS 选择和固定电压请求的编号相应增加 1。
-`piano-board-identity.dtso` 声明所用协议版本，内核 `piano_mca`
+板级设备树通过 `xiaomi,mca-pd-protocol-version` 声明协议版本，内核 `piano_mca`
 统一转换请求编号；不要将本组固件与只支持旧协议的充电驱动混用。
 
 设备上已确认新版驱动可以读到正确的 PDO（充电器提供的电压／电流档位），

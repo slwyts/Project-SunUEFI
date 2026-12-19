@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:03 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: supply the Goodix fingerprint
+ controller
+
+Use L9B at 3.296 to 3.3 V and the reset and interrupt lines from the
+Piano fingerprint overlay. Bind only the Linux control device without
+carrying the Android netlink interface and pinctrl references.
+
+Based on the Piano Linux overlay by slwyts.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/f69dc334cc7af6ea39d30a79e9b33aad5f52687f/linux/dts/piano-fingerprint.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 27 ++++++++++++++-----
+ 1 file changed, 20 insertions(+), 7 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 101dfc6ad6..1376f95785 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -91,6 +91,15 @@ bi_tcxo_ao_div2: bi-tcxo-ao-div2-clk {
+ 		};
+ 	};
+ 
++	fingerprint {
++		compatible = "xiaomi,piano-goodix-control";
++		vdd-supply = <&vreg_l9b_3p3>;
++		reset-gpios = <&tlmm 73 GPIO_ACTIVE_LOW>;
++		irq-gpios = <&tlmm 85 GPIO_ACTIVE_HIGH>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&piano_fp_irq>;
++	};
++
+ 	gpio-keys {
+ 		compatible = "gpio-keys";
+ 		pinctrl-names = "default";
+@@ -509,14 +518,11 @@ vreg_l8b_1p8: ldo8 {
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l9b_2p9: ldo9 {
+-			regulator-name = "vreg_l9b_2p9";
+-			regulator-min-microvolt = <2960000>;
+-			regulator-max-microvolt = <3008000>;
++		vreg_l9b_3p3: ldo9 {
++			regulator-name = "vreg_l9b_3p3";
++			regulator-min-microvolt = <3296000>;
++			regulator-max-microvolt = <3300000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+ 		vreg_l10b_1p8: ldo10 {
+@@ -1134,6 +1140,13 @@ &pmih0108_eusb2_repeater {
+ };
+ 
+ &tlmm {
++	piano_fp_irq: fingerprint-irq-state {
++		pins = "gpio85";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
+ 	kbd_mcu: kbd-mcu-state {
+ 		sleep-pins {
+ 			pins = "gpio3";

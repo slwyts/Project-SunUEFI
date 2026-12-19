@@ -1,7 +1,7 @@
-"""Actual CPU metadata overlay and cpuinfo output; no device or kernel build."""
+"""Check CPU model reporting in the patched kernel."""
 from pathlib import Path
-import shutil
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,17 +9,22 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
-from compose_piano_dtb import read_fdt
+from fdt import read_fdt
 
 MODEL = 'Qualcomm Snapdragon 8 Elite Mobile Platform'
 RECORD = ROOT / 'build/release/source-manifest.json'
 SOURCE = (Path(json.loads(RECORD.read_text())['worktree']) / 'arch/arm64/kernel/cpuinfo.c'
           if RECORD.is_file() else ROOT / 'build/release/arch/arm64/kernel/cpuinfo.c')
-DTC = ROOT / 'build/kernel-topics/piano-panel/scripts/dtc/dtc'
-FDTO = DTC.with_name('fdtoverlay')
+BOARD = ROOT / 'artifacts/kernels/release/board.dtb'
 
 
 class PianoCpuModelTests(unittest.TestCase):
+    @unittest.skipUnless(BOARD.is_file(), 'Build the Piano DTB with ./build.sh linux')
+    def test_kernel_dtb_has_the_model_for_all_eight_cores(self):
+        tree = read_fdt(BOARD.read_bytes())['tree']
+        models = [props.get('model') for props in tree.values() if props.get('device_type') == b'cpu\0']
+        self.assertEqual(models, [MODEL.encode() + b'\0'] * 8)
+
     @unittest.skipUnless(SOURCE.is_file() and shutil.which('cc'), 'CPU source/native compiler unavailable')
     def test_actual_cpuinfo_patch_model_and_original_fallbacks(self):
         with tempfile.TemporaryDirectory(prefix='piano-cpuinfo-') as temporary:
@@ -73,32 +78,6 @@ int main(int argc, char **argv)
                 with self.subTest(name=name, compat=compat):
                     result = subprocess.run([str(binary), name, compat], check=True, capture_output=True, text=True)
                     self.assertEqual(result.stdout, expected)
-
-    @unittest.skipUnless(DTC.exists() and FDTO.exists(), 'Real DT compiler/overlay tools required')
-    def test_overlay_changes_only_eight_real_cpu_model_properties(self):
-        base = ROOT / 'vendor/piano-linux/board.dtb'
-        if not base.exists():
-            self.skipTest('Captured board DTB unavailable')
-        original = base.read_bytes()
-        before = read_fdt(original)
-        with tempfile.TemporaryDirectory(prefix='piano-cpu-model-') as temporary:
-            folder = Path(temporary)
-            overlay, final = folder / 'cpu-model.dtbo', folder / 'board.dtb'
-            subprocess.run([str(DTC), '-@', '-I', 'dts', '-O', 'dtb', '-o', str(overlay),
-                            str(ROOT / 'linux/dts/piano-cpu-model.dtso')], check=True)
-            subprocess.run([str(FDTO), '-i', str(base), '-o', str(final), str(overlay)], check=True)
-            after = read_fdt(final.read_bytes())
-        changed = {(path, name) for path in before['tree'].keys() | after['tree'].keys()
-                   for name in before['tree'].get(path, {}).keys() | after['tree'].get(path, {}).keys()
-                   if before['tree'].get(path, {}).get(name) != after['tree'].get(path, {}).get(name)}
-        cpus = {path for path, props in before['tree'].items() if props.get('device_type') == b'cpu\0'}
-        self.assertEqual(len(cpus), 8)
-        self.assertEqual(changed, {(path, 'model') for path in cpus})
-        for path in cpus:
-            self.assertEqual(after['tree'][path]['model'], MODEL.encode() + b'\0')
-        self.assertEqual(before['reservations'], after['reservations'])
-        self.assertEqual(base.read_bytes(), original)
-
 
 if __name__ == '__main__':
     unittest.main()

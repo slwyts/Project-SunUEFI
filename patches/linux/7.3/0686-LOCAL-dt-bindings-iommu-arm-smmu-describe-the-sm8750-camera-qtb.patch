@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:11 +0800
+Subject: [PATCH] dt-bindings: iommu: arm,smmu: describe the SM8750 camera QTB
+
+The downstream SM8750 camera halt sequence looks up the QTB in
+the parent SMMU. Its two-cell stream range is relative to that
+parent. The debug TBUs on older chips use a separate phandle
+and cannot describe this wiring.
+
+Constrain the child to the two-port camera unit and stream IDs
+checked by qcom_sm8750_camss_qtb_find().
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/piano-w-oss/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c#L1194-L1232
+
+OpenAI Codex drafted the binding from the driver and checked it
+with dt-doc-validate and the compiled Piano device tree.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../devicetree/bindings/iommu/arm,smmu.yaml   | 63 +++++++++++++++++++
+ 1 file changed, 63 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/iommu/arm,smmu.yaml b/Documentation/devicetree/bindings/iommu/arm,smmu.yaml
+index ffa33b7f4a..ccb79a5e6d 100644
+--- a/Documentation/devicetree/bindings/iommu/arm,smmu.yaml
++++ b/Documentation/devicetree/bindings/iommu/arm,smmu.yaml
+@@ -261,6 +261,46 @@ properties:
+       enabled for any given device.
+     $ref: /schemas/types.yaml#/definitions/phandle
+ 
++  "#address-cells":
++    const: 2
++
++  "#size-cells":
++    const: 2
++
++  ranges: true
++
++patternProperties:
++  "^tbu@[0-9a-f]+$":
++    type: object
++    additionalProperties: false
++    description: SM8750 camera translation buffer unit
++
++    properties:
++      compatible:
++        const: qcom,qtb500
++
++      reg:
++        maxItems: 1
++
++      qcom,stream-id-range:
++        $ref: /schemas/types.yaml#/definitions/uint32-matrix
++        description: First stream ID and number of consecutive stream IDs
++        items:
++          - items:
++              - const: 0x1c00
++              - const: 0x400
++
++      qcom,num-qtb-ports:
++        $ref: /schemas/types.yaml#/definitions/uint32
++        description: Number of ports that must be halted together
++        const: 2
++
++    required:
++      - compatible
++      - reg
++      - qcom,stream-id-range
++      - qcom,num-qtb-ports
++
+ required:
+   - compatible
+   - reg
+@@ -271,6 +311,29 @@ required:
+ additionalProperties: false
+ 
+ allOf:
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: qcom,sm8750-smmu-500
++    then:
++      if:
++        not:
++          patternProperties:
++            "^tbu@": false
++      then:
++        required:
++          - "#address-cells"
++          - "#size-cells"
++          - ranges
++    else:
++      properties:
++        "#address-cells": false
++        "#size-cells": false
++        ranges: false
++      patternProperties:
++        "^tbu@": false
++
+   - if:
+       properties:
+         compatible:

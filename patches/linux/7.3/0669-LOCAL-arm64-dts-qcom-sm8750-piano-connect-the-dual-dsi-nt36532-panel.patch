@@ -1,0 +1,284 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:54:54 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: connect the dual DSI NT36532
+ panel
+
+The reference DTS describes a single DSI AMOLED panel. Piano uses an
+NT36532 LCD with two DSI links and two KTZ8866 backlight controllers.
+Route the second link to the first PHY's PLL and describe both ends
+of the display graph. Use the bias GPIOs with the same ramp delay as
+the shipping Linux configuration. Keep BOE as the fallback so that
+firmware can select the actual panel at boot.
+
+Keep the bootloader's DSI and panel I/O supplies on across the
+handoff. Only the two 5.8 V bias supplies have GPIO enables.
+
+Based on the display wiring documented by bluseliu50 and the Piano
+factory panel selection in SunUEFI.
+Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-display.dts
+
+Keep the original BSD terms and the GPL-2.0-only terms of the
+adapted panel description in the combined board file.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/b27b59f787d4f7ebb2e61f76de3830e89dc7ffc3/linux/dts/piano-touch-panel.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 156 ++++++++++++------
+ 1 file changed, 109 insertions(+), 47 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 00be65f845..a3a02686df 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -1,4 +1,4 @@
+-// SPDX-License-Identifier: BSD-3-Clause
++// SPDX-License-Identifier: BSD-3-Clause AND GPL-2.0-only
+ /*
+  * Copyright (c) 2026, Xiaomi Pad 8 Pro (piano) mainline contributors
+  *
+@@ -353,14 +353,25 @@ vph_pwr: vph-pwr-regulator {
+ 	};
+ 
+ 	/*
+-	 * AMOLED panel module power (ELVDD/ELVSS ~5.8 V, enabled by TLMM GPIOs
+-	 * driving the panel's dedicated supply ICs). Downstream: dtbo entry 0,
+-	 * display_gpio_regulator_vsp/vsn (tlmm 117/118, boot-on). (R)
+-	 *
+-	 * always-on is an experimental first-light measure: the upstream NT37801
+-	 * driver manages vddio/vci/vdd only, so nothing else would hold these
+-	 * rails up. OQ#16: teach the panel chain to gate them properly.
++	 * Firmware powers both DSI links and panel I/O. Switching their
++	 * shared supplies here would interrupt scanout during handoff.
+ 	 */
++	display_rails: regulator-dsi {
++		compatible = "regulator-fixed";
++		regulator-name = "dsi-rails";
++		regulator-boot-on;
++		regulator-always-on;
++	};
++
++	panel_vddio: regulator-panel-vddio {
++		compatible = "regulator-fixed";
++		regulator-name = "panel_vddio";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		regulator-boot-on;
++		regulator-always-on;
++	};
++
+ 	display_panel_vsp: regulator-vsp {
+ 		compatible = "regulator-fixed";
+ 
+@@ -371,8 +382,8 @@ display_panel_vsp: regulator-vsp {
+ 		gpios = <&tlmm 117 GPIO_ACTIVE_HIGH>;	/* (R) */
+ 		enable-active-high;
+ 
++		startup-delay-us = <233>;
+ 		regulator-boot-on;
+-		regulator-always-on;
+ 	};
+ 
+ 	display_panel_vsn: regulator-vsn {
+@@ -385,8 +396,8 @@ display_panel_vsn: regulator-vsn {
+ 		gpios = <&tlmm 118 GPIO_ACTIVE_HIGH>;	/* (R) */
+ 		enable-active-high;
+ 
++		startup-delay-us = <233>;
+ 		regulator-boot-on;
+-		regulator-always-on;
+ 	};
+ 
+ 	wcn7861-pmu {
+@@ -526,7 +537,6 @@ regulators-0 {
+ 		vdd-l6-l7-supply = <&vreg_bob1>;
+ 		vdd-l8-l9-supply = <&vreg_bob1>;
+ 		vdd-l11-supply = <&vreg_s7i_1p2>;
+-		vdd-l12-supply = <&vreg_s3g_1p8>;
+ 		vdd-l15-supply = <&vreg_s3g_1p8>;
+ 		vdd-l17-supply = <&vreg_bob2>;
+ 
+@@ -646,16 +656,6 @@ vreg_l11b_1p0: ldo11 {
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l12b_1p8: ldo12 {
+-			regulator-name = "vreg_l12b_1p8";
+-			regulator-min-microvolt = <1200000>;
+-			regulator-max-microvolt = <1800000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_l13b_3p0: ldo13 {
+ 			regulator-name = "vreg_l13b_3p0";
+ 			regulator-min-microvolt = <3000000>;
+@@ -1053,6 +1053,10 @@ vreg_l7m_2p96: ldo7 {
+ 	/* No regulators-7 (pmic-id "n"): piano omits the second PM8010 die. (R) */
+ };
+ 
++&gpi_dma2 {
++	status = "okay";
++};
++
+ &i2c3 {
+ 	status = "okay";
+ 
+@@ -1093,6 +1097,34 @@ wcd_usbss_headset_out: endpoint {
+ 	};
+ };
+ 
++&i2c8 {
++	clock-frequency = <400000>;
++	status = "okay";
++
++	backlight_secondary: backlight@11 {
++		compatible = "kinetic,ktz8866";
++		reg = <0x11>;
++		kinetic,secondary;
++	};
++};
++
++&i2c_hub_3 {
++	clock-frequency = <400000>;
++	status = "okay";
++
++	backlight: backlight@11 {
++		compatible = "kinetic,ktz8866";
++		reg = <0x11>;
++		enable-gpios = <&tlmm 2 GPIO_ACTIVE_HIGH>;
++		current-num-sinks = <6>;
++		kinetic,secondary-backlight = <&backlight_secondary>;
++	};
++};
++
++&i2c_master_hub_0 {
++	status = "okay";
++};
++
+ /*
+  * ADSP (audio + sensors + battery services via pmic-glink) and CDSP.
+  * Firmware from the stock NON-HLOS image, staged by the test-image
+@@ -1202,45 +1234,82 @@ &mdss {
+ };
+ 
+ &mdss_dsi0 {
+-	vdda-supply = <&vreg_l3g_1p2>;			/* (M) */
+-
++	vdda-supply = <&display_rails>;
++	qcom,dual-dsi-mode;
++	qcom,master-dsi;
++	qcom,sync-dual-dsi;
+ 	status = "okay";
+ 
+ 	display_panel: panel@0 {
+-		compatible = "novatek,nt37801";
++		/* Firmware selects the CSOT variant on boards fitted with it. */
++		compatible = "xiaomi,piano-boe-nt36532", "novatek,nt36532";
+ 		reg = <0>;
+-
+-		/*
+-		 * Xiaomi Pad 8 Pro panel: NT37801 AMOLED, WQHD+ 1440x3200,
+-		 * 4 DSI lanes, DSC 2x(720x40) slices, DCS backlight.
+-		 * Downstream reset GPIO 0x62 = 98. (R)
+-		 */
++		backlight = <&backlight>;
+ 		reset-gpios = <&tlmm 98 GPIO_ACTIVE_LOW>;
+-
+-		vddio-supply = <&vreg_l12b_1p8>;		/* (R): downstream "vddil12b" */
+-		vci-supply = <&vreg_l13b_3p0>;		/* (M) */
+-		vdd-supply = <&vreg_l11b_1p0>;		/* (M) */
++		avdd-supply = <&display_panel_vsp>;
++		avee-supply = <&display_panel_vsn>;
++		vddio-supply = <&panel_vddio>;
+ 
+ 		pinctrl-0 = <&disp0_reset_n_active>;
+ 		pinctrl-1 = <&disp0_reset_n_suspend>;
+ 		pinctrl-names = "default", "sleep";
+ 
+-		port {
+-			panel0_in: endpoint {
+-				remote-endpoint = <&mdss_dsi0_out>;
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			port@0 {
++				reg = <0>;
++
++				panel_in_0: endpoint {
++					remote-endpoint = <&mdss_dsi0_out>;
++				};
++			};
++
++			port@1 {
++				reg = <1>;
++
++				panel_in_1: endpoint {
++					remote-endpoint = <&mdss_dsi1_out>;
++				};
+ 			};
+ 		};
+ 	};
+ };
+ 
+ &mdss_dsi0_out {
+-	remote-endpoint = <&panel0_in>;
++	remote-endpoint = <&panel_in_0>;
+ 	data-lanes = <0 1 2 3>;
+ };
+ 
+ &mdss_dsi0_phy {
+-	vdds-supply = <&vreg_l3i_0p88>;			/* (M) */
++	vdds-supply = <&display_rails>;
++	status = "okay";
++};
++
++&mdss_dsi1 {
++	/delete-property/ #address-cells;
++	/delete-property/ #size-cells;
++
++	/* Both links use the byte and pixel clocks from the first PHY. */
++	assigned-clocks = <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
++			  <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
++	assigned-clock-parents = <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
++				 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>;
+ 
++	vdda-supply = <&display_rails>;
++	qcom,dual-dsi-mode;
++	qcom,sync-dual-dsi;
++	status = "okay";
++};
++
++&mdss_dsi1_out {
++	remote-endpoint = <&panel_in_1>;
++	data-lanes = <0 1 2 3>;
++};
++
++&mdss_dsi1_phy {
++	vdds-supply = <&display_rails>;
+ 	status = "okay";
+ };
+ 
+@@ -1362,14 +1431,7 @@ touchscreen@0 {
+ 		firmware-name = "novatek/novatek_nt36532_piano_fw_csot.bin",
+ 				"novatek/novatek_nt36532_piano_fw_boe.bin";
+ 
+-		/*
+-		 * Integrated bring-up: the DSI panel is on this branch, so the
+-		 * touch driver's DRM panel follower binds and probe proceeds
+-		 * once the panel is prepared. No touch-avdd regulator: the
+-		 * imported driver does not consume an avdd-supply; downstream
+-		 * toggles GPIO114 (touch_avdd_vreg) outside the touch node.
+-		 * (R)
+-		 */
++		/* A panel reset also resets the touch controller. */
+ 		panel = <&display_panel>;
+ 	};
+ };

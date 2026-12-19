@@ -42,11 +42,9 @@ KERNEL_INPUTS = ('build.sh', 'sources.lock.json', 'config/release.json',
                 'tools/package/kernel.py', 'tools/package/kernel-debian.mk',
                 'tools/package/85-piano-boot-space.install',
                 'tools/package/95-piano-boot-history.install',
-                'tools/package/boot.py', 'tools/package/v4l2loopback.py', 'tools/package_release.py',
-                'tools/compose_piano_dtb.py', 'tools/prepare_boot_files.py',
+                'tools/package/boot.py', 'tools/package/v4l2loopback.py', 'tools/fdt.py',
                 'tools/build_piano_runtime_helpers.py',
                 'tools/package/archive.py', 'tools/package/download.py',
-                'vendor/piano-linux/board.dtb', 'linux/dts',
                 'config/keys/sunuefi-archive-keyring.gpg')
 KERNEL_BUILD_FILES = ('.config', 'Makefile', 'Module.symvers', 'include', 'scripts',
                       'arch/arm64/include/generated')

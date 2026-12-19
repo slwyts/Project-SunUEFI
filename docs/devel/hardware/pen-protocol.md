@@ -212,7 +212,7 @@ v2方法 `+0x30=0x26dec` 是另一条路径：HAL `0x26804..0x26834` 以cmd2/arg
 
 ## 笔的磁吸检测、供电与连接恢复
 
-默认内核的[平台补丁](../../../patches/linux/7.3/0409-LOCAL-power-supply-sc96231-piano.patch)驱动 SC96231 发射器；[设备树覆盖](../../../linux/dts/piano-pen-charger.dtso)将 QUP2 SE5 转换为主线 I²C，总线地址为 `0x38`。充电驱动读取两路 Hall GPIO，并通过 `Xiaomi Piano Pen Dock` 上报标准 `SW_PEN_INSERTED`。
+默认内核的[平台补丁](../../../patches/linux/7.3/0409-LOCAL-power-supply-sc96231-piano.patch)驱动 SC96231 发射器；[板级 DTS](../../../patches/linux/7.3/0682-LOCAL-arm64-dts-qcom-sm8750-piano-connect-the-pen-charger-and-hall-sensors.patch) 将发射器接到 QUP2 SE5（I²C13），地址为 `0x38`。充电驱动读取两路 Hall GPIO，并通过 `Xiaomi Piano Pen Dock` 上报标准 `SW_PEN_INSERTED`。
 
 实现依据是同机 HyperOS 4 的最终 DTB、`sc96231_tx.ko`／`mca_wireless_revchg.ko` 的反汇编，以及一次原厂启停的函数参数采集。原厂的独立笔供电通过 ADSP HBOOST 完成：属性 `0x2010` 选择源 1，按 5.0、5.5、6.0、6.5 V 升压，间隔 20 ms；`0x200f` 的客户端 2 控制启停。该电源以标准 regulator 提供给 SC96231，不改 USB VBUS。 Piano 路径使 GPIO14 高电平启用，不能单凭旧节点的 `reverse-txon-low` 属性推断极性。
 

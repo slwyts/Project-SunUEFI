@@ -51,6 +51,9 @@ def inspect(kernel):
         config_sha=configs[0]
     if sha(kernel/'Image')!=m['image']['sha256'] or sha(kernel/'config')!=config_sha:
         raise ValueError('Sealed kernel Image/config changed')
+    board=kernel/'board.dtb'
+    if not board.is_file() or board.is_symlink() or sha(board)!=(m.get('dtb') or {}).get('sha256'):
+        raise ValueError('Sealed kernel DTB missing or changed')
     expected_summary=m['module_summary']
     rows,summary=seal_modules(kernel/'modules',release,
                                required_builtin=expected_summary.get('required_builtin',()))

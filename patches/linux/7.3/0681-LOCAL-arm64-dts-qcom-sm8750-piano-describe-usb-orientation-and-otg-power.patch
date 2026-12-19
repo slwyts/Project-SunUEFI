@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:06 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: describe USB orientation and
+ OTG power
+
+Pin GPIO61 as an input for the cable polarity signal. Preserve the
+factory sub-PMIC configuration read by piano_mca_parse_otg_config()
+so the ADSP can turn off the boost path after host disconnect.
+
+Source: Piano Android USB-C and MCA wiring in the booted device tree.
+
+Based on the Piano Linux overlay by slwyts.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/63fb84044b428f22b3a3989833deeb415b7ed268/linux/dts/piano-usb-typec.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 21 +++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 021924764b..dd7710f15a 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -121,13 +121,15 @@ lid-switch {
+ 		};
+ 	};
+ 
+-	pmic-glink {
++	pmic_glink: pmic-glink {
+ 		compatible = "qcom,sm8750-pmic-glink",
+ 			     "qcom,sm8550-pmic-glink",
+ 			     "qcom,pmic-glink";
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+-		orientation-gpios = <&tlmm 61 GPIO_ACTIVE_HIGH>;	/* (M) */
++		orientation-gpios = <&tlmm 61 GPIO_ACTIVE_HIGH>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&typec_orientation>;
+ 
+ 		connector@0 {
+ 			compatible = "usb-c-connector";
+@@ -159,6 +161,13 @@ pmic_glink_ss_in: endpoint {
+ 		};
+ 	};
+ 
++	/* The ADSP uses the PMIC boost path without external GPIO gates. */
++	otg-config {
++		compatible = "mca,qcom_subpmic";
++		otg_boost_src = <0>;
++		gpio_chip_type = <1>;
++	};
++
+ 	reserved-memory {
+ 		/* The Wi-Fi SKU has no modem. Gunyah covers the CPU VM area. */
+ 		/delete-node/ cpusys-vm-mem@80e00000;
+@@ -1176,6 +1185,14 @@ piano_ir_spi15_mosi_idle: ir-spi15-mosi-idle-state {
+ 		output-low;
+ 	};
+ 
++	typec_orientation: typec-orientation-state {
++		pins = "gpio61";
++		function = "gpio";
++		bias-pull-down;
++		drive-strength = <2>;
++		output-disable;
++	};
++
+ 	piano_fp_irq: fingerprint-irq-state {
+ 		pins = "gpio85";
+ 		function = "gpio";

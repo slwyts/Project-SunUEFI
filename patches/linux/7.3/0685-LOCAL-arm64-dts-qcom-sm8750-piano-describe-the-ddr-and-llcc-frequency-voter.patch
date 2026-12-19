@@ -1,0 +1,126 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:10 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: describe the DDR and LLCC
+ frequency voter
+
+Enable the fast path TCS and the memory frequency voter at APPS RSC.
+Keep the OPP lists in the board description for the drivers that use
+the firmware's DDR and LLCC frequency tables.
+
+Source: Piano memory frequency voter overlay by Cryolitia PukNgae.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/b2199e20f91a995d85bb599fbd76d8cddba29396/linux/dts/piano-memory-frequency-voter.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 93 +++++++++++++++++++
+ 1 file changed, 93 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 7d878e2b6d..e92a57648c 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -456,6 +456,99 @@ &xbl_ramdump_mem {
+ };
+ 
+ &apps_rsc {
++	qcom,tcs-config = <ACTIVE_TCS 3>, <SLEEP_TCS 2>, <WAKE_TCS 2>,
++			  <CONTROL_TCS 0>, <FAST_PATH_TCS 1>;
++
++	memory-frequency-voter {
++		compatible = "qcom,sm8750-memory-frequency-voter";
++
++		ddr {
++			compatible = "qcom,sm8750-ddr-frequency-vote";
++			operating-points-v2 = <&piano_ddr_vote_opps>;
++
++			piano_ddr_vote_opps: opp-table {
++				compatible = "operating-points-v2";
++
++				opp-547000000 {
++					opp-hz = /bits/ 64 <547000000>;
++				};
++
++				opp-1353000000 {
++					opp-hz = /bits/ 64 <1353000000>;
++				};
++
++				opp-1555000000 {
++					opp-hz = /bits/ 64 <1555000000>;
++				};
++
++				opp-1708000000 {
++					opp-hz = /bits/ 64 <1708000000>;
++				};
++
++				opp-2092000000 {
++					opp-hz = /bits/ 64 <2092000000>;
++				};
++
++				opp-2736000000 {
++					opp-hz = /bits/ 64 <2736000000>;
++				};
++
++				opp-3187000000 {
++					opp-hz = /bits/ 64 <3187000000>;
++				};
++
++				opp-3686000000 {
++					opp-hz = /bits/ 64 <3686000000>;
++				};
++
++				opp-4224000000 {
++					opp-hz = /bits/ 64 <4224000000>;
++				};
++
++				opp-4761000000 {
++					opp-hz = /bits/ 64 <4761000000>;
++				};
++			};
++		};
++
++		llcc {
++			compatible = "qcom,sm8750-llcc-frequency-vote";
++			operating-points-v2 = <&piano_llcc_vote_opps>;
++
++			piano_llcc_vote_opps: opp-table {
++				compatible = "operating-points-v2";
++
++				opp-350000000 {
++					opp-hz = /bits/ 64 <350000000>;
++				};
++
++				opp-533000000 {
++					opp-hz = /bits/ 64 <533000000>;
++				};
++
++				opp-600000000 {
++					opp-hz = /bits/ 64 <600000000>;
++				};
++
++				opp-806000000 {
++					opp-hz = /bits/ 64 <806000000>;
++				};
++
++				opp-933000000 {
++					opp-hz = /bits/ 64 <933000000>;
++				};
++
++				opp-1066000000 {
++					opp-hz = /bits/ 64 <1066000000>;
++				};
++
++				opp-1211000000 {
++					opp-hz = /bits/ 64 <1211000000>;
++				};
++			};
++		};
++	};
++
+ 	/*
+ 	 * Regulator network follows the SM8750 MTP power grid (v8 variant,
+ 	 * same grid downstream sun-mtp-v8). Per-rail assignment for the

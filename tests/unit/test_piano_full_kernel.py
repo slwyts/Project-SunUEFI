@@ -26,6 +26,10 @@ class KernelPolicyCacheTests(unittest.TestCase):
                                       record['config_sha256'],record['inputs'],record['toolchain']['sha256'])
         record['kernel_release']='7.3.3-piano'+suffix
         (output/'include/config/kernel.release').write_text(record['kernel_release']+'\n')
+        board=output/'artifacts/board.dtb'
+        board.parent.mkdir(parents=True,exist_ok=True)
+        board.write_bytes(b'board')
+        record['dtb']={'sha256':full.sha(board)}
 
     def test_non_abi_config_changes_keep_the_reuse_decision_and_outputs(self):
         with tempfile.TemporaryDirectory(prefix='kernel-policy-') as directory:
@@ -52,7 +56,7 @@ class KernelPolicyCacheTests(unittest.TestCase):
 
             def reusable():
                 return full.matching_build(record,'a'*40,inputs,full.kernel_policy_identity(root),
-                                           {'CONFIG_UHID':'m'},'LABEL=PIANOROOT',record['command_line'],tools,output)
+                                           {'CONFIG_UHID':'m'},'LABEL=PIANOROOT',record['command_line'],tools,output,output/'artifacts')
 
             self.assertTrue(reusable())
             release['login']['autologin']=not release['login']['autologin']
@@ -91,17 +95,21 @@ class KernelPolicyCacheTests(unittest.TestCase):
 
             def reusable(candidate):
                 return full.matching_build(candidate,'a'*40,hashes,policy,modules,
-                                           'LABEL=PIANOROOT',record['command_line'],tools,output)
+                                           'LABEL=PIANOROOT',record['command_line'],tools,output,output/'artifacts')
 
             self.assertTrue(reusable(record))
             for key,value in (('source_commit','c'*40),('source_tree','c'*40),
                               ('inputs',{}),('local_module_overrides',{}),('kernel_release','7.3.3-piano'),
                               ('root_policy','ram'),('command_line','changed'),
                               ('toolchain',{'sha256':{'clang':'other-compiler'}}),
-                              ('config_sha256','0'*64),('module_symvers_sha256','0'*64)):
+                              ('config_sha256','0'*64),('module_symvers_sha256','0'*64),
+                              ('dtb',{'sha256':'0'*64}),('dtb',None)):
                 with self.subTest(field=key):
                     self.assertFalse(reusable({**record,key:value}))
             (output/'include/config/kernel.release').write_text('7.3.3-piano\n')
+            self.assertFalse(reusable(record))
+            (output/'include/config/kernel.release').write_text(record['kernel_release']+'\n')
+            (output/'artifacts/board.dtb').unlink()
             self.assertFalse(reusable(record))
 
     def test_abi_identity_changes_with_real_build_inputs(self):

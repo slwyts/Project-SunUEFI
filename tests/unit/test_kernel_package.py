@@ -117,11 +117,15 @@ class KernelPackageTests(unittest.TestCase):
                         'kernel_release': '7.3-piano-b1', 'version': version,
                         'abi_version': '7.3+1', 'revision': 1, 'package_epoch': 1,
                         'environment': {'PACMAN_PKGBASE': 'linux-piano-7.3-piano-b1'}}
-                with patch.object(boot, 'prepare_dtb', return_value=b'matched device tree'):
-                    packages = boot.add_packages(plan, output,
-                                                 {'command_line': 'rw'}, kernel.sha)
-                self.assertTrue(any(path.name.startswith('linux-piano-dtb-7.3-piano-b1-')
-                                    for path in packages))
+                plan['kernel'] = str(output)
+                dtb = output / 'board.dtb'
+                dtb.write_bytes(b'matched device tree')
+                manifest = {'command_line': 'rw', 'dtb': {'sha256': kernel.sha(dtb)}}
+                packages = boot.add_packages(plan, output, manifest, kernel.sha)
+                tree = next(path for path in packages if path.name.startswith('linux-piano-dtb-7.3-piano-b1-'))
+                self.assertEqual(subprocess.check_output([
+                    'bsdtar', '-xOf', tree, 'usr/lib/modules/7.3-piano-b1/dtb/piano/board.dtb'
+                ]), dtb.read_bytes())
                 meta = next(path for path in packages if path.name.startswith('linux-piano-' + version))
                 self.assertIn('depend = linux-piano-dtb-7.3-piano-b1=' + version + '-1',
                               subprocess.check_output(['bsdtar', '-xOf', meta, '.PKGINFO'], text=True))
@@ -174,10 +178,14 @@ class KernelPackageTests(unittest.TestCase):
             plan = {'format': 'debian', 'build': str(output), 'kernel_release': '7.3-piano-b1',
                     'version': '7.3+2', 'abi_version': '7.3+1',
                     'revision': kernel.DEBIAN_REVISION, 'package_epoch': 1}
-            with patch.object(boot, 'prepare_dtb', return_value=b'device tree fixture'):
-                packages = boot.add_packages(
-                    plan, output, {'command_line': 'rdinit=/pianoinit piano.root=LABEL=PIANOROOT ro rw'},
-                    kernel.sha, image_modules=(('linux-piano-v4l2loopback-7.3-piano-b1', '0.15.4-1'),))
+            plan['kernel'] = str(output)
+            dtb = output / 'board.dtb'
+            dtb.write_bytes(b'device tree fixture')
+            manifest = {'command_line': 'rdinit=/pianoinit piano.root=LABEL=PIANOROOT ro rw',
+                        'dtb': {'sha256': kernel.sha(dtb)}}
+            packages = boot.add_packages(
+                plan, output, manifest, kernel.sha,
+                image_modules=(('linux-piano-v4l2loopback-7.3-piano-b1', '0.15.4-1'),))
             self.assertEqual(len(packages), 4)
             for archive in packages:
                 destination = output / archive.stem

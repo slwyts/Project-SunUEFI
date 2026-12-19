@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:54:56 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: enable GPI DMA for QUP1
+
+The touch controller uses SE2 on the first QUP wrapper. Enable
+the GPI controller referenced by the SoC SPI node as in the
+Piano Linux touch configuration.
+
+Based on the Piano Linux overlay by slwyts.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/b27b59f787d4f7ebb2e61f76de3830e89dc7ffc3/linux/dts/piano-touch-panel.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index f14ed0193e..7c37965805 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -1061,6 +1061,10 @@ vreg_l7m_2p96: ldo7 {
+ 	/* No regulators-7 (pmic-id "n"): piano omits the second PM8010 die. (R) */
+ };
+ 
++&gpi_dma1 {
++	status = "okay";
++};
++
+ &gpi_dma2 {
+ 	status = "okay";
+ };

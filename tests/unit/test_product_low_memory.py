@@ -101,8 +101,10 @@ class ProductLowMemoryTests(unittest.TestCase):
 
     def test_same_boot_factory_24gb_and_live_efi_map(self):
         import struct
-        from compose_piano_dtb import read_fdt, write_fdt
-        data=(ROOT/'vendor/piano-linux/board.dtb').read_bytes()
+        sys.path.insert(0, str(ROOT / "tests/fixtures"))
+        from fdt import read_fdt
+        from fdt_builder import write_fdt
+        data=(ROOT/'vendor/piano/dtb/piano.dtb').read_bytes()
         tree=read_fdt(data)
         reg=bytearray(tree['tree']['/memory']['reg'])
         expanded=False

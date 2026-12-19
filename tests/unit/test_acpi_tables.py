@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
-from compose_piano_dtb import read_fdt
+from fdt import read_fdt
 
 
 def cells(value):

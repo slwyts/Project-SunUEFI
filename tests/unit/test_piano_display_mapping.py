@@ -17,6 +17,7 @@ BASE=ROOT/'upstream/Mu-Silicium/Mu_Basecore'
 sys.path.insert(0,str(ROOT/'tools'))
 import piano_display_mapping as mapping
 from firmware_workspace import active_root
+from prepare_product_early_memory import unbind_memory_map
 
 
 def actual_function(text,name):
@@ -33,6 +34,12 @@ class DisplayMappingTests(unittest.TestCase):
         # prepare_product writes the product memory map and staged ClockDxe into the firmware workspace
         self.root=active_root(ROOT)
         if not (self.root/mapping.NATIVE).is_file():self.skipTest('firmware workspace not prepared; run ./build.sh uefi')
+        # Match prepare_product's display check before the SEC map selector is applied.
+        directory = tempfile.TemporaryDirectory(prefix='display-map-')
+        self.addCleanup(directory.cleanup)
+        self.root = self.fixture(directory.name)
+        memory = self.root / mapping.NATIVE
+        memory.write_text(unbind_memory_map(memory.read_text()))
 
     def fixture(self,directory):
         root=Path(directory)

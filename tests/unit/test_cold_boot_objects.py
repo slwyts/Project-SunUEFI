@@ -19,9 +19,11 @@ class ColdBootObjectsTests(unittest.TestCase):
  def test_complete_factory_memory_guarded_capture_budget(self):
   import sys,struct
   sys.path.insert(0,str(ROOT/'tools'))
-  from compose_piano_dtb import read_fdt,write_fdt
+  sys.path.insert(0, str(ROOT / "tests/fixtures"))
+  from fdt import read_fdt
+  from fdt_builder import write_fdt
   with tempfile.TemporaryDirectory(prefix='cold-memory-guard-')as td:
-   d=Path(td);tree=read_fdt((ROOT/'vendor/piano-linux/board.dtb').read_bytes())
+   d=Path(td);tree=read_fdt((ROOT/'vendor/piano/dtb/piano.dtb').read_bytes())
    tree['tree']['/chosen']['linux,initrd-start']=struct.pack('>Q',0xa8800000)
    tree['tree']['/chosen']['linux,initrd-end']=struct.pack('>Q',0xa8900000)
    dt=d/'factory.dtb';dt.write_bytes(write_fdt(tree))

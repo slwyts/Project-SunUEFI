@@ -18,6 +18,7 @@ import subprocess
 import uuid
 
 from build_kernel import image_info
+from fdt import fdt_info
 from prepare_linux_modules import modinfo
 from prepare_release_kernel import release_series
 from desktop import prepare_kernel_llvm
@@ -28,6 +29,7 @@ BASE_COMMIT='500df175a7f9e6bc1a9c328590ca5150f84f9ff0'
 WORK=ROOT/'build/kernel-worktrees/piano-full-integration'
 OUT=ROOT/'build/kernels/full-integration'
 ARTIFACTS=ROOT/'artifacts/kernels/full-integration'
+BOARD_DTB='qcom/sm8750-xiaomi-piano.dtb'
 SOURCE_PINS={'arch/arm64/configs/piano_defconfig':'0525361e8c96891c3462ad8a081ec7f2f144197ce0b6fe2d3448a20271ce6dea',
              'arch/arm64/configs/piano_rootfs.config':'db201a064a89e53c45b5d018f56497d9633a699b205bef89a6db26f5c96ac009'}
 REQUIRED={
@@ -184,7 +186,8 @@ def kernel_release_matches(record,out):
     return release.endswith(suffix) and path.is_file() and path.read_text().strip()==release
 
 
-def matching_build(previous,commit,hashes,policy,modules,root_policy,root_command,tools,out):
+def matching_build(previous,commit,hashes,policy,modules,root_policy,root_command,tools,out,artifacts):
+    board=artifacts/'board.dtb'
     return (previous.get('status')=='HOST_BUILT_FULL_CANDIDATE_NOT_HARDWARE_VERIFIED' and
             previous.get('source_commit')==commit and previous.get('inputs')==hashes and
             kernel_policy_matches(previous,policy) and
@@ -193,6 +196,7 @@ def matching_build(previous,commit,hashes,policy,modules,root_policy,root_comman
             (out/'.config').is_file() and sha(out/'.config')==previous.get('config_sha256') and
             (out/'Module.symvers').is_file() and (out/'include/config/kernel.release').is_file() and
             previous.get('module_symvers_sha256')==sha(out/'Module.symvers') and
+            board.is_file() and (previous.get('dtb') or {}).get('sha256')==sha(board) and
             kernel_release_matches(previous,out))
 
 
@@ -419,7 +423,7 @@ def main():
     if marker.exists():
         previous=json.loads(marker.read_text())
         if (not args.configure_only and matching_build(
-                previous,commit,hashes,policy,modules,args.root,root_command,tools,out)):
+                previous,commit,hashes,policy,modules,args.root,root_command,tools,out,artifacts)):
             from stage_piano_kernel_modules import inspect
             inspect(artifacts)
             print('Reusing the complete matching kernel and modules: '+previous['kernel_release'],flush=True)
@@ -458,7 +462,11 @@ def main():
       'dtb':None,'status':'CONFIGURED_NOT_BUILT'if args.configure_only else 'BUILDING_NOT_BOOTABLE'}
     shutil.copyfile(out/'.config',artifacts/'config');pending=out/'full-build-pending.json';pending.write_text(json.dumps(state,indent=2)+'\n')
     if args.configure_only:print(json.dumps({'status':state['status'],'config_sha256':config_hash,'requirements':len(requirements)}));return
-    run(command+[f'-j{args.jobs}','Image','modules'],env=env);fresh()
+    run(command+[f'-j{args.jobs}','Image','modules',BOARD_DTB],env=env);fresh()
+    board=out/'arch/arm64/boot/dts'/BOARD_DTB
+    state['dtb']=fdt_info(board)
+    if state['dtb']['compatible']!=['xiaomi,piano','qcom,sm8750'] or state['dtb']['chosen_bootargs']:
+        raise ValueError('Expected a Piano DTB without embedded boot arguments')
     image=out/'arch/arm64/boot/Image';state['image']=image_info(image)
     if not state['image']['efi_stub']:raise ValueError('Complete public candidate has no EFI stub')
     state['kernel_release']=(out/'include/config/kernel.release').read_text().strip()
@@ -468,10 +476,11 @@ def main():
     if install.exists():shutil.rmtree(install)
     run(command+[f'INSTALL_MOD_PATH={install}','INSTALL_MOD_STRIP=1','modules_install'],env=env);fresh()
     state['modules'],state['module_summary']=seal_modules(install,state['kernel_release'],required_builtin=('qcom_cpucp_mbox',))
-    for name,source in (('Image',image),('System.map',out/'System.map')):shutil.copyfile(source,artifacts/name)
+    for name,source in (('Image',image),('board.dtb',board),('System.map',out/'System.map')):
+        shutil.copyfile(source,artifacts/name)
     fresh();state['status']='HOST_BUILT_FULL_CANDIDATE_NOT_HARDWARE_VERIFIED'
     temporary=marker.with_suffix('.json.tmp');temporary.write_text(json.dumps(state,indent=2)+'\n');os.replace(temporary,marker);pending.unlink()
-    print(json.dumps({'status':state['status'],'build_id':state['build_id'],'image':state['image'],'kernel_release':state['kernel_release'],'module_summary':state['module_summary']},indent=2))
+    print(json.dumps({'status':state['status'],'build_id':state['build_id'],'image':state['image'],'dtb':state['dtb'],'kernel_release':state['kernel_release'],'module_summary':state['module_summary']},indent=2))
 
 
 if __name__=='__main__':main()

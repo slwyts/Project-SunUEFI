@@ -3,12 +3,10 @@ import json
 import os
 from pathlib import Path
 import platform
-import re
 import shutil
 import stat
 import struct
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -47,8 +45,7 @@ class ReleasePackageTests(unittest.TestCase):
         efi[56:60] = bytes(4)  # EFI application fixture, not a Linux kernel.
         self.stub = self.base / 'linuxaa64.efi.stub'
         self.stub.write_bytes(efi)
-        self.dtb = self.base / 'dtb/board.dtb'
-        self.dtb.parent.mkdir()
+        self.dtb = self.kernel / 'board.dtb'
         self.dtb.write_bytes(struct.pack('>10I', 0xd00dfeed, 72, 56, 72, 40, 17, 16, 0, 0, 16)
                             + b'\0' * 16 + struct.pack('>I4sII', 1, b'\0' * 4, 2, 9))
         self.initrd = self.base / 'initrd/initramfs.cpio.gz'
@@ -59,10 +56,10 @@ class ReleasePackageTests(unittest.TestCase):
         self.write_manifest(self.uefi.parent, {'files': {self.uefi.name: {'sha256': pr.sha(self.uefi)}}})
         self.write_manifest(self.kernel, {'kernel_release': '6.6-fixture', 'root_policy': 'LABEL=PIANOROOT',
                                          'command_line': 'rdinit=/pianoinit piano.root=LABEL=PIANOROOT console=tty0',
+                                         'dtb': {'sha256': pr.sha(self.dtb)},
                                          'source_clean': True, 'image': {'sha256': pr.sha(self.kernel / 'Image')}})
-        self.write_manifest(self.dtb.parent, {'output': 'board.dtb', 'output_sha256': pr.sha(self.dtb)})
         self.write_manifest(self.initrd.parent, {'kernel_release': '6.6-fixture', 'initramfs_sha256': pr.sha(self.initrd)})
-        self.args = pr.parser().parse_args(['--uefi', str(self.uefi), '--kernel', str(self.kernel), '--dtb', str(self.dtb),
+        self.args = pr.parser().parse_args(['--uefi', str(self.uefi), '--kernel', str(self.kernel),
                                           '--initramfs', str(self.initrd), '--rootfs', str(self.root), '--output', str(self.base / 'bundle')])
         self.args.stub = self.stub
         self.args.systemd_boot = self.stub
@@ -74,333 +71,17 @@ class ReleasePackageTests(unittest.TestCase):
     def write_manifest(self, folder, data):
         (folder / 'manifest.json').write_text(json.dumps(data))
 
-    def test_extract_thermal_zones_preserves_comments_and_strings(self):
-        node = '''thermal-zones {
-            /* { These braces are not nodes. } */
-            cpu-thermal {
-                description = "a } and an escaped \\"{\\"";
-                // } This brace is not a node either.
-                trips { critical { temperature = <125000>; }; };
-            };
-        };'''
-        source = '/ {\n        ' + node + '\n        timer {};\n};\n'
-        self.assertEqual(pr.extract_thermal_zones(source), node + '\n')
-        for invalid in ('/ { timer {}; };', 'thermal-zones {', 'thermal-zones {}'):
-            with self.subTest(source=invalid), self.assertRaises(ValueError):
-                pr.extract_thermal_zones(invalid)
-
-    @unittest.skipUnless(all(shutil.which(t) for t in ('cpp', 'dtc', 'fdtoverlay')), 'DT tools unavailable')
-    def test_piano_tsens_overlay_resolves_sensors_and_gpu(self):
-        record = pr.ROOT / 'build/release/source-manifest.json'
-        if not record.is_file():
-            self.skipTest('Prepared release kernel source is required')
-        kernel = json.loads(record.read_text())
-        source = Path(kernel['worktree'])
-        if not source.is_dir():
-            self.skipTest('Prepared release kernel source is required')
-        includes, metadata = pr.prepare_dtb_includes(source, kernel['actual_commit'], self.base)
-        soc = (source / 'arch/arm64/boot/dts/qcom/sm8750.dtsi').read_text()
-        self.assertTrue((self.base / 'sm8750-thermal-zones.dtsi').read_text().endswith(
-            pr.extract_thermal_zones(soc)))
-        self.assertEqual(metadata['kernel_commit'], kernel['actual_commit'])
-        shutil.copyfile(pr.ROOT / 'vendor/piano-linux/board.dtb', self.dtb)
-        pr.apply_cpu_model_overlay(self.dtb, pr.ROOT / 'linux/dts/piano-battery.dtso', self.base, cpu_only=False)
-        before = pr.read_fdt(self.dtb.read_bytes())['tree']
-        pr.apply_cpu_model_overlay(self.dtb, pr.ROOT / 'linux/dts/piano-tsens.dtso', self.base,
-                                   cpu_only=False, include_dirs=includes)
-        after = pr.read_fdt(self.dtb.read_bytes())
-        zones = {name: props for name, props in after['tree'].items()
-                 if name.startswith('/thermal-zones/') and name.count('/') == 2
-                 and name != '/thermal-zones/piano-skin'}
-        expected = re.findall(r'thermal-sensors\s*=\s*<&(tsens\d+)\s+(\d+)>',
-                              pr.extract_thermal_zones(soc))
-        actual = []
-        for props in zones.values():
-            handle, sensor = struct.unpack('>II', props['thermal-sensors'])
-            actual.append((after['phandles'][handle].rsplit('/', 1)[-1].split('@')[0], str(sensor)))
-        self.assertCountEqual(actual, expected)
-        gpu = '/soc/gpu@3d00000'
-        self.assertEqual(after['tree'][gpu]['#cooling-cells'], struct.pack('>I', 2))
-        maps = [props for name, props in after['tree'].items()
-                if name.startswith('/thermal-zones/') and 'cooling-device' in props]
-        self.assertEqual(len(maps), 17)
-        gpu_maps = cpu_maps = 0
-        for props in maps:
-            handle, lower, upper = struct.unpack('>III', props['cooling-device'])
-            self.assertEqual((lower, upper), (0xffffffff, 0xffffffff))
-            device = after['phandles'][handle]
-            if device == gpu:
-                gpu_maps += 1
-            else:
-                self.assertIn(device, ('/cpus/cpu@0', '/cpus/cpu@10000'))
-                cpu_maps += 1
-                trip, = struct.unpack('>I', props['trip'])
-                trip_path = after['phandles'][trip]
-                self.assertEqual(after['tree'][trip_path]['temperature'], struct.pack('>I', 95000))
-                self.assertEqual(after['tree'][trip_path]['hysteresis'], struct.pack('>I', 8000))
-                self.assertEqual(after['tree'][trip_path]['type'], b'passive\0')
-        self.assertEqual((gpu_maps, cpu_maps), (8, 9))
-        for name, props in before.items():
-            if name in ('/__symbols__', gpu):
-                continue
-            self.assertEqual(after['tree'][name], props, name)
-        with self.assertRaisesRegex(ValueError, 'does not match'):
-            pr.prepare_dtb_includes(source, '0' * 40, self.base)
-
-    def test_unused_dynamic_pools_preserve_firmware_reservations(self):
-        pool = {'compatible': b'shared-dma-pool\0', 'reusable': b'',
-                'size': struct.pack('>Q', 64 * pr.MIB)}
-        tree = {'/': {}, '/reserved-memory': {},
-                '/reserved-memory/qseecom_region': dict(pool),
-                '/reserved-memory/cnss_wlan_region': {
-                    **pool, 'reg': struct.pack('>QQ', 0xf1800000, 32 * pr.MIB)},
-                '/reserved-memory/secure_cdsp_region': {**pool, 'no-map': b''},
-                '/reserved-memory/adsp_heap_region': dict(pool),
-                '/reserved-memory/linux,cma': {**pool, 'linux,cma-default': b''}}
-        self.dtb.write_bytes(pr.write_fdt({'tree': tree, 'reservations': [], 'boot_cpu': 0}))
-        result = pr.normalize_mainline_bindings(self.dtb)
-        after = pr.read_fdt(self.dtb.read_bytes())['tree']
-        self.assertEqual(result['changes'], ['/reserved-memory/qseecom_region:status'])
-        self.assertEqual(after['/reserved-memory/qseecom_region']['status'], b'disabled\0')
-        for path, props in tree.items():
-            if path != '/reserved-memory/qseecom_region':
-                self.assertEqual(after[path], props, path)
-
-    def test_folded_dt_normalizes_zero_bias_flags_and_empty_pci_placeholder(self):
-        pci = '/soc/pcie@1c00000/pcie0_rp/cnss_pci0'
-        tree = {'/': {}, '/pins': {},
-                '/pins/zero': {'bias-disable': bytes(4)},
-                '/pins/flag': {'bias-disable': b''},
-                '/pins/other': {'bias-disable': struct.pack('>I', 1)},
-                '/soc': {}, '/soc/pcie@1c00000': {},
-                '/soc/pcie@1c00000/pcie0_rp': {'ranges': b''},
-                pci: {'reg': b'', 'memory-region': struct.pack('>I', 1)},
-                '/reserved-memory': {},
-                '/reserved-memory/wifi': {'phandle': struct.pack('>I', 1),
-                                          'reg': struct.pack('>QQ', 0x90000000, pr.MIB)}}
-        self.dtb.write_bytes(pr.write_fdt({'tree': tree, 'reservations': [], 'boot_cpu': 0}))
-        result = pr.normalize_mainline_bindings(self.dtb)
-        after = pr.read_fdt(self.dtb.read_bytes())['tree']
-        self.assertEqual(set(result['changes']), {'/pins/zero:bias-disable', pci + ':reg'})
-        self.assertEqual(after['/pins/zero']['bias-disable'], b'')
-        self.assertNotIn('reg', after[pci])
-        self.assertEqual(after[pci]['memory-region'], tree[pci]['memory-region'])
-        for path, props in tree.items():
-            if path not in ('/pins/zero', pci):
-                self.assertEqual(after[path], props, path)
-        for address in (struct.pack('>5I', 0, 0, 0, 0, 0), struct.pack('>5I', 0x100, 0, 0, 0, 0)):
-            tree[pci]['reg'] = address
-            self.dtb.write_bytes(pr.write_fdt({'tree': tree, 'reservations': [], 'boot_cpu': 0}))
-            pr.normalize_mainline_bindings(self.dtb)
-            self.assertEqual(pr.read_fdt(self.dtb.read_bytes())['tree'][pci]['reg'], address)
-
-    def test_folded_board_uses_linux_chosen_framebuffer_without_moving_memory(self):
-        shutil.copyfile(pr.ROOT / 'vendor/piano-linux/board.dtb', self.dtb)
-        before = pr.read_fdt(self.dtb.read_bytes())
-        node, = (path for path, props in before['tree'].items()
-                 if props.get('compatible') == b'simple-framebuffer\0')
-        pr.normalize_mainline_bindings(self.dtb)
-        after = pr.read_fdt(self.dtb.read_bytes())
-        self.assertNotIn(node, after['tree'])
-        self.assertEqual(after['tree']['/chosen' + node], before['tree'][node])
-        for prop in ('#address-cells', '#size-cells'):
-            self.assertEqual(after['tree']['/chosen'][prop], before['tree']['/'][prop])
-        self.assertEqual(after['tree']['/chosen']['ranges'], b'')
-        self.assertEqual(after['tree']['/reserved-memory/splash_region'],
-                         before['tree']['/reserved-memory/splash_region'])
-        self.assertEqual(after['reservations'], before['reservations'])
-        self.assertEqual(pr.normalize_mainline_bindings(self.dtb)['changes'], [])
-
-    def test_folded_board_keeps_adc_channels_without_requesting_protected_pin(self):
-        shutil.copyfile(pr.ROOT / 'vendor/piano-linux/board.dtb', self.dtb)
-        before = pr.read_fdt(self.dtb.read_bytes())['tree']
-        spmi = '/soc/qcom,spmi@c42d000/'
-        adc = spmi + 'qcom,pmk8550@0/vadc@9000'
-        state = spmi + 'qcom,pmih010x@7/pinctrl@8800/charger1_therm/charger1_therm_default'
-        protected, = struct.unpack('>I', before[state]['phandle'])
-        original = [value for value, in struct.iter_unpack('>I', before[adc]['pinctrl-0'])]
-        self.assertIn(protected, original)
-
-        pr.normalize_mainline_bindings(self.dtb)
-        after = pr.read_fdt(self.dtb.read_bytes())['tree']
-        expected = [value for value in original if value != protected]
-        self.assertEqual(after[adc], {**before[adc],
-                                      'pinctrl-0': struct.pack(f'>{len(expected)}I', *expected)})
-        self.assertEqual(after[state], before[state])
-        for path in before:
-            if path.startswith(adc + '/'):
-                self.assertEqual(after[path], before[path], path)
-
-    def test_panel_can_release_both_bias_supplies_after_boot(self):
-        shutil.copyfile(pr.ROOT / 'vendor/piano-linux/board.dtb', self.dtb)
-        pr.normalize_mainline_bindings(self.dtb)
-        tree = pr.read_fdt(self.dtb.read_bytes())['tree']
-        panel = tree['/soc/display-subsystem@ae00000/dsi@ae94000/panel@0']
-        backlight = tree['/soc/qcom,qupv3_i2c_geni_se@9c0000/i2c@98c000/backlight@11']
-        for name, supply in (('avdd', 'vddpos-supply'), ('avee', 'vddneg-supply')):
-            rail = tree['/panel-' + name + '-ml']
-            self.assertEqual(panel[name + '-supply'], rail['phandle'])
-            self.assertIn('regulator-boot-on', rail)
-            self.assertNotIn('regulator-always-on', rail)
-            self.assertNotIn(supply, backlight)
-
-    def test_custom_backlight_supply_preserves_both_bias_connections(self):
-        board = pr.read_fdt((pr.ROOT / 'vendor/piano-linux/board.dtb').read_bytes())
-        tree = board['tree']
-        backlight = '/soc/qcom,qupv3_i2c_geni_se@9c0000/i2c@98c000/backlight@11'
-        handle = struct.pack('>I', max(int.from_bytes(p['phandle'], 'big') for p in tree.values()
-                                      if 'phandle' in p) + 1)
-        tree['/backlight-vddneg'] = {'compatible': b'regulator-fixed\0', 'phandle': handle,
-                                     'regulator-name': b'backlight_vddneg\0',
-                                     'regulator-min-microvolt': struct.pack('>I', 5800000),
-                                     'regulator-max-microvolt': struct.pack('>I', 5800000)}
-        tree[backlight]['vddneg-supply'] = handle
-        self.dtb.write_bytes(pr.write_fdt(board))
-
-        pr.normalize_mainline_bindings(self.dtb)
-        after = pr.read_fdt(self.dtb.read_bytes())['tree']
-        for node in (backlight, '/panel-avdd-ml', '/panel-avee-ml'):
-            self.assertEqual(after[node], tree[node], node)
-
-    def test_folded_board_keeps_ap_power_suppliers_and_disables_unbound_clients(self):
-        shutil.copyfile(pr.ROOT / 'vendor/piano-linux/board.dtb', self.dtb)
-        before = pr.read_fdt(self.dtb.read_bytes())['tree']
-        rsc = '/soc/rsc@16500000'
-        ss3 = '/soc/psci/cluster-pd2'
-        port = '/soc/pcie@1c00000/pcie0_rp'
-        wlan = port + '/wifi@0'
-
-        pr.normalize_mainline_bindings(self.dtb)
-        after = pr.read_fdt(self.dtb.read_bytes())['tree']
-        self.assertEqual(after[rsc], {**before[rsc], 'power-domains': after[ss3]['phandle']})
-        self.assertEqual(after[ss3], before[ss3])
-        expected_port = before[port].copy()
-        wake_gpio = expected_port.pop('wake-gpios')
-        self.assertEqual(wake_gpio, before['/soc/pinctrl@f100000']['phandle'] + struct.pack('>II', 104, 1))
-        self.assertEqual(after[port], expected_port)
-        self.assertEqual(after[wlan], {**before[wlan], 'wake-gpios': wake_gpio})
-
-        disabled = (
-            '/soc/rpmhpd-hold-ml',
-            '/soc/cluster-device0', '/soc/cluster-device1', '/soc/cluster-device2',
-            '/soc/qcom,cnss-peach@b0000000', '/soc/qcedev@1de0000',
-            '/soc/qcom,dcvs', '/soc/qcom,ddr-cdev',
-            '/soc/remoteproc-soccp@a3380000', '/soc/remoteproc-spss@1880000',
-            '/soc/kgsl-smmu@3da0000', '/soc/qcom,gdsc@adf134c',
-            '/soc/clock-controller@1760000', '/soc/clock-controller@3d90000',
-            '/soc/clock-controller@aaf0000', '/soc/clock-controller@abf0000',
-            '/soc/clock-controller@ade0000', '/soc/clock-controller@af00000',
-            '/soc/qcom,cc-debug', '/soc/qcom,gmu@3d37000',
-            '/soc/qcom,gdsc@abf8034', '/soc/qcom,gdsc@abf8068',
-            '/soc/qcom,gdsc@adf00c8', '/soc/qcom,gdsc@adf017c',
-            '/soc/qcom,gdsc@adf1004', '/soc/qcom,gdsc@adf1084',
-            '/soc/qcom,gdsc@adf10ec',
-            '/soc/interconnect@7e40000', '/soc/interconnect@7400000', '/soc/interconnect@7420000',
-            '/soc/qcom,qupv3_1_geni_se@ac0000/i2c@a8c000',
-            '/soc/qcom,qupv3_2_geni_se@8c0000/i2c@888000',
-        )
-        for node in disabled:
-            self.assertEqual(after[node], {**before[node], 'status': b'disabled\0'}, node)
-
-        for node in (rsc + '/power-controller-ml', '/soc/interconnect@1',
-                     '/soc/interconnect@24100000',
-                     '/soc/iommu@3da0000', '/soc/gmu@3d6c000',
-                     '/soc/clock-controller-ml@1760000', '/soc/clock-controller-ml@3d90000',
-                     '/soc/clock-controller-ml@aaf0000', '/soc/clock-controller-ml@ade0000',
-                     '/soc/clock-controller-ml@af00000'):
-            self.assertEqual(after[node], before[node], node)
-        self.assertEqual(pr.normalize_mainline_bindings(self.dtb)['changes'], [])
-
-    def test_folded_dt_keeps_legacy_camera_domains_if_replacement_is_unavailable(self):
-        legacy = '/soc/qcom,gdsc@adf1004'
-        replacement = '/soc/clock-controller-ml@ade0000'
-        tree = {'/': {}, '/soc': {}, legacy: {'compatible': b'qcom,gdsc\0'}}
-        for substitute in ({}, {replacement: {'status': b'disabled\0'}}):
-            with self.subTest(substitute=substitute):
-                nodes = {**tree, **substitute}
-                self.dtb.write_bytes(pr.write_fdt({'tree': nodes, 'reservations': [], 'boot_cpu': 0}))
-                self.assertEqual(pr.normalize_mainline_bindings(self.dtb)['changes'], [])
-                self.assertEqual(pr.read_fdt(self.dtb.read_bytes())['tree'], nodes)
-
-    def test_folded_board_keeps_an_explicit_wlan_wake_gpio(self):
-        port = '/soc/pcie@1c00000/pcie0_rp'
-        wlan = port + '/wifi@0'
-        parsed = pr.read_fdt((pr.ROOT / 'vendor/piano-linux/board.dtb').read_bytes())
-        tree = parsed['tree']
-        tlmm = tree['/soc/pinctrl@f100000']['phandle']
-        tree[wlan]['wake-gpios'] = tlmm + struct.pack('>II', 105, 1)
-        self.dtb.write_bytes(pr.write_fdt(parsed))
-        pr.normalize_mainline_bindings(self.dtb)
-        after = pr.read_fdt(self.dtb.read_bytes())['tree']
-        self.assertEqual(after[port], tree[port])
-        self.assertEqual(after[wlan], tree[wlan])
-
-    def test_llcc_rebind_matches_stock_resources_and_preserves_references(self):
-        old = '/soc/cache-controller@24800000'
-        new = '/soc/system-cache-controller@24800000'
-        perfmon = old + '/llcc_perfmon'
-        heuristics = old + '/scid_heuristics'
-        clock = '/soc/clock-controller@c2a0000'
-        reg = struct.pack('>12I', 0x24800000, 0x200000, 0x25800000, 0x200000,
-                          0x24c00000, 0x200000, 0x25c00000, 0x200000,
-                          0x26800000, 0x200000, 0x26c00000, 0x200000)
-        irq = struct.pack('>III', 0, 266, 4)
-        tree = {'/': {}, '/soc': {
-                    '#address-cells': struct.pack('>I', 1),
-                    '#size-cells': struct.pack('>I', 1)},
-                '/aliases': {}, clock: {'phandle': struct.pack('>I', 3)},
-                old: {'compatible': b'qcom,sun-llcc\0', 'reg': reg,
-                      'reg-names': b'llcc0_base\0llcc1_base\0llcc2_base\0llcc3_base\0'
-                                   b'llcc_broadcast_or_base\0llcc_broadcast_and_base\0',
-                      'interrupts': irq, 'cap-based-alloc-and-pwr-collapse': b''},
-                perfmon: {'compatible': b'qcom,llcc-perfmon\0',
-                          'clocks': struct.pack('>II', 3, 0)},
-                heuristics: {'compatible': b'qcom,scid-heuristics\0'}}
-
-        for path, prop, value in ((perfmon, 'phandle', struct.pack('>I', 5)),
-                                  ('/aliases', 'llcc', old.encode() + b'\0'),
-                                  (old, 'interrupts', struct.pack('>III', 0, 265, 4))):
-            with self.subTest(path=path, prop=prop):
-                altered = {node: dict(props) for node, props in tree.items()}
-                altered[path][prop] = value
-                self.dtb.write_bytes(pr.write_fdt({'tree': altered, 'reservations': [], 'boot_cpu': 0}))
-                self.assertEqual(pr.normalize_mainline_bindings(self.dtb)['changes'], [])
-                self.assertEqual(pr.read_fdt(self.dtb.read_bytes())['tree'], altered)
-
-        self.dtb.write_bytes(pr.write_fdt({'tree': tree, 'reservations': [], 'boot_cpu': 0}))
-        self.assertEqual(pr.normalize_mainline_bindings(self.dtb)['changes'], [new + ':compatible'])
-        after = pr.read_fdt(self.dtb.read_bytes())['tree']
-        self.assertEqual(after.pop(new), {'compatible': b'qcom,sm8750-llcc\0', 'reg': reg,
-                                        'reg-names': b'llcc0_base\0llcc1_base\0llcc2_base\0llcc3_base\0'
-                                                     b'llcc_broadcast_base\0llcc_broadcast_and_base\0',
-                                        'interrupts': irq})
-        self.assertEqual(after, {node: props for node, props in tree.items()
-                                 if node not in (old, perfmon, heuristics)})
-        self.assertEqual(pr.normalize_mainline_bindings(self.dtb)['changes'], [])
-
-    def test_rpmh_stats_keeps_qmp_and_the_board_register_window(self):
-        node = '/soc/ram@c3f0000'
-        props = {'compatible': b'qcom,rpmh-stats-v4\0',
-                 'reg': struct.pack('>II', 0x0c3f0000, 0x400),
-                 'qcom,qmp': struct.pack('>I', 1),
-                 'ss-name': b'apss\0'}
-        tree = {'/': {}, '/soc': {}, node: props}
-        self.dtb.write_bytes(pr.write_fdt({'tree': tree, 'reservations': [], 'boot_cpu': 0}))
-        pr.normalize_mainline_bindings(self.dtb)
-        actual = pr.read_fdt(self.dtb.read_bytes())['tree'][node]
-        self.assertEqual(actual, {'compatible': b'qcom,rpmh-stats\0',
-                                  'reg': props['reg'], 'qcom,qmp': props['qcom,qmp']})
-
-        props['reg'] = struct.pack('>II', 0x0c3f0000, 0x200)
-        self.dtb.write_bytes(pr.write_fdt({'tree': tree, 'reservations': [], 'boot_cpu': 0}))
-        pr.normalize_mainline_bindings(self.dtb)
-        self.assertEqual(pr.read_fdt(self.dtb.read_bytes())['tree'][node], props)
-
     def test_component_hash_cannot_override_manifest(self):
         with self.assertRaisesRegex(ValueError, 'disagrees'):
             pr.component(self.uefi, pr.record(self.uefi.parent / 'manifest.json'), '0' * 64, 'uefi')
         self.uefi.write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError, 'mismatch'):
+            pr.package(self.args)
+        self.assertFalse(self.args.output.exists())
+
+    def test_dtb_must_match_kernel_manifest(self):
+        self.dtb.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'hash mismatch: board.dtb'):
             pr.package(self.args)
         self.assertFalse(self.args.output.exists())
 
@@ -412,6 +93,7 @@ class ReleasePackageTests(unittest.TestCase):
             with self.subTest(change=change):
                 meta = {'kernel_release': '6.6-fixture', 'root_policy': 'LABEL=PIANOROOT',
                         'command_line': 'rdinit=/pianoinit piano.root=LABEL=PIANOROOT console=tty0',
+                        'dtb': {'sha256': pr.sha(self.dtb)},
                         'image': {'sha256': pr.sha(self.kernel / 'Image')}}
                 meta.update(change)
                 self.write_manifest(self.kernel, meta)
@@ -522,8 +204,6 @@ class ReleasePackageTests(unittest.TestCase):
 
     @unittest.skipUnless(all(shutil.which(t) for t in ('mkfs.vfat', 'mmd', 'mcopy')), 'FAT tools unavailable')
     def test_real_default_bls_entry_uses_separate_kernel_initrd_and_dtb(self):
-        self.use_systemd_tools()
-        self.args.boot_layout = 'bls'
         self.args.ukify = self.base / 'not-required'
         self.args.esp_only = True
         self.args.esp_size_mib = 512

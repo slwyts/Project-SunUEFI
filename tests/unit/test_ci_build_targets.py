@@ -30,12 +30,12 @@ class CiBuildTargetsTests(unittest.TestCase):
                          ['debian-denial', 'arch-denial'])
         self.assertEqual(targets.select(['containers/denial.Dockerfile']),
                          ['debian-denial', 'arch-denial'])
-        self.assertEqual(targets.select(['config/denial.json', 'linux/dts/piano-display.dtso']), PRODUCTS)
+        self.assertEqual(targets.select(['config/denial.json', 'patches/linux/7.3/series.json']), PRODUCTS)
 
     def test_domains_and_shared_inputs(self):
         self.assertEqual(targets.select(['tools/build/check_patch_series.py']), [])
         self.assertEqual(targets.select(['uefi/core/product/PianoProductCore.c']), PRODUCTS)
-        self.assertEqual(targets.select(['linux/dts/piano-audio-dmic-clock.dtso']), PRODUCTS)
+        self.assertEqual(targets.select(['patches/linux/7.3/0665-LOCAL-arm64-dts-qcom-sm8750-piano-match-firmware-memory-reservations.patch']), PRODUCTS)
         self.assertEqual(targets.select(['config/release.json']), PRODUCTS)
         self.assertEqual(targets.select(['sources.lock.json']), PRODUCTS)
         self.assertEqual(targets.select(['tools/build_simpleinit.sh']), PRODUCTS)
@@ -48,7 +48,6 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.select(['docs/user/install-from-artifact.md']), PRODUCTS)
         self.assertEqual(targets.select(['uefi/core/product/PianoProductCore.c', 'linux/config']), PRODUCTS)
         self.assertEqual(targets.select(['README.md', 'docs/status.md']), [])
-        self.assertEqual(targets.select(['linux/dts/piano-pen-charger.dtso']), PRODUCTS)
         self.assertEqual(targets.select([], 'debian-gnome'), ['debian-gnome'])
         self.assertEqual(targets.select(['linux/config'], 'uefi'), ['uefi'])
         self.assertEqual(targets.select(['config/release.json'], 'linux'), ['linux'])
