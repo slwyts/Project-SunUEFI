@@ -11,8 +11,8 @@
   "kernel_version": "7.3.8",
   "base_commit": "5c986616994475d0e5f56f22dfddd2fadcd2c07b",
   "base_tree": "c07f927f90ab14b0f163035fa3723b50e1cf6ad3",
-  "target_tree": "20a7aa8bef661797534d79064ef76588f6f0960f",
-  "original_target_commit": "df6912fbf7c5aceee862c272d315cdb6d33a9b07",
+  "target_tree": "ebba3c9acbc8f52855c1e4e7c6fbf3172db44d87",
+  "original_target_commit": "b4f2c56f3127ac518397bd2558c0e46339da31f4",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -6301,6 +6301,19 @@
         "status": "downstream",
         "url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/crypto/Kconfig?h=v7.3.8#n529",
         "drop_when": "Drop when QCE can bind on Piano or the SoC tree no longer blocks interconnect sync. Verify that boot bandwidth requests clear and the panel remains stable with touch input active."
+      }
+    },
+    {
+      "file": "0693-LOCAL-input-nt36532e-doze-between-finger-contacts-on-piano.patch",
+      "sha256": "fd4a61bc876c03445468d98fa14302d395b779dbe0e61d0a33ddedf2996072aa",
+      "original_commit": "b4f2c56f3127ac518397bd2558c0e46339da31f4",
+      "original_parent": "df6912fbf7c5aceee862c272d315cdb6d33a9b07",
+      "committer_date": "2026-12-20T05:33:37+08:00",
+      "tree": "ebba3c9acbc8f52855c1e4e7c6fbf3172db44d87",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/vendor_xiaomi_proprietary_touch-driver/blob/6957f6b646d1c919e175e6f9000eb50c8635273c/p81/nt36532/nt36xxx.c#L4114-L4155",
+        "drop_when": "Drop when the touchscreen driver handles idle scan and first-contact wakeup for the Piano THP firmware."
       }
     }
   ],
