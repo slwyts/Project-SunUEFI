@@ -1,0 +1,36 @@
+From: Philippe Simons <simons.philippe@gmail.com>
+Date: Sun, 29 Nov 2026 23:00:00 +0100
+Subject: [PATCH] tu: size the tessellation factor buffer per draw on A8xx
+
+A8xx starts the second subdraw at half the programmed factor buffer.
+When the parameter buffer fits fewer patches than the factor buffer,
+the control shader can write past the end of the parameter buffer.
+Size both halves for the patch count used by CP_SET_SUBDRAW_SIZE.
+
+Backport only the Turnip change from Nova Deck patch 0016.
+Link: https://github.com/Nova-Deck/os-build/issues/164
+Link: https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46729
+Generated-by: LLM
+---
+ src/freedreno/vulkan/tu_cmd_buffer.cc | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index e9c745416166..ec7db2cf8f47 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -8758,8 +8758,13 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
+             : 0;
+
+       /* For gen8 tess_bo is sized for two draws, adjust subdraw size accordingly: */
+-      if (CHIP >= A8XX)
++      if (CHIP >= A8XX) {
+          subdraw_size /= 2;
++         tu_cs_emit_regs(cs, PC_TF_BUFFER_SIZE(CHIP,
++            subdraw_size ? 2 * subdraw_size *
++                              ir3_tess_factor_stride(tes->variant->key.tessellation)
++                         : TU_TESS<CHIP>::FACTOR_SIZE));
++      }
+
+       /* convert from # of patches to draw count */
+       subdraw_size *= cmd->vk.dynamic_graphics_state.ts.patch_control_points;
