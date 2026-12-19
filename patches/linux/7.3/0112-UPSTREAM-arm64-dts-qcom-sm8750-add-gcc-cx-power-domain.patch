@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Abel Vesa <abel.vesa@oss.qualcomm.com>
+Date: Thu, 24 Sep 2026 13:39:57 +0300
+Subject: [PATCH] arm64: dts: qcom: sm8750: Add GCC CX power domain
+
+The GCC GDSCs on SM8750 are backed by the RPMh CX power domain. Without
+describing that parent domain, consumers of GCC-provided GDSCs can enable
+their local domain without causing the required CX vote to be held.
+
+Add the CX power-domain reference to the GCC node so votes from GCC GDSC
+consumers can propagate to RPMh CX.
+
+Linux 7.3.8 already requires power-domains in the SM8750 GCC binding.
+This backport applies unchanged. OpenAI Codex reproduced the missing
+property error and checked the rebuilt MTP, QRD and Piano device trees
+against the binding with dt-validate.
+
+Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Signed-off-by: Abel Vesa <abel.vesa@oss.qualcomm.com>
+Link: https://patch.msgid.link/20260924-qcom-tie-cx-to-gcc-v5-41-38732033e5b5@oss.qualcomm.com
+Signed-off-by: Bjorn Andersson <andersson@kernel.org>
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=ee35c132956f4797ed6be33c451decb94d1752af
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750.dtsi | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
+index 1a960ff855..4d6812d11c 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
+@@ -678,6 +678,8 @@ gcc: clock-controller@100000 {
+ 				 <0>,
+ 				 <&usb_dp_qmpphy QMP_USB43DP_USB3_PIPE_CLK>;
+ 
++			power-domains = <&rpmhpd RPMHPD_CX>;
++
+ 			#clock-cells = <1>;
+ 			#reset-cells = <1>;
+ 			#power-domain-cells = <1>;

@@ -169,6 +169,17 @@ Gunyah 虚拟机运行仍需实机验证，不能以设备节点出现代替。
 保留固件对存储供电的控制。`piano-platform.config` 排除 NXP 的 SCMI 扩展，
 保留 Qualcomm 使用的标准协议。
 
+SM8750 的全局时钟控制器（GCC）依赖 RPMh CX 电源域。
+[设备树](../../../patches/linux/7.3/0112-UPSTREAM-arm64-dts-qcom-sm8750-add-gcc-cx-power-domain.patch)
+声明这一关系后，PCIe、UFS 和 USB 的六个子域可以向 CX 传递性能请求。
+[GCC 驱动](../../../patches/linux/7.3/0111-UPSTREAM-clk-qcom-gcc-sm8750-tie-the-cx-power-domain-to-controller.patch)
+同时启用运行时电源管理。仅熄屏时，PCIe 和 USB 仍可能要求 CX 保持在较高档位。
+
+系统挂起时，Wi-Fi 的 PCIe 链路会断开。MHI 控制器默认启用系统唤醒，
+会让内核在断链后仍为 PCIe 控制器供电，连带阻止 CX 关断。
+未编入无线网络唤醒（WoWLAN）时，[ath12k](../../../patches/linux/7.3/0592-LOCAL-wifi-ath12k-suspend-piano-wlan-with-mhi-m3-before-pme.patch)
+在 Piano 上默认关闭 MHI 控制器的系统唤醒。保留链路时，PCIe 驱动仍会保持供电。
+
 Piano [停用未绑定驱动的 QCE](../../../patches/linux/7.3/0692-LOCAL-arm64-dts-qcom-sm8750-piano-disable-qce-to-release-boot-bandwidth-votes.patch)。
 Linux 7.3.8 的 QCE 驱动受 `BROKEN` 或 `COMPILE_TEST` 限制。启用这个节点会让
 两个互连控制器一直等待驱动，显示和触控路径的初始带宽请求也无法撤销。
