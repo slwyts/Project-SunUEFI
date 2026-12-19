@@ -11,8 +11,8 @@
   "kernel_version": "7.3.8",
   "base_commit": "5c986616994475d0e5f56f22dfddd2fadcd2c07b",
   "base_tree": "c07f927f90ab14b0f163035fa3723b50e1cf6ad3",
-  "target_tree": "0cb19f48af51b5e4132576ccd24e811b4a63be7d",
-  "original_target_commit": "8994bfddda5c4c259d1dd93323a9950f26252093",
+  "target_tree": "d820b47cd9291c3a2846cbc743026f92badd6117",
+  "original_target_commit": "88ff759b1b15d23d39d30b57e6b37435e2035b89",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -6260,6 +6260,19 @@
         "status": "downstream",
         "url": "https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-wlanbt.dts",
         "drop_when": "Drop when the selected kernel includes the equivalent of \"arm64: dts: qcom: sm8750-piano: limit RPMh votes to wired supplies\" and the Piano DTB retains the same hardware description."
+      }
+    },
+    {
+      "file": "0692-LOCAL-arm64-dts-qcom-sm8750-piano-disable-qce-to-release-boot-bandwidth-votes.patch",
+      "sha256": "6cfc308803a15043aaca37e1f67f60608a5e2a1cbf6cfa3efadce02d760b968b",
+      "original_commit": "88ff759b1b15d23d39d30b57e6b37435e2035b89",
+      "original_parent": "8994bfddda5c4c259d1dd93323a9950f26252093",
+      "committer_date": "2026-12-20T02:56:33+08:00",
+      "tree": "d820b47cd9291c3a2846cbc743026f92badd6117",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/crypto/Kconfig?h=v7.3.8#n529",
+        "drop_when": "Drop when QCE can bind on Piano or the SoC tree no longer blocks interconnect sync. Verify that boot bandwidth requests clear and the panel remains stable with touch input active."
       }
     }
   ],

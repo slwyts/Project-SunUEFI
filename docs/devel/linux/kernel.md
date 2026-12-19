@@ -169,6 +169,12 @@ Gunyah 虚拟机运行仍需实机验证，不能以设备节点出现代替。
 保留固件对存储供电的控制。`piano-platform.config` 排除 NXP 的 SCMI 扩展，
 保留 Qualcomm 使用的标准协议。
 
+Piano [停用未绑定驱动的 QCE](../../../patches/linux/7.3/0692-LOCAL-arm64-dts-qcom-sm8750-piano-disable-qce-to-release-boot-bandwidth-votes.patch)。
+Linux 7.3.8 的 QCE 驱动受 `BROKEN` 或 `COMPILE_TEST` 限制。启用这个节点会让
+两个互连控制器一直等待驱动，显示和触控路径的初始带宽请求也无法撤销。
+实机在触控持续读帧时出现闪屏。重新启用 QCE 前，需确认互连控制器都已完成
+`sync_state()`，并检查手指滑动和熄屏唤醒后的显示。UFS 内联加密引擎（ICE）是独立设备。
+
 SoC 温区和 GPU 降温映射来自 `sm8750.dtsi` 的 `thermal-zones`。
 [CPU 降频配置](../../../patches/linux/7.3/0684-LOCAL-arm64-dts-qcom-sm8750-piano-add-the-cluster-cooling-trips.patch) 把九个温区分别关联到 `cpu0` 和 `cpu6` 的调频策略。
 这两组策略分别覆盖 CPU 0–5 和 CPU 6–7。被动降频阈值为 95°C、回差为 8°C，
