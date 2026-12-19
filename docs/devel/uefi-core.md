@@ -108,6 +108,10 @@ SimpleInit 默认选择“启动 Linux”，无操作五秒后按启动顺序寻
 引导程序超时时，固件保留仍在使用的资源，提示长按电源重启，再按音量上进入 Android。
 完整文件布局见[启动架构](architecture.md#存储布局)。
 
+固件为可重定位的 ARM64 Linux `Image` 分配内存时，将加载地址至少按 2 MiB 对齐。
+没有 EFI 随机数协议时，Linux EFI stub 仍可直接使用这块内存，避免为重定位再申请
+一块能容纳整个内核的连续空间。加载器指定的目标缓冲区和固定地址镜像保持原样。
+
 固件通过 `EFI_DT_FIXUP_PROTOCOL` 为装载的设备树应用同次启动的内存、面板与 Gunyah 修正，并检查保留区。Linux EFI stub 负责填写 EFI 内存图和 initrd 信息。SEC 从本次 ABL 传入的最终设备树读取完整 RAM，结合 SMEM、原生固件区域和冷启动对象生成内存表；新增普通 RAM 保持为 `EfiLoaderData`，不进入固件分配池。退出前再次核对真实 EFI/GCD 描述符及页表的恒等映射和缓存属性，再交给 Linux 回收。
 
 `PianoProductMemoryApplyDtb()` 使用带 CRC 与同次启动标识的早期采集结果，替换 Linux DTB 的 `/memory/reg`、DDR 容量／厂商／类型和 `/ddr-regions`，移除多余的 memory 节点。DTB 在内存中经标准协议修正，不按内存容量制作镜像，也不在安装时改写 ESP。Linux 的硬件节点、CMA 请求与保留区保持原样；交接前的检查会拒绝不兼容的保留区，而不是把 EFI 空闲页误当作物理总内存。

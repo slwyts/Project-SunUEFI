@@ -1,0 +1,58 @@
+diff --git a/MdeModulePkg/Core/Dxe/Image/Image.c b/MdeModulePkg/Core/Dxe/Image/Image.c
+--- a/MdeModulePkg/Core/Dxe/Image/Image.c
++++ b/MdeModulePkg/Core/Dxe/Image/Image.c
+@@ -597,6 +597,7 @@
+ {
+   EFI_STATUS  Status;
+   BOOLEAN     DstBufAlocated;
++  UINTN       LoadAlignment;
+   UINTN       Size;
+   UINTN       Index;
+   UINTN       StartIndex;
+@@ -679,13 +680,33 @@
+   // Allocate memory of the correct memory type aligned on the required image boundary
+   //
+   DstBufAlocated = FALSE;
++  LoadAlignment  = Image->ImageContext.SectionAlignment;
+   if (DstBuffer == 0) {
++    IMAGE_FILE_HANDLE  *File;
++
++    //
++    // Without EFI RNG the arm64 Linux stub needs a 2 MiB aligned Image.
++    // Place it there directly to avoid a second full kernel allocation.
++    // The arm64 boot header has the magic "ARM\x64" at offset 0x38.
++    //
++    File = Pe32Handle;
++    if ((Image->ImageContext.Machine == EFI_IMAGE_MACHINE_AARCH64) &&
++        (Image->ImageContext.ImageType == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION) &&
++        !Image->ImageContext.IsTeImage && !Image->ImageContext.RelocationsStripped &&
++        (Image->ImageContext.ImageAddress == 0) &&
++        (PcdGet64 (PcdLoadModuleAtFixAddressEnable) == 0) &&
++        (File->SourceSize >= 0x40) &&
++        (ReadUnaligned32 ((CONST UINT32 *)((CONST UINT8 *)File->Source + 0x38)) == SIGNATURE_32 ('A', 'R', 'M', 0x64)))
++    {
++      LoadAlignment = MAX (LoadAlignment, SIZE_2MB);
++    }
++
+     //
+     // Allocate Destination Buffer as caller did not pass it in
+     //
+ 
+-    if (Image->ImageContext.SectionAlignment > EFI_PAGE_SIZE) {
+-      Size = (UINTN)Image->ImageContext.ImageSize + Image->ImageContext.SectionAlignment;
++    if (LoadAlignment > EFI_PAGE_SIZE) {
++      Size = (UINTN)Image->ImageContext.ImageSize + LoadAlignment;
+     } else {
+       Size = (UINTN)Image->ImageContext.ImageSize;
+     }
+@@ -776,8 +797,8 @@
+   Image->ImageBasePage = Image->ImageContext.ImageAddress;
+   if (!Image->ImageContext.IsTeImage) {
+     Image->ImageContext.ImageAddress =
+-      (Image->ImageContext.ImageAddress + Image->ImageContext.SectionAlignment - 1) &
+-      ~((EFI_PHYSICAL_ADDRESS)Image->ImageContext.SectionAlignment - 1);
++      (Image->ImageContext.ImageAddress + LoadAlignment - 1) &
++      ~((EFI_PHYSICAL_ADDRESS)LoadAlignment - 1);
+   }
+ 
+   //

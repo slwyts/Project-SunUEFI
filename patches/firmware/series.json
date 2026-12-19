@@ -64,6 +64,17 @@
       }
     },
     {
+      "repository": "upstream/Mu-Silicium/Mu_Basecore",
+      "base_commit": "64f478939955e45faa632c160ae2a75a5ff7ef7f",
+      "patch": "mu-basecore/cfb9372/0006-align-arm64-linux-image.patch",
+      "sha256": "bc25609ea3e740e3b171291a48c6633c7e3767e087e0c25805ac6b8b68a994e9",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Remove when the firmware can start the arm64 Linux EFI stub without a second kernel allocation on systems without EFI RNG. Verify both the NixOS and release kernels."
+      }
+    },
+    {
       "repository": "upstream/Mu-Silicium",
       "base_commit": "8471e47f5248ebbffc2e6196b683204163efe155",
       "patch": "mu-silicium.patch",
