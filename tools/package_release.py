@@ -393,6 +393,15 @@ def normalize_mainline_bindings(board):
         if props.get('reg') == bytes(16) and props.get('status') != b'disabled\0':
             props['status'] = b'disabled\0'
             changes.append(path + ':status')
+    # FastRPC hands the entire ADSP heap to the DSP at probe. Linux can
+    # no longer access those pages, even if CMA considers them free.
+    path = '/reserved-memory/adsp_heap_region'
+    props = tree.get(path, {})
+    if (props.get('compatible') == b'shared-dma-pool\0' and
+            'reusable' in props and enabled(path)):
+        del props['reusable']
+        props['no-map'] = b''
+        changes.extend((path + ':reusable', path + ':no-map'))
     # These reusable pools belong to downstream CNSS, DMA heaps, CVP,
     # minidump, memshare and secure-VM loaders, not their mainline replacements.
     # Reserving them first can exhaust low RAM before linux,cma is allocated.

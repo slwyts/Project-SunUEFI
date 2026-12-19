@@ -155,7 +155,6 @@ class ReleasePackageTests(unittest.TestCase):
                 '/reserved-memory/cnss_wlan_region': {
                     **pool, 'reg': struct.pack('>QQ', 0xf1800000, 32 * pr.MIB)},
                 '/reserved-memory/secure_cdsp_region': {**pool, 'no-map': b''},
-                '/reserved-memory/adsp_heap_region': dict(pool),
                 '/reserved-memory/linux,cma': {**pool, 'linux,cma-default': b''}}
         self.dtb.write_bytes(pr.write_fdt({'tree': tree, 'reservations': [], 'boot_cpu': 0}))
         result = pr.normalize_mainline_bindings(self.dtb)
@@ -165,6 +164,18 @@ class ReleasePackageTests(unittest.TestCase):
         for path, props in tree.items():
             if path != '/reserved-memory/qseecom_region':
                 self.assertEqual(after[path], props, path)
+
+    def test_fastrpc_heap_is_reserved_for_the_dsp(self):
+        shutil.copyfile(pr.ROOT / 'vendor/piano-linux/board.dtb', self.dtb)
+        path = '/reserved-memory/adsp_heap_region'
+        before = pr.read_fdt(self.dtb.read_bytes())['tree']
+        pr.normalize_mainline_bindings(self.dtb)
+        after = pr.read_fdt(self.dtb.read_bytes())['tree']
+        expected = dict(before[path])
+        expected.pop('reusable', None)
+        expected['no-map'] = b''
+        self.assertEqual(after[path], expected)
+        self.assertEqual(after['/reserved-memory/linux,cma'], before['/reserved-memory/linux,cma'])
 
     def test_folded_dt_normalizes_zero_bias_flags_and_empty_pci_placeholder(self):
         pci = '/soc/pcie@1c00000/pcie0_rp/cnss_pci0'
