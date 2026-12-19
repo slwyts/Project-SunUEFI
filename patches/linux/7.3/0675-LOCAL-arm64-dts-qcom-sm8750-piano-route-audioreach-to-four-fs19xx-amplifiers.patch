@@ -10,6 +10,10 @@ Use the APM and PRM ports expected by the bundled DSP firmware and
 retain the PCM stream IDs. Route capture through the VA macro at the
 factory 2.4 MHz microphone clock and add DisplayPort playback.
 
+Disable the unused RX, TX and WSA macros. Their probes request
+clocks from the DSP even though the board uses external I2S
+amplifiers and the VA macro for the microphones.
+
 Adapted from bluseliu50's AudioReach and FS19xx overlay. Keep its
 GPL-2.0-only terms for the audio include.
 Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-audio.dts
@@ -21,17 +25,17 @@ DTB with arm64 Kbuild and the release configuration.
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- .../dts/qcom/sm8750-xiaomi-piano-audio.dtsi   | 194 +++++++++++
+ .../dts/qcom/sm8750-xiaomi-piano-audio.dtsi   | 211 ++++++++++++
  .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 319 +-----------------
- 2 files changed, 197 insertions(+), 316 deletions(-)
+ 2 files changed, 214 insertions(+), 316 deletions(-)
  create mode 100644 arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-audio.dtsi
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-audio.dtsi b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-audio.dtsi
 new file mode 100644
-index 0000000000..b5b212893f
+index 0000000000..2acde401c0
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-audio.dtsi
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,211 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +
 +/ {
@@ -139,6 +143,23 @@ index 0000000000..b5b212893f
 +	};
 +};
 +
++/* The speakers use external I2S amplifiers. Only the DMIC path uses a macro. */
++&lpass_rxmacro {
++	status = "disabled";
++};
++
++&lpass_txmacro {
++	status = "disabled";
++};
++
++&lpass_wsa2macro {
++	status = "disabled";
++};
++
++&lpass_wsamacro {
++	status = "disabled";
++};
++
 +&lpass_vamacro {
 +	vdd-micb-supply = <&vreg_l1b_1p8>;
 +	pinctrl-names = "default";
@@ -227,18 +248,18 @@ index 0000000000..b5b212893f
 +	};
 +};
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 28d773716d..7d67fb47b0 100644
+index 04dabfcd81..9d684ce065 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -24,6 +24,7 @@
+@@ -36,6 +36,7 @@ linux,cma {
+ #include "pmih0108.dtsi"
  #include "pmk8550.dtsi"
- #include "pmr735d_a.dtsi"
  #include "sm8750-pmics.dtsi"
 +#include "sm8750-xiaomi-piano-audio.dtsi"
  
  / {
  	model = "Xiaomi Pad 8 Pro";
-@@ -124,152 +125,6 @@ pmic_glink_ss_in: endpoint {
+@@ -140,152 +141,6 @@ pmic_glink_ss_in: endpoint {
  						remote-endpoint = <&usb_dp_qmpphy_out>;
  					};
  				};
@@ -391,7 +412,7 @@ index 28d773716d..7d67fb47b0 100644
  			};
  		};
  	};
-@@ -1077,46 +932,6 @@ &gpu_zap_shader {
+@@ -1069,46 +924,6 @@ &gpu_zap_shader {
  	firmware-name = "qcom/sm8750/xiaomi/piano/gen80000_zap.mbn";
  };
  
@@ -438,7 +459,7 @@ index 28d773716d..7d67fb47b0 100644
  &i2c8 {
  	clock-frequency = <400000>;
  	status = "okay";
-@@ -1150,108 +965,14 @@ &iris {
+@@ -1142,108 +957,14 @@ &iris {
  	status = "okay";
  };
  
@@ -549,7 +570,7 @@ index 28d773716d..7d67fb47b0 100644
  };
  
  &mdss {
-@@ -1368,41 +1089,7 @@ &pmih0108_eusb2_repeater {
+@@ -1360,41 +1081,7 @@ &pmih0108_eusb2_repeater {
  	status = "okay";
  };
  

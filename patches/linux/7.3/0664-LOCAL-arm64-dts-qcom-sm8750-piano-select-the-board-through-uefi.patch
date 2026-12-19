@@ -8,6 +8,11 @@ Android tree separately. Drop the ABL selectors, the reference
 UART7 console and the obsolete bring-up notes from the Linux board
 file. The tablet uses the display for console output.
 
+Limit SPMI probing to the peripherals accessible from the AP.
+The reference PM8010, PMD8028 and PMR735D nodes trigger transaction
+errors reading PMIC_TYPE at SIDs 0xc, 0x4 and 0xa. Their alarms are
+unavailable too. The independent RPMh regulator votes still apply.
+
 Based on the Piano UEFI boot path and the factory board identity.
 Link: https://github.com/blu-sharky/linux-piano/commit/5c2c95fddbe9c29720b7b4e84119357358e9f0cb
 
@@ -17,11 +22,11 @@ DTB with arm64 Kbuild and the release configuration.
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 76 ++++++-------------
- 1 file changed, 24 insertions(+), 52 deletions(-)
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 94 +++++--------------
+ 1 file changed, 24 insertions(+), 70 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 4150b04c88..70f9f53c9c 100644
+index 4150b04c88..f1b056ef27 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -2,20 +2,12 @@
@@ -46,7 +51,22 @@ index 4150b04c88..70f9f53c9c 100644
   */
  
  /dts-v1/;
-@@ -38,22 +30,6 @@ / {
+@@ -23,14 +15,11 @@
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+ #include "sm8750.dtsi"
+-#include "pm8010.dtsi"
+ #include "pm8550.dtsi"
+ #define PMK8550VE_SID 8
+ #include "pm8550ve.dtsi"
+-#include "pmd8028.dtsi"
+ #include "pmih0108.dtsi"
+ #include "pmk8550.dtsi"
+-#include "pmr735d_a.dtsi"
+ #include "sm8750-pmics.dtsi"
+ 
+ / {
+@@ -38,22 +27,6 @@ / {
  	compatible = "xiaomi,piano", "qcom,sm8750";
  	chassis-type = "tablet";
  
@@ -69,7 +89,7 @@ index 4150b04c88..70f9f53c9c 100644
  	clocks {
  		xo_board: xo-board {
  			compatible = "fixed-clock";
-@@ -92,7 +68,7 @@ pmic-glink {
+@@ -92,7 +65,7 @@ pmic-glink {
  			     "qcom,pmic-glink";
  		#address-cells = <1>;
  		#size-cells = <0>;
@@ -78,7 +98,7 @@ index 4150b04c88..70f9f53c9c 100644
  
  		connector@0 {
  			compatible = "usb-c-connector";
-@@ -179,7 +155,7 @@ wcd_codec_headset_in: endpoint {
+@@ -179,7 +152,7 @@ wcd_codec_headset_in: endpoint {
  	 * pattern from x1e80100-yoga-slim7x (both WSA buses on one
  	 * wsa-dai-link). Speaker amps: stock dtbo instantiates WSA884x
  	 * candidates on swr0/swr3 (wsa884x@02170220/21, with WSA883x
@@ -87,7 +107,7 @@ index 4150b04c88..70f9f53c9c 100644
  	 */
  	sound {
  		compatible = "qcom,sm8750-sndcard", "qcom,sm8450-sndcard";
-@@ -324,7 +300,7 @@ display_panel_vsn: regulator-vsn {
+@@ -324,7 +297,7 @@ display_panel_vsn: regulator-vsn {
  	 * PCI function 17cb:110e, dtbo fragment@80; stock firmware dirs
  	 * wlan/qca_cld/{peach,peach_v2} and non-hlos/image/peach/bdwlan.*).
  	 * Rail assignment and GPIO numbers match the in-tree SM8750 MTP
@@ -96,7 +116,29 @@ index 4150b04c88..70f9f53c9c 100644
  	 */
  	wcn7850-pmu {
  		compatible = "qcom,wcn7850-pmu";
-@@ -966,7 +942,7 @@ wcd_usbss: typec-mux@e {
+@@ -389,21 +362,6 @@ vreg_pmu_pcie_1p8: ldo9 {
+ 	};
+ };
+ 
+-/*
+- * Piano hardware omits the second PM8010 die (downstream comment:
+- * "Remove PM8010 N for hardware design", refer/MiCode_piano
+- * kernel_devicetree/qcom/piano-sm8750.dtsi). (R)
+- */
+-&pm8010_n {
+-	status = "disabled";
+-};
+-
+-/ {
+-	thermal-zones {
+-		/delete-node/ pm8010-n-thermal;
+-	};
+-};
+-
+ &apps_rsc {
+ 	/*
+ 	 * Regulator network follows the SM8750 MTP power grid (v8 variant,
+@@ -966,7 +924,7 @@ wcd_usbss: typec-mux@e {
  		reg = <0xe>;				/* (R) */
  
  		vdd-supply = <&vreg_l15b_1p8>;		/* (M) */
@@ -105,7 +147,7 @@ index 4150b04c88..70f9f53c9c 100644
  
  		mode-switch;
  		orientation-switch;
-@@ -1118,8 +1094,8 @@ display_panel: panel@0 {
+@@ -1118,8 +1076,8 @@ display_panel: panel@0 {
  		reset-gpios = <&tlmm 98 GPIO_ACTIVE_LOW>;
  
  		vddio-supply = <&vreg_l12b_1p8>;		/* (R): downstream "vddil12b" */
@@ -116,7 +158,7 @@ index 4150b04c88..70f9f53c9c 100644
  
  		pinctrl-0 = <&disp0_reset_n_active>;
  		pinctrl-1 = <&disp0_reset_n_suspend>;
-@@ -1145,9 +1121,9 @@ &mdss_dsi0_phy {
+@@ -1145,9 +1103,9 @@ &mdss_dsi0_phy {
  };
  
  &pmih0108_eusb2_repeater {
@@ -129,7 +171,7 @@ index 4150b04c88..70f9f53c9c 100644
  
  	vdd18-supply = <&vreg_l15b_1p8>;			/* (M) */
  	vdd3-supply = <&vreg_l5b_3p1>;				/* (M) */
-@@ -1161,7 +1137,7 @@ &qup_i2c3_data_clk {
+@@ -1161,7 +1119,7 @@ &qup_i2c3_data_clk {
  };
  
  &tlmm {
@@ -138,7 +180,7 @@ index 4150b04c88..70f9f53c9c 100644
  
  	/*
  	 * WCD9395 codec reset (tlmm 101) and WSA speaker-amper enables
-@@ -1237,7 +1213,7 @@ touchscreen@0 {
+@@ -1237,7 +1195,7 @@ touchscreen@0 {
  		spi-max-frequency = <19200000>;				/* (R): 0x124f800 */
  
  		novatek,irq-gpios = <&tlmm 162 GPIO_ACTIVE_HIGH>;	/* (R) */
@@ -147,7 +189,7 @@ index 4150b04c88..70f9f53c9c 100644
  
  		pinctrl-0 = <&qup_spi2_cs>;
  		pinctrl-1 = <&piano_ts_cs_suspend>;
-@@ -1257,14 +1233,14 @@ touchscreen@0 {
+@@ -1257,14 +1215,14 @@ touchscreen@0 {
  		 * once the panel is prepared. No touch-avdd regulator: the
  		 * imported driver does not consume an avdd-supply; downstream
  		 * toggles GPIO114 (touch_avdd_vreg) outside the touch node.
@@ -164,7 +206,7 @@ index 4150b04c88..70f9f53c9c 100644
  
  	/* NT36532E touch: SE2 SPI sleep states, stock dtbo fragment@53. (R) */
  	piano_ts_spi_clk_suspend: piano-ts-spi-clk-suspend-state {
-@@ -1347,10 +1323,6 @@ sw-ctrl-pins {
+@@ -1347,10 +1305,6 @@ sw-ctrl-pins {
  	};
  };
  
@@ -175,7 +217,7 @@ index 4150b04c88..70f9f53c9c 100644
  /*
   * BT HCI UART: SE14 4-wire (CTS gpio24 / RTS gpio25 / TX gpio26 / RX
   * gpio27), stock vbdtb qupv3_se14_4uart. The hci_qca serdev driver
-@@ -1389,7 +1361,7 @@ bluetooth {
+@@ -1389,7 +1343,7 @@ bluetooth {
   * WLAN: peach on PCIe0 (downstream supported-ids 0x110e; perst gpio102,
   * clkreq gpio103, wake gpio104 — stock vbdtb pcie0 pinctrl). ath12k
   * binds through the experimental peach PCI ID on the bring-up branch.
@@ -184,7 +226,7 @@ index 4150b04c88..70f9f53c9c 100644
   */
  &pcie0 {
  	pinctrl-0 = <&pcie0_default_state>;
-@@ -1431,18 +1403,18 @@ &pcie_noc SLAVE_ANOC_PCIE_GEM_NOC QCOM_ICC_TAG_ALWAYS>,
+@@ -1431,18 +1385,18 @@ &pcie_noc SLAVE_ANOC_PCIE_GEM_NOC QCOM_ICC_TAG_ALWAYS>,
  };
  
  &ufs_mem_phy {
@@ -208,7 +250,7 @@ index 4150b04c88..70f9f53c9c 100644
  	vccq-max-microamp = <1200000>;
  
  	status = "okay";
-@@ -1453,8 +1425,8 @@ &usb {
+@@ -1453,8 +1407,8 @@ &usb {
  };
  
  &usb_dp_qmpphy {
@@ -219,7 +261,7 @@ index 4150b04c88..70f9f53c9c 100644
  
  	status = "okay";
  };
-@@ -1468,8 +1440,8 @@ &usb_dwc3_hs {
+@@ -1468,8 +1422,8 @@ &usb_dwc3_hs {
  };
  
  &usb_hsphy {

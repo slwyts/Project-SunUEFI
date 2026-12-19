@@ -16,15 +16,15 @@ DTB with arm64 Kbuild and the release configuration.
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 35 +++++++++++++++++++
- 1 file changed, 35 insertions(+)
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 39 +++++++++++++++++++
+ 1 file changed, 39 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 71c8fc45fb..7d878e2b6d 100644
+index 505c4c5d01..b5bb2c29c9 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -388,12 +388,47 @@ &pm8010_n {
- 	status = "disabled";
+@@ -386,6 +386,45 @@ vreg_pmu_pcie_1p8: ldo9 {
+ 	};
  };
  
 +/*
@@ -50,10 +50,8 @@ index 71c8fc45fb..7d878e2b6d 100644
 +		}; \
 +	};
 +
- / {
- 	thermal-zones {
- 		/delete-node/ pm8010-n-thermal;
-+
++/ {
++	thermal-zones {
 +		PIANO_CPU_COOLING(cpu-0-0-0-thermal, piano_cpu000, cpu0)
 +		PIANO_CPU_COOLING(cpu-0-2-0-thermal, piano_cpu020, cpu0)
 +		PIANO_CPU_COOLING(cpu-0-2-1-thermal, piano_cpu021, cpu0)
@@ -63,9 +61,9 @@ index 71c8fc45fb..7d878e2b6d 100644
 +		PIANO_CPU_COOLING(cpu-1-0-1-thermal, piano_cpu101, cpu6)
 +		PIANO_CPU_COOLING(cpu-1-1-0-thermal, piano_cpu110, cpu6)
 +		PIANO_CPU_COOLING(cpu-1-1-1-thermal, piano_cpu111, cpu6)
- 	};
- };
- 
++	};
++};
++
 +#undef PIANO_CPU_COOLING
 +
  &gunyah_hyp_mem {

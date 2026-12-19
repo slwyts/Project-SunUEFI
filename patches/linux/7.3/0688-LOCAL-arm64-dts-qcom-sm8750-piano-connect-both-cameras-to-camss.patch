@@ -356,18 +356,18 @@ index 0000000000..4ea56b9853
 +	};
 +};
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index e92a57648c..7d98044cf6 100644
+index f2f70f85cf..c34eaeb328 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -25,6 +25,7 @@
- #include "pmr735d_a.dtsi"
+@@ -37,6 +37,7 @@ linux,cma {
+ #include "pmk8550.dtsi"
  #include "sm8750-pmics.dtsi"
  #include "sm8750-xiaomi-piano-audio.dtsi"
 +#include "sm8750-xiaomi-piano-camera.dtsi"
  
  / {
  	model = "Xiaomi Pad 8 Pro";
-@@ -628,21 +629,15 @@ vreg_l5b_3p1: ldo5 {
+@@ -624,21 +625,15 @@ vreg_l5b_3p1: ldo5 {
  		vreg_l6b_1p8: ldo6 {
  			regulator-name = "vreg_l6b_1p8";
  			regulator-min-microvolt = <1800000>;
@@ -394,7 +394,7 @@ index e92a57648c..7d98044cf6 100644
  		};
  
  		vreg_l8b_1p8: ldo8 {
-@@ -667,9 +662,6 @@ vreg_l10b_1p8: ldo10 {
+@@ -663,9 +658,6 @@ vreg_l10b_1p8: ldo10 {
  			regulator-min-microvolt = <1800000>;
  			regulator-max-microvolt = <1800000>;
  			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
@@ -404,7 +404,7 @@ index e92a57648c..7d98044cf6 100644
  		};
  
  		vreg_l11b_1p8: ldo11 {
-@@ -882,14 +874,11 @@ vreg_l1g_0p91: ldo1 {
+@@ -878,14 +870,11 @@ vreg_l1g_0p91: ldo1 {
  						   RPMH_REGULATOR_MODE_HPM>;
  		};
  
@@ -422,7 +422,7 @@ index e92a57648c..7d98044cf6 100644
  		};
  
  		vreg_l3g_1p2: ldo3 {
-@@ -929,14 +918,11 @@ vreg_s8i_0p9: smps8 {
+@@ -925,14 +914,11 @@ vreg_s8i_0p9: smps8 {
  			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
  		};
  

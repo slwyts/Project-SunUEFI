@@ -28,10 +28,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 6 insertions(+), 303 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index bc136fc435..b1f145ef17 100644
+index 56fdc9090a..afb49c7b1f 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -550,42 +550,12 @@ opp-1211000000 {
+@@ -546,42 +546,12 @@ opp-1211000000 {
  		};
  	};
  
@@ -76,7 +76,7 @@ index bc136fc435..b1f145ef17 100644
  		vreg_l1b_1p8: ldo1 {
  			regulator-name = "vreg_l1b_1p8";
  			regulator-min-microvolt = <1800000>;
-@@ -596,26 +566,6 @@ vreg_l1b_1p8: ldo1 {
+@@ -592,26 +562,6 @@ vreg_l1b_1p8: ldo1 {
  						   RPMH_REGULATOR_MODE_HPM>;
  		};
  
@@ -103,7 +103,7 @@ index bc136fc435..b1f145ef17 100644
  		vreg_l5b_3p1: ldo5 {
  			regulator-name = "vreg_l5b_3p1";
  			regulator-min-microvolt = <3100000>;
-@@ -640,16 +590,6 @@ vreg_l7b_2p8: ldo7 {
+@@ -636,16 +586,6 @@ vreg_l7b_2p8: ldo7 {
  			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
  		};
  
@@ -120,7 +120,7 @@ index bc136fc435..b1f145ef17 100644
  		vreg_l9b_3p3: ldo9 {
  			regulator-name = "vreg_l9b_3p3";
  			regulator-min-microvolt = <3296000>;
-@@ -673,16 +613,6 @@ vreg_l11b_1p8: ldo11 {
+@@ -669,16 +609,6 @@ vreg_l11b_1p8: ldo11 {
  			regulator-always-on;
  		};
  
@@ -137,7 +137,7 @@ index bc136fc435..b1f145ef17 100644
  		vreg_l14b_3p3: ldo14 {
  			regulator-name = "vreg_l14b_3p3";
  			regulator-min-microvolt = <3296000>;
-@@ -699,53 +629,13 @@ vreg_l15b_1p8: ldo15 {
+@@ -695,53 +625,13 @@ vreg_l15b_1p8: ldo15 {
  			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
  						   RPMH_REGULATOR_MODE_HPM>;
  		};
@@ -192,7 +192,7 @@ index bc136fc435..b1f145ef17 100644
  
  		vreg_s4d_0p85: smps4 {
  			regulator-name = "vreg_s4d_0p85";
-@@ -755,16 +645,6 @@ vreg_s4d_0p85: smps4 {
+@@ -751,16 +641,6 @@ vreg_s4d_0p85: smps4 {
  			regulator-always-on;
  		};
  
@@ -209,7 +209,7 @@ index bc136fc435..b1f145ef17 100644
  		vreg_l2d_0p88: ldo2 {
  			regulator-name = "vreg_l2d_0p88";
  			regulator-min-microvolt = <880000>;
-@@ -774,28 +654,16 @@ vreg_l2d_0p88: ldo2 {
+@@ -770,28 +650,16 @@ vreg_l2d_0p88: ldo2 {
  			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
  						   RPMH_REGULATOR_MODE_HPM>;
  		};
@@ -239,7 +239,7 @@ index bc136fc435..b1f145ef17 100644
  		vreg_s5f_0p85: smps5 {
  			regulator-name = "vreg_s5f_0p85";
  			regulator-min-microvolt = <852000>;
-@@ -833,21 +701,9 @@ vreg_l3f_1p8: ldo3 {
+@@ -829,21 +697,9 @@ vreg_l3f_1p8: ldo3 {
  
  	regulators-3 {
  		compatible = "qcom,pm8550ve-rpmh-regulators";
@@ -262,7 +262,7 @@ index bc136fc435..b1f145ef17 100644
  
  		vreg_s3g_1p8: smps3 {
  			regulator-name = "vreg_s3g_1p8";
-@@ -857,23 +713,6 @@ vreg_s3g_1p8: smps3 {
+@@ -853,23 +709,6 @@ vreg_s3g_1p8: smps3 {
  			regulator-always-on;
  		};
  
@@ -286,7 +286,7 @@ index bc136fc435..b1f145ef17 100644
  		vreg_l2g_1p2: ldo2 {
  			regulator-name = "vreg_l2g_1p2";
  			regulator-min-microvolt = <1200000>;
-@@ -894,14 +733,9 @@ vreg_l3g_1p2: ldo3 {
+@@ -890,14 +729,9 @@ vreg_l3g_1p2: ldo3 {
  
  	regulators-4 {
  		compatible = "qcom,pm8550ve-rpmh-regulators";
@@ -302,7 +302,7 @@ index bc136fc435..b1f145ef17 100644
  
  		vreg_s7i_1p2: smps7 {
  			regulator-name = "vreg_s7i_1p2";
-@@ -911,13 +745,6 @@ vreg_s7i_1p2: smps7 {
+@@ -907,13 +741,6 @@ vreg_s7i_1p2: smps7 {
  			regulator-always-on;
  		};
  
@@ -316,7 +316,7 @@ index bc136fc435..b1f145ef17 100644
  		vreg_l1i_1p1: ldo1 {
  			regulator-name = "vreg_l1i_1p1";
  			regulator-min-microvolt = <1096000>;
-@@ -925,16 +752,6 @@ vreg_l1i_1p1: ldo1 {
+@@ -921,16 +748,6 @@ vreg_l1i_1p1: ldo1 {
  			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
  		};
  
@@ -333,7 +333,7 @@ index bc136fc435..b1f145ef17 100644
  		vreg_l3i_0p88: ldo3 {
  			regulator-name = "vreg_l3i_0p88";
  			regulator-min-microvolt = <880000>;
-@@ -945,120 +762,6 @@ vreg_l3i_0p88: ldo3 {
+@@ -941,120 +758,6 @@ vreg_l3i_0p88: ldo3 {
  						   RPMH_REGULATOR_MODE_HPM>;
  		};
  	};

@@ -21,10 +21,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 44 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index dd7710f15a..ef6220e218 100644
+index 6c15df7e80..9885401ccb 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -992,6 +992,25 @@ backlight_secondary: backlight@11 {
+@@ -984,6 +984,25 @@ backlight_secondary: backlight@11 {
  	};
  };
  
@@ -50,7 +50,7 @@ index dd7710f15a..ef6220e218 100644
  &i2c_hub_3 {
  	clock-frequency = <400000>;
  	status = "okay";
-@@ -1193,6 +1212,21 @@ typec_orientation: typec-orientation-state {
+@@ -1185,6 +1204,21 @@ typec_orientation: typec-orientation-state {
  		output-disable;
  	};
  
@@ -72,7 +72,7 @@ index dd7710f15a..ef6220e218 100644
  	piano_fp_irq: fingerprint-irq-state {
  		pins = "gpio85";
  		function = "gpio";
-@@ -1231,6 +1265,16 @@ disp0_reset_n_suspend: disp0-reset-n-suspend-state {
+@@ -1223,6 +1257,16 @@ disp0_reset_n_suspend: disp0-reset-n-suspend-state {
  	};
  };
  

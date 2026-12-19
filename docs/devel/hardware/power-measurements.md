@@ -614,11 +614,37 @@ A830 的 GMU 由自己的带宽表控制内存请求。旧版驱动会在所有�
 
 进一步使用含相应主线回移及折叠 GX 设备树的完整内核冷启动。Adreno 830 在固定 222、900 MHz 的两个频率档分别完成像素校验，随后恢复原 devfreq 频率范围并回到空闲。实际 QUP0／QUP1 互联读回为零，两路开启时遗留的 GCC 叶时钟已关闭；拔线后的 35 秒 RTC 深睡中 CXSD、DDR 分别驻留 29.32、29.32 秒。唤醒后 Wi-Fi、蓝牙主动扫描、DDR／LLCC 软件请求和 QUP 门控均恢复正常。此测试仍保留普通 PCIe 根端口高带宽，AOSD 未增加。
 
-另一次独立测试冷启动含正式上游 GMU component 驱动及其生命周期、错误处理适配的内核。GMU 自身实际绑定 platform driver，并与 GPU 完成 DRM component 绑定；GCC、GPUCC、GXCLKCTL 不再等待未绑定的 GMU，三者均完成供应者同步。深睡前后，现有 Mesa 的 Adreno 830 离屏绘制分别通过约 1.2 万和 0.9 万次像素读回。两次绘制停止后，GPU、GMU 均运行时挂起且引用为零，GPU 普通互联票归零，GX 实际关断读回和 CX GDSC 实际状态均为关闭。35 秒 RTC 深睡中 CXSD、DDR 分别实际驻留 33.476、33.478 秒，Wi-Fi 同一启动恢复，AOSD 未增加。GPUCC 在已完成供应者同步后仍有一个软件运行时引用；在 MSM 尚未加载时该引用就存在，来自 SMMU 的已准备时钟，不能当作实体 GPU 电源域仍开启。此独立修复不改变 GPU 频率策略，未单独量出瓦数。 主线明确让 arm-smmu 在运行时仅关闭时钟分支、整机休眠才释放可睡眠的 prepare 引用，因为 map/unmap 和 TLB 操作可能在原子上下文运行；原厂另为 atomic/fastmap 域持有运行时 PM 引用。不能仅依据 GPUCC 软件使用计数将其改成 runtime disable_unprepare，也不在当前路径补上会导致常驻 MX 票的父域请求。[上游 SMMU 时钟准备策略](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=afefe67e0893325d75eb7b816dd394eef2eac628)
+另一次独立测试冷启动含正式上游 GMU component 驱动及其生命周期、错误处理适配的内核。GMU 自身实际绑定 platform driver，并与 GPU 完成 DRM component 绑定；GCC、GPUCC、GXCLKCTL 不再等待未绑定的 GMU，三者均完成供应者同步。深睡前后，现有 Mesa 的 Adreno 830 离屏绘制分别通过约 1.2 万和 0.9 万次像素读回。两次绘制停止后，GPU、GMU 均运行时挂起且引用为零，GPU 普通互联票归零，GX 实际关断读回和 CX GDSC 实际状态均为关闭。35 秒 RTC 深睡中 CXSD、DDR 分别实际驻留 33.476、33.478 秒，Wi-Fi 同一启动恢复，AOSD 未增加。GPUCC 在已完成供应者同步后仍有一个软件运行时引用；在 MSM 尚未加载时该引用就存在，来自 SMMU 的已准备时钟，不能当作实体 GPU 电源域仍开启。此独立修复不改变 GPU 频率策略，未单独量出瓦数。主线明确让 arm-smmu 在运行时仅关闭时钟分支、整机休眠才释放可睡眠的 prepare 引用，因为 map/unmap 和 TLB 操作可能在原子上下文运行；原厂另为 atomic/fastmap 域持有运行时 PM 引用。不能仅依据 GPUCC 软件使用计数将其改成 runtime disable_unprepare。[上游 SMMU 时钟准备策略](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=afefe67e0893325d75eb7b816dd394eef2eac628)
 
 上述 GMU 绑定及正常电源回落修复已纳入项目补丁系列；包含这些改动的完整内核通过实际 Adreno 绘制及深睡恢复验收。另有已被主线接受的 RPMh GPU 启动修复，禁止在提供者 `sync_state()` 前把 GFX 和 GMXC 两条专用 GPU 供电请求夹到最高档，保留普通 CX/MX 及其他设备的启动保障。原上游包含 SM8750 验证；本项目对该缺陷的单项检查已完成目标 ARM64 `rpmhpd.o` 编译，没有在 Piano 复现某个旧校准频率故障，也不宣称额外瓦数。[上游 RPMh GPU 启动请求修复](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=89625a08484d9f671ad76c7ec7c345edad301885)
 
-主线 SM8750 GPUCC 还描述了 MX、CX 两个父域的 LOW_SVS（64）最低性能请求，当时用于对照的折叠设备树没有保留这两项。在保持相同内核、仅更换独立 DTB 的对照中补齐后，两个虚拟电源域均实际绑定，GPU、GMU、SMMU 已运行时挂起且引用均为零，但 GPUCC 本身仍为 active、usage=1。真实 ARC 读回由 MX=0 变为 MX=64，CX=256 不变；两个 GPUCC 消费者均显示 active、pstate=64。该对照只改变了测试用 DTB。Kbuild 编译的板级设备树从 `sm8750.dtsi` 继承这两项请求，检查空闲功耗时需要同时记录 GPUCC 引用和 MX 档位。旧实测显示 SMMU 时钟虽然 prepare=1，但实际 enable=0、硬件门已关闭；GPUCC 本身没有额外运行时门控回调。通用 IOMMU 的异步 TLB 失效及挂起撤销目前仍可能要求同步唤醒，直接移除 prepare 不能保证失效顺序。另修复了建立运行时 PM 设备链接失败时仍保留新流映射的问题，失败后在同一 PM 引用内撤销新映射；ARM64 编译及 11 项错误路径检查通过，没有改变正常时钟策略。
+如果建立运行时 PM 设备链接失败，SMMU 驱动会在释放同一个 PM 引用前撤销新建的流映射。
+该修复通过了 ARM64 编译和 11 项错误路径检查，正常路径的时钟策略保持不变。
+
+#### GPUCC 的最低性能请求
+
+Piano 从 `sm8750.dtsi` 继承 GPUCC 对 MX 和 CX 的 LOW_SVS（64）请求。
+SM8750 的 GPUCC 绑定要求同时提供 `power-domains` 和 `required-opps`。
+用于对照的 DTB 只删除了 GPUCC 的这两个属性，GCC 的配置保持一致。
+
+在同一台平板上使用 Linux 7.3.8 和相同的 initrd，按下表顺序分别启动。
+拔掉 USB，保持 Wi-Fi 连接，停在 GDM。每轮熄屏后先等 35 秒，再每 5 秒读取一次电量计，
+持续 150 秒。平均功耗按整块电池的电压和电流积分计算，包含采样期间的短时活动。
+MX 和 CX 取 GPU、GMU 和 SMMU 同时处于运行时挂起且引用为零时的 ARC 读数。
+
+| GPUCC 最低性能请求 | MX | CX | GPU 空闲采样点 | 熄屏平均功耗 |
+| --- | ---: | ---: | ---: | ---: |
+| 保留 | 64 | 64 | 30/31 | 0.604 W |
+| 移除 | 0 | 0 | 31/31 | 0.559 W |
+| 恢复 | 64 | 64 | 31/31 | 0.564 W |
+
+保留请求时，两次熄屏平均功耗分别比对照高 44 mW 和 5 mW。两次相同配置的结果相差
+39 mW，第一轮还记录到一次 GPU 活动。这组短测能确认最低档位升高，无法确定稳定的耗电增量。
+亮屏时 CX 在两种配置下均为 256，只有 MX 随 GPUCC 的请求在 0 和 64 之间变化。
+
+空闲时 GPUCC 的运行时引用计数均为 1，SMMU 时钟的 `prepare_count` 为 1、
+`enable_count` 为 0。即使时钟分支已关闭，GPUCC 仍能保持父域的最低性能请求。
+异步 TLB 失效和挂起撤销可能需要同步唤醒设备，直接释放时钟的 prepare 引用无法保证失效顺序。
 
 ### 视频播放
 

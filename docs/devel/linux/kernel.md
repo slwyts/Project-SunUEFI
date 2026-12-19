@@ -51,6 +51,10 @@ Linux 基线为上游稳定版 `v7.3.8`。Piano 的公开硬件适配来自
 修改硬件描述时，更新对应的内核补丁，重新构建内核和 DTB。
 
 [板级 DTS](../../../patches/linux/7.3/0665-LOCAL-arm64-dts-qcom-sm8750-piano-match-firmware-memory-reservations.patch) 描述固件预留区、启动帧缓冲和连续内存池。
+内核按设备树中的顺序分配动态预留区。板级 DTS 在引入 `sm8750.dtsi` 前声明
+`linux,cma`，让内核先在 4 GiB 以下分配 256 MiB 连续内存。若先分配 ADSP 的
+12 MiB FastRPC 堆，剩余空间就容不下这块连续内存，实机上 CMA 会回退到 32 MiB。
+
 UEFI 根据本次启动的原厂信息更新内存布局和 Gunyah 资源，选择[面板](../hardware/panel-selection.md)，
 并向内核提供[蓝牙地址](../hardware/bluetooth.md)和实时时钟偏移。原厂设备树用于固件启动，
 Linux 使用随内核安装的 DTB。验证硬件改动时，保留原启动项，检查磁盘读写、显示、

@@ -21,10 +21,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 13 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 31a0e5087f..28d773716d 100644
+index d6ecdaa9a6..04dabfcd81 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -1258,6 +1258,14 @@ &mdss {
+@@ -1250,6 +1250,14 @@ &mdss {
  	status = "okay";
  };
  
@@ -39,7 +39,7 @@ index 31a0e5087f..28d773716d 100644
  &mdss_dsi0 {
  	vdda-supply = <&display_rails>;
  	qcom,dual-dsi-mode;
-@@ -1661,10 +1669,15 @@ &ufs_mem_hc {
+@@ -1653,10 +1661,15 @@ &ufs_mem_hc {
  };
  
  &usb {

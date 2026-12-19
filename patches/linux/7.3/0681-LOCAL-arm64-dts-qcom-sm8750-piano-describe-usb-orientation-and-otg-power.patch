@@ -23,10 +23,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 19 insertions(+), 2 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 021924764b..dd7710f15a 100644
+index 01036da05f..6c15df7e80 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -121,13 +121,15 @@ lid-switch {
+@@ -137,13 +137,15 @@ lid-switch {
  		};
  	};
  
@@ -44,7 +44,7 @@ index 021924764b..dd7710f15a 100644
  
  		connector@0 {
  			compatible = "usb-c-connector";
-@@ -159,6 +161,13 @@ pmic_glink_ss_in: endpoint {
+@@ -175,6 +177,13 @@ pmic_glink_ss_in: endpoint {
  		};
  	};
  
@@ -58,7 +58,7 @@ index 021924764b..dd7710f15a 100644
  	reserved-memory {
  		/* The Wi-Fi SKU has no modem. Gunyah covers the CPU VM area. */
  		/delete-node/ cpusys-vm-mem@80e00000;
-@@ -1176,6 +1185,14 @@ piano_ir_spi15_mosi_idle: ir-spi15-mosi-idle-state {
+@@ -1168,6 +1177,14 @@ piano_ir_spi15_mosi_idle: ir-spi15-mosi-idle-state {
  		output-low;
  	};
  

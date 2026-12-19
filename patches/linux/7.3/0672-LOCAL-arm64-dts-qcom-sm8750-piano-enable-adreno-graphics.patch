@@ -18,10 +18,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 8 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 7c37965805..67468bc4e5 100644
+index 946479d06b..17d9cfb82d 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -1069,6 +1069,14 @@ &gpi_dma2 {
+@@ -1061,6 +1061,14 @@ &gpi_dma2 {
  	status = "okay";
  };
  
