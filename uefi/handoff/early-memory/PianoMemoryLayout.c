@@ -8,6 +8,17 @@ typedef struct {PIANO_MEMORY_LAYOUT_READ Read;VOID *Context;UINT32 Bytes,Strings
 STATIC UINT64 Be(CONST UINT8 *P,UINTN N){UINT64 V=0;for(UINTN I=0;I<N;++I)V=(V<<8)|P[I];return V;}
 STATIC EFI_STATUS Read(READER *R,UINT32 At,UINTN N,VOID *Out){if(!N||N>256||At>R->Bytes||N>R->Bytes-At)return EFI_COMPROMISED_DATA;return R->Read(R->Context,At,N,Out);}
 STATIC EFI_STATUS Word(READER *R,UINT32 At,UINT32 *V){UINT8 B[4];EFI_STATUS S=Read(R,At,4,B);if(S==EFI_SUCCESS)*V=(UINT32)Be(B,4);return S;}
+// Only inspect complete, aligned words inside both the validated structure
+// and the reader's last successful block. A refill can invalidate this view.
+STATIC CONST UINT32 *StructureWords(CONST PIANO_MEMORY_LAYOUT_BLOCK *Block,
+ UINT32 At,UINT32 End,UINT32 *Available){
+ if(!Block||!Block->Valid||Block->Bytes>sizeof(Block->Words)||At<Block->Start)return NULL;
+ UINT32 Offset=At-Block->Start;
+ if((Offset&3)||Offset>=Block->Bytes)return NULL;
+ *Available=MIN(Block->Bytes-Offset,End-At);
+ return *Available>=4?Block->Words+Offset/4:NULL;
+}
+
 STATIC EFI_STATUS String(READER *R,UINT32 At,UINT32 End,CHAR8 *Out,UINT32 Capacity,UINT32 *Used){
  UINT32 Done=0;
  while(Done<Capacity&&At<End&&Done<End-At){
@@ -73,7 +84,8 @@ STATIC EFI_STATUS GunyahProperty(READER *R,GUNYAH *G,UINT32 Depth,UINT32 Offset,
 }
 
 EFI_STATUS PianoMemoryLayoutReadFactory(PIANO_MEMORY_LAYOUT_READ Callback,VOID *Context,
- UINT32 Bytes,PIANO_MEMORY_LAYOUT *L,PIANO_GUNYAH_BOOT_INFO *Gunyah){
+ UINT32 Bytes,PIANO_MEMORY_LAYOUT *L,PIANO_GUNYAH_BOOT_INFO *Gunyah,
+ CONST PIANO_MEMORY_LAYOUT_BLOCK *Structure){
  GUNYAH G={0};
  BOOLEAN Capture=FALSE;
  if(Gunyah)ZeroMem(Gunyah,sizeof(*Gunyah));
@@ -87,8 +99,32 @@ EFI_STATUS PianoMemoryLayoutReadFactory(PIANO_MEMORY_LAYOUT_READ Callback,VOID *
  UINT32 At=Struct,End=Struct+StructBytes,Depth=0,RootAddress=0,RootSize=0,ReservedAddress=0,ReservedSize=0,ReservedNodes=0,DdrNodes=0;
  BOOLEAN Memory=FALSE,Reserved=FALSE,Ddr=FALSE,MemoryType=FALSE,Reuse=FALSE,NoMap=FALSE,Pool=FALSE,Enabled=TRUE,Dynamic=FALSE,Done=FALSE;
  UINT32 RegAt=0,RegBytes=0;
- while(At<=End&&End-At>=4){UINT32 Token;S=Word(&R,At,&Token);if(S!=EFI_SUCCESS)return S;At+=4;
-  if(Token==1){CHAR8 Name[128];UINT32 Used;S=String(&R,At,End,Name,sizeof(Name),&Used);if(S!=EFI_SUCCESS)return S;if(!Depth&&Name[0])return EFI_COMPROMISED_DATA;
+ while(At<=End&&End-At>=4){
+  UINT32 Token,Available=0;
+  CONST UINT32 *Words=StructureWords(Structure,At,End,&Available);
+  if(Words)Token=__builtin_bswap32(Words[0]);
+  else{
+   S=Word(&R,At,&Token);
+   if(S!=EFI_SUCCESS)return S;
+  }
+  At+=4;
+  if(Token==1){
+   CHAR8 Buffer[128];
+   CONST CHAR8 *Name=NULL;
+   UINT32 Used=0;
+   if(Words){
+    UINT32 Limit=MIN(Available-4,sizeof(Buffer));
+    Name=(CONST CHAR8 *)(Words+1);
+    while(Used<Limit&&Name[Used])++Used;
+    if(Used<Limit)++Used;
+    else Name=NULL;
+   }
+   if(!Name){
+    S=String(&R,At,End,Buffer,sizeof(Buffer),&Used);
+    if(S!=EFI_SUCCESS)return S;
+    Name=Buffer;
+   }
+   if(!Depth&&Name[0])return EFI_COMPROMISED_DATA;
    if(Depth==1&&Gunyah&&!G.Seen&&!AsciiStrCmp(Name,"hypervisor"))G.Seen=Capture=TRUE;
    if(Capture&&Depth==2){
     G.VmNode=!AsciiStrCmp(Name,"qcom,gunyah-vm");
@@ -115,12 +151,19 @@ EFI_STATUS PianoMemoryLayoutReadFactory(PIANO_MEMORY_LAYOUT_READ Callback,VOID *
    if(Depth==3&&Reserved){if(Reuse&&NoMap)return EFI_COMPROMISED_DATA;if(RegBytes){S=Pairs(&R,RegAt,RegBytes,L->Fixed,&L->ReservedCount,PIANO_MEMORY_LAYOUT_MAX_RESERVED,Enabled&&Reuse&&!NoMap&&Pool?PIANO_MEMORY_LAYOUT_CMA:0);if(S!=EFI_SUCCESS)return S;}else if(Dynamic)++L->FutureLinuxDynamicConstraints;}
    if(Depth==2)Memory=Reserved=Ddr=FALSE;--Depth;
   }else if(Token==3){
-   UINT8 Header[8];
-   if(!Depth||End-At<sizeof(Header))return EFI_COMPROMISED_DATA;
-   S=Read(&R,At,sizeof(Header),Header);
-   if(S!=EFI_SUCCESS)return S;
-   UINT32 N=(UINT32)Be(Header,4),Offset=(UINT32)Be(Header+4,4);
-   At+=sizeof(Header);
+   UINT32 N,Offset;
+   if(!Depth||End-At<8)return EFI_COMPROMISED_DATA;
+   if(Words&&Available>=12){
+    N=__builtin_bswap32(Words[1]);
+    Offset=__builtin_bswap32(Words[2]);
+   }else{
+    UINT8 Header[8];
+    S=Read(&R,At,sizeof(Header),Header);
+    if(S!=EFI_SUCCESS)return S;
+    N=(UINT32)Be(Header,4);
+    Offset=(UINT32)Be(Header+4,4);
+   }
+   At+=8;
    if(N>End-At||Offset>=StringBytes)return EFI_COMPROMISED_DATA;
    if(Capture&&(Depth==2||Depth==3))
     Capture=GunyahProperty(&R,&G,Depth,Offset,At,N)==EFI_SUCCESS;
@@ -158,5 +201,5 @@ EFI_STATUS PianoMemoryLayoutReadFactory(PIANO_MEMORY_LAYOUT_READ Callback,VOID *
 }
 
 EFI_STATUS PianoMemoryLayoutRead(PIANO_MEMORY_LAYOUT_READ Callback,VOID *Context,UINT32 Bytes,PIANO_MEMORY_LAYOUT *L){
- return PianoMemoryLayoutReadFactory(Callback,Context,Bytes,L,NULL);
+ return PianoMemoryLayoutReadFactory(Callback,Context,Bytes,L,NULL,NULL);
 }

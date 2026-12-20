@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Check the packet wait and release order without serial transfers or MMIO.
+// Check the power sequence, packet wait and release order without MMIO.
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #undef NULL
 #include "../../uefi/components/pogo-product/PianoPogoService.c"
+#include "../../uefi/components/pogo-product/PianoPogoMcu.c"
 
 STATIC EFI_STATUS SerialStatus,BoardStatus;
 STATIC UINTN SerialCloses,BoardReleases;
 STATIC UINT64 ClockUs;
+STATIC UINTN Powers,Resets,Wakes;
+STATIC EFI_STATUS ResetStatus;
 
 BOOLEAN EFIAPI DebugPrintEnabled(VOID){return FALSE;}
 BOOLEAN EFIAPI DebugPrintLevelEnabled(UINTN Level){(VOID)Level;return FALSE;}
@@ -18,6 +21,29 @@ VOID *EFIAPI CopyMem(VOID *Destination,CONST VOID *Source,UINTN Bytes){return me
 INTN EFIAPI CompareMem(CONST VOID *First,CONST VOID *Second,UINTN Bytes){return memcmp(First,Second,Bytes);}
 
 UINT64 EFIAPI GetPerformanceCounter(VOID){return ClockUs;}
+UINT32 EFIAPI MmioRead32(UINTN Address){abort();}
+UINT32 EFIAPI MmioWrite32(UINTN Address,UINT32 Value){abort();}
+VOID EFIAPI MemoryFence(VOID){abort();}
+EFI_STATUS PianoPogoDxeStop(PIANO_POGO_DXE *Dxe){abort();}
+EFI_STATUS PianoPogoBoardArmIrq(PIANO_POGO_BOARD *Board){abort();}
+EFI_STATUS PianoPogoBoardClocksOn(PIANO_POGO_BOARD *Board){
+  assert(Board==&mPogo.Board);Board->SeSourceHz=19200000;return EFI_SUCCESS;
+}
+EFI_STATUS PianoGeniI2cOpen(PIANO_GENI_I2C *I2c,CONST PIANO_GENI_PIO_IO *Io,UINT32 Hz,UINT32 BusHz){
+  assert(I2c==&mPogo.I2c && Hz==19200000 && BusHz==1000000);I2c->Open=TRUE;return EFI_SUCCESS;
+}
+EFI_STATUS PianoPogoBoardI2cPins(PIANO_POGO_BOARD *Board){
+  assert(mPogo.I2c.Open);return EFI_SUCCESS;
+}
+EFI_STATUS PianoPogoBoardPowerOn(PIANO_POGO_BOARD *Board){
+  assert(mPogo.I2c.Open && !Powers);++Powers;ClockUs+=100;return EFI_SUCCESS;
+}
+EFI_STATUS PianoPogoBoardSetReset(PIANO_POGO_BOARD *Board,BOOLEAN Asserted){
+  assert(!Asserted && Powers==1 && !Resets);++Resets;return ResetStatus;
+}
+EFI_STATUS PianoPogoBoardSetSleep(PIANO_POGO_BOARD *Board,BOOLEAN Asserted){
+  assert(!Asserted && Resets==1 && !Wakes);++Wakes;return EFI_SUCCESS;
+}
 BOOLEAN PianoPogoBoardIrqPending(PIANO_POGO_BOARD *Board){(VOID)Board;abort();}
 BOOLEAN PianoPogoFrameValid(CONST UINT8 *Frame,UINTN Bytes){(VOID)Frame;(VOID)Bytes;abort();}
 EFI_STATUS PianoGeniI2cTransfer(PIANO_GENI_I2C *I2c,UINT8 Address,CONST UINT8 *Write,UINTN WriteBytes,
@@ -46,7 +72,29 @@ STATIC VOID Fresh(EFI_STATUS Serial,EFI_STATUS Board) {
   mPogo.Board.Pins[0].Changed=TRUE;
 }
 
+STATIC VOID PowerUp(EFI_STATUS Status){
+  Fresh(EFI_SUCCESS,EFI_SUCCESS);
+  Powers=Resets=Wakes=0;ResetStatus=Status;
+  ClockUs=0;mPogo.Frequency=1000000;mPogo.CounterEnd=MAX_UINT64;
+  PianoPogoAdvancePower();assert(!Powers);
+  mPogo.Step=StepClocks;mPogo.Started=TRUE;
+  PianoPogoAdvancePower();assert(Powers==1 && !Resets);
+  ClockUs=5099;PianoPogoAdvancePower();assert(!Resets);
+  // Storage may finish late. Time each minimum delay from the actual edge.
+  ClockUs=12000;PianoPogoAdvancePower();assert(Resets==1 && !Wakes);
+  if(Status!=EFI_SUCCESS){
+    ClockUs=1000000;PianoPogoAdvancePower();
+    assert(!Wakes && SerialCloses==1 && BoardReleases==1 && mPogo.Step==StepUnavailable);
+    return;
+  }
+  ClockUs=511999;PianoPogoAdvancePower();assert(!Wakes);
+  ClockUs=512000;PianoPogoAdvancePower();assert(Wakes==1 && mPogo.NextUs==562000);
+  ClockUs=1000000;PianoPogoAdvancePower();assert(mPogo.Step==StepBootId);
+}
+
 int main(VOID) {
+  PowerUp(EFI_SUCCESS);
+  PowerUp(EFI_DEVICE_ERROR);
   mPogo.Frequency=1000000;
   mPogo.CounterEnd=MAX_UINT64;
   ClockUs=3500;mPogo.NextUs=4000;

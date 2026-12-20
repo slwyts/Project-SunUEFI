@@ -17,12 +17,7 @@ STATIC PIANO_COLD_BOOT_OBJECT_REPORT mCold;
 STATIC PIANO_MEMORY_LAYOUT mColdMemoryLayout;
 STATIC BOOLEAN mColdMemoryLayoutValid;
 STATIC PIANO_COLD_BATCH_STATE mColdBatch;
-typedef struct {
- UINT32 Start,Bytes;
- UINT32 Words[PIANO_COLD_READ_MAX/4];
- BOOLEAN Valid;
-} COLD_CACHE;
-STATIC COLD_CACHE mColdStructCache,mColdStringCache;
+STATIC PIANO_MEMORY_LAYOUT_BLOCK mColdStructCache,mColdStringCache;
 STATIC UINT32 mColdStructStart,mColdStructEnd,mColdStringStart,mColdStringEnd;
 STATIC_ASSERT(OFFSET_OF(PIANO_COLD_BATCH_STATE,Words)==88,"batch ASM words");
 STATIC EFI_MEMORY_REGION_DESCRIPTOR *mColdMap;STATIC UINT8 mColdCount;
@@ -96,7 +91,7 @@ STATIC EFI_STATUS ColdStable(UINT64 A,UINTN N,VOID *Out){UINT8 X[256],Y[256];EFI
 STATIC UINT32 ColdBe(CONST UINT8 *P){return ((UINT32)P[0]<<24)|((UINT32)P[1]<<16)|((UINT32)P[2]<<8)|P[3];}
 STATIC EFI_STATUS ColdDtbRead(UINT32 At,UINTN N,VOID *Out){
  if(!N||At>mColdDtbBytes||N>mColdDtbBytes-At)return EFI_COMPROMISED_DATA;
- COLD_CACHE *Cache=NULL;if(At>=mColdStructStart&&At+N<=mColdStructEnd)Cache=&mColdStructCache;else if(At>=mColdStringStart&&At+N<=mColdStringEnd)Cache=&mColdStringCache;
+ PIANO_MEMORY_LAYOUT_BLOCK *Cache=NULL;if(At>=mColdStructStart&&At+N<=mColdStructEnd)Cache=&mColdStructCache;else if(At>=mColdStringStart&&At+N<=mColdStringEnd)Cache=&mColdStringCache;
  if(Cache){
   UINT8 Copy[PIANO_COLD_READ_MAX];
   if(N>sizeof(Copy))return EFI_BAD_BUFFER_SIZE;
@@ -160,7 +155,16 @@ STATIC EFI_STATUS ColdPanelBootargs(UINT32 At,UINT32 Bytes,COLD_DTB *D){
  // metadata leaves panel selection unknown; it never widens the whitelist.
  if(!Bytes||Bytes>PIANO_FACTORY_BOOTARGS_MAX)return EFI_SUCCESS;
  CHAR8 Token[256];UINTN Used=0;BOOLEAN Overflow=FALSE,Valid=TRUE;UINT32 Crc=MAX_UINT32;
- for(UINT32 I=0;I<Bytes;++I){UINT8 B;EFI_STATUS E=ColdDtbRead(At+I,1,&B);if(E!=EFI_SUCCESS)return E;
+ UINT8 Block[PIANO_COLD_READ_MAX];
+ UINT32 Start=0,End=0;
+ for(UINT32 I=0;I<Bytes;++I){
+  if(I==End){
+   Start=I;
+   End=MIN(Bytes,I+PIANO_COLD_READ_MAX-((At+I)&(PIANO_COLD_READ_MAX-1)));
+   EFI_STATUS E=ColdDtbRead(At+I,End-Start,Block);
+   if(E!=EFI_SUCCESS)return E;
+  }
+  UINT8 B=Block[I-Start];
   Crc^=B;for(UINTN J=0;J<8;++J)Crc=(Crc>>1)^((Crc&1)?0xedb88320U:0);
   if(B==0&&I!=Bytes-1)Valid=FALSE;if(B>127)Valid=FALSE;
   if(B==0||B==' '||B=='\t'||B=='\r'||B=='\n'){
@@ -283,7 +287,7 @@ EFI_STATUS PianoColdBootObjectsMemoryLayout(PIANO_MEMORY_LAYOUT *Layout){
   mColdStructCache.Valid=FALSE;
   mColdStringCache.Valid=FALSE;
   S=PianoMemoryLayoutReadFactory(ColdMemoryRead,NULL,mCold.DtbBytes,
-                                 Pass?&Second:Layout,&Gunyah[Pass]);
+                                 Pass?&Second:Layout,&Gunyah[Pass],&mColdStructCache);
  }
  if(S==EFI_SUCCESS&&CompareMem(Layout,&Second,sizeof(Second)))S=EFI_MEDIA_CHANGED;
  if(S==EFI_SUCCESS)S=ColdStable(PIANO_COLD_HANDOFF_ADDRESS,sizeof(Handoff),&Handoff);

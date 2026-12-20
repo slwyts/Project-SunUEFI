@@ -41,7 +41,7 @@ PianoColdSecRead256:
   str x19, [x2, #80]
   str xzr, [x2, #8]
   str xzr, [x2, #16]
-  adr x9, .Lresume
+  adr x9, .Lfault
   str x9, [x2, #64]
   mov x9, #1
   str x9, [x2]
@@ -58,23 +58,24 @@ PianoColdSecRead256:
   cmp x9, x5
   b.ne .Lstate_changed
   str x0, [x2, #24]
-  mov w9, #0
 .Lload:
   ldr w9, [x0]
-.Lresume:
-  ldr x10, [x2, #8]
-  cbnz x10, .Lrestore
   str w9, [x1], #4
   add x4, x4, #1
-  str x4, [x2, #88]
   add x0, x0, #4
   subs x3, x3, #4
   b.ne .Lword
   mov x10, #0
   b .Lrestore
+.Lfault:
+  // The synchronous handler resumes here only for the checked load. It
+  // preserves x4, so neither scratch nor the count includes the faulting word.
+  mov x10, #1
+  b .Lrestore
 .Lstate_changed:
   mov x10, #2
 .Lrestore:
+  str x4, [x2, #88]
   // Flush pending errors while the owned SError vector remains installed.
   dsb sy
   isb

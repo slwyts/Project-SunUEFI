@@ -529,13 +529,13 @@ STATIC EFI_STATUS BeginUi(UINT32 Action) {
   return EFI_SUCCESS;
 }
 STATIC EFI_STATUS RunSimpleInit(VOID) {
-  EFI_STATUS Status=Exact(PianoProductAcquireSimpleInit(&mPayload,NULL));RequireAlive();
-  mReport.PayloadStatus=Status;
+  EFI_STATUS Status=Exact(PianoProductAcquireSimpleInit(&mPayload));RequireAlive();
   if(Status==EFI_SUCCESS) {
     mPayloadLoan=TRUE;
     if(!mPayload.Image || !mPayload.Lease || mPayload.Bytes<4096 || mPayload.Bytes>0x4000000)RetainAndHalt();
     Status=Exact(PianoProductValidateSimpleInit(&mPayload));RequireAlive();
   }
+  mReport.PayloadStatus=Status;
   if(Status==EFI_SUCCESS)Status=PianoApplicationRunBuffer(mParent,mPayload.Image,mPayload.Bytes,
     NULL,0x8000000,&mReport.Application);
   RequireAlive();

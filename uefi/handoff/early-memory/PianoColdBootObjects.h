@@ -11,7 +11,7 @@
 #define PIANO_COLD_HANDOFF_BYTES 144U
 #define PIANO_COLD_OBJECT_MAX 24U
 #define PIANO_COLD_DTB_MAX 0x200000U
-#define PIANO_COLD_READ_MAX 256U
+#define PIANO_COLD_READ_MAX PIANO_MEMORY_LAYOUT_BLOCK_BYTES
 #define PIANO_COLD_TOTAL_MAX (2U*PIANO_COLD_DTB_MAX+0x10000U)
 // The shared window includes all guarded factory-tree passes and the SMEM
 // capture between them, before the MMU/data cache is enabled. Keep it finite;

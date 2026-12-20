@@ -63,7 +63,10 @@ class ColdBootObjectsTests(unittest.TestCase):
    if not found:self.skipTest('LLD ELF linker is required for the bounded vector model')
    linker=Path(found)
   with tempfile.TemporaryDirectory(prefix='cold-batch-model-')as td:
-   d=Path(td);clang=ROOT/'build/host-tools/usr/bin/clang';objdump=ROOT/'build/host-tools/usr/bin/llvm-objdump';env={**os.environ,'LD_LIBRARY_PATH':str(ROOT/'build/host-tools/usr/lib')}
+   d=Path(td);clang=ROOT/'build/host-tools/usr/bin/clang';objdump=ROOT/'build/host-tools/usr/bin/llvm-objdump'
+   # A linker found on PATH can have its own runtime libraries.
+   libs=[str(ROOT/'build/host-tools/usr/lib'),os.environ.get('LD_LIBRARY_PATH')]
+   env={**os.environ,'LD_LIBRARY_PATH':os.pathsep.join(filter(None,libs))}
    stub=d/'fatal.S';stub.write_text('.text\n.globl PianoSecReadFatal\nPianoSecReadFatal:\n brk #0\n')
    elf=d/'batch.elf';subprocess.run([str(clang),'--target=aarch64-linux-gnu','-nostdlib','-fuse-ld='+str(linker),'-Wl,-Ttext=0x100000','-Wl,--entry=PianoColdSecRead256',str(ROOT/'uefi/handoff/early-memory/PianoColdSecRead256.S'),str(stub),'-o',str(elf)],check=True,env=env)
    subprocess.run([str(clang),'--target=aarch64-windows-msvc','-c',str(ROOT/'uefi/handoff/early-memory/PianoColdSecRead256.S'),'-o',str(d/'batch.obj')],check=True,env=env)
@@ -72,8 +75,9 @@ class ColdBootObjectsTests(unittest.TestCase):
    binary=d/'batch.bin';subprocess.run([str(ROOT/'build/host-tools/usr/bin/llvm-objcopy'),'-O','binary','--only-section=.text',str(elf),str(binary)],check=True,env=env);raw=binary.read_bytes()
    for words in (1,2,63,64):
     r=run_batch(raw,dis,symbols,words);self.assertEqual((r['status'],r['words'],r['attempts'],r['installs'],r['fatal']),(0,words,words,1,False));self.assertEqual(r['scratch'][:words*4],bytes(range(256))[:words*4]);self.assertEqual((r['vbar'],r['daif'],r['armed'],r['active'],r['sp']),(0x81200000,0x3c0,0,0,0x230800))
-   for word in (0,1,31,63):
+   for word in range(64):
     r=run_batch(raw,dis,symbols,64,{'word':word});self.assertEqual((r['status'],r['words'],r['attempts'],r['fatal']),(1,word,word+1,False));self.assertEqual((r['vbar'],r['daif'],r['armed'],r['active']),(0x81200000,0x3c0,0,0))
+    self.assertEqual(r['scratch'],bytes(range(word*4))+b'\xa5'*(256-word*4))
    for bad in ({'far_delta':4},{'pc_delta':4},{'esr':0x96000050},{'esr':0x96000110},{'esr':0x96000410},{'esr':0x92000010},{'spsr':4},{'serror':True}):
     self.assertTrue(run_batch(raw,dis,symbols,64,bad)['fatal'])
    for args in ({'bytes_override':0},{'bytes_override':260},{'bytes_override':3},{'el':8},{'spsel':0},{'sctlr':1},{'sctlr':4}):

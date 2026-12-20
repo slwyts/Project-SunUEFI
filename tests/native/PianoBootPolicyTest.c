@@ -350,7 +350,7 @@ static EFI_STATUS EFIAPI start(EFI_HANDLE Handle,UINTN *Bytes,CHAR16 **Data){
   free(image_base);image_base=NULL;image_live=FALSE;return scenario==125?EFI_DEVICE_ERROR:scenario==33?EFI_WARN_UNKNOWN_GLYPH:scenario==39 || (scenario==58 && starts==1)?EFI_ABORTED:EFI_SUCCESS;
 }
 static EFI_STATUS EFIAPI unload(EFI_HANDLE Handle){assert(Handle==(VOID *)400 && image_live);++unloads;assert(!loaded.LoadOptions && !loaded.LoadOptionsSize);if(scenario==29)return EFI_WARN_UNKNOWN_GLYPH;if(scenario==30)return EFI_DEVICE_ERROR;free(image_base);image_base=NULL;image_live=FALSE;return EFI_SUCCESS;}
-EFI_STATUS PianoProductAcquireSimpleInit(PIANO_PRODUCT_PAYLOAD_VIEW *V,CONST VOID **Fdt){assert(!Fdt);++acquires;memset(V,0,sizeof(*V));if(scenario==2)return EFI_SECURITY_VIOLATION;assert(!loan);loan=TRUE;V->Image=payload;V->Bytes=sizeof(payload);V->Lease=(VOID *)123;return EFI_SUCCESS;}
+EFI_STATUS PianoProductAcquireSimpleInit(PIANO_PRODUCT_PAYLOAD_VIEW *V){++acquires;memset(V,0,sizeof(*V));if(scenario==2)return EFI_SECURITY_VIOLATION;assert(!loan);loan=TRUE;V->Image=payload;V->Bytes=sizeof(payload);V->Lease=(VOID *)123;return EFI_SUCCESS;}
 EFI_STATUS PianoProductValidateSimpleInit(CONST PIANO_PRODUCT_PAYLOAD_VIEW *V){++validates;assert(loan && V->Image==payload && V->Lease==(VOID *)123);return scenario==3?EFI_MEDIA_CHANGED:EFI_SUCCESS;}
 EFI_STATUS PianoProductReleaseSimpleInit(CONST PIANO_PRODUCT_PAYLOAD_VIEW *V){++releases;assert(loan && V->Lease==(VOID *)123 && !image_live);if(scenario==4)return EFI_DEVICE_ERROR;loan=FALSE;return EFI_SUCCESS;}
 EFI_STATUS PianoUsbControllerServiceConnect(VOID){
@@ -671,8 +671,8 @@ int main(int argc,char **argv){
     if(scenario==58){assert(!Fatal && S==EFI_ABORTED && !stops && PianoBootPolicyReport()->Usb.Started);assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_APP,1000)==EFI_SUCCESS);S=PianoBootPolicyRun();}
     if(scenario==4 || scenario==5 || scenario==6 || scenario==7 || (scenario>=29 && scenario<=32)){assert(Fatal && (PianoBootPolicyReport()->Retained || scenario==7));if(scenario==29 || scenario==30)assert(loan && !releases && image_live);goto Done;}
     assert(!Fatal);
-    if(scenario==2){assert(S==EFI_SECURITY_VIOLATION && !loads && !releases);}
-    else if(scenario==3){assert(S==EFI_MEDIA_CHANGED && !loads && releases==1);}
+    if(scenario==2){assert(S==EFI_SECURITY_VIOLATION && PianoBootPolicyReport()->PayloadStatus==S && !loads && !releases);}
+    else if(scenario==3){assert(S==EFI_MEDIA_CHANGED && PianoBootPolicyReport()->PayloadStatus==S && !loads && releases==1);}
     else if(scenario==12){assert(S==EFI_SUCCESS && starts==2 && simple_runs==2 && missing_setup_status==EFI_NOT_FOUND && fallback_logs==1 && !stops && PianoBootPolicyReport()->Usb.Started);}
     else if(scenario>=19 && scenario<=21){assert(S==EFI_COMPROMISED_DATA && !starts && !loads && !loan);}
     else if(scenario==33){assert(S==EFI_DEVICE_ERROR && releases==1 && !loan && !image_live);}

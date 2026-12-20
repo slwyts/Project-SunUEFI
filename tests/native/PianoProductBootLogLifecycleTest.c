@@ -33,7 +33,6 @@ EFI_STATUS PianoProductDisplayCheckpoint(CONST CHAR8 *Name,UINT32 Stage){(VOID)N
 EFI_STATUS PianoProductBootLogMessage(CONST CHAR16 *Title,CONST CHAR16 *Detail,EFI_STATUS Status,BOOLEAN Failed){
   (VOID)Title;(VOID)Detail;(VOID)Status;(VOID)Failed;assert(!"retained display must not draw failure messages");return EFI_SUCCESS;
 }
-unsigned PianoProductPayloadBootTarget(VOID){return 0;}
 BOOLEAN PianoDisplaySmmuRetained(VOID){return RetainedSmmu;}
 BOOLEAN PianoFrameBufferMappingRetained(VOID){return RetainedMapping;}
 BOOLEAN PianoDisplayClockRetained(VOID){return RetainedClock;}

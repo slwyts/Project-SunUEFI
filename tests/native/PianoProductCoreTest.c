@@ -298,7 +298,25 @@ STATIC VOID PrepareErrorDiagnostics(VOID){
   mOwners.Report.Initialized=TRUE;mOwners.Report.Phase=PianoProductOwnersRunning;
   mOwners.Config.StartedOwnerMask=PIANO_OWNER_USB|PIANO_OWNER_UFS;
 }
+STATIC UINTN EarlyStops;
+STATIC EFI_STATUS StopEarlyPogo(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){
+  assert(!Context && !mOwners.Report.Initialized && !Restricts && !mEarlyPogoStop);
+  ++EarlyStops;
+  Report->Started=Report->Returned=TRUE;
+  Report->Clean=EarlyStops==1;Report->Retained=!Report->Clean;
+  return Report->Status=Report->Clean?EFI_SUCCESS:EFI_DEVICE_ERROR;
+}
 STATIC VOID ErrorDiagnostics(VOID){
+  for(UINTN I=1;I<=2;++I){
+    Reset();mBootLogStage="UFS";mEarlyPogoStop=StopEarlyPogo;
+    if(!setjmp(Escape)){FailStop(EFI_LOAD_ERROR);assert(FALSE);}
+    assert(EarlyStops==I && !mEarlyPogoStop && mOwners.Report.Retained==(I==2));
+    assert(!ResetReached && !Retires && mFailureStatus==EFI_LOAD_ERROR);
+  }
+  Reset();mBootLogExited=TRUE;mEarlyPogoStop=StopEarlyPogo;
+  if(!setjmp(Escape)){FailStop(EFI_LOAD_ERROR);assert(FALSE);}
+  assert(EarlyStops==2 && !Restricts);
+  mEarlyPogoStop=NULL;
   PrepareErrorDiagnostics();
   if(!setjmp(Escape)){InstalledSystemWatchdogExpired(3000000000ULL);assert(FALSE);}
   assert(FailureStatus==EFI_TIMEOUT&&!Restricts&&!Retires&&!ResetReached);

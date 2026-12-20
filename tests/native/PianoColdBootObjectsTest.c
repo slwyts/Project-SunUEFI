@@ -144,14 +144,24 @@ static VOID LayoutStringTree(LAYOUT_STRING_FIXTURE *Fixture,UINT32 NameLength,BO
 
 static VOID LayoutStringBoundaries(VOID){
  LAYOUT_STRING_FIXTURE Fixture;
- PIANO_MEMORY_LAYOUT Layout;
+ PIANO_MEMORY_LAYOUT Layout,Cached;
+ PIANO_MEMORY_LAYOUT_BLOCK Block={.Valid=TRUE,.Bytes=sizeof(Block.Words)};
  LayoutStringTree(&Fixture,127,FALSE);
  assert(PianoMemoryLayoutRead(LayoutStringRead,&Fixture,Fixture.Bytes,&Layout)==EFI_SUCCESS);
  assert(Layout.RamCount==1&&Layout.DramBytes==0x1000000&&Fixture.NodeBoundaryReads==1&&Fixture.TableBoundaryReads==2);
 
+ // An in-block token cannot authorize any part of the following block.
+ memcpy(Block.Words,Fixture.Data,sizeof(Block.Words));
+ assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&Fixture,Fixture.Bytes,&Cached,NULL,&Block)==EFI_SUCCESS);
+ assert(!memcmp(&Cached,&Layout,sizeof(Layout)));
+ Fixture.FaultAt=256;
+ assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&Fixture,Fixture.Bytes,&Cached,NULL,&Block)==EFI_DEVICE_ERROR);
+
  LayoutStringTree(&Fixture,128,FALSE);
  assert(PianoMemoryLayoutRead(LayoutStringRead,&Fixture,Fixture.Bytes,&Layout)==EFI_COMPROMISED_DATA);
  assert(Fixture.NodeBoundaryReads==1&&Fixture.TableBoundaryReads==1);
+ memcpy(Block.Words,Fixture.Data,sizeof(Block.Words));
+ assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&Fixture,Fixture.Bytes,&Cached,NULL,&Block)==EFI_COMPROMISED_DATA);
 
  LayoutStringTree(&Fixture,127,TRUE);
  assert(PianoMemoryLayoutRead(LayoutStringRead,&Fixture,Fixture.Bytes,&Layout)==EFI_COMPROMISED_DATA);
@@ -204,22 +214,30 @@ static VOID LayoutGunyah(VOID){
   assert(At+12<=ColdBe(Tree+12));
   Be(Tree+At,2);Be(Tree+At+4,2);Be(Tree+At+8,9);
   Be(Tree+36,At+12-56);
-  assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&F,F.Bytes,&Layout,&Info)==EFI_SUCCESS);
+  assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&F,F.Bytes,&Layout,&Info,NULL)==EFI_SUCCESS);
   assert(!memcmp(&Layout,&Baseline,sizeof(Layout)));
   if(I){assert(!memcmp(&Info,&Empty,sizeof(Info)));break;}
   assert(Info.Valid&&Info.VmId==3&&!memcmp(Info.Resources,Resources,sizeof(Resources)));
   assert(!memcmp(Info.Interrupts,Interrupts,sizeof(Interrupts)));
 
+  PIANO_MEMORY_LAYOUT_BLOCK Block={.Start=256,.Bytes=256,.Valid=TRUE};
+  memcpy(Block.Words,Tree+Block.Start,Block.Bytes);
   F.FaultAt=512;
-  assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&F,F.Bytes,&Layout,&Info)==EFI_DEVICE_ERROR);
+  assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&F,F.Bytes,&Layout,&Info,&Block)==EFI_DEVICE_ERROR);
   assert(!memcmp(&Info,&Empty,sizeof(Info)));
   // A failed optional property must not drop the RAM inventory or leak partial data.
   F.FaultAt=InterruptsAt;
-  assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&F,F.Bytes,&Layout,&Info)==EFI_SUCCESS);
+  assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&F,F.Bytes,&Layout,&Info,NULL)==EFI_SUCCESS);
   assert(!memcmp(&Layout,&Baseline,sizeof(Layout))&&!memcmp(&Info,&Empty,sizeof(Info)));
   assert(PianoMemoryLayoutRead(LayoutStringRead,&F,F.Bytes,&Layout)==EFI_SUCCESS);
   F.FaultAt=0;
  }
+}
+
+static EFI_STATUS ReadCapturedTree(VOID *Context,UINT32 At,UINTN Bytes,VOID *Out){
+ assert(Context==Dtb&&At<=DtbBytes&&Bytes<=DtbBytes-At);
+ memcpy(Out,Dtb+At,Bytes);
+ return EFI_SUCCESS;
 }
 
 static VOID ReadBudgetBoundaries(VOID){
@@ -260,6 +278,9 @@ static VOID Run(UINTN N){Case=N;MakeDtb();Handoff=(PIANO_COLD_BOOT_HANDOFF){.Mag
  if(N==26){assert(E==EFI_SUCCESS);PIANO_MEMORY_LAYOUT First,Second;
   assert(PianoColdBootObjectsMemoryLayout(&First)==EFI_SUCCESS);
   assert(R->Gunyah.Valid&&R->Gunyah.VmId==3);
+  PIANO_GUNYAH_BOOT_INFO Info;
+  assert(PianoMemoryLayoutReadFactory(ReadCapturedTree,Dtb,DtbBytes,&Second,&Info,NULL)==EFI_SUCCESS);
+  assert(!memcmp(&First,&Second,sizeof(First))&&!memcmp(&R->Gunyah,&Info,sizeof(Info)));
   EFI_STATUS Repeat=PianoColdBootObjectsMemoryLayout(&Second);if(Repeat!=EFI_SUCCESS)fprintf(stderr,"capture repeat status=%llx loads=%u usecs=%llu batches=%u\n",(unsigned long long)Repeat,R->Loads,(unsigned long long)R->ElapsedUsecs,R->GuardBatches);assert(Repeat==EFI_SUCCESS&&!memcmp(&First,&Second,sizeof(First)));
   assert(First.RamCount&&First.ReservedCount>=47&&First.FutureLinuxDynamicConstraints==14&&PianoColdBootObjectsValidate(R)==EFI_SUCCESS);
   printf("Complete factory DT guarded memory capture: bytes%u RAM%u fixed%u future%u batches%u words%u limit%u\n",DtbBytes,First.RamCount,First.ReservedCount,First.FutureLinuxDynamicConstraints,R->GuardBatches,R->Loads,PIANO_COLD_TOTAL_MAX/4);fflush(stdout);return;

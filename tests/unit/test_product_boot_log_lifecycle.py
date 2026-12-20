@@ -26,6 +26,7 @@ class ProductBootLogLifecycleTests(unittest.TestCase):
                     ROOT / 'uefi/components/touch-product',
                     ROOT / 'uefi/components/board-identity',
                     ROOT / 'uefi/components/rtc',
+                    ROOT / 'uefi/components/ext4',
                     ROOT / 'uefi/handoff/early-memory']
         with tempfile.TemporaryDirectory(prefix='piano-core-bootlog-') as temporary:
             executable = Path(temporary) / 'lifecycle'
