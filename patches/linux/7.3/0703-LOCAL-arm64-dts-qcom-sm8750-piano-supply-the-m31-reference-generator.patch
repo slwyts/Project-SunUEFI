@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: Supply the M31 reference
+ generator
+
+The shipping tree routes REFGEN to L1F. Android holds a separate high
+power vote while awake. The USB load alone is below the mode transition
+threshold and Linux lacks the shared UFS load. Keep high power mode
+while the regulator is in use without pinning a new enable across
+suspend.
+
+OpenAI Codex helped write this change, compared the factory FDT and
+checked the arm64 DTB against the bindings.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 4605b704c6..b5c671feb3 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -682,8 +682,8 @@ vreg_l1f_0p88: ldo1 {
+ 			regulator-max-microvolt = <920000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+ 			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
++			/* Keep HPM since the UFS load is missing from this rail. */
++			regulator-allowed-modes = <RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+ 		vreg_l2f_1p2: ldo2 {
+@@ -1424,6 +1424,7 @@ &usb_dwc3_hs {
+ };
+ 
+ &usb_hsphy {
++	refgen-supply = <&vreg_l1f_0p88>;
+ 	vdd-supply = <&vreg_l2d_0p88>;			/* (M) */
+ 	vdda12-supply = <&vreg_l3g_1p2>;		/* (M) */
+ 

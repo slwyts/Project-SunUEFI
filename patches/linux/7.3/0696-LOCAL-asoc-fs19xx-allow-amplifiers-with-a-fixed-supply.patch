@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] ASoC: fs19xx: Allow amplifiers with a fixed supply
+
+The four Piano amplifiers have reset GPIOs but no software-controlled
+VDD. Getting a mandatory regulator substitutes a dummy supply on every
+channel.
+
+Use the optional helper and propagate errors for an explicit supply.
+Register the reset action last so teardown asserts shutdown before
+removing power.
+
+OpenAI Codex helped write this change, checked the driver paths and
+built the affected arm64 objects with W=1.
+
+Link: https://github.com/blu-sharky/linux-piano/commit/2f6c29345edf991b04ce15d2231e6060412335aa
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ sound/soc/codecs/fs19xx.c | 21 +++++++--------------
+ 1 file changed, 7 insertions(+), 14 deletions(-)
+
+diff --git a/sound/soc/codecs/fs19xx.c b/sound/soc/codecs/fs19xx.c
+index f45fe2305b..0f7fdb24d4 100644
+--- a/sound/soc/codecs/fs19xx.c
++++ b/sound/soc/codecs/fs19xx.c
+@@ -128,7 +128,6 @@ struct fs19xx_priv {
+ 	struct device *dev;
+ 	struct regmap *regmap;
+ 	struct gpio_desc *reset;
+-	struct regulator *vdd;
+ 	struct delayed_work start_work;
+ 	/* Serialises the power sequences and the stream parameters */
+ 	struct mutex lock;
+@@ -695,12 +694,9 @@ static const struct regmap_config fs19xx_regmap = {
+ 	.cache_type = REGCACHE_NONE,
+ };
+ 
+-static void fs19xx_power_off(void *data)
++static void fs19xx_assert_reset(void *data)
+ {
+-	struct fs19xx_priv *fs = data;
+-
+-	gpiod_set_value_cansleep(fs->reset, 1);
+-	regulator_disable(fs->vdd);
++	gpiod_set_value_cansleep(data, 1);
+ }
+ 
+ static int fs19xx_i2c_probe(struct i2c_client *i2c)
+@@ -727,20 +723,17 @@ static int fs19xx_i2c_probe(struct i2c_client *i2c)
+ 	if (IS_ERR(fs->regmap))
+ 		return PTR_ERR(fs->regmap);
+ 
+-	fs->vdd = devm_regulator_get(dev, "vdd");
+-	if (IS_ERR(fs->vdd))
+-		return dev_err_probe(dev, PTR_ERR(fs->vdd), "failed to get vdd\n");
+-
+ 	/* Asserted: the amplifier is held in shutdown */
+ 	fs->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(fs->reset))
+ 		return dev_err_probe(dev, PTR_ERR(fs->reset), "failed to get reset\n");
+ 
+-	ret = regulator_enable(fs->vdd);
+-	if (ret)
+-		return ret;
++	ret = devm_regulator_get_enable_optional(dev, "vdd");
++	if (ret && (ret != -ENODEV || device_property_present(dev, "vdd-supply")))
++		return dev_err_probe(dev, ret, "failed to enable vdd\n");
+ 
+-	ret = devm_add_action_or_reset(dev, fs19xx_power_off, fs);
++	/* Assert shutdown before devres drops the supply. */
++	ret = devm_add_action_or_reset(dev, fs19xx_assert_reset, fs->reset);
+ 	if (ret)
+ 		return ret;
+ 

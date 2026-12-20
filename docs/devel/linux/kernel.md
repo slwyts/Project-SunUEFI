@@ -61,6 +61,16 @@ Linux 使用随内核安装的 DTB。验证硬件改动时，保留原启动项�
 触控、无线、音频、充电和相机，再对照[功耗记录](../hardware/power-measurements.md)
 检查休眠与唤醒。
 
+设备树将 16 个 CPU 温度传感器分别接到所在簇的调频策略。任一传感器达到
+95°C 就逐步降低该簇的频率上限，回差为 8°C。只有触发被动散热后，内核才
+按 4 ms 间隔复查。原厂有 7 个传感器依赖调度器在 118°C 暂停核心，Linux
+对这些传感器也从 95°C 开始限频。TSENS 的阈值范围覆盖 125°C 临界点。
+
+PM8550 和 PMIH0108 各有三路电池电流限制中断。两颗 PMIC 分别通过
+PM QoS 把 GPU 最高频率下调一至三档，实际频率上限取两路请求和其他
+散热限制中的最低值。驱动保留固件设置的比较器阈值。告警期间复查实时
+状态，读取失败时保留上次限制，告警解除后撤销该路的请求。
+
 ### UFS 调频与磁盘停顿
 
 产品内核回移了 [Linux 7.3.4 的 UFS 锁顺序修复](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=c378d4fdb6c7244c3458af886e2bab61f8f56d13)。
@@ -220,7 +230,9 @@ USB Xbox／XInput 设备使用 `xpad`；蓝牙 HID 通过 BlueZ、UHID／HIDP �
 QMP PHY 和 DWC3 的标准端点，参照高通上游的
 [`sm8750-qrd.dts`](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8750-qrd.dts)。
 同机 HyperOS 4 的配置和引脚状态确认，[GPIO61](../../../patches/linux/7.3/0681-LOCAL-arm64-dts-qcom-sm8750-piano-describe-usb-orientation-and-otg-power.patch) 是插头方向输入。
-UCSI 读取该信号，通过 Type-C switch 控制 QMP，而不是在设备树中固定方向。
+UCSI 读取该信号，通过 Type-C switch 控制 QMP 和 DIO4485。QMP 负责
+高速数据通道，I²C3 上地址为 `0x42` 的 DIO4485 负责把 DisplayPort AUX
+接到 SBU 引脚。驱动先核对芯片 ID，再按插头方向和当前模式切换。
 原厂 DWC3 的速率上限为 SuperSpeed，也就是 5 Gbit/s。
 
 DWC3 使用双角色模式并注册 USB role switch，默认仍为设备模式，
@@ -365,6 +377,9 @@ PMIC 的 472 mA。低 FV 温区的暂时终止不会报告为普通满充。
 循环限额上再减 200 mA，最高 8 A。失去原装适配器认证后，先停泵再按
 第三方限值重建，不能沿用原有高电流请求。SC8541 总线过压阈值为原厂
 13 V，报警阈值保留 10.5 V，软件电压窗口继续限制实际请求。
+VAC1 输入侧另有 14 V 过压保护。每次启动电荷泵前，驱动先核对固件设置，
+读不到或阈值不符就拒绝启动。GPIO68 中断用于通知输入接入，过压状态
+仍由保护逻辑检查。
 
 原厂 `support_mode=3` 允许 1:1 和 2:1。初始能力选择比较各 APDO 的
 `min(div_max_curr, 适配器电流 × 倍率)`，取电池侧能力最高的模式；能力相同
@@ -432,6 +447,11 @@ FFC 需要原装适配器通过 MiPPS 认证、两颗电量计通过电池认证
 | 4.300 V | 10.65 A | 9.04 A |
 | 4.475 V | 9.04 A | 7.23 A |
 | 4.540 V | 7.23 A | 18–<35°C 为 2.350 A，35–<48°C 为 3.164 A |
+
+FFC 直充期间还要分别检查两颗电量计的瞬时电流。主电芯超过 9 A 或副电芯
+超过 7 A 时，整组电流预算收紧到对应上限，同时超限取 7 A。需要降低
+启动电流时先停泵，再按较低预算重启。如果已经按该预算运行仍然超限，
+或读不到单芯电流，就停止直充。正常检查间隔为 5 秒，限流期间为 2 秒。
 
 第一段按原厂 stage mask 跳过 CV。电芯 FV 为 4.550 V，按循环次数分别减
 0、20、40、50 mV（≤100、≤300、<1000、≥1000 次）；200–800 次且
@@ -926,8 +946,9 @@ ITS 的 UFS 设备编号沿用原厂的 `0x60`，DMA 仍使用既有 SMMU 路由
 NSP NoC。驱动在启动签名固件前申请带宽，交给固件后释放。
 
 `sm8750.dtsi` 还为 11 个非安全 FastRPC 计算会话指定 apps SMMU 的
-stream ID 和 mask。原厂安全会话 9 不作为普通 Linux 计算会话使用。
-DMA 映射由内核管理。
+stream ID 和 mask。按 `reg` 对照两棵树，12 号精确匹配 `0xc2c`，
+13 号包含 `0xc2e`，14 号匹配 `0xc0e` 和 `0xc4e`。这三组不能互相覆盖。
+原厂安全会话 9 不作为普通 Linux 计算会话使用。DMA 映射由内核管理。
 
 2026-10-22 正常重启后，CDSP 收到 ready／handover 中断并进入 running，
 11 个计算会话均使用 DMA domain。`cdsprpcd` 已打开 DSP 端的

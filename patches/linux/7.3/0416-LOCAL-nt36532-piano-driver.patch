@@ -21,6 +21,11 @@ compile the power sequence for arm64.
 
 The cited SunUEFI changes were carried through the 7.3 port.
 
+On both Piano panels the factory L12B load is 300 mA. Request
+it only while VDDIO is enabled so that the PMIC selects high
+power mode while lit. OpenAI Codex compared the live regulator
+summaries with the shipping FDT and built the arm64 driver.
+
 Link: https://github.com/slwyts/Project-SunUEFI/commit/086a94c4529d9f76fe30a47492d2de1aaf8a5b2a
 Link: https://github.com/slwyts/Project-SunUEFI/commit/ac234b5efd735f625a32c2ac01966cfcd30267b8
 Link: https://github.com/slwyts/Project-SunUEFI/commit/2bdeb196db3ea5f073f7a60a587571721ed14c79
@@ -34,7 +39,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 422 insertions(+), 14 deletions(-)
 
 diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36532.c b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
-index 41d2721e0..76ca5c2b2 100644
+index 41d2721e05..e60ae79cf5 100644
 --- a/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 +++ b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 @@ -18,6 +18,8 @@
@@ -287,7 +292,7 @@ index 41d2721e0..76ca5c2b2 100644
 +};
 +
 +static const struct regulator_bulk_data piano_supplies[] = {
-+	[PIANO_VDDIO] = { .supply = "vddio" },
++	[PIANO_VDDIO] = { .supply = "vddio", .init_load_uA = 300000 },
 +	[PIANO_AVDD] = { .supply = "avdd" },
 +	[PIANO_AVEE] = { .supply = "avee" },
 +};
@@ -571,6 +576,3 @@ index 41d2721e0..76ca5c2b2 100644
  	{ /* sentinel */ }
  };
  MODULE_DEVICE_TABLE(of, nt36532_of_match);
--- 
-2.56.1
-

@@ -1,0 +1,250 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] drm/panel: novatek-nt36532: Report panel errors to KMS
+
+The shipping display driver monitors two error pins while the panel is
+active. A fault otherwise leaves userspace unaware of a lost link.
+
+Arm the optional level interrupts only while enabled. Disarm the pair
+on a fault, mark the connector link bad and send a hotplug event so
+userspace can modeset again. Take the connection lock before rechecking
+the enable generation to discard stale events without blocking disable
+on a running handler.
+
+OpenAI Codex helped write this change, checked the driver paths and
+built the affected arm64 objects with W=1.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/gpu/drm/panel/panel-novatek-nt36532.c | 175 +++++++++++++++++-
+ 1 file changed, 174 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36532.c b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
+index d98f6e5390..c06ff07ee2 100644
+--- a/drivers/gpu/drm/panel/panel-novatek-nt36532.c
++++ b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
+@@ -9,7 +9,9 @@
+ #include <linux/delay.h>
+ #include <linux/device-id/of.h>
+ #include <linux/gpio/consumer.h>
++#include <linux/interrupt.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/of_graph.h>
+ #include <linux/regulator/consumer.h>
+@@ -21,11 +23,15 @@
+ #include <drm/display/drm_dsc_helper.h>
+ #include <drm/drm_connector.h>
+ #include <drm/drm_crtc.h>
++#include <drm/drm_device.h>
++#include <drm/drm_drv.h>
+ #include <drm/drm_edid.h>
+ #include <drm/drm_mipi_dsi.h>
+ #include <drm/drm_modes.h>
++#include <drm/drm_modeset_lock.h>
+ #include <drm/drm_panel.h>
+ #include <drm/drm_probe_helper.h>
++#include <drm/drm_sysfs.h>
+ 
+ struct nt36532 {
+ 	struct drm_panel panel;
+@@ -34,6 +40,12 @@ struct nt36532 {
+ 	const struct panel_info *panel_info;
+ 	struct drm_dsc_config dsc;
+ 	struct gpio_desc *reset_gpio;
++	struct gpio_descs *error_gpios;
++	int error_irq[2];
++	struct mutex error_lock;
++	unsigned int error_generation;
++	bool error_armed;
++	bool error_latched;
+ 	struct regulator_bulk_data *supplies;
+ };
+ 
+@@ -430,13 +442,166 @@ static int nt36532_get_modes(struct drm_panel *panel,
+ 	connector->display_info.height_mm = panel_info->modes[0].height_mm;
+ 	if (panel_info->format == MIPI_DSI_FMT_RGB101010 && panel_info->dsc_cfg)
+ 		connector->display_info.bpc = panel_info->dsc_cfg->bits_per_component;
+-	ctx->connector = connector;
++	WRITE_ONCE(ctx->connector, connector);
+ 
+ 	return count;
+ }
+ 
++static void nt36532_mask_errors(struct nt36532 *ctx)
++{
++	unsigned int i;
++
++	if (!ctx->error_armed)
++		return;
++
++	ctx->error_armed = false;
++	for (i = 0; i < ARRAY_SIZE(ctx->error_irq); i++)
++		disable_irq_nosync(ctx->error_irq[i]);
++}
++
++static int nt36532_enable(struct drm_panel *panel)
++{
++	struct nt36532 *ctx = to_nt36532(panel);
++	unsigned int i;
++
++	if (!ctx->error_gpios || !panel->prepared)
++		return 0;
++
++	guard(mutex)(&ctx->error_lock);
++
++	/* A stuck level must not trigger another modeset on every enable. */
++	if (ctx->error_latched) {
++		for (i = 0; i < ctx->error_gpios->ndescs; i++)
++			if (gpiod_get_value_cansleep(ctx->error_gpios->desc[i]))
++				return 0;
++		ctx->error_latched = false;
++	}
++
++	ctx->error_armed = true;
++	for (i = 0; i < ARRAY_SIZE(ctx->error_irq); i++)
++		enable_irq(ctx->error_irq[i]);
++
++	return 0;
++}
++
++static int nt36532_disable(struct drm_panel *panel)
++{
++	struct nt36532 *ctx = to_nt36532(panel);
++
++	if (!ctx->error_gpios)
++		return 0;
++
++	guard(mutex)(&ctx->error_lock);
++	ctx->error_generation++;
++	nt36532_mask_errors(ctx);
++
++	return 0;
++}
++
++static irqreturn_t nt36532_error_irq(int irq, void *data)
++{
++	struct nt36532 *ctx = data;
++	unsigned int index = irq == ctx->error_irq[0] ? 0 : 1;
++	struct drm_connector *connector;
++	struct drm_device *drm;
++	unsigned int generation;
++	bool notify = false;
++	int level;
++
++	scoped_guard(mutex, &ctx->error_lock) {
++		if (!ctx->error_armed)
++			return IRQ_HANDLED;
++
++		level = gpiod_get_value_cansleep(ctx->error_gpios->desc[index]);
++		if (!level)
++			return IRQ_HANDLED;
++
++		nt36532_mask_errors(ctx);
++		ctx->error_latched = true;
++		if (level < 0) {
++			dev_warn_ratelimited(ctx->panel.dev, "Error input read failed: %pe\n",
++					     ERR_PTR(level));
++			return IRQ_HANDLED;
++		}
++		dev_warn_ratelimited(ctx->panel.dev, "Panel error on input %u\n", index);
++
++		connector = READ_ONCE(ctx->connector);
++		if (!connector)
++			return IRQ_HANDLED;
++
++		generation = ctx->error_generation;
++		drm_connector_get(connector);
++		drm = connector->dev;
++		drm_dev_get(drm);
++	}
++
++	/*
++	 * Disable can run with the connection lock held. Take it first,
++	 * then discard errors from a previous enable before updating KMS.
++	 */
++	drm_modeset_lock(&drm->mode_config.connection_mutex, NULL);
++	scoped_guard(mutex, &ctx->error_lock) {
++		if (generation == ctx->error_generation && connector->state &&
++		    connector->state->crtc &&
++		    connector->state->link_status != DRM_LINK_STATUS_BAD) {
++			connector->state->link_status = DRM_LINK_STATUS_BAD;
++			notify = true;
++		}
++	}
++	drm_modeset_unlock(&drm->mode_config.connection_mutex);
++
++	if (notify) {
++		guard(mutex)(&connector->mutex);
++		if (connector->registration_state == DRM_CONNECTOR_REGISTERED)
++			drm_sysfs_connector_hotplug_event(connector);
++	}
++
++	drm_connector_put(connector);
++	drm_dev_put(drm);
++
++	return IRQ_HANDLED;
++}
++
++static int nt36532_request_error_irqs(struct nt36532 *ctx)
++{
++	struct device *dev = ctx->panel.dev;
++	unsigned int i;
++	int ret;
++
++	ctx->error_gpios = devm_gpiod_get_array_optional(dev, "error", GPIOD_IN);
++	if (IS_ERR_OR_NULL(ctx->error_gpios))
++		return PTR_ERR_OR_ZERO(ctx->error_gpios);
++
++	if (ctx->error_gpios->ndescs != ARRAY_SIZE(ctx->error_irq))
++		return -EINVAL;
++
++	ret = devm_mutex_init(dev, &ctx->error_lock);
++	if (ret)
++		return ret;
++
++	for (i = 0; i < ARRAY_SIZE(ctx->error_irq); i++) {
++		struct gpio_desc *gpio = ctx->error_gpios->desc[i];
++		unsigned long flags = IRQF_ONESHOT | IRQF_NO_AUTOEN;
++		int irq = gpiod_to_irq(gpio);
++
++		if (irq < 0)
++			return irq;
++
++		flags |= gpiod_is_active_low(gpio) ? IRQF_TRIGGER_LOW : IRQF_TRIGGER_HIGH;
++		ctx->error_irq[i] = irq;
++		ret = devm_request_threaded_irq(dev, irq, NULL, nt36532_error_irq,
++						flags, dev_name(dev), ctx);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
+ static const struct drm_panel_funcs nt36532_panel_funcs = {
+ 	.prepare = nt36532_prepare,
++	.enable = nt36532_enable,
++	.disable = nt36532_disable,
+ 	.unprepare = nt36532_unprepare,
+ 	.get_modes = nt36532_get_modes,
+ };
+@@ -957,6 +1122,14 @@ static int nt36532_probe(struct mipi_dsi_device *dsi)
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "Failed to get backlight\n");
+ 
++	ret = nt36532_request_error_irqs(ctx);
++	if (ret == -EPROBE_DEFER)
++		return ret;
++	if (ret) {
++		dev_warn(dev, "Panel error monitoring unavailable: %pe\n", ERR_PTR(ret));
++		ctx->error_gpios = NULL;
++	}
++
+ 	ret = devm_drm_panel_add(dev, &ctx->panel);
+ 	if (ret < 0)
+ 		return dev_err_probe(dev, ret, "failed to add panel\n");

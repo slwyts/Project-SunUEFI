@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] power: supply: sc8541: Handle charger input interrupts
+
+The shipping SC8541 interrupt handler checks STAT3 bit 4 for input
+presence. Forward that notification through the power supply class.
+Serialize the read with pump configuration and leave the fault
+registers to the protection path.
+
+OpenAI Codex helped write this change, checked the driver paths and
+built the affected arm64 objects with W=1.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/sc8541_charger.c | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/drivers/power/supply/sc8541_charger.c b/drivers/power/supply/sc8541_charger.c
+index b020f8764b..8b568a3314 100644
+--- a/drivers/power/supply/sc8541_charger.c
++++ b/drivers/power/supply/sc8541_charger.c
+@@ -30,6 +30,7 @@
+ #include <linux/debugfs.h>
+ #include <linux/delay.h>
+ #include <linux/i2c.h>
++#include <linux/interrupt.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+@@ -52,6 +53,8 @@
+ #define SC8541_CTRL3		0x10
+ #define SC8541_WATCHDOG_MASK	GENMASK(4, 2)
+ #define SC8541_WATCHDOG_5S	BIT(4)
++#define SC8541_STAT3		0x15
++#define SC8541_VAC1_PRESENT	BIT(4)
+ #define SC8541_DEVICE_INFO	0x22
+ #define SC8541_DEVICE_ID	0x41
+ #define SC8541_ADC_CTRL1	0x23
+@@ -579,6 +582,23 @@ static const struct regmap_config sc8541_regmap_config = {
+ 	.cache_type = REGCACHE_NONE,
+ };
+ 
++static irqreturn_t sc8541_irq(int irq, void *data)
++{
++	struct sc8541 *sc = data;
++	unsigned int status;
++	int ret;
++
++	mutex_lock(&sc->lock);
++	ret = regmap_read(sc->regmap, SC8541_STAT3, &status);
++	mutex_unlock(&sc->lock);
++	if (ret)
++		dev_err_ratelimited(sc->dev, "Failed to read input status: %d\n", ret);
++	else if (status & SC8541_VAC1_PRESENT)
++		power_supply_changed(sc->psy);
++
++	return IRQ_HANDLED;
++}
++
+ static int sc8541_probe(struct i2c_client *client)
+ {
+ 	struct device *dev = &client->dev;
+@@ -630,6 +650,13 @@ static int sc8541_probe(struct i2c_client *client)
+ 		return dev_err_probe(dev, PTR_ERR(sc->psy),
+ 				     "failed to register the power supply\n");
+ 
++	if (client->irq) {
++		ret = devm_request_threaded_irq(dev, client->irq, NULL, sc8541_irq,
++						IRQF_ONESHOT, dev_name(dev), sc);
++		if (ret)
++			return dev_err_probe(dev, ret, "Failed to request charger IRQ\n");
++	}
++
+ 	sc->dbg = debugfs_create_dir(dev_name(dev), NULL);
+ 	debugfs_create_file("regs", 0400, sc->dbg, sc, &sc8541_dbg_regs_fops);
+ 	debugfs_create_file("adc", 0600, sc->dbg, sc, &sc8541_dbg_adc_fops);

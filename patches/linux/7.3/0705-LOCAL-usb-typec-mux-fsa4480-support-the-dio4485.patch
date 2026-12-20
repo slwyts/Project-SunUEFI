@@ -1,0 +1,226 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] usb: typec: mux: fsa4480: Support the DIO4485
+
+Piano routes DisplayPort AUX through a DIO4485. The stock fsa4480-i2c
+module uses a separate initialization table for ID 0xf6, including two
+ordered writes to register 0x4e. The FSA4480 register range cannot
+cover this sequence.
+
+Check the ID before writes, disable the path before switching and
+verify AUX status. Restore the previous route on failure and handle
+disconnect before alternate mode teardown.
+
+OpenAI Codex helped write this change, checked the stock module and
+live switch ID and built the arm64 mux driver.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/usb/typec/mux/fsa4480.c | 129 ++++++++++++++++++++++++++++----
+ 1 file changed, 115 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/usb/typec/mux/fsa4480.c b/drivers/usb/typec/mux/fsa4480.c
+index e05ab3c10c..da2a81ebbe 100644
+--- a/drivers/usb/typec/mux/fsa4480.c
++++ b/drivers/usb/typec/mux/fsa4480.c
+@@ -34,6 +34,11 @@
+ #define FSA4480_RESET		0x1e
+ #define FSA4480_MAX_REGISTER	0x1f
+ 
++#define DIO4485_ID		0xf6
++#define DIO4485_MAX_REGISTER	0x51
++#define DIO4485_AUX_STATUS_A	0x1c
++#define DIO4485_AUX_STATUS_B	0x23
++
+ #define FSA4480_ENABLE_DEVICE	BIT(7)
+ #define FSA4480_ENABLE_SBU	GENMASK(6, 5)
+ #define FSA4480_ENABLE_USB	GENMASK(4, 3)
+@@ -66,6 +71,7 @@ struct fsa4480 {
+ 
+ 	u8 cur_enable;
+ 	bool swap_sbu_lanes;
++	bool dio4485;
+ };
+ 
+ static const struct regmap_config fsa4480_regmap_config = {
+@@ -76,6 +82,83 @@ static const struct regmap_config fsa4480_regmap_config = {
+ 	.disable_locking = true,
+ };
+ 
++static const struct regmap_config dio4485_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = DIO4485_MAX_REGISTER,
++};
++
++/* Keep the DIO4485 vendor setup in order, including both writes to 0x4e. */
++static const struct reg_sequence dio4485_defaults[] = {
++	{ 0x4e, 0x8f },
++	{ 0x4e, 0x5a },
++	{ 0x51, 0x90 },
++	{ 0x50, 0x45 },
++	{ FSA4480_DELAY_L_SENSE, 0x00 },
++	{ FSA4480_DELAY_L_AGND, 0x00 },
++	{ FSA4480_DELAY_L_MIC, 0x0b },
++	{ FSA4480_DELAY_L_R, 0x0f },
++	{ 0x21, 0x0f },
++	{ FSA4480_FUNCTION_ENABLE, 0x08 },
++	{ FSA4480_SWITCH_ENABLE, FSA4480_ENABLE_DEVICE | FSA4480_ENABLE_USB },
++};
++
++static int dio4485_route(struct regmap *map, u8 sel, u8 enable)
++{
++	const struct reg_sequence route[] = {
++		{ FSA4480_SWITCH_ENABLE, FSA4480_ENABLE_DEVICE },
++		{ FSA4480_SWITCH_SELECT, sel, 50 },
++		{ FSA4480_SWITCH_ENABLE, enable },
++	};
++
++	return regmap_multi_reg_write(map, route, ARRAY_SIZE(route));
++}
++
++static int dio4485_set(struct fsa4480 *fsa, u8 sel, u8 enable)
++{
++	struct regmap *map = fsa->regmap;
++	unsigned int old_sel, old_enable, status;
++	int ret;
++
++	/* Orientation can be cleared before the alternate mode is torn down. */
++	if (fsa->orientation == TYPEC_ORIENTATION_NONE) {
++		sel = FSA4480_SEL_USB;
++		enable = FSA4480_ENABLE_DEVICE | FSA4480_ENABLE_USB;
++	} else if (enable & FSA4480_ENABLE_AGND) {
++		enable |= FSA4480_ENABLE_MIC | FSA4480_ENABLE_SENSE;
++	}
++
++	/* Opening the switch even briefly also disconnects USB D+/D-. */
++	ret = regmap_read(map, FSA4480_SWITCH_SELECT, &old_sel);
++	if (ret)
++		return ret;
++	ret = regmap_read(map, FSA4480_SWITCH_ENABLE, &old_enable);
++	if (ret)
++		return ret;
++
++	if (sel != old_sel || enable != old_enable) {
++		ret = dio4485_route(map, sel, enable);
++		if (ret)
++			goto restore_usb;
++	}
++
++	if (!(enable & FSA4480_ENABLE_SBU))
++		return 0;
++
++	ret = regmap_read(map, FSA4480_SWITCH_STATUS1, &status);
++	if (!ret) {
++		if (status == DIO4485_AUX_STATUS_A || status == DIO4485_AUX_STATUS_B)
++			return 0;
++		ret = -EIO;
++	}
++
++restore_usb:
++	if (dio4485_route(map, FSA4480_SEL_USB, FSA4480_ENABLE_DEVICE | FSA4480_ENABLE_USB))
++		dev_err(&fsa->client->dev, "Failed to restore USB routing\n");
++
++	return ret;
++}
++
+ static int fsa4480_set(struct fsa4480 *fsa)
+ {
+ 	bool reverse = (fsa->orientation == TYPEC_ORIENTATION_REVERSE);
+@@ -112,6 +195,9 @@ static int fsa4480_set(struct fsa4480 *fsa)
+ 	} else
+ 		return -EOPNOTSUPP;
+ 
++	if (fsa->dio4485)
++		return dio4485_set(fsa, sel, enable);
++
+ 	if (fsa->cur_enable & FSA4480_ENABLE_SBU) {
+ 		/* Disable SBU output while re-configuring the switch */
+ 		regmap_write(fsa->regmap, FSA4480_SWITCH_ENABLE,
+@@ -165,7 +251,7 @@ static int fsa4480_mux_set(struct typec_mux_dev *mux, struct typec_mux_state *st
+ 
+ 	mutex_lock(&fsa->lock);
+ 
+-	if (fsa->mode != state->mode) {
++	if (fsa->dio4485 || fsa->mode != state->mode) {
+ 		fsa->mode = state->mode;
+ 
+ 		if (state->alt)
+@@ -245,6 +331,7 @@ static int fsa4480_parse_data_lanes_mapping(struct fsa4480 *fsa)
+ 
+ static int fsa4480_probe(struct i2c_client *client)
+ {
++	const struct regmap_config *config = i2c_get_match_data(client);
+ 	struct device *dev = &client->dev;
+ 	struct typec_switch_desc sw_desc = { };
+ 	struct typec_mux_desc mux_desc = { };
+@@ -263,7 +350,10 @@ static int fsa4480_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return ret;
+ 
+-	fsa->regmap = devm_regmap_init_i2c(client, &fsa4480_regmap_config);
++	if (!config)
++		config = &fsa4480_regmap_config;
++	fsa->dio4485 = config == &dio4485_regmap_config;
++	fsa->regmap = devm_regmap_init_i2c(client, config);
+ 	if (IS_ERR(fsa->regmap))
+ 		return dev_err_probe(dev, PTR_ERR(fsa->regmap), "failed to initialize regmap\n");
+ 
+@@ -285,18 +375,27 @@ static int fsa4480_probe(struct i2c_client *client)
+ 	fsa->mode = TYPEC_STATE_SAFE;
+ 	fsa->orientation = TYPEC_ORIENTATION_NONE;
+ 
+-	/* set default settings */
+-	regmap_write(fsa->regmap, FSA4480_SLOW_L, 0x00);
+-	regmap_write(fsa->regmap, FSA4480_SLOW_R, 0x00);
+-	regmap_write(fsa->regmap, FSA4480_SLOW_MIC, 0x00);
+-	regmap_write(fsa->regmap, FSA4480_SLOW_SENSE, 0x00);
+-	regmap_write(fsa->regmap, FSA4480_SLOW_GND, 0x00);
+-	regmap_write(fsa->regmap, FSA4480_DELAY_L_R, 0x00);
+-	regmap_write(fsa->regmap, FSA4480_DELAY_L_MIC, 0x00);
+-	regmap_write(fsa->regmap, FSA4480_DELAY_L_SENSE, 0x00);
+-	regmap_write(fsa->regmap, FSA4480_DELAY_L_AGND, 0x09);
+-	regmap_write(fsa->regmap, FSA4480_SWITCH_SELECT, FSA4480_SEL_USB);
+-	regmap_write(fsa->regmap, FSA4480_SWITCH_ENABLE, fsa->cur_enable);
++	if (fsa->dio4485) {
++		if (val != DIO4485_ID)
++			return dev_err_probe(dev, -ENODEV, "Unexpected DIO4485 ID %#x\n", val);
++
++		ret = regmap_multi_reg_write(fsa->regmap, dio4485_defaults,
++					     ARRAY_SIZE(dio4485_defaults));
++		if (ret)
++			return dev_err_probe(dev, ret, "Failed to initialize DIO4485\n");
++	} else {
++		regmap_write(fsa->regmap, FSA4480_SLOW_L, 0x00);
++		regmap_write(fsa->regmap, FSA4480_SLOW_R, 0x00);
++		regmap_write(fsa->regmap, FSA4480_SLOW_MIC, 0x00);
++		regmap_write(fsa->regmap, FSA4480_SLOW_SENSE, 0x00);
++		regmap_write(fsa->regmap, FSA4480_SLOW_GND, 0x00);
++		regmap_write(fsa->regmap, FSA4480_DELAY_L_R, 0x00);
++		regmap_write(fsa->regmap, FSA4480_DELAY_L_MIC, 0x00);
++		regmap_write(fsa->regmap, FSA4480_DELAY_L_SENSE, 0x00);
++		regmap_write(fsa->regmap, FSA4480_DELAY_L_AGND, 0x09);
++		regmap_write(fsa->regmap, FSA4480_SWITCH_SELECT, FSA4480_SEL_USB);
++		regmap_write(fsa->regmap, FSA4480_SWITCH_ENABLE, fsa->cur_enable);
++	}
+ 
+ 	sw_desc.drvdata = fsa;
+ 	sw_desc.fwnode = dev_fwnode(dev);
+@@ -329,12 +428,14 @@ static void fsa4480_remove(struct i2c_client *client)
+ }
+ 
+ static const struct i2c_device_id fsa4480_table[] = {
++	{ .name = "dio4485", .driver_data = (kernel_ulong_t)&dio4485_regmap_config },
+ 	{ .name = "fsa4480" },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(i2c, fsa4480_table);
+ 
+ static const struct of_device_id fsa4480_of_table[] = {
++	{ .compatible = "dioo,dio4485", .data = &dio4485_regmap_config },
+ 	{ .compatible = "fcs,fsa4480" },
+ 	{ }
+ };

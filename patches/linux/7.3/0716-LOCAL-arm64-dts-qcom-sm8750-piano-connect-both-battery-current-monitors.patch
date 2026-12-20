@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: Connect both battery current
+ monitors
+
+Android handles three levels at offset 0x4700 on both SPMI SIDs 1 and
+7. Describe their independent interrupts and shared GPU target so
+either PMIC can limit demand and signal a new event during sleep.
+
+OpenAI Codex helped write this change, compared the factory FDT and
+checked the arm64 DTB against the bindings.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 24 +++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 697243e298..e6a648da94 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -1024,6 +1024,18 @@ &mdss_dsi1_phy {
+ 	status = "okay";
+ };
+ 
++&pm8550 {
++	bcl@4700 {
++		compatible = "qcom,pm8550-bcl-v5";
++		reg = <0x4700>;
++		interrupts = <0x1 0x47 0 IRQ_TYPE_EDGE_RISING>,
++			     <0x1 0x47 1 IRQ_TYPE_EDGE_RISING>,
++			     <0x1 0x47 2 IRQ_TYPE_EDGE_RISING>;
++		qcom,gpu = <&gpu>;
++		wakeup-source;
++	};
++};
++
+ &pm8550_gpios {
+ 	volume_up_n: volume-up-n-state {
+ 		pins = "gpio6";
+@@ -1045,6 +1057,18 @@ bt_en: bt-en-state {
+ 	};
+ };
+ 
++&pmih0108 {
++	bcl@4700 {
++		compatible = "qcom,bcl-v5";
++		reg = <0x4700>;
++		interrupts = <0x7 0x47 0 IRQ_TYPE_EDGE_RISING>,
++			     <0x7 0x47 1 IRQ_TYPE_EDGE_RISING>,
++			     <0x7 0x47 2 IRQ_TYPE_EDGE_RISING>;
++		qcom,gpu = <&gpu>;
++		wakeup-source;
++	};
++};
++
+ &pmih0108_eusb2_repeater {
+ 	qcom,tune-usb2-preem = /bits/ 8 <0x3>;		/* (M) */
+ 	qcom,tune-usb2-amplitude = /bits/ 8 <0xa>;	/* (M) */

@@ -11,8 +11,11 @@ of the display graph. Use the bias GPIOs with the same ramp delay as
 the shipping Linux configuration. Keep BOE as the fallback so that
 firmware can select the actual panel at boot.
 
-Keep the bootloader's DSI and panel I/O supplies on across the
-handoff. Only the two 5.8 V bias supplies have GPIO enables.
+Keep the DSI rails on across handoff. Panel I/O uses PM8550 L12B.
+The shipping OS3.0.304.0.WPYMIXM tree and regulator summary show a
+single 300 mA load when lit and no users when blanked. Keep the
+firmware voltage vote and let the panel manage the enable and load.
+Only the two 5.8 V bias supplies have GPIO enables.
 
 Based on the display wiring documented by bluseliu50 and the Piano
 factory panel selection in SunUEFI.
@@ -28,11 +31,11 @@ DTB with arm64 Kbuild and the release configuration.
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 156 ++++++++++++------
- 1 file changed, 109 insertions(+), 47 deletions(-)
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 149 +++++++++++++-----
+ 1 file changed, 106 insertions(+), 43 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 8701f3d4af..02a044fb99 100644
+index 8701f3d4af..51db8935f9 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -1,4 +1,4 @@
@@ -41,10 +44,11 @@ index 8701f3d4af..02a044fb99 100644
  /*
   * Copyright (c) 2026, Xiaomi Pad 8 Pro (piano) mainline contributors
   *
-@@ -360,14 +360,25 @@ vph_pwr: vph-pwr-regulator {
+@@ -359,15 +359,14 @@ vph_pwr: vph-pwr-regulator {
+ 		regulator-boot-on;
  	};
  
- 	/*
+-	/*
 -	 * AMOLED panel module power (ELVDD/ELVSS ~5.8 V, enabled by TLMM GPIOs
 -	 * driving the panel's dedicated supply ICs). Downstream: dtbo entry 0,
 -	 * display_gpio_regulator_vsp/vsn (tlmm 117/118, boot-on). (R)
@@ -52,9 +56,8 @@ index 8701f3d4af..02a044fb99 100644
 -	 * always-on is an experimental first-light measure: the upstream NT37801
 -	 * driver manages vddio/vci/vdd only, so nothing else would hold these
 -	 * rails up. OQ#16: teach the panel chain to gate them properly.
-+	 * Firmware powers both DSI links and panel I/O. Switching their
-+	 * shared supplies here would interrupt scanout during handoff.
- 	 */
+-	 */
++	/* Keep the shared DSI supplies on across the firmware handoff. */
 +	display_rails: regulator-dsi {
 +		compatible = "regulator-fixed";
 +		regulator-name = "dsi-rails";
@@ -62,19 +65,10 @@ index 8701f3d4af..02a044fb99 100644
 +		regulator-always-on;
 +	};
 +
-+	panel_vddio: regulator-panel-vddio {
-+		compatible = "regulator-fixed";
-+		regulator-name = "panel_vddio";
-+		regulator-min-microvolt = <1800000>;
-+		regulator-max-microvolt = <1800000>;
-+		regulator-boot-on;
-+		regulator-always-on;
-+	};
-+
  	display_panel_vsp: regulator-vsp {
  		compatible = "regulator-fixed";
  
-@@ -378,8 +389,8 @@ display_panel_vsp: regulator-vsp {
+@@ -378,8 +377,8 @@ display_panel_vsp: regulator-vsp {
  		gpios = <&tlmm 117 GPIO_ACTIVE_HIGH>;	/* (R) */
  		enable-active-high;
  
@@ -84,7 +78,7 @@ index 8701f3d4af..02a044fb99 100644
  	};
  
  	display_panel_vsn: regulator-vsn {
-@@ -392,8 +403,8 @@ display_panel_vsn: regulator-vsn {
+@@ -392,8 +391,8 @@ display_panel_vsn: regulator-vsn {
  		gpios = <&tlmm 118 GPIO_ACTIVE_HIGH>;	/* (R) */
  		enable-active-high;
  
@@ -94,7 +88,7 @@ index 8701f3d4af..02a044fb99 100644
  	};
  
  	wcn7861-pmu {
-@@ -518,7 +529,6 @@ regulators-0 {
+@@ -518,7 +517,6 @@ regulators-0 {
  		vdd-l6-l7-supply = <&vreg_bob1>;
  		vdd-l8-l9-supply = <&vreg_bob1>;
  		vdd-l11-supply = <&vreg_s7i_1p2>;
@@ -102,7 +96,7 @@ index 8701f3d4af..02a044fb99 100644
  		vdd-l15-supply = <&vreg_s3g_1p8>;
  		vdd-l17-supply = <&vreg_bob2>;
  
-@@ -638,16 +648,6 @@ vreg_l11b_1p0: ldo11 {
+@@ -638,14 +636,17 @@ vreg_l11b_1p0: ldo11 {
  						   RPMH_REGULATOR_MODE_HPM>;
  		};
  
@@ -110,16 +104,21 @@ index 8701f3d4af..02a044fb99 100644
 -			regulator-name = "vreg_l12b_1p8";
 -			regulator-min-microvolt = <1200000>;
 -			regulator-max-microvolt = <1800000>;
--			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
--			regulator-allow-set-load;
--			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
--						   RPMH_REGULATOR_MODE_HPM>;
--		};
--
++		/*
++		 * The panel uses L12B. Preserve the firmware voltage vote:
++		 * the 1900 mV request is between two 8 mV selectors.
++		 */
++		vreg_l12b: ldo12 {
++			regulator-name = "vreg_l12b";
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+ 			regulator-allow-set-load;
+ 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+ 						   RPMH_REGULATOR_MODE_HPM>;
++			regulator-boot-on;
+ 		};
+ 
  		vreg_l13b_3p0: ldo13 {
- 			regulator-name = "vreg_l13b_3p0";
- 			regulator-min-microvolt = <3000000>;
-@@ -1045,6 +1045,10 @@ vreg_l7m_2p96: ldo7 {
+@@ -1045,6 +1046,10 @@ vreg_l7m_2p96: ldo7 {
  	/* No regulators-7 (pmic-id "n"): piano omits the second PM8010 die. (R) */
  };
  
@@ -130,7 +129,7 @@ index 8701f3d4af..02a044fb99 100644
  &i2c3 {
  	status = "okay";
  
-@@ -1085,6 +1089,34 @@ wcd_usbss_headset_out: endpoint {
+@@ -1085,6 +1090,34 @@ wcd_usbss_headset_out: endpoint {
  	};
  };
  
@@ -165,7 +164,7 @@ index 8701f3d4af..02a044fb99 100644
  /*
   * ADSP (audio + sensors + battery services via pmic-glink) and CDSP.
   * Firmware from the stock NON-HLOS image, staged by the test-image
-@@ -1194,45 +1226,82 @@ &mdss {
+@@ -1194,45 +1227,82 @@ &mdss {
  };
  
  &mdss_dsi0 {
@@ -196,7 +195,7 @@ index 8701f3d4af..02a044fb99 100644
 -		vdd-supply = <&vreg_l11b_1p0>;		/* (M) */
 +		avdd-supply = <&display_panel_vsp>;
 +		avee-supply = <&display_panel_vsn>;
-+		vddio-supply = <&panel_vddio>;
++		vddio-supply = <&vreg_l12b>;
  
  		pinctrl-0 = <&disp0_reset_n_active>;
  		pinctrl-1 = <&disp0_reset_n_suspend>;
@@ -243,13 +242,13 @@ index 8701f3d4af..02a044fb99 100644
 +&mdss_dsi1 {
 +	/delete-property/ #address-cells;
 +	/delete-property/ #size-cells;
-+
+ 
 +	/* Both links use the byte and pixel clocks from the first PHY. */
 +	assigned-clocks = <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
 +			  <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
 +	assigned-clock-parents = <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
 +				 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>;
- 
++
 +	vdda-supply = <&display_rails>;
 +	qcom,dual-dsi-mode;
 +	qcom,sync-dual-dsi;
@@ -266,7 +265,7 @@ index 8701f3d4af..02a044fb99 100644
  	status = "okay";
  };
  
-@@ -1354,14 +1423,7 @@ touchscreen@0 {
+@@ -1354,14 +1424,7 @@ touchscreen@0 {
  		firmware-name = "novatek/novatek_nt36532_piano_fw_csot.bin",
  				"novatek/novatek_nt36532_piano_fw_boe.bin";
  

@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] dt-bindings: display: panel: novatek,nt36532: Describe error
+ pins
+
+Each controller on the dual-link Piano panel can signal a fault.
+Describe the two outputs as a pair of GPIOs so the driver can check
+their levels during enable and interrupt handling.
+
+OpenAI Codex helped write this change, checked the schema and validated
+the Piano DTB.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../devicetree/bindings/display/panel/novatek,nt36532.yaml | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml b/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
+index 493c5f907c..50beb299c7 100644
+--- a/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
++++ b/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
+@@ -31,6 +31,12 @@ properties:
+     maxItems: 1
+     description: phandle of gpio for reset line - This should be 8mA
+ 
++  error-gpios:
++    description: Panel error outputs asserted by the two display controllers.
++    items:
++      - description: First error output
++      - description: Second error output
++
+   vddio-supply:
+     description: regulator that supplies the I/O voltage
+ 
+@@ -62,6 +68,7 @@ then:
+     - avee-supply
+ else:
+   properties:
++    error-gpios: false
+     avdd-supply: false
+     avee-supply: false
+ 

@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] phy: qcom: m31-eusb2: Power the reference generator first
+
+SM8750 uses a shared reference rail before starting the PHY core and
+PLL. Follow the downstream enable order and 7757 uA load when the rail
+is described. Unwind in reverse order on failure and power off.
+
+OpenAI Codex helped write this change, checked the driver paths and
+built the affected arm64 objects with W=1.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/usb/phy/phy-msm-m31-eusb2.c#L258-L328
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/phy/qualcomm/phy-qcom-m31-eusb2.c | 26 ++++++++++++++++++++++-
+ 1 file changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c b/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c
+index 72fa71003f..0a35ec24bc 100644
+--- a/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c
++++ b/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c
+@@ -119,6 +119,7 @@ struct m31eusb2_phy {
+ 	enum phy_mode			 mode;
+ 
+ 	struct regulator_bulk_data	 *vregs;
++	struct regulator		 *refgen;
+ 	struct clk			 *clk;
+ 	struct reset_control		 *reset;
+ 
+@@ -184,10 +185,17 @@ static int m31eusb2_phy_init(struct phy *uphy)
+ 	const struct m31_eusb2_priv_data *data = phy->data;
+ 	int ret;
+ 
++	/* The reference generator must be on before the PHY supplies. */
++	if (phy->refgen) {
++		ret = regulator_enable(phy->refgen);
++		if (ret)
++			return ret;
++	}
++
+ 	ret = regulator_bulk_enable(M31_EUSB_NUM_VREGS, phy->vregs);
+ 	if (ret) {
+ 		dev_err(&uphy->dev, "failed to enable regulator, %d\n", ret);
+-		return ret;
++		goto disable_refgen;
+ 	}
+ 
+ 	ret = phy_init(phy->repeater);
+@@ -220,6 +228,9 @@ static int m31eusb2_phy_init(struct phy *uphy)
+ 	phy_exit(phy->repeater);
+ disable_vreg:
+ 	regulator_bulk_disable(M31_EUSB_NUM_VREGS, phy->vregs);
++disable_refgen:
++	if (phy->refgen)
++		regulator_disable(phy->refgen);
+ 
+ 	return ret;
+ }
+@@ -230,6 +241,8 @@ static int m31eusb2_phy_exit(struct phy *uphy)
+ 
+ 	clk_disable_unprepare(phy->clk);
+ 	regulator_bulk_disable(M31_EUSB_NUM_VREGS, phy->vregs);
++	if (phy->refgen)
++		regulator_disable(phy->refgen);
+ 	phy_exit(phy->repeater);
+ 
+ 	return 0;
+@@ -285,6 +298,17 @@ static int m31eusb2_phy_probe(struct platform_device *pdev)
+ 		return dev_err_probe(dev, ret,
+ 				"failed to get regulator supplies\n");
+ 
++	if (of_property_present(dev->of_node, "refgen-supply")) {
++		phy->refgen = devm_regulator_get_optional(dev, "refgen");
++		if (IS_ERR(phy->refgen))
++			return dev_err_probe(dev, PTR_ERR(phy->refgen),
++					     "failed to get refgen supply\n");
++
++		ret = regulator_set_load(phy->refgen, 7757);
++		if (ret)
++			return dev_err_probe(dev, ret, "failed to set refgen load\n");
++	}
++
+ 	phy_set_drvdata(phy->phy, phy);
+ 
+ 	phy->repeater = devm_phy_optional_get(dev, NULL);

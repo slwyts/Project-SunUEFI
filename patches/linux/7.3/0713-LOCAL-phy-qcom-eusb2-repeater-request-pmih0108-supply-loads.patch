@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] phy: qcom: eusb2-repeater: Request PMIH0108 supply loads
+
+PMIH0108 uses the same repeater compatible as PM8550B. Select its 32 mA
+and 3.5 mA loads by PMIC parent so the regulator core can choose the
+operating mode while enabled. Retain the existing defaults on other
+PMICs.
+
+OpenAI Codex helped write this change, checked the driver paths and
+built the affected arm64 objects with W=1.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../phy/qualcomm/phy-qcom-eusb2-repeater.c    | 30 +++++++++++--------
+ 1 file changed, 18 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c b/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c
+index 698889d2e4..3725cabf1a 100644
+--- a/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c
++++ b/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c
+@@ -56,7 +56,7 @@ struct eusb2_repeater_init_tbl_reg {
+ struct eusb2_repeater_cfg {
+ 	const struct eusb2_repeater_init_tbl_reg *init_tbl;
+ 	int init_tbl_num;
+-	const char * const *vreg_list;
++	const struct regulator_bulk_data *vreg_list;
+ 	int num_vregs;
+ };
+ 
+@@ -71,10 +71,18 @@ struct eusb2_repeater {
+ 	bool supplies_enabled;
+ };
+ 
+-static const char * const pm8550b_vreg_l[] = {
+-	"vdd18", "vdd3",
++static const struct regulator_bulk_data pm8550b_vreg_l[] = {
++	{ .supply = "vdd18" },
++	{ .supply = "vdd3" },
+ };
+ 
++static const struct regulator_bulk_data pmih0108_vregs[] = {
++	{ .supply = "vdd18", .init_load_uA = 32000 },
++	{ .supply = "vdd3", .init_load_uA = 3500 },
++};
++
++static_assert(ARRAY_SIZE(pmih0108_vregs) == ARRAY_SIZE(pm8550b_vreg_l));
++
+ static const struct eusb2_repeater_init_tbl_reg pm8550b_init_tbl[] = {
+ 	{ EUSB2_TUNE_IUSB2, 0x8 },
+ 	{ EUSB2_TUNE_SQUELCH_U, 0x3 },
+@@ -125,18 +133,16 @@ static const struct eusb2_repeater_cfg smb2370_eusb2_cfg = {
+ 
+ static int eusb2_repeater_init_vregs(struct eusb2_repeater *rptr)
+ {
+-	int num = rptr->cfg->num_vregs;
++	const struct regulator_bulk_data *vregs = rptr->cfg->vreg_list;
+ 	struct device *dev = rptr->dev;
+-	int i;
+-
+-	rptr->vregs = devm_kcalloc(dev, num, sizeof(*rptr->vregs), GFP_KERNEL);
+-	if (!rptr->vregs)
+-		return -ENOMEM;
+ 
+-	for (i = 0; i < num; i++)
+-		rptr->vregs[i].supply = rptr->cfg->vreg_list[i];
++	/* PMIH0108 exposes its repeater with the PM8550B compatible. */
++	if (rptr->cfg == &pm8550b_eusb2_cfg &&
++	    of_property_match_string(dev->parent->of_node, "compatible", "qcom,pmih0108") == 0)
++		vregs = pmih0108_vregs;
+ 
+-	return devm_regulator_bulk_get(dev, num, rptr->vregs);
++	return devm_regulator_bulk_get_const(dev, rptr->cfg->num_vregs, vregs,
++					     &rptr->vregs);
+ }
+ 
+ static int eusb2_repeater_exit(struct phy *phy)

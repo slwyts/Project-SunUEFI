@@ -4,8 +4,12 @@ Date: Sat, 19 Dec 2026 22:55:09 +0800
 Subject: [PATCH] arm64: dts: qcom: sm8750-piano: add the cluster cooling trips
 
 Retain the shared hot and critical trips from sm8750.dtsi and map
-the nine CPU passive trips to the corresponding cpufreq policy.
-Use the 95 C threshold and 8 C hysteresis from the factory policy.
+each CPU sensor to the corresponding cpufreq policy. Apply the
+factory 95 C trip, 8 C hysteresis and 4 ms passive polling period.
+The other seven sensors rely on a downstream scheduler pause at
+118 C. Start the same gradual cluster cooling on those sensors as
+well, since a single frequency step at 118 C gives little margin.
+Polling only starts when a passive trip is active.
 
 Adapted from the Piano TSENS overlay by slwyts.
 Link: https://github.com/slwyts/Project-SunUEFI/blob/b2ea102f4cae328c744737bf1d76510e2e16fe48/linux/dts/piano-tsens.dtso
@@ -16,25 +20,25 @@ DTB with arm64 Kbuild and the release configuration.
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 39 +++++++++++++++++++
- 1 file changed, 39 insertions(+)
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 46 +++++++++++++++++++
+ 1 file changed, 46 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 505c4c5d01..b5bb2c29c9 100644
+index 648b9a0136..a8b308d87c 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -386,6 +386,45 @@ vreg_pmu_pcie_1p8: ldo9 {
+@@ -374,6 +374,52 @@ vreg_pmu_pcie_1p8: ldo9 {
  	};
  };
  
 +/*
-+ * Stock piano cpufreq trips: 95 C, 8 C hysteresis, policy0/policy6.
-+ * Keep SM8750 hot/critical trips and bind the same nine die sensors to
-+ * upstream CPU cooling devices instead of downstream cpufreq-thermal.
++ * Cover each CPU sensor with its cluster's passive trip. The stock
++ * scheduler can pause individual CPUs, while cpufreq cooling lowers
++ * the shared policy one step at a time.
 + */
 +#define PIANO_CPU_COOLING(zone, label, policy) \
 +	zone { \
-+		polling-delay-passive = <250>; \
++		polling-delay-passive = <4>; \
 +		trips { \
 +			label: cpu-passive { \
 +				temperature = <95000>; \
@@ -53,10 +57,17 @@ index 505c4c5d01..b5bb2c29c9 100644
 +/ {
 +	thermal-zones {
 +		PIANO_CPU_COOLING(cpu-0-0-0-thermal, piano_cpu000, cpu0)
++		PIANO_CPU_COOLING(cpu-0-0-1-thermal, piano_cpu001, cpu0)
++		PIANO_CPU_COOLING(cpu-0-1-0-thermal, piano_cpu010, cpu0)
++		PIANO_CPU_COOLING(cpu-0-1-1-thermal, piano_cpu011, cpu0)
 +		PIANO_CPU_COOLING(cpu-0-2-0-thermal, piano_cpu020, cpu0)
 +		PIANO_CPU_COOLING(cpu-0-2-1-thermal, piano_cpu021, cpu0)
++		PIANO_CPU_COOLING(cpu-0-3-0-thermal, piano_cpu030, cpu0)
++		PIANO_CPU_COOLING(cpu-0-3-1-thermal, piano_cpu031, cpu0)
 +		PIANO_CPU_COOLING(cpu-0-4-0-thermal, piano_cpu040, cpu0)
 +		PIANO_CPU_COOLING(cpu-0-4-1-thermal, piano_cpu041, cpu0)
++		PIANO_CPU_COOLING(cpu-0-5-0-thermal, piano_cpu050, cpu0)
++		PIANO_CPU_COOLING(cpu-0-5-1-thermal, piano_cpu051, cpu0)
 +		PIANO_CPU_COOLING(cpu-1-0-0-thermal, piano_cpu100, cpu6)
 +		PIANO_CPU_COOLING(cpu-1-0-1-thermal, piano_cpu101, cpu6)
 +		PIANO_CPU_COOLING(cpu-1-1-0-thermal, piano_cpu110, cpu6)

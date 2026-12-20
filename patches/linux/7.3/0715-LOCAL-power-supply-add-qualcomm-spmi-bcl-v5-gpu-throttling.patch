@@ -1,0 +1,284 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] power: supply: Add Qualcomm SPMI BCL v5 GPU throttling
+
+A PMIC battery current alert requires an immediate GPU cap. The
+shipping driver passes three comparator levels to a vendor cooling
+framework. Use a maximum frequency QoS request per PMIC so simultaneous
+alerts and thermal limits compose without replacing the other requests.
+
+Derive the three steps from enabled GPU OPPs. Leave thresholds to
+firmware. Read live status at probe, on interrupt and on resume. Poll
+while asserted, retain the last limit on read errors and back off on
+failure. Use the PMIC wake interrupts when idle.
+
+OpenAI Codex helped write this change, compared the shipping PMIC
+driver and exercised simultaneous limits, read errors and recovery with
+KUnit on arm64.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/thermal/qcom/qti_bcl_pmic5.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/Kconfig         |   8 +
+ drivers/power/supply/Makefile        |   1 +
+ drivers/power/supply/qcom_spmi_bcl.c | 218 +++++++++++++++++++++++++++
+ 3 files changed, 227 insertions(+)
+ create mode 100644 drivers/power/supply/qcom_spmi_bcl.c
+
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index a080578f51..0aaa4a5d85 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -230,6 +230,14 @@ config BATTERY_PIANO_MCA_KUNIT_TEST
+ 	  a virtual ADSP transport, battery gauges and charge pump. Run only in
+ 	  UML so the suite cannot access the tablet's real power supplies.
+ 
++config QCOM_SPMI_BCL
++	tristate "Qualcomm SPMI battery current limiter"
++	depends on MFD_SPMI_PMIC && OF && PM && PM_DEVFREQ
++	help
++	  Limit GPU frequency during battery droop signalled by the PMIC.
++	  The limits follow live comparator levels and use the GPU's enabled
++	  operating points. Firmware supplies the comparator thresholds.
++
+ config BATTERY_QCOM_BATTMGR
+ 	tristate "Qualcomm PMIC GLINK battery manager support"
+ 	depends on QCOM_PMIC_GLINK
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index 158b781f54..2c4d8ad715 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -37,6 +37,7 @@ obj-$(CONFIG_BATTERY_HUAWEI_GAOKUN)	+= huawei-gaokun-battery.o
+ obj-$(CONFIG_BATTERY_LEGO_EV3)	+= lego_ev3_battery.o
+ obj-$(CONFIG_BATTERY_LENOVO_YOGA_C630) += lenovo_yoga_c630_battery.o
+ obj-$(CONFIG_BATTERY_PMU)	+= pmu_battery.o
++obj-$(CONFIG_QCOM_SPMI_BCL)	+= qcom_spmi_bcl.o
+ obj-$(CONFIG_BATTERY_QCOM_BATTMGR)	+= qcom_battmgr.o
+ obj-$(CONFIG_BATTERY_PIANO_MCA)	+= piano_mca.o
+ obj-$(CONFIG_BATTERY_PIANO_MCA_KUNIT_TEST) += piano_mca_test.o
+diff --git a/drivers/power/supply/qcom_spmi_bcl.c b/drivers/power/supply/qcom_spmi_bcl.c
+new file mode 100644
+index 0000000000..ce9004850f
+--- /dev/null
++++ b/drivers/power/supply/qcom_spmi_bcl.c
+@@ -0,0 +1,218 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Qualcomm SPMI battery current limiter */
++
++#include <linux/bitops.h>
++#include <linux/devfreq.h>
++#include <linux/device.h>
++#include <linux/interrupt.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_platform.h>
++#include <linux/platform_device.h>
++#include <linux/pm_opp.h>
++#include <linux/pm_qos.h>
++#include <linux/pm_wakeup.h>
++#include <linux/property.h>
++#include <linux/slab.h>
++#include <linux/regmap.h>
++#include <linux/units.h>
++#include <linux/workqueue.h>
++
++#define BCL_IRQ_STATUS		0x08
++#define BCL_MONITOR_EN		0x46
++#define BCL_ENABLE		BIT(7)
++#define BCL_LEVELS		3
++#define BCL_POLL_MS		50U
++
++struct qcom_bcl {
++	struct device *dev;
++	struct regmap *regmap;
++	u32 base;
++	int irq[BCL_LEVELS];
++	unsigned long wake_irqs;
++	struct delayed_work work;
++	struct dev_pm_qos_request qos;
++	s32 limit_khz[BCL_LEVELS + 1];
++	unsigned int level;
++	unsigned int retry_ms;
++};
++
++static void qcom_bcl_work(struct work_struct *work)
++{
++	struct qcom_bcl *bcl = container_of(to_delayed_work(work), struct qcom_bcl, work);
++	unsigned int status, level = bcl->level;
++	int ret;
++
++	/* Only rising edges interrupt. Read the live bits to detect recovery. */
++	ret = regmap_read(bcl->regmap, bcl->base + BCL_IRQ_STATUS, &status);
++	if (!ret) {
++		level = fls(status & GENMASK(BCL_LEVELS - 1, 0));
++		if (level != bcl->level)
++			ret = dev_pm_qos_update_request(&bcl->qos, bcl->limit_khz[level]);
++	}
++	if (ret < 0) {
++		/* A bus error cannot establish that the battery recovered. */
++		dev_warn_ratelimited(bcl->dev, "cannot update battery limit: %d\n", ret);
++		bcl->retry_ms = clamp(bcl->retry_ms * 2, BCL_POLL_MS, 1000U);
++	} else {
++		bcl->level = level;
++		bcl->retry_ms = 0;
++		if (!level)
++			return;
++	}
++
++	queue_delayed_work(system_freezable_power_efficient_wq, &bcl->work,
++			   msecs_to_jiffies(bcl->retry_ms ?: BCL_POLL_MS));
++}
++
++static irqreturn_t qcom_bcl_irq(int irq, void *data)
++{
++	struct qcom_bcl *bcl = data;
++
++	mod_delayed_work(system_freezable_power_efficient_wq, &bcl->work, 0);
++	return IRQ_HANDLED;
++}
++
++static void qcom_bcl_release(void *data)
++{
++	struct qcom_bcl *bcl = data;
++
++	cancel_delayed_work_sync(&bcl->work);
++	dev_pm_qos_remove_request(&bcl->qos);
++}
++
++static int qcom_bcl_setup_gpu(struct qcom_bcl *bcl)
++{
++	struct device *dev = bcl->dev;
++	struct device_node *np __free(device_node) = of_parse_phandle(dev->of_node, "qcom,gpu", 0);
++	struct platform_device *gpu __free(platform_device_put) = NULL;
++	unsigned long freq = ULONG_MAX;
++	int i, ret;
++
++	if (!np)
++		return -EINVAL;
++
++	gpu = of_find_device_by_node(np);
++	if (!gpu || IS_ERR(devfreq_get_devfreq_by_node(np)))
++		return -EPROBE_DEFER;
++	if (!device_link_add(dev, &gpu->dev, DL_FLAG_AUTOREMOVE_CONSUMER))
++		return -EINVAL;
++
++	/* Match devfreq cooling states after Adreno filters OPPs by speed bin. */
++	for (i = 0; i <= BCL_LEVELS; i++, freq--) {
++		struct dev_pm_opp *opp;
++
++		opp = dev_pm_opp_find_freq_floor(&gpu->dev, &freq);
++		if (IS_ERR(opp))
++			return PTR_ERR(opp);
++		dev_pm_opp_put(opp);
++		bcl->limit_khz[i] = DIV_ROUND_UP(freq, HZ_PER_KHZ);
++	}
++
++	/* Each PMIC owns one vote. Other thermal limits remain independent. */
++	bcl->limit_khz[0] = PM_QOS_MAX_FREQUENCY_DEFAULT_VALUE;
++	ret = dev_pm_qos_add_request(&gpu->dev, &bcl->qos, DEV_PM_QOS_MAX_FREQUENCY,
++				     bcl->limit_khz[0]);
++	if (ret < 0)
++		return ret;
++
++	return devm_add_action_or_reset(dev, qcom_bcl_release, bcl);
++}
++
++static int qcom_bcl_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct qcom_bcl *bcl;
++	int i, ret;
++
++	bcl = devm_kzalloc(dev, sizeof(*bcl), GFP_KERNEL);
++	if (!bcl)
++		return -ENOMEM;
++	bcl->dev = dev;
++	bcl->regmap = dev_get_regmap(dev->parent, NULL);
++	if (!bcl->regmap)
++		return -ENODEV;
++	ret = of_property_read_u32(dev->of_node, "reg", &bcl->base);
++	if (ret)
++		return ret;
++
++	/* A persistent alert must not wake an idle CPU for each recheck. */
++	INIT_DEFERRABLE_WORK(&bcl->work, qcom_bcl_work);
++	ret = qcom_bcl_setup_gpu(bcl);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot set up GPU frequency limits\n");
++
++	platform_set_drvdata(pdev, bcl);
++	for (i = 0; i < BCL_LEVELS; i++) {
++		bcl->irq[i] = platform_get_irq(pdev, i);
++		if (bcl->irq[i] < 0)
++			return bcl->irq[i];
++		ret = devm_request_irq(dev, bcl->irq[i], qcom_bcl_irq, 0, dev_name(dev), bcl);
++		if (ret)
++			return dev_err_probe(dev, ret, "cannot request level %d interrupt\n", i);
++	}
++
++	if (device_property_read_bool(dev, "wakeup-source")) {
++		ret = devm_device_init_wakeup(dev);
++		if (ret)
++			return ret;
++	}
++
++	/* Preserve the comparator thresholds programmed by firmware. */
++	ret = regmap_set_bits(bcl->regmap, bcl->base + BCL_MONITOR_EN, BCL_ENABLE);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot enable battery monitor\n");
++	mod_delayed_work(system_freezable_power_efficient_wq, &bcl->work, 0);
++	return 0;
++}
++
++static int qcom_bcl_suspend(struct device *dev)
++{
++	struct qcom_bcl *bcl = dev_get_drvdata(dev);
++	int i, ret;
++
++	if (!device_may_wakeup(dev) || bcl->level || bcl->retry_ms)
++		return 0;
++	for (i = 0; i < BCL_LEVELS; i++) {
++		ret = enable_irq_wake(bcl->irq[i]);
++		if (!ret)
++			set_bit(i, &bcl->wake_irqs);
++		else
++			dev_warn_ratelimited(dev, "cannot arm level %d wake: %d\n", i, ret);
++	}
++	return 0;
++}
++
++static int qcom_bcl_resume(struct device *dev)
++{
++	struct qcom_bcl *bcl = dev_get_drvdata(dev);
++	int i;
++
++	for (i = 0; i < BCL_LEVELS; i++)
++		if (test_and_clear_bit(i, &bcl->wake_irqs))
++			disable_irq_wake(bcl->irq[i]);
++
++	mod_delayed_work(system_freezable_power_efficient_wq, &bcl->work, 0);
++	return 0;
++}
++static DEFINE_SIMPLE_DEV_PM_OPS(qcom_bcl_pm_ops, qcom_bcl_suspend, qcom_bcl_resume);
++
++static const struct of_device_id qcom_bcl_match[] = {
++	{ .compatible = "qcom,pm8550-bcl-v5" },
++	{ .compatible = "qcom,bcl-v5" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, qcom_bcl_match);
++
++static struct platform_driver qcom_bcl_driver = {
++	.probe = qcom_bcl_probe,
++	.driver = {
++		.name = "qcom-spmi-bcl",
++		.of_match_table = qcom_bcl_match,
++		.pm = pm_sleep_ptr(&qcom_bcl_pm_ops),
++	},
++};
++module_platform_driver(qcom_bcl_driver);
++
++MODULE_DESCRIPTION("Qualcomm SPMI battery current limiter");
++MODULE_LICENSE("GPL");

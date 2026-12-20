@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750: Fix overlapping CDSP stream IDs
+
+Context bank 12 matches 0xc0c twice. Bank 14 consumes 0xc2e from bank
+13 and misses 0xc4e. The SMMU rejects both devices, leaving two FastRPC
+contexts unavailable.
+
+Match 0xc2c exactly and vary bit 6 on 0xc0e. This reproduces the
+disjoint sets in the shipping SM8750 FDT. The unit addresses in that
+tree differ, so match the banks by reg.
+
+OpenAI Codex helped write this change, compared the factory FDT and
+checked the arm64 DTB against the bindings.
+
+Fixes: 58471055ae76 ("arm64: dts: qcom: sm8750: Add CDSP")
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=58471055ae76f639ba8cc2df3e1bc12fa4be2c02
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750.dtsi | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
+index d1d913650f..02eb434f6d 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
+@@ -7224,7 +7224,7 @@ compute-cb@12 {
+ 						compatible = "qcom,fastrpc-compute-cb";
+ 						reg = <12>;
+ 						iommus = <&apps_smmu 0x196c 0x0>,
+-							 <&apps_smmu 0x0c2c 0x20>,
++							 <&apps_smmu 0x0c2c 0x0>,
+ 							 <&apps_smmu 0x0c0c 0x40>,
+ 							 <&apps_smmu 0x19cc 0x0>;
+ 						dma-coherent;
+@@ -7245,7 +7245,7 @@ compute-cb@14 {
+ 						compatible = "qcom,fastrpc-compute-cb";
+ 						reg = <14>;
+ 						iommus = <&apps_smmu 0x196e 0x0>,
+-							 <&apps_smmu 0x0c0e 0x20>,
++							 <&apps_smmu 0x0c0e 0x40>,
+ 							 <&apps_smmu 0x19ce 0x0>;
+ 						dma-coherent;
+ 					};

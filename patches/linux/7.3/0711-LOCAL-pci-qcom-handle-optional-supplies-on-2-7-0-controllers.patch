@@ -1,0 +1,115 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] PCI: qcom: Handle optional supplies on 2.7.0 controllers
+
+Some controllers using the 2.7.0 resource layout have no
+software-controlled vdda or vddpe-3v3 rail. Piano gets dummy regulators
+for both. This says nothing about the separate PHY supplies.
+
+Use optional lookups and track the populated count for enable, rollback
+and suspend. Keep deferral and report errors for specified supplies.
+
+OpenAI Codex helped write this change, checked the driver paths and
+built the affected arm64 objects with W=1.
+
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/pci/controller/dwc/pcie-qcom.c?h=v7.3.8
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/pci/controller/dwc/pcie-qcom.c | 46 ++++++++++++++++++--------
+ 1 file changed, 33 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
+index d14bfec0ab..2d43571770 100644
+--- a/drivers/pci/controller/dwc/pcie-qcom.c
++++ b/drivers/pci/controller/dwc/pcie-qcom.c
+@@ -252,11 +252,19 @@ struct qcom_pcie_resources_2_4_0 {
+ 	int num_resets;
+ };
+ 
+-#define QCOM_PCIE_2_7_0_MAX_SUPPLIES		2
++static const struct {
++	const char *name;
++	const char *property;
++} qcom_pcie_2_7_0_supplies[] = {
++	{ "vdda", "vdda-supply" },
++	{ "vddpe-3v3", "vddpe-3v3-supply" },
++};
++
+ struct qcom_pcie_resources_2_7_0 {
+ 	struct clk_bulk_data *clks;
+ 	int num_clks;
+-	struct regulator_bulk_data supplies[QCOM_PCIE_2_7_0_MAX_SUPPLIES];
++	struct regulator_bulk_data supplies[ARRAY_SIZE(qcom_pcie_2_7_0_supplies)];
++	int num_supplies;
+ 	struct reset_control *rst;
+ };
+ 
+@@ -1108,19 +1116,31 @@ static int qcom_pcie_get_resources_2_7_0(struct qcom_pcie *pcie)
+ 	struct qcom_pcie_resources_2_7_0 *res = &pcie->res.v2_7_0;
+ 	struct dw_pcie *pci = pcie->pci;
+ 	struct device *dev = pci->dev;
+-	int ret;
++	unsigned int i;
+ 
+ 	res->rst = devm_reset_control_array_get_exclusive(dev);
+ 	if (IS_ERR(res->rst))
+ 		return PTR_ERR(res->rst);
+ 
+-	res->supplies[0].supply = "vdda";
+-	res->supplies[1].supply = "vddpe-3v3";
+-	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(res->supplies),
+-				      res->supplies);
+-	if (ret)
+-		return dev_err_probe(dev, ret,
+-				     "missing or unresolved vdda/vddpe-3v3 supplies\n");
++	for (i = 0; i < ARRAY_SIZE(qcom_pcie_2_7_0_supplies); i++) {
++		const char *name = qcom_pcie_2_7_0_supplies[i].name;
++		const char *prop = qcom_pcie_2_7_0_supplies[i].property;
++		struct regulator *reg;
++
++		reg = devm_regulator_get_optional(dev, name);
++		if (IS_ERR(reg)) {
++			if (PTR_ERR(reg) == -ENODEV &&
++			    (!IS_ENABLED(CONFIG_REGULATOR) ||
++			     !of_property_present(dev->of_node, prop)))
++				continue;
++			return dev_err_probe(dev, PTR_ERR(reg),
++					     "failed to get %s supply\n", name);
++		}
++
++		res->supplies[res->num_supplies].supply = name;
++		res->supplies[res->num_supplies].consumer = reg;
++		res->num_supplies++;
++	}
+ 
+ 	res->num_clks = devm_clk_bulk_get_all(dev, &res->clks);
+ 	if (res->num_clks < 0) {
+@@ -1212,7 +1232,7 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
+ 	struct device *dev = pci->dev;
+ 	int ret;
+ 
+-	ret = regulator_bulk_enable(ARRAY_SIZE(res->supplies), res->supplies);
++	ret = regulator_bulk_enable(res->num_supplies, res->supplies);
+ 	if (ret < 0) {
+ 		dev_err(dev, "cannot enable regulators\n");
+ 		return ret;
+@@ -1265,7 +1285,7 @@ static int qcom_pcie_init_2_7_0(struct qcom_pcie *pcie)
+ err_disable_clocks:
+ 	clk_bulk_disable_unprepare(res->num_clks, res->clks);
+ err_disable_regulators:
+-	regulator_bulk_disable(ARRAY_SIZE(res->supplies), res->supplies);
++	regulator_bulk_disable(res->num_supplies, res->supplies);
+ 
+ 	return ret;
+ }
+@@ -1346,7 +1366,7 @@ static void qcom_pcie_deinit_2_7_0(struct qcom_pcie *pcie)
+ 
+ 	clk_bulk_disable_unprepare(res->num_clks, res->clks);
+ 
+-	regulator_bulk_disable(ARRAY_SIZE(res->supplies), res->supplies);
++	regulator_bulk_disable(res->num_supplies, res->supplies);
+ }
+ 
+ static int qcom_pcie_config_sid_1_9_0(struct qcom_pcie *pcie)
