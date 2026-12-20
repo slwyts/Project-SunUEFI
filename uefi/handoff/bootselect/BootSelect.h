@@ -27,11 +27,6 @@ int PianoBootSelectRecoveryLayout(const PIANO_BOOT_SELECT_META *Meta, uint64_t I
   uint64_t SelectorBytes, uint64_t Dtb, uint64_t DtbBytes, uint64_t Initrd, uint64_t InitrdBytes);
 int PianoBootSelectEntry(const PIANO_BOOT_SELECT_META *Meta, const void *Fdt,
   uint64_t ImageBase, uint64_t SelectorBytes);
-int PianoEarlySplashAllowed(const void *Fdt);
-int PianoBootSelectSplashFromFdt(const void *Fdt, size_t Available);
-int PianoBootSelectKeysFromFdt(const void *Fdt, size_t Available);
-int PianoEarlyKeysAllowed(const void *Fdt);
-void PianoEarlyDrawSplash(const void *Fdt);
-unsigned PianoEarlyChoose(const void *Fdt, unsigned DefaultTarget);
+unsigned PianoEarlyChoose(unsigned DefaultTarget, int KeysAllowed);
 void PianoBootSelectCleanPoC(void *Start, uint64_t Bytes);
 #endif

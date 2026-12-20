@@ -99,6 +99,9 @@ static FDT_RESULT Walk(const void *Pointer, size_t Available) {
     Cursor += 16;
   }
   if (Overlap(Reserve, Cursor - Reserve, Structure, StructureBytes) || Overlap(Reserve, Cursor - Reserve, Strings, StringBytes)) return R;
+  // An offset has a terminating NUL iff it precedes or points to the last
+  // NUL in the string table. Only measure names in nodes we actually use.
+  while (StringBytes && P[Strings + StringBytes - 1]) --StringBytes;
   Cursor = Structure; End = Structure + StructureBytes;
   while (Range(Cursor, 4, End)) {
     uint32_t Token = Be32(P + Cursor); Cursor += 4;
@@ -126,10 +129,14 @@ static FDT_RESULT Walk(const void *Pointer, size_t Available) {
       if (!Depth || !Range(Cursor, 8, End)) return R;
       Bytes = Be32(P + Cursor); NameOffset = Be32(P + Cursor + 4); Cursor += 8;
       if (NameOffset >= StringBytes || Bytes > End - Cursor) return R;
+      Value = P + Cursor;
+      Cursor = (Cursor + Bytes + 3) & ~3U;
+      if (Cursor > End) return R;
+      if (Kind[Depth - 1] != 1 && Kind[Depth - 1] != 3 && Kind[Depth - 1] != 5) continue;
       NameEnd = NameOffset;
       while (NameEnd < StringBytes && P[Strings + NameEnd]) ++NameEnd;
       if (NameEnd == StringBytes) return R;
-      Name = P + Strings + NameOffset; Value = P + Cursor;
+      Name = P + Strings + NameOffset;
       if (Depth == 2 && Kind[1] == 1) {
         if (Equal(Name, NameEnd - NameOffset, "bootargs")) { ++Args; Mode = BootArgs(Value, Bytes, &StockRecovery, &StockCharging); }
         else if (Equal(Name, NameEnd - NameOffset, "linux,initrd-start")) {
@@ -155,9 +162,6 @@ static FDT_RESULT Walk(const void *Pointer, size_t Available) {
           ++Buses; Bus = Bytes == 4 && Be32(Value) == 0;
         }
       }
-      Cursor += Bytes;
-      if (Cursor > End - (3U & (0U - Cursor))) return R;
-      Cursor = (Cursor + 3) & ~3U;
     } else if (Token == 4) {
       continue;
     } else if (Token == 9) {
@@ -177,18 +181,6 @@ static FDT_RESULT Walk(const void *Pointer, size_t Available) {
 }
 
 int PianoBootSelectParseFdt(const void *Fdt, size_t Available) { return Walk(Fdt, Available).Mode; }
-int PianoBootSelectSplashFromFdt(const void *Fdt, size_t Available) { return Walk(Fdt, Available).Splash; }
-int PianoBootSelectKeysFromFdt(const void *Fdt, size_t Available) { return Walk(Fdt, Available).Keys; }
-int PianoEarlySplashAllowed(const void *Fdt) {
-  uint64_t Address = (uintptr_t)Fdt;
-  if ((Address & 7) || Address < KERNEL_FIRST || !Range(Address, 40, KERNEL_END)) return 0;
-  return Walk(Fdt, (size_t)(KERNEL_END - Address < PIANO_SELECT_MAX_FDT ? KERNEL_END - Address : PIANO_SELECT_MAX_FDT)).Splash;
-}
-int PianoEarlyKeysAllowed(const void *Fdt) {
-  uint64_t Address = (uintptr_t)Fdt;
-  if ((Address & 7) || Address < KERNEL_FIRST || !Range(Address, 40, KERNEL_END)) return 0;
-  return Walk(Fdt, (size_t)(KERNEL_END - Address < PIANO_SELECT_MAX_FDT ? KERNEL_END - Address : PIANO_SELECT_MAX_FDT)).Keys;
-}
 
 int PianoBootSelectMetadataValid(const PIANO_BOOT_SELECT_META *M, uint64_t SelectorBytes) {
   int64_t Target;
@@ -243,11 +235,8 @@ int PianoBootSelectEntry(const PIANO_BOOT_SELECT_META *M, const void *Fdt, uint6
   // the early picker so only a deliberate key choice can override Recovery.
   if(R.StockRecovery) {
     Trace(4,Base,Address);
-#if defined(__aarch64__) && defined(PIANO_EARLY_CHOOSER)
-    return PianoEarlyChoose(Fdt,PIANO_SELECT_NORMAL)?PIANO_SELECT_RECOVERY:PIANO_SELECT_NORMAL;
-#else
-    return PIANO_SELECT_NORMAL;
-#endif
+    return R.Splash && PianoEarlyChoose(PIANO_SELECT_NORMAL, R.Keys)
+        ? PIANO_SELECT_RECOVERY : PIANO_SELECT_NORMAL;
   }
   uint64_t Pages = (M->OriginalImageSize + 4095U) & ~4095ULL;
   if(Pages <= M->SelectorOffset && PIANO_BOOT_REQUEST_PAGES_BYTES <= M->SelectorOffset-Pages)
@@ -256,10 +245,7 @@ int PianoBootSelectEntry(const PIANO_BOOT_SELECT_META *M, const void *Fdt, uint6
   // Preserve the exact request target for the product policy. Consumption on
   // persistent storage remains a separate operation.
   unsigned Target = Requested ? Requested : R.Mode == PIANO_SELECT_RECOVERY ? PIANO_SELECT_RECOVERY : PIANO_SELECT_NORMAL;
-#if defined(__aarch64__) && defined(PIANO_EARLY_CHOOSER)
-  // This picker retains ABL's framebuffer and uses no EDK2 drivers. A choice
-  // is local to this boot; neither NEXT page nor any partition is written.
-  Target = PianoEarlyChoose(Fdt, Target);
-#endif
-  return (int)Target;
+  // The framebuffer and SPMI checks belong to this validated tree only.
+  // The picker never needs the original physical pointer.
+  return R.Splash ? (int)PianoEarlyChoose(Target, R.Keys) : (int)Target;
 }

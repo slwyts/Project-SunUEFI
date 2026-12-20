@@ -2,18 +2,31 @@
 
 ## 直启 Linux 的固件耗时
 
-同一台平板从 Android 重启、沿用已保存的 Linux 选项时，systemd-boot 记录的
-`LoaderTimeInitUSec` 从 30.53 秒降到 24.32 秒。两次都接着 USB 和磁吸键盘，
-没有按键或发送 Fastboot 命令。这个时间包含原厂引导程序和合体 BOOT 选择器。
+同一台平板从 Android 重启，沿用保存的 Linux 路线。优化选择器前，进入
+systemd-boot 用了 24.32 秒，优化后两次分别用了 19.96 秒和 19.89 秒。
+测试时接着 USB 和磁吸键盘，全程不按键、不发送 Fastboot 命令。计时包含
+[合体 BOOT 选择器](reboot-request.md#当前选择器)的 3 秒倒计时。systemd-boot
+自己的菜单倒计时在这之后。
 
-要单独计算 SunUEFI 的时间，用 `LoaderTimeInitUSec` 减去固件日志
-`PIANO_COLD_HANDOFF_FD` 的 `counter / frequency`，先把两者换算到相同单位。
-本次从 BootShim 入口到 systemd-boot 用了 8.85 秒，其中早期设备树读取占
-2.95 秒。systemd-boot 自己的菜单倒计时在这之后。
+| 阶段 | 优化选择器前 | 优化选择器后首次启动 |
+| --- | ---: | ---: |
+| 原厂引导程序和选择器 | 15.47 秒 | 11.07 秒 |
+| BootShim 到 systemd-boot | 8.85 秒 | 8.89 秒 |
+| 合计 | 24.32 秒 | 19.96 秒 |
 
-早期设备树读取的耗时见 `PIANO_COLD_OBJECT_READ` 的 `usecs`。
-合并内存布局与 Gunyah 资源的扫描后，受保护的读取从 11,748 批减少到 6,574 批，
-该阶段原先需要 9.05 秒。USB 延后连接的流程见[固件核心](../uefi-core.md#usb-fastboot-服务)。
+总耗时取自 `LoaderTimeInitUSec`，不含 Android 关机时间。固件日志
+`PIANO_COLD_HANDOFF_FD` 中的
+`counter / frequency` 是进入 BootShim 时的秒数。用总耗时减去它，得到第二段耗时。
+只有本次启动归档了新的固件日志时，才能用它计算分段耗时。第一段还包含原厂
+引导程序，无法单独读出选择器的耗时。
+
+两版使用相同的 BootShim、固件和应用。选择器把四次设备树遍历合为一次。
+用相同的按键时序在主机上重放画面，自动直启时写入帧缓冲区的数据量
+从 98.52 MiB 降到 42.57 MiB。
+
+此前合并内存布局与 Gunyah 资源扫描、[延后连接 USB](../uefi-core.md#usb-fastboot-服务)
+后，总耗时已从 30.53 秒降到 24.32 秒。BootShim 之后读取设备树的批次从 11,748
+减到 6,574，耗时从 9.05 秒降到 2.95 秒，见 `PIANO_COLD_OBJECT_READ` 的 `usecs`。
 
 ## Linux 系统初始化
 

@@ -31,6 +31,14 @@ NEXT 请求页前处理原厂 Recovery：默认交还原厂 GKI，保留 ABL 的
 
 ## 当前选择器
 
+选择器只遍历一次原厂引导程序（ABL）传入的设备树，同时检查启动参数、initrd、
+帧缓冲区和按键所用的 SPMI 控制器。设备树无效或与启动镜像重叠时直接走原厂
+路径。关机充电也直接交给原厂内核，不读请求页、不画选择器、不轮询按键。
+
+确认帧缓冲区可用后，选择器从首帧绘制完毕开始倒计时 3 秒。音量上选 Android，
+音量下选 UEFI，短按并松开电源键确认。音量键选择会重新计时，只影响本次启动。
+无法读取按键时按默认路线继续。倒计时只更新数字和进度条，切换系统时再重绘按钮。
+
 原厂 Recovery 请求忽略保存的 UEFI／Linux／设置路线，默认跳回原厂 GKI，
 保留 ABL 提供的 Recovery DTB 与 initrd。早期选择窗口仍显示，用户主动
 按键选择 UEFI 时才覆盖这一默认值；不会清除原来保存的普通开机路线。
@@ -41,7 +49,11 @@ NEXT 请求页前处理原厂 Recovery：默认交还原厂 GKI，保留 ABL 的
 原厂 Recovery 标识优先于该参数和保存路线。原生请求写入和磁盘 Linux
 路线已有实机记录。打包器的 `--uefi-request` 是持久诊断请求，不是一次性请求。
 
-合体布局保留原厂 GKI 在入口位置，在其 `image_size` 工作区之后放请求页、选择器、独立栈、BootShim、同一份产品 FD 和带摘要的 APP。当前 NORMAL 直接跳原厂 code1 所指的 `primary_entry`，不修改代码页或绘制早期画面；保持 DTB、initrd、x0–x3、SP 和 DAIF。UEFI 请求进入 BootShim，APP 通过固定启动交接记录提供，不依赖原厂 init_boot/recovery ramdisk 包含 APP。
+合体 BOOT 保留原厂 GKI 在入口位置，在其 `image_size` 工作区之后放请求页、
+选择器、独立栈、BootShim、产品 FD 和带摘要的 APP。选择 Android 后，选择器
+直接跳到原厂 code1 所指的 `primary_entry`，不修改代码页，保留 DTB、initrd、
+x0–x3、SP 和 DAIF。选择 UEFI 后，选择器保留画面上方的标志，清除按钮并恢复
+快捷键提示，然后进入 BootShim。固件通过固定的交接记录找到 APP。
 
 ## 历史定位记录（2026-10-07）
 

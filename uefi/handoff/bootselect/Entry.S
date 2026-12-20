@@ -72,8 +72,6 @@ _start:
   mov x2, x22
   bl PianoBootSelectTrace
 .Ltrace_uefi_done:
-  mov x0, x22
-  bl PianoEarlyDrawSplash
   movz x21, #0xf100
   movk x21, #0xa7ff, lsl #16
   adr x10, .Lrecord_magic
@@ -127,12 +125,6 @@ PianoBootSelectCleanPoC:
   dsb sy
   ret
 .size PianoBootSelectCleanPoC, .-PianoBootSelectCleanPoC
-.weak PianoEarlyDrawSplash
-.type PianoEarlyDrawSplash,%function
-PianoEarlyDrawSplash:
-  ret
-.size PianoEarlyDrawSplash, .-PianoEarlyDrawSplash
-
 .section .rodata,"a",%progbits
 .balign 16
 .Lrecord_magic:

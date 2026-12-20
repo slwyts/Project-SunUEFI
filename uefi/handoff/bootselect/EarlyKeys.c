@@ -3,7 +3,6 @@
 // MiCode piano-w-oss 45fb9bd6 / Linux spmi-pmic-arb.c: v7 observer channel
 // offset = 0x8000 * EE + 0x20 * APID. Final stock DTB identifies EE0/bus0.
 // No PMIC write command, IRQ setup, clock request or arbiter initialization.
-#include "BootSelect.h"
 #include "EarlyKeys.h"
 #define ARB_CORE 0x0C400000U
 #define ARB_CFG 0x0C42D000U
@@ -57,9 +56,9 @@ int PianoEarlyKeysSample(const PIANO_EARLY_KEYS *Keys, uint8_t *Pressed) {
   return 1;
 }
 
-int PianoEarlyKeysStart(const void *Fdt, PIANO_EARLY_KEYS *Keys) {
+int PianoEarlyKeysStart(PIANO_EARLY_KEYS *Keys) {
   uint32_t Version, Count;
-  if (!Keys || !PianoEarlyKeysAllowed(Fdt) ||
+  if (!Keys ||
       !PianoEarlyRead32(ARB_CORE, &Version) || !PianoEarlyRead32(ARB_CORE + 4, &Count)) return 0;
   Count &= 0x7FF;
   if (Version < 0x70000000 || Version >= 0x80000000 || !Count || Count > 1024) return 0;

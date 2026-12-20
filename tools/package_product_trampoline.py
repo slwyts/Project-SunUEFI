@@ -69,7 +69,7 @@ def build_selector(output):
     objects = []
     flags = ['--target=aarch64-linux-gnu', '-O2', '-ffreestanding', '-fno-builtin', '-fno-stack-protector',
              '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-mgeneral-regs-only', '-mstrict-align', '-fshort-wchar',
-             '-Wall', '-Wextra', '-Werror', '-Wno-misleading-indentation', '-DPIANO_EARLY_SPLASH', '-DPIANO_EARLY_CHOOSER',
+             '-Wall', '-Wextra', '-Werror', '-Wno-misleading-indentation', '-DPIANO_EARLY_SPLASH',
              '-DPIANO_BOOTSELECT_TRACE_ID="'+trace_id+'"',
              '-I' + str(inc), '-I' + str(inc / 'AArch64')]
     for index, source in enumerate(sources):
