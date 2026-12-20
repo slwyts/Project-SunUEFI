@@ -1,0 +1,129 @@
+From be09a02c0194591253ff9bf0f0b22fece0c71004 Mon Sep 17 00:00:00 2001
+From: Danylo Piliaiev <dpiliaiev@igalia.com>
+Date: Tue, 24 Nov 2026 12:56:13 +0100
+Subject: [PATCH 4/8] tu: Limit the tess factor buffer size to a subdraw on
+ A7XX+
+
+Every patch takes a slot in both tess buffers: ir3_tess_factor_stride()
+bytes in the factor buffer and the TCS output size in the param buffer.
+CP_SET_SUBDRAW_SIZE is set to the number of patches that fit into both,
+but the HW doesn't always respect it:
+- A7XX: within one instance of an instanced draw, the HW splits exactly
+  at CP_SET_SUBDRAW_SIZE, but it packs patches of several consecutive
+  instances into one batch as long as they fit into PC_TF_BUFFER_SIZE.
+- A8XX: each half of the buffers takes PC_TF_BUFFER_SIZE / 2 / factor
+  stride patches, even within a single instance, regardless of
+  CP_SET_SUBDRAW_SIZE.
+
+PC_HS_BUFFER_SIZE doesn't affect this. When the param buffer has space
+for fewer patches than the factor buffer, the TCS of such batches
+writes past the end of the param buffer.
+
+Emit PC_TF_BUFFER_SIZE together with CP_SET_SUBDRAW_SIZE, like the blob
+that sets it per draw. PC_TF_BUFFER_SIZE then holds exactly one subdraw
+(two on A8XX), so both limits give the same number of patches.
+
+Assisted-by: LLM
+Signed-off-by: Danylo Piliaiev <dpiliaiev@igalia.com>
+---
+ src/freedreno/vulkan/tu_cmd_buffer.cc | 63 +++++++++++++++++----------
+ 1 file changed, 41 insertions(+), 22 deletions(-)
+
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index bf352221da8a..f419f1c9ad51 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -2344,13 +2344,8 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
+    }
+ 
+    if (CHIP >= A7XX) {
+-      /* Blob sets these two per draw. */
++      /* Blob sets it per draw. */
+       tu_cs_emit_regs(cs, PC_HS_BUFFER_SIZE(CHIP, TU_TESS<CHIP>::PARAM_SIZE));
+-      /* Blob adds a bit more space ({0x10, 0x20, 0x30, 0x40} bytes)
+-       * but the meaning of this additional space is not known,
+-       * so we play safe and don't add it.
+-       */
+-      tu_cs_emit_regs(cs, PC_TF_BUFFER_SIZE(CHIP, TU_TESS<CHIP>::FACTOR_SIZE));
+    }
+ 
+    /* There is an optimization to skip executing draw states for draws with no
+@@ -8636,6 +8631,27 @@ tu_flush_dynamic_input_attachments(struct tu_cmd_buffer *cmd)
+    }
+ }
+ 
++/* Maximum number of patches that fit into both tess factor and param buffers. */
++template <chip CHIP>
++static uint32_t
++tu6_tess_subdraw_patches(struct tu_cmd_buffer *cmd)
++{
++   const struct tu_shader *tes = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
++   const struct tu_shader *tcs = cmd->state.shaders[MESA_SHADER_TESS_CTRL];
++
++   if (tcs->variant->output_size == 0)
++      return 0;
++
++   uint32_t patches = MIN2(TU_TESS<CHIP>::FACTOR_SIZE / ir3_tess_factor_stride(tes->variant->key.tessellation),
++                           TU_TESS<CHIP>::PARAM_SIZE / (tcs->variant->output_size * 4));
++
++   /* A8XX uses the tess buffers in two halves, each holding one subdraw. */
++   if (CHIP >= A8XX)
++      patches /= 2;
++
++   return patches;
++}
++
+ template <chip CHIP>
+ static VkResult
+ tu6_draw_common(struct tu_cmd_buffer *cmd,
+@@ -8754,27 +8770,30 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
+         BITSET_TEST(cmd->vk.dynamic_graphics_state.dirty,
+                     MESA_VK_DYNAMIC_TS_PATCH_CONTROL_POINTS)) &&
+        cmd->state.shaders[MESA_SHADER_TESS_CTRL]->variant) {
+-      const struct tu_shader *tes = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
+-      const struct tu_shader *tcs = cmd->state.shaders[MESA_SHADER_TESS_CTRL];
+-
+-      /* maximum number of patches that can fit in tess factor/param buffers */
+-      uint32_t subdraw_size =
+-         tcs->variant->output_size != 0
+-            ? MIN2(
+-                 TU_TESS<CHIP>::FACTOR_SIZE /
+-                    ir3_tess_factor_stride(tes->variant->key.tessellation),
+-                 TU_TESS<CHIP>::PARAM_SIZE / (tcs->variant->output_size * 4))
+-            : 0;
+-
+-      /* For gen8 tess_bo is sized for two draws, adjust subdraw size accordingly: */
+-      if (CHIP >= A8XX)
+-         subdraw_size /= 2;
++      const uint32_t subdraw_patches = tu6_tess_subdraw_patches<CHIP>(cmd);
+ 
+       /* convert from # of patches to draw count */
+-      subdraw_size *= cmd->vk.dynamic_graphics_state.ts.patch_control_points;
++      uint32_t subdraw_size = subdraw_patches * cmd->vk.dynamic_graphics_state.ts.patch_control_points;
+ 
+       tu_cs_emit_pkt7(cs, CP_SET_SUBDRAW_SIZE, 1);
+       tu_cs_emit(cs, subdraw_size);
++
++      /* The HW doesn't always respect the subdraw size:
++       * - A7XX: for instanced draws it splits the patches of one instance at the subdraw size, but packs patches
++       *   of several consecutive instances into one batch as long as they fit into PC_TF_BUFFER_SIZE.
++       * - A8XX: each half of the buffers takes PC_TF_BUFFER_SIZE / 2 / factor stride patches, regardless of the
++       *   subdraw size, even for non-instanced draws.
++       * PC_TF_BUFFER_SIZE then holds exactly one subdraw (two on A8XX), so both limits give the same number of
++       * patches.
++       */
++      if (CHIP >= A7XX) {
++         const struct tu_shader *tes = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
++         const uint32_t factor_halves = CHIP >= A8XX ? 2 : 1;
++         tu_cs_emit_regs(
++            cs, PC_TF_BUFFER_SIZE(CHIP, subdraw_patches ? factor_halves * subdraw_patches *
++                                                             ir3_tess_factor_stride(tes->variant->key.tessellation)
++                                                        : TU_TESS<CHIP>::FACTOR_SIZE));
++      }
+    }
+ 
+    bool dirty_lrz =
+-- 
+GitLab
+
+

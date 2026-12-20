@@ -28,6 +28,15 @@
         "url": "https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46946",
         "drop_when": "Mesa synchronizes a6xx GMEM load and fast-clear blits before framebuffer-fetch draws on A7xx and newer, with the GLES clear/readback/fetch regression passing on Adreno 830v1."
       }
+    },
+    {
+      "file": "0003-turnip-tess-factor-buffer.patch",
+      "sha256": "09913ec21a991caa34d290969db7bb9eba44def46319ad4c5f9af90beb679048",
+      "upstream": {
+        "status": "submitted",
+        "url": "https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46729",
+        "drop_when": "Turnip sets PC_TF_BUFFER_SIZE from the tessellation subdraw size on A7xx and newer."
+      }
     }
   ]
 }
