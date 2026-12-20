@@ -19,6 +19,7 @@ case "$command" in
   arch-denial-rootfs) python3 tools/build_nyarch_rootfs.py --desktop denial "$@" ;;
   gsd) python3 tools/build_gsd_packages.py "$@" ;;
   gdm) python3 tools/desktop/build_gdm_packages.py "$@" ;;
+  gnome-shell) python3 tools/build_gnome_shell_packages.py "$@" ;;
   bluez) python3 tools/desktop/build_bluez_package.py "$@" ;;
   libcamera) python3 tools/desktop/build_libcamera_packages.py "$@" ;;
   denial) python3 tools/desktop/build_denial.py "$@" ;;

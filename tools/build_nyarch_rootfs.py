@@ -223,12 +223,17 @@ def build_nyarch_overlays(root, output, recipes, apps, *, refresh):
                     dirs_exist_ok=True)
     for path in source_patches(ROOT / 'patches/mutter/51.0/series.json'):
         shutil.copy2(path, mutter / path.name)
+    gnome_shell = recipes / 'gnome-shell'
+    shutil.copytree(ROOT / 'linux/desktops/gnome/arch/gnome-shell', gnome_shell,
+                    dirs_exist_ok=True)
+    for path in source_patches(ROOT / 'patches/gnome-shell/51.2/series.json'):
+        shutil.copy2(path, gnome_shell / '0001-screenshield-lock-before-sleep.patch')
     control_center = recipes / 'control-center'
     shutil.copytree(ROOT / 'linux/desktops/gnome/arch/control-center',
                     control_center, dirs_exist_ok=True)
     shutil.copy2(ROOT / 'linux/desktops/gnome/patches/control-center/0001-about-gunyah-primary-domain.patch',
                  control_center)
-    for name in ('mutter', 'control-center'):
+    for name in ('mutter', 'control-center', 'gnome-shell'):
         directory = output / 'packages' / name
         if not kde_package_is_current(directory, recipes / name):
             build_arch_package.build(root, recipes / name, directory)

@@ -124,3 +124,7 @@ SteamOS Manager 使用 [Valve 26.4.1 源码](https://gitlab.steamos.cloud/holo/s
 [inventory_native_drivers.py](tools/dev/inventory_native_drivers.py) 清点提取模块；[prepare_product.py](tools/prepare_product.py) 校验并嵌入 FV；[piano_inherited_clock.py](tools/piano_inherited_clock.py) 产生固定 ROM ClockDxe 兼容派生。
 
 这些材料的二进制再分发条件**未审查**；hash 只证明身份，不授予分发许可。未来 Release 按实际内容核对来源与通知，本页不作合法性或兼容性结论。
+
+## GNOME kimpanel 扩展
+
+`linux/bsp/common/usr/share/gnome-shell/extensions/kimpanel@kde.org/` 是 [wengxt/gnome-shell-extension-kimpanel](https://github.com/wengxt/gnome-shell-extension-kimpanel) 的 `b1e7718f445666cbe4e19ead8422f316e8cb3e39`（Weng Xuetian 及贡献者，GPL-2.0-or-later），经 [yzddmr6/xiaomipad-8pro-mainline](https://github.com/yzddmr6/xiaomipad-8pro-mainline) 加入触摸选词处理后取得。目录内保留上游 `COPYING`。Fcitx 5 接管用的用户单元和 `piano-input-method` 也参考该仓库的 `device/text-input`。
