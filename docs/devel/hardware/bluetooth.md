@@ -55,16 +55,53 @@ Piano 的 FM19511 是供手机靠近读取的 [NFC Type 2 标签](https://nfc-fo
 
 ### 从 Linux 读写 FM19511
 
-`/sys/bus/nvmem/devices/fm19511-*/nvmem` 对应芯片的 `0x10–0x1a7`，
-共 408 字节。偏移 0 到 4 是只读的锁控制字段，偏移 5 起是原厂 NDEF
-记录的类型、长度和内容。序列号、硬件锁位和配置寄存器均在接口范围之外。
+项目内核新增了 `/dev/ndef0`，默认只有 root 能读写。读出的内容是一条完整的
+NFC 数据交换格式（NDEF）消息，可直接保存成 `.ndef` 文件。用
+[ndeftool](https://github.com/nfcpy/ndeftool) 可以查看里面的记录。
 
-默认只有 root 可以读取。原厂工具显示标签已锁定时，主机仍能通过 I²C 写入，
-修改记录会影响 Android 和手机读到的内容。写入前先备份全部 408 字节。
-只有在驱动识别出可写布局时，同目录才有 `force_ro`。以 root 身份给
-`nvmem` 增加所有者写权限，并将 `force_ro` 设为 `0`，再按偏移写入。
-驱动每次最多写两个字节并读回校验，多次写入中途失败时，前面的改动仍会保留。
-无论成功与否，都应把 `force_ro` 恢复为 `1`，权限恢复为 `0400`，再核对内容。
+```sh
+sudo cat /dev/ndef0 | ndeftool print
+```
+
+写入会替换手机和 Android 共用的小米互联记录。先在空目录中备份消息和原始数据区。
+两份文件都含有设备标识，请妥善保存。
+
+```sh
+umask 077
+sudo cat /dev/ndef0 > original.ndef
+sudo cat /sys/bus/nvmem/devices/fm19511-*/nvmem > original.bin
+wc -c original.ndef original.bin
+```
+
+原厂消息为 128 字节，原始数据区为 408 字节。确认备份完整后，移开手机再写入。
+已有 `text.ndef` 时跳过第一行。最后一行将读回的内容与文件逐字节比较。
+
+```sh
+ndeftool text -l zh 'Piano NDEF 测试' > text.ndef
+sudo dd of=/dev/ndef0 conv=nocreat,fsync status=none < text.ndef
+sudo cat /dev/ndef0 | cmp text.ndef -
+```
+
+恢复原消息时，把后两行的 `text.ndef` 换成 `original.ndef`。这会恢复手机读到的内容。
+标签的结束标记和填充字节可能改变，需要核对整个数据区时应使用 `original.bin`。
+
+`/sys/class/ndef/ndef0/` 下的 `type`、`capacity`、`readonly` 分别报告标签类型、
+当前可写消息的最大字节数和主机侧写保护状态。`device` 链接指向对应的 I²C 设备。
+驱动只使用锁位、保留区或未知尾部数据之前的连续空间，所以容量可能小于手机显示的值。
+NVMEM 的 `force_ro` 仅控制原始数据区写入，
+通过 `/dev/ndef0` 更新消息无需关闭它。
+
+在实测的原厂布局中，NVMEM 偏移 328–407（芯片地址 `0x158–0x1a7`）保存着
+标签 UID 的副本、容量声明、锁控制字段和长度为零的 NDEF 消息 TLV，另有部分
+字节与芯片配置区一致。这 80 字节位于小米互联消息之外。保留它们并扣除长度字段
+和结束标记后，可写入的整条消息最多为 318 字节。应用应读取 `capacity` 获取实际值。
+
+应用每次打开设备可提交一条消息。分段读取共享首次读取时的快照，重新打开可刷新。
+写入可以分段，收到最后一条记录时驱动才会写入并读回校验。应用可在关闭前调用
+`fsync()` 检查输入是否完整。以 root 身份执行 `cat text.ndef > /dev/ndef0`
+也能写入完整消息，但输入被截断时，关闭设备会丢弃未完成的消息，`cat` 仍可能报告成功。
+上面的 GNU `dd` 命令会在关闭前调用 `fsync()`。写入出错时驱动会尝试还原，
+断电可能中断此过程，恢复供电后应重新读取核对。
 
 ### 监听射频事件
 

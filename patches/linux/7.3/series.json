@@ -11,8 +11,8 @@
   "kernel_version": "7.3.8",
   "base_commit": "5c986616994475d0e5f56f22dfddd2fadcd2c07b",
   "base_tree": "c07f927f90ab14b0f163035fa3723b50e1cf6ad3",
-  "target_tree": "bb4b5f9e3b51932bc43122213521231e8c657d1d",
-  "original_target_commit": "b3f926c5d5b0fed2a049053bb3061b12680fbaa0",
+  "target_tree": "f853f7fc937ec500a176c548e24686d96a6807a6",
+  "original_target_commit": "0b2e8c9af5bece93997948d71a74fbcfbe8dfa76",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -6734,6 +6734,58 @@
       "original_parent": "50ea4884402e3957ab038d60392d17431db12714",
       "original_commit": "b3f926c5d5b0fed2a049053bb3061b12680fbaa0",
       "tree": "bb4b5f9e3b51932bc43122213521231e8c657d1d"
+    },
+    {
+      "file": "0723-LOCAL-nfc-add-message-devices-for-locally-attached-ndef-tags.patch",
+      "committer_date": "2026-12-20T21:27:55+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://nfc-forum.org/build/specifications/data-exchange-format-ndef-technical-specification/",
+        "drop_when": "Drop when Linux provides a local NDEF message interface."
+      },
+      "sha256": "68b92e0f62c7f5c4faccb4b3693ed02662c7f247a459ea56b435cc825db39dbf",
+      "original_parent": "b3f926c5d5b0fed2a049053bb3061b12680fbaa0",
+      "original_commit": "dba39d3b079f63803a504bc76e02bc1b4817e65a",
+      "tree": "ded221e6eb5a935e7f8d87a3c47148ab08d30851"
+    },
+    {
+      "file": "0724-LOCAL-nfc-map-type-2-tag-storage-to-ndef-messages.patch",
+      "committer_date": "2026-12-20T21:27:55+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/nfc/3252/1/NFCForum-Type-2-Tag_1.1%20Specification.pdf",
+        "drop_when": "Drop when Linux provides a Type 2 Tag message mapping."
+      },
+      "sha256": "a672c2933a8e3e93d9053d354886f8a318f9692c74182dbd82e65f7cc9daa5ec",
+      "original_parent": "dba39d3b079f63803a504bc76e02bc1b4817e65a",
+      "original_commit": "6cea7d980bbf2992643a8e0c06e58b6221b3180b",
+      "tree": "51738719bb4e12ebc5cd788f6262df3885993b17"
+    },
+    {
+      "file": "0725-LOCAL-nvmem-fm19511-expose-the-stored-nfc-message-through-ndef.patch",
+      "committer_date": "2026-12-20T21:27:55+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://nfc-forum.org/certified_products/shanghai-fudan-microelectronics-group-co-ltd-fm19511-a/",
+        "drop_when": "Drop when Linux provides the FM19511 NDEF interface."
+      },
+      "sha256": "83df0a80767edf541969a6b6bb3fe253debf15b450d0047321a93854df43db27",
+      "original_parent": "6cea7d980bbf2992643a8e0c06e58b6221b3180b",
+      "original_commit": "f9bccbf5cd6bd81ff8a73f47b0e92ee06f468707",
+      "tree": "109988d98ace318d707d585859c09bfdeeb24df6"
+    },
+    {
+      "file": "0726-LOCAL-nfc-test-ndef-framing-and-type-2-storage-with-kunit.patch",
+      "committer_date": "2026-12-20T21:27:55+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://docs.kernel.org/dev-tools/kunit/",
+        "drop_when": "Drop when Linux provides coverage of NDEF framing and Type 2 updates."
+      },
+      "sha256": "80803b3c83f8b6f98a72586f768e993f32c4a10a749ab05f5c1d86690bf0ee5f",
+      "original_parent": "f9bccbf5cd6bd81ff8a73f47b0e92ee06f468707",
+      "original_commit": "0b2e8c9af5bece93997948d71a74fbcfbe8dfa76",
+      "tree": "f853f7fc937ec500a176c548e24686d96a6807a6"
     }
   ],
   "provenance": {

@@ -239,7 +239,7 @@ class PianoFullKernelTests(unittest.TestCase):
         config=path.read_text();modules=RECORD['local_module_overrides'];requirements=full.validate_config(config,public,modules)
         self.assertEqual(requirements['VIDEO_QCOM_CAMSS'],'m');self.assertEqual(requirements['DRM_MSM'],'m');self.assertEqual(requirements['SND_SOC_SC8280XP'],'m')
         for symbol in ('VIDEO_OV32D40','HID_NANOSIC_WN8030','BATTERY_PIANO_MCA','CHARGER_SC8541',
-                       'QCOM_SPMI_BCL','QCOM_Q6V5_PAS','NVMEM_FM19511','NVMEM_SYSFS','COUNTER'):
+                       'QCOM_SPMI_BCL','QCOM_Q6V5_PAS','NVMEM_FM19511','NFC_NDEF','NVMEM_SYSFS','COUNTER'):
             value = 'y' if symbol == 'NVMEM_SYSFS' else 'm'
             disabled = config.replace(f'CONFIG_{symbol}={value}', f'# CONFIG_{symbol} is not set')
             with self.subTest(symbol=symbol),self.assertRaises(ValueError):
