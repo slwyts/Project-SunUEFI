@@ -1,0 +1,377 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <slwyts@foxmail.com>
+Date: Mon, 21 Dec 2026 03:08:11 +0800
+Subject: [PATCH] power: supply: piano_mca: add optional battery charge
+ thresholds
+
+Expose the standard charge_control_start_threshold and
+charge_control_end_threshold attributes on the aggregate battery through a
+power supply extension. The end threshold defaults to 100, which leaves the
+existing charging policy unchanged, so the limit only applies after
+userspace opts in. With a lower end threshold, charging stops when the pack
+capacity, weighted by the full capacity of both cells, reaches it, and
+resumes at or below the start threshold. The hold reuses the stop and
+resume paths of the existing charge inhibition request and does not change
+the charge_behaviour readback.
+
+The extension attaches to "battery" at probe or when that supply reports a
+change, because the pack driver can probe later. Detach happens when the
+charger stops.
+
+Based on the threshold controls in yzddmr6/linux-sm8750-piano
+drivers/power/supply/xiaomi_mca.c.
+---
+ drivers/power/supply/piano_mca.c | 224 +++++++++++++++++++++++++++++--
+ 1 file changed, 214 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
+index 42e4621f5..92ba061e4 100644
+--- a/drivers/power/supply/piano_mca.c
++++ b/drivers/power/supply/piano_mca.c
+@@ -653,6 +653,11 @@ struct piano_mca {
+ 	struct delayed_work poll;
+ 	bool inhibit_charge;	/* Requested policy, retained after a stop error. */
+ 	bool inhibit_stopped_cp;	/* This policy requested the CP stop. */
++	/* Optional battery health limit, off while charge_end is 100. */
++	unsigned int charge_start;
++	unsigned int charge_end;
++	bool charge_limit_hold;	/* Stopped at charge_end until charge_start, policy_lock */
++	struct power_supply *pack;	/* Aggregate "battery" carrying the limit controls */
+ 	struct notifier_block connection_notifier;
+ 	struct notifier_block reboot_notifier;
+ 	atomic_t connection_generation;
+@@ -811,6 +816,131 @@ static bool piano_mca_is_ucsi(struct piano_mca *mca, struct power_supply *psy)
+ 	       str_has_prefix(psy->desc->name, "ucsi-source-psy-");
+ }
+ 
++/*
++ * Optional battery health limit on the aggregate "battery" supply.
++ * charge_end 100 (the default) leaves charging unchanged; a lower end stops
++ * charging at that percentage and resumes at or below charge_start.
++ */
++#define PIANO_MCA_CHARGE_START_DEFAULT	75
++
++static void piano_mca_charge_limit_poll(struct piano_mca *mca);
++
++static int piano_mca_limit_get(struct power_supply *psy,
++			      const struct power_supply_ext *ext, void *data,
++			      enum power_supply_property psp,
++			      union power_supply_propval *val)
++{
++	struct piano_mca *mca = data;
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD:
++		val->intval = READ_ONCE(mca->charge_start);
++		return 0;
++	case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
++		val->intval = READ_ONCE(mca->charge_end);
++		return 0;
++	default:
++		return -EINVAL;
++	}
++}
++
++static int piano_mca_limit_set(struct power_supply *psy,
++			      const struct power_supply_ext *ext, void *data,
++			      enum power_supply_property psp,
++			      const union power_supply_propval *val)
++{
++	struct piano_mca *mca = data;
++	int value = val->intval;
++	int ret = 0;
++
++	if (!charge_policy || !cp_charge || !charge_current)
++		return -EOPNOTSUPP;
++
++	mutex_lock(&mca->policy_lock);
++	if (mca->policy_stopped) {
++		ret = -ENODEV;
++		goto unlock;
++	}
++	switch (psp) {
++	case POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD:
++		if (value < 0 || value > 99) {
++			ret = -EINVAL;
++			goto unlock;
++		}
++		WRITE_ONCE(mca->charge_start, value);
++		break;
++	case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
++		if (value < 1 || value > 100) {
++			ret = -EINVAL;
++			goto unlock;
++		}
++		WRITE_ONCE(mca->charge_end, value);
++		break;
++	default:
++		ret = -EINVAL;
++		goto unlock;
++	}
++	/* Re-evaluate now; a limit below the start threshold holds at once. */
++	if (READ_ONCE(mca->charge_end) < 100 &&
++	    READ_ONCE(mca->charge_start) >= READ_ONCE(mca->charge_end))
++		WRITE_ONCE(mca->charge_start, READ_ONCE(mca->charge_end) - 1);
++	piano_mca_charge_limit_poll(mca);
++	mod_delayed_work(system_freezable_wq, &mca->poll, 0);
++unlock:
++	mutex_unlock(&mca->policy_lock);
++	if (!ret)
++		power_supply_changed(psy);
++	return ret;
++}
++
++static int piano_mca_limit_writeable(struct power_supply *psy,
++				    const struct power_supply_ext *ext, void *data,
++				    enum power_supply_property psp)
++{
++	return charge_policy && cp_charge && charge_current;
++}
++
++static const enum power_supply_property piano_mca_limit_props[] = {
++	POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD,
++	POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD,
++};
++
++static const struct power_supply_ext piano_mca_limit_ext = {
++	.name = "piano-mca-charge-limit",
++	.properties = piano_mca_limit_props,
++	.num_properties = ARRAY_SIZE(piano_mca_limit_props),
++	.get_property = piano_mca_limit_get,
++	.set_property = piano_mca_limit_set,
++	.property_is_writeable = piano_mca_limit_writeable,
++};
++
++static void piano_mca_limit_detach(struct piano_mca *mca)
++{
++	if (!mca->pack)
++		return;
++	power_supply_unregister_extension(mca->pack, &piano_mca_limit_ext);
++	power_supply_put(mca->pack);
++	mca->pack = NULL;
++}
++
++/* The pack driver may probe after this one; attach when "battery" appears. */
++static void piano_mca_limit_attach(struct piano_mca *mca)
++{
++	struct power_supply *psy;
++
++	if (mca->pack || !of_machine_is_compatible("xiaomi,piano"))
++		return;
++	psy = power_supply_get_by_name("battery");
++	if (!psy)
++		return;
++	if (psy->desc->type != POWER_SUPPLY_TYPE_BATTERY ||
++	    power_supply_register_extension(psy, &piano_mca_limit_ext, mca->dev, mca)) {
++		power_supply_put(psy);
++		return;
++	}
++	mca->pack = psy;
++}
++
+ static int piano_mca_connection_changed(struct notifier_block *nb,
+ 					unsigned long event, void *data)
+ {
+@@ -818,6 +948,9 @@ static int piano_mca_connection_changed(struct notifier_block *nb,
+ 						connection_notifier);
+ 	struct power_supply *psy = data;
+ 
++	if (!mca->pack && psy->desc->type == POWER_SUPPLY_TYPE_BATTERY)
++		piano_mca_limit_attach(mca);
++
+ 	if (!piano_mca_is_ucsi(mca, psy) ||
+ 	    (event != PSY_EVENT_CONNECTION_CHANGED && event != PSY_EVENT_PROP_CHANGED))
+ 		return NOTIFY_DONE;
+@@ -2449,6 +2582,10 @@ static int piano_mca_cp_gauges(struct piano_mca *mca, int *vbat, int *ibat,
+ static bool piano_mca_adapter_verified(struct piano_mca *mca);
+ static bool piano_mca_cp_active(struct piano_mca *mca);
+ static int piano_mca_normal_raw_soc(int *soc);
++static bool piano_mca_charge_stopped(struct piano_mca *mca);
++static void piano_mca_charge_limit_poll(struct piano_mca *mca);
++static void piano_mca_limit_detach(struct piano_mca *mca);
++static void piano_mca_limit_attach(struct piano_mca *mca);
+ static int piano_mca_normal_pause(struct piano_mca *mca,
+ 				  unsigned int generation,
+ 				  unsigned int connection);
+@@ -2649,7 +2786,7 @@ static int piano_mca_update_ffc(struct piano_mca *mca, int tcool, int twarm)
+ 
+ 	ret = piano_mca_battery_state(mca);
+ 	fast = !ret && !mca->ffc_done && !mca->normal_full && mca->online &&
+-	       !READ_ONCE(mca->inhibit_charge) && piano_mca_charge_limit(mca) &&
++	       !piano_mca_charge_stopped(mca) && piano_mca_charge_limit(mca) &&
+ 	       mca->skin_control && !mca->skin_error &&
+ 	       time_before_eq(jiffies, mca->skin_sample_at +
+ 			      msecs_to_jiffies(2 * MCA_SKIN_POLL_MS)) &&
+@@ -2859,7 +2996,7 @@ static int piano_mca_normal_enable(struct piano_mca *mca, bool enable,
+ 	u8 requested = enable, actual;
+ 	int ret;
+ 
+-	if (enable && (READ_ONCE(mca->inhibit_charge) || mca->normal_full))
++	if (enable && (piano_mca_charge_stopped(mca) || mca->normal_full))
+ 		return -EPERM;
+ 
+ 	ret = piano_mca_xfer(mca, MCA_OP_READ, MCA_PROP_CHARGE_ENABLE,
+@@ -3003,7 +3140,7 @@ static int piano_mca_normal_termination(struct piano_mca *mca, int vbat, int iba
+ 	/* User inhibition creates low/negative current, not a termination sample.
+ 	 * A genuine full vote still follows the ordinary recharge SOC below.
+ 	 */
+-	if (mca->inhibit_charge) {
++	if (piano_mca_charge_stopped(mca)) {
+ 		mca->normal_term_count = 0;
+ 		if (!mca->normal_full)
+ 			return 0;
+@@ -3139,7 +3276,7 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
+ 	pause = piano_mca_normal_voltage_stop(mca, vbat, fv) ||
+ 		ret || mca->normal_full ||
+ 		mca->normal_cold || mca->cp_hot || ma < MCA_FCC_MIN_MA ||
+-		READ_ONCE(mca->inhibit_charge);
++		piano_mca_charge_stopped(mca);
+ 	if (pause) {
+ 		/* Keep normal JEITA limits even while charging is inhibited. */
+ 		ret = piano_mca_normal_pause(mca, generation, connection);
+@@ -3396,12 +3533,73 @@ static int piano_mca_cp_stop_io(struct piano_mca *mca, const char *why)
+ 		piano_mca_cp_pause(mca, why);
+ }
+ 
++/* User inhibit request or the optional battery health limit. */
++static bool piano_mca_charge_stopped(struct piano_mca *mca)
++{
++	return READ_ONCE(mca->inhibit_charge) || READ_ONCE(mca->charge_limit_hold);
++}
++
++/* The displayed pack percentage: both cells weighted by their full capacity. */
++static int piano_mca_pack_capacity(int *capacity)
++{
++	union power_supply_propval value;
++	struct power_supply *psy;
++	int n, ret, soc[ARRAY_SIZE(piano_mca_supplied_to)];
++	int full[ARRAY_SIZE(piano_mca_supplied_to)];
++	u64 total;
++
++	for (n = 0; n < ARRAY_SIZE(piano_mca_supplied_to); n++) {
++		psy = power_supply_get_by_name(piano_mca_supplied_to[n]);
++		if (!psy)
++			return -ENODEV;
++		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CAPACITY, &value);
++		if (!ret) {
++			soc[n] = value.intval;
++			ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CHARGE_FULL,
++						       &value);
++			full[n] = value.intval;
++		}
++		power_supply_put(psy);
++		if (ret)
++			return ret;
++		if (soc[n] < 0 || soc[n] > 100 || full[n] <= 0)
++			return -ENODATA;
++	}
++	total = (u64)full[0] + full[1];
++	*capacity = DIV_ROUND_CLOSEST_ULL((u64)soc[0] * full[0] +
++					 (u64)soc[1] * full[1], total);
++	return 0;
++}
++
++/* Called under policy_lock once per poll. An unreadable gauge keeps the hold. */
++static void piano_mca_charge_limit_poll(struct piano_mca *mca)
++{
++	unsigned int start = READ_ONCE(mca->charge_start);
++	unsigned int end = READ_ONCE(mca->charge_end);
++	bool hold = mca->charge_limit_hold;
++	int capacity;
++
++	if (end >= 100)
++		hold = false;
++	else if (!piano_mca_pack_capacity(&capacity)) {
++		if (capacity >= end)
++			hold = true;
++		else if (capacity <= start)
++			hold = false;
++	}
++	if (hold != mca->charge_limit_hold) {
++		WRITE_ONCE(mca->charge_limit_hold, hold);
++		if (mca->pack)
++			power_supply_changed(mca->pack);
++	}
++}
++
+ /* Called under policy_lock; source negotiation remains independent. */
+ static int piano_mca_pause_charging(struct piano_mca *mca,
+ 				   unsigned int generation,
+ 				   unsigned int connection)
+ {
+-	bool inhibit = READ_ONCE(mca->inhibit_charge);
++	bool inhibit = piano_mca_charge_stopped(mca);
+ 	int ret;
+ 
+ 	/* Remember the stop reason if confirmation must be retried. */
+@@ -3516,7 +3714,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+ 	u32 start_mv, ma, src_ma, open_ma;
+ 	u32 ratio = 2, min_mv = MCA_CP_PPS_MIN_MV, max_mv = 0;
+ 
+-	if (READ_ONCE(mca->inhibit_charge) || mca->cp_errors >= MCA_CP_MAX_ERRORS)
++	if (piano_mca_charge_stopped(mca) || mca->cp_errors >= MCA_CP_MAX_ERRORS)
+ 		return;
+ 	if (mca->cp == MCA_CP_DONE && mca->cp_retry)
+ 		mca->cp = MCA_CP_OFF;
+@@ -4268,7 +4466,7 @@ static bool piano_mca_skin_idle(struct piano_mca *mca, unsigned int generation,
+ 	    mca->fcc_set_ma || mca->icl_set_ma || mca->ffc || !mca->ffc_mode_known ||
+ 	    mca->hv != MCA_HV_OFF || mca->mipps_cleanup_pending ||
+ 	    mca->mipps_attempted || mca->auth_ok || mca->normal_term_count ||
+-	    READ_ONCE(mca->inhibit_charge) || !piano_mca_charge_limit(mca) ||
++	    piano_mca_charge_stopped(mca) || !piano_mca_charge_limit(mca) ||
+ 	    READ_ONCE(mca->pen_boost_on) ||
+ 	    !READ_ONCE(mca->service_up) || mca->policy_stopped || mca->policy_suspended)
+ 		return false;
+@@ -4401,14 +4599,15 @@ static void piano_mca_poll(struct work_struct *work)
+ 			goto requeue;
+ 	}
+ 	/* Auto may have been requested while its inhibited stop was pending. */
+-	if (!READ_ONCE(mca->inhibit_charge) && mca->inhibit_stopped_cp &&
++	if (!piano_mca_charge_stopped(mca) && mca->inhibit_stopped_cp &&
+ 	    mca->cp == MCA_CP_DONE) {
+ 		mca->cp = MCA_CP_OFF;
+ 		mca->inhibit_stopped_cp = false;
+ 	}
++	piano_mca_charge_limit_poll(mca);
+ 	/* An uncertain authentication cleanup must not postpone stopping charge. */
+ 	if (cp_charge && charge_current &&
+-	    (READ_ONCE(mca->inhibit_charge) || !piano_mca_charge_limit(mca)) &&
++	    (piano_mca_charge_stopped(mca) || !piano_mca_charge_limit(mca)) &&
+ 	    piano_mca_pause_charging(mca, generation,
+ 				    mca->polled_connection_generation))
+ 		goto requeue;
+@@ -4541,7 +4740,7 @@ static void piano_mca_poll(struct work_struct *work)
+ 		mca->hv = MCA_HV_OFF;
+ 		mca->hv_renegs = 0;
+ 	} else if (charge_policy &&
+-		   (READ_ONCE(mca->inhibit_charge) || !piano_mca_charge_limit(mca))) {
++		   (piano_mca_charge_stopped(mca) || !piano_mca_charge_limit(mca))) {
+ 		piano_mca_mipps_authenticate(mca);
+ 		if (!mca->mipps_cleanup_pending)
+ 			piano_mca_apply_policy(mca, generation,
+@@ -5810,6 +6009,8 @@ static void piano_mca_stop(void *data)
+ 	struct piano_mca *mca = data;
+ 	unsigned int i;
+ 
++	piano_mca_limit_detach(mca);
++
+ 	mutex_lock(&mca->policy_lock);
+ 	if (mca->policy_stopped) {
+ 		mutex_unlock(&mca->policy_lock);
+@@ -6163,6 +6364,8 @@ static int piano_mca_probe(struct auxiliary_device *adev,
+ 	mutex_init(&mca->lock);
+ 	mutex_init(&mca->policy_lock);
+ 	mca->charge_limit_ua = MCA_FFC_IBAT_MAX_MA * 1000;
++	mca->charge_start = PIANO_MCA_CHARGE_START_DEFAULT;
++	mca->charge_end = 100;
+ 	mutex_init(&mca->pen_boost_lock);
+ 	init_completion(&mca->ack);
+ 	INIT_DELAYED_WORK(&mca->poll, piano_mca_poll);
+@@ -6219,6 +6422,7 @@ static int piano_mca_probe(struct auxiliary_device *adev,
+ 				       mca);
+ 	if (ret)
+ 		return ret;
++	piano_mca_limit_attach(mca);
+ 
+ #if IS_ENABLED(CONFIG_POWER_RESET_PIANO)
+ 	if (of_machine_is_compatible("xiaomi,piano")) {

@@ -11,8 +11,8 @@
   "kernel_version": "7.3.10",
   "base_commit": "ea5adf2e9e933a41805de530979d773340ee0cc0",
   "base_tree": "3885360b34e5b55697408e8e8b7227adde310ed4",
-  "target_tree": "48ae036b9d834f1cbc1ce387c83a02d7be8f9d7f",
-  "original_target_commit": "16f87378ed7c98ee84629f1c7030c8170fe9ae31",
+  "target_tree": "7f25500896f2a63b759f4ea9e917bdc4a4c374ac",
+  "original_target_commit": "b93f4f46556cc760263575b8842b22dd4a0b322b",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7076,6 +7076,19 @@
         "url": "https://github.com/yzddmr6/linux-sm8750/blob/e87020348141086978e542fcd9661fbf4359e82a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts",
         "drop_when": "Drop when the selected Linux kernel includes this Piano fix: arm64: dts: qcom: sm8750-piano: cap DP link frequency at HBR2."
       }
+    },
+    {
+      "file": "0759-LOCAL-power-mca-optional-charge-thresholds.patch",
+      "committer_date": "2026-12-21T03:08:20+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750-piano",
+        "drop_when": "Drop when the Piano charger driver provides standard battery charge thresholds upstream."
+      },
+      "sha256": "5a9b020683303a7e618628f96db010fb76f69b7d96ef49998403387b6f33d597",
+      "original_parent": "16f87378ed7c98ee84629f1c7030c8170fe9ae31",
+      "original_commit": "b93f4f46556cc760263575b8842b22dd4a0b322b",
+      "tree": "7f25500896f2a63b759f4ea9e917bdc4a4c374ac"
     }
   ],
   "provenance": {

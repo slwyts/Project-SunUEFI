@@ -667,6 +667,48 @@
       "source_git_mode": "100644",
       "license": "GPL-2.0-or-later",
       "source_component": "gnome-shell-extension-kimpanel"
+    },
+    {
+      "group": "common",
+      "path": "usr/lib/udev/rules.d/73-gunyah.rules",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/usr/lib/udev/rules.d/73-gunyah.rules",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "sha256": "41fb2bbec68ec7b73d6b7f0d5338d83762d867257a8c9cdaf3911fe1fbc97dc7",
+      "source_sha256": "e013331aad036a7c33d5377376975a4becc6db850897aaacc762d1d42e3d1685"
+    },
+    {
+      "group": "common",
+      "path": "usr/lib/sysusers.d/gunyah.conf",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/usr/lib/sysusers.d/gunyah.conf",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "sha256": "c658fb2a956891c7085f8e9099cc55fbf6fff3dd79091c08752cdb5f16d5f26e",
+      "source_sha256": "c658fb2a956891c7085f8e9099cc55fbf6fff3dd79091c08752cdb5f16d5f26e"
+    },
+    {
+      "group": "common",
+      "path": "etc/security/limits.d/90-gunyah.conf",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/etc/security/limits.d/90-gunyah.conf",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "sha256": "35e0fce9724db4cfb1003321fd73e4217f9f3d50b78a856cea5a649c5ec9cff7",
+      "source_sha256": "8f969f57d8a9c320d8133deb187a70861150b8e314e9d0c6f39aab8ba83d24c9"
     }
   ],
   "excluded": [
