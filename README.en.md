@@ -65,7 +65,7 @@ Combined BOOT supports both Chinese and international Xiaomi Pad 8 Pro units. Th
 | Adreno GPU | Vulkan through Turnip and OpenGL through Freedreno. Continuous resizing can be slower in some GTK apps. |
 | Touchscreen | Taps, drags, long presses, and gestures at roughly 144 Hz. |
 | Official keyboard and trackpad | Includes the keyboard backlight. Use Right Ctrl plus the number row for F1–F12; see [keyboard shortcuts](docs/user/keyboard.md). |
-| Focus Pen Pro | Position and pressure at 120 Hz. GNOME recognizes it in its tablet settings. [Some gestures and palm rejection features](docs/user/known-issues.md#触控笔) are limited. |
+| Focus Pen Pro | Position and pressure at 120 Hz. GNOME recognizes it in its tablet settings. |
 | Audio | Four speakers and native mono microphone capture. |
 | Wi-Fi and Bluetooth | Bluetooth uses the device's factory address. |
 | Cameras | Front and rear preview and recording, auto exposure and focus, and a physical camera indicator. |

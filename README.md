@@ -98,7 +98,7 @@ UEFI 运行时，后台常驻一个 USB Fastboot 服务（设备名 `SunUEFI`）
 | GPU | ✅ | Adreno，Vulkan（Turnip）和 OpenGL（Freedreno）。部分 GTK 窗口连续缩放时帧率偏低 |
 | 触屏 | ✅ | 点按、拖动、长按、手势，约 144 Hz |
 | 官方键盘与触控板 | ✅ | 含键盘背光，F1–F12 用右 Ctrl 加数字键，见[键盘说明](docs/user/keyboard.md) |
-| 触控笔 | ✅ | Focus Pen Pro 在 120 Hz 下支持定位与压感书写，GNOME 原生数位板设置可识别。手势与掌压范围见[已知问题](docs/user/known-issues.md#触控笔) |
+| 触控笔 | ✅ | Focus Pen Pro 在 120 Hz 下支持定位与压感书写，GNOME 原生数位板设置可识别 |
 | 扬声器与麦克风 | ✅ | 四扬声器，原生单声道录音 |
 | Wi-Fi / 蓝牙 | ✅ | 蓝牙自动配置本机地址，使用 p81 板级 NVM，连接距离正常 |
 | 相机 | ✅ | 前后预览、录像、自动曝光和对焦，摄像头工作时实体绿灯亮起 |
@@ -112,7 +112,6 @@ UEFI 运行时，后台常驻一个 USB Fastboot 服务（设备名 `SunUEFI`）
 | SteamOS / Proton / FEX | ✅ | 游戏模式和桌面模式可用，支持常见 Windows 游戏（部分游戏需游戏自身参数，如原神） |
 | UEFI 触屏 | ✅ | UEFI 菜单与设置页面可触控操作 |
 | UEFI 官方键盘 | ✅ | UEFI 菜单与固件设置页可使用官方磁吸键盘，同时保留音量键和电源键 |
-| UEFI USB Host | ❌ | UEFI 阶段 USB 主机与外接存储待确认 |
 | 指纹 | ✅ | 标准 libfprint／fprintd，Linux 独立录入、保存和认证，不使用 Android 的指纹模板 |
 | 红外发射 | ✅ | 标准 LIRC 红外发射可用 |
 | Windows / WinPE | ❌ | 目标，未启动 |
@@ -122,8 +121,6 @@ UEFI 运行时，后台常驻一个 USB Fastboot 服务（设备名 `SunUEFI`）
 ### 尚未完成
 
 * 12-bit / FRC
-* 触控笔完整掌压、笔身滑动及应用快捷手势
-* UEFI 阶段的 USB Host
 * Windows / WinPE 启动
 
 ## 快速开始
