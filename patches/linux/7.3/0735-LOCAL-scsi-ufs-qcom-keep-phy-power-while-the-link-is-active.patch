@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] scsi: ufs: qcom: Keep PHY power while the link is active
+
+An active link still needs both the reference clock and PHY. Use
+the same link check before releasing either, as the downstream
+driver does. A platform with real PHY rails can otherwise lose
+its analog supplies while the link is in use.
+
+Exercise repeated gating and link wakeups with direct reads.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.c#L2752-L2766
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/host/ufs-qcom.c | 9 +++------
+ 1 file changed, 3 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 500dae6f14..28f057e396 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -1530,12 +1530,9 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
+ 					return err;
+ 				}
+ 			}
+-		} else {
+-			if (!ufs_qcom_is_link_active(hba)) {
+-				/* disable device ref_clk */
+-				ufs_qcom_dev_ref_clk_ctrl(host, false);
+-			}
+-
++		} else if (!ufs_qcom_is_link_active(hba)) {
++			/* An active link still needs the reference clock and PHY. */
++			ufs_qcom_dev_ref_clk_ctrl(host, false);
+ 			err = ufs_qcom_phy_power_off(host);
+ 			if (err)
+ 				return err;

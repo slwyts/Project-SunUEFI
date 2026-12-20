@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750: Connect the UFS symbol clocks to
+ GCC
+
+The PHY clock muxes select RX0, RX1 and TX0 when enabled. Provide
+their parents in the order specified by the GCC binding so CCF
+tracks PHY references when the lane clocks are prepared.
+
+On Piano, each clock had one reference during a direct read and
+none once the link was idle.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/torvalds/linux/blob/v7.3/Documentation/devicetree/bindings/clock/qcom,sm8750-gcc.yaml
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750.dtsi | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
+index 02eb434f6d..11724843f4 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
+@@ -682,9 +682,9 @@ gcc: clock-controller@100000 {
+ 				 <0>,
+ 				 <&sleep_clk>,
+ 				 <&pcie0_phy>,
+-				 <0>,
+-				 <0>,
+-				 <0>,
++				 <&ufs_mem_phy 0>,
++				 <&ufs_mem_phy 1>,
++				 <&ufs_mem_phy 2>,
+ 				 <&usb_dp_qmpphy QMP_USB43DP_USB3_PIPE_CLK>;
+ 
+ 			power-domains = <&rpmhpd RPMHPD_CX>;

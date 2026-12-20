@@ -1,0 +1,277 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] scsi: ufs: Synchronize Qualcomm queue IRQs before gating and
+ reset
+
+The main IRQ does not cover dedicated MCQ completion handlers.
+Save each IRQ after all requests succeed, and synchronize them
+with the main handler before turning off clocks or resetting the
+host. Skip polling and interrupts on an inaccessible controller.
+
+Order the release of the MSI domain after the managed IRQs on
+probe failure and driver removal. Keep the supplies enabled if
+PHY release or clock shutdown fails.
+
+Build the UFS core and all affected host drivers. Check queue
+interrupts and direct reads across clock transitions on Piano.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/torvalds/linux/blob/v7.3/drivers/ufs/core/ufshcd.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd.c       | 43 +++++++++++++++++++++++++++------
+ drivers/ufs/host/ufs-mediatek.c |  3 +++
+ drivers/ufs/host/ufs-qcom.c     | 42 +++++++++++++++++---------------
+ include/ufs/ufshcd.h            |  2 ++
+ 4 files changed, 63 insertions(+), 27 deletions(-)
+
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index 59f14554fb..ca176a44e8 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -352,11 +352,30 @@ static void ufshcd_wb_toggle_buf_flush_during_h8(struct ufs_hba *hba,
+ static void ufshcd_hba_vreg_set_lpm(struct ufs_hba *hba);
+ static int ufshcd_hba_vreg_set_hpm(struct ufs_hba *hba);
+ 
++/* Synchronize dedicated queue interrupts before cutting clocks or resetting. */
++static void ufshcd_set_esi_irqs(struct ufs_hba *hba, bool enable)
++{
++	if (!hba->mcq_esi_enabled)
++		return;
++
++	for (int i = 0; i < hba->nr_hw_queues; i++) {
++		unsigned int irq = hba->uhq[i].esi_irq;
++
++		if (!irq)
++			continue;
++		if (enable)
++			enable_irq(irq);
++		else
++			disable_irq(irq);
++	}
++}
++
+ void ufshcd_enable_irq(struct ufs_hba *hba)
+ {
+-	if (!hba->is_irq_enabled) {
++	if (!hba->is_irq_enabled && !READ_ONCE(hba->clk_gating.error)) {
++		WRITE_ONCE(hba->is_irq_enabled, true);
+ 		enable_irq(hba->irq);
+-		hba->is_irq_enabled = true;
++		ufshcd_set_esi_irqs(hba, true);
+ 	}
+ }
+ EXPORT_SYMBOL_GPL(ufshcd_enable_irq);
+@@ -365,7 +384,8 @@ void ufshcd_disable_irq(struct ufs_hba *hba)
+ {
+ 	if (hba->is_irq_enabled) {
+ 		disable_irq(hba->irq);
+-		hba->is_irq_enabled = false;
++		WRITE_ONCE(hba->is_irq_enabled, false);
++		ufshcd_set_esi_irqs(hba, false);
+ 	}
+ }
+ EXPORT_SYMBOL_GPL(ufshcd_disable_irq);
+@@ -6293,6 +6313,9 @@ static int ufshcd_poll(struct Scsi_Host *shost, unsigned int queue_num)
+ 	struct ufs_hw_queue *hwq;
+ 	bool from_irq;
+ 
++	if (unlikely(!READ_ONCE(hba->is_irq_enabled) || READ_ONCE(hba->clk_gating.error)))
++		return 0;
++
+ 	if (hba->mcq_enabled) {
+ 		hwq = &hba->uhq[queue_num];
+ 
+@@ -7832,6 +7855,9 @@ static irqreturn_t ufshcd_intr(int irq, void *__hba)
+ 	struct ufs_hba *hba = __hba;
+ 	int retries = hba->nutrs;
+ 
++	if (unlikely(READ_ONCE(hba->clk_gating.error)))
++		return IRQ_NONE;
++
+ 	last_intr_status = intr_status = ufshcd_readl(hba, REG_INTERRUPT_STATUS);
+ 
+ 	/*
+@@ -10393,10 +10419,14 @@ static void ufshcd_hba_exit(struct ufs_hba *hba)
+ 		if (hba->eh_wq)
+ 			destroy_workqueue(hba->eh_wq);
+ 		ufs_debugfs_hba_exit(hba);
++		if (hba->is_irq_enabled) {
++			devm_free_irq(hba->dev, hba->irq, hba);
++			WRITE_ONCE(hba->is_irq_enabled, false);
++			ufshcd_set_esi_irqs(hba, false);
++		}
+ 		ufshcd_vops_exit(hba);
+-		if (!hba->clk_gating.error) {
++		if (!hba->clk_gating.error && !ufshcd_setup_clocks(hba, false)) {
+ 			ufshcd_setup_vreg(hba, false);
+-			ufshcd_setup_clocks(hba, false);
+ 			ufshcd_setup_hba_vreg(hba, false);
+ 		}
+ 		hba->is_powered = false;
+@@ -11741,7 +11771,7 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
+ 		dev_err(hba->dev, "request irq failed\n");
+ 		goto out_release;
+ 	} else {
+-		hba->is_irq_enabled = true;
++		WRITE_ONCE(hba->is_irq_enabled, true);
+ 	}
+ 
+ 	/* Reset the attached device */
+@@ -11837,7 +11867,6 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
+ 	hba->clk_gating.is_suspended = true;
+ 	ufshcd_release(hba);
+ out_disable:
+-	hba->is_irq_enabled = false;
+ 	ufshcd_hba_exit(hba);
+ out_error:
+ 	return err > 0 ? -EIO : err;
+diff --git a/drivers/ufs/host/ufs-mediatek.c b/drivers/ufs/host/ufs-mediatek.c
+index 5c66ba84c8..9adfaf8a66 100644
+--- a/drivers/ufs/host/ufs-mediatek.c
++++ b/drivers/ufs/host/ufs-mediatek.c
+@@ -2290,6 +2290,9 @@ static irqreturn_t ufs_mtk_mcq_intr(int irq, void *__intr_info)
+ 	u32 events;
+ 	int qid = mcq_intr_info->qid;
+ 
++	if (unlikely(READ_ONCE(hba->clk_gating.error)))
++		return IRQ_NONE;
++
+ 	hwq = &hba->uhq[qid];
+ 
+ 	events = ufshcd_mcq_read_cqis(hba, qid);
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 0d37e594b4..193b283cd0 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -1753,6 +1753,7 @@ static void ufs_qcom_exit(struct ufs_hba *hba)
+ 	if (ret) {
+ 		dev_err(hba->dev, "Failed to release PHY: %pe\n", ERR_PTR(ret));
+ 		host->phy_exit_error = ret;
++		WRITE_ONCE(hba->clk_gating.error, ret);
+ 	}
+ }
+ 
+@@ -2463,7 +2464,8 @@ static void ufs_qcom_write_msi_msg(struct msi_desc *desc, struct msi_msg *msg)
+ 	struct device *dev = msi_desc_to_dev(desc);
+ 	struct ufs_hba *hba = dev_get_drvdata(dev);
+ 
+-	ufshcd_mcq_config_esi(hba, msg);
++	if (READ_ONCE(hba->is_irq_enabled) && !READ_ONCE(hba->clk_gating.error))
++		ufshcd_mcq_config_esi(hba, msg);
+ }
+ 
+ struct ufs_qcom_irq {
+@@ -2478,12 +2480,20 @@ static irqreturn_t ufs_qcom_mcq_esi_handler(int irq, void *data)
+ 	struct ufs_hba *hba = qi->hba;
+ 	struct ufs_hw_queue *hwq = &hba->uhq[qi->idx];
+ 
++	if (unlikely(READ_ONCE(hba->clk_gating.error)))
++		return IRQ_NONE;
++
+ 	ufshcd_mcq_write_cqis(hba, 0x1, qi->idx);
+ 	ufshcd_mcq_poll_cqe_lock(hba, hwq);
+ 
+ 	return IRQ_HANDLED;
+ }
+ 
++static void ufs_qcom_free_msi(void *dev)
++{
++	platform_device_msi_free_irqs_all(dev);
++}
++
+ static int ufs_qcom_config_esi(struct ufs_hba *hba)
+ {
+ 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
+@@ -2505,10 +2515,15 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
+ 		return ret; /* Continue without ESI */
+ 	}
+ 
++	/* Free the MSI domain after the managed handlers, including on probe failure. */
++	ret = devm_add_action_or_reset(hba->dev, ufs_qcom_free_msi, hba->dev);
++	if (ret)
++		return ret;
++
+ 	struct ufs_qcom_irq *qi = devm_kcalloc(hba->dev, nr_irqs, sizeof(*qi), GFP_KERNEL);
+ 
+ 	if (!qi) {
+-		platform_device_msi_free_irqs_all(hba->dev);
++		devm_release_action(hba->dev, ufs_qcom_free_msi, hba->dev);
+ 		return -ENOMEM;
+ 	}
+ 
+@@ -2523,7 +2538,7 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
+ 			/* Free previously allocated IRQs */
+ 			for (int j = 0; j < idx; j++)
+ 				devm_free_irq(hba->dev, qi[j].irq, qi + j);
+-			platform_device_msi_free_irqs_all(hba->dev);
++			devm_release_action(hba->dev, ufs_qcom_free_msi, hba->dev);
+ 			devm_kfree(hba->dev, qi);
+ 			return ret;
+ 		}
+@@ -2533,6 +2548,9 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
+ 		ufshcd_rmwl(hba, ESI_VEC_MASK, FIELD_PREP(ESI_VEC_MASK, MAX_ESI_VEC - 1),
+ 			    REG_UFS_CFG3);
+ 	}
++	for (int i = 0; i < nr_irqs; i++)
++		hba->uhq[i].esi_irq = qi[i].irq;
++
+ 	ufshcd_mcq_enable_esi(hba);
+ 	host->esi_enabled = true;
+ 	return 0;
+@@ -3065,22 +3083,6 @@ static int ufs_qcom_probe(struct platform_device *pdev)
+ 	return 0;
+ }
+ 
+-/**
+- * ufs_qcom_remove - set driver_data of the device to NULL
+- * @pdev: pointer to platform device handle
+- *
+- * Always returns 0
+- */
+-static void ufs_qcom_remove(struct platform_device *pdev)
+-{
+-	struct ufs_hba *hba =  platform_get_drvdata(pdev);
+-	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
+-
+-	ufshcd_pltfrm_remove(pdev);
+-	if (host->esi_enabled)
+-		platform_device_msi_free_irqs_all(hba->dev);
+-}
+-
+ static const struct ufs_qcom_drvdata ufs_qcom_milos_drvdata = {
+ 	.no_phy_retention = true,
+ };
+@@ -3127,7 +3129,7 @@ static const struct dev_pm_ops ufs_qcom_pm_ops = {
+ 
+ static struct platform_driver ufs_qcom_pltform = {
+ 	.probe	= ufs_qcom_probe,
+-	.remove = ufs_qcom_remove,
++	.remove = ufshcd_pltfrm_remove,
+ 	.driver	= {
+ 		.name	= "ufshcd-qcom",
+ 		.pm	= &ufs_qcom_pm_ops,
+diff --git a/include/ufs/ufshcd.h b/include/ufs/ufshcd.h
+index b2681ac94e..1e4362a280 100644
+--- a/include/ufs/ufshcd.h
++++ b/include/ufs/ufshcd.h
+@@ -1306,6 +1306,7 @@ struct ufs_hba {
+  * @cqe_dma_addr: completion queue dma address
+  * @max_entries: max number of slots in this hardware queue
+  * @id: hardware queue ID
++ * @esi_irq: dedicated completion IRQ managed by the core, or zero
+  * @sq_tail_slot: current slot to which SQ tail pointer is pointing
+  * @sq_lock: serialize submission queue access
+  * @cq_tail_slot: current slot to which CQ tail pointer is pointing
+@@ -1325,6 +1326,7 @@ struct ufs_hw_queue {
+ 	dma_addr_t cqe_dma_addr;
+ 	u32 max_entries;
+ 	u32 id;
++	unsigned int esi_irq;
+ 	u32 sq_tail_slot;
+ 	spinlock_t sq_lock;
+ 	u32 cq_tail_slot;

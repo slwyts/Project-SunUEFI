@@ -1,0 +1,208 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] scsi: ufs: core: Keep the task slot reserved after a failed
+ clear
+
+The block request supplies a tag, while the hardware accesses its
+descriptor in the task request list. Reusing the slot after a clear
+timeout can overwrite a descriptor still owned by the controller.
+
+Detach the waiter under the host lock, request recovery and leave
+the slot marked outstanding until the doorbell is clear. Serialize
+the doorbell write with completion so that the handler cannot see an
+issued slot before the controller sees its command.
+
+Use KUnit to check slot reuse before and after a late completion.
+
+The late completion KUnit case passes on ARM64.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/torvalds/linux/blob/v7.3/drivers/ufs/core/ufshcd.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd-gating-test.c | 26 ++++++++++
+ drivers/ufs/core/ufshcd.c             | 70 +++++++++++++++++++--------
+ 2 files changed, 76 insertions(+), 20 deletions(-)
+
+diff --git a/drivers/ufs/core/ufshcd-gating-test.c b/drivers/ufs/core/ufshcd-gating-test.c
+index 859142a5f9..a13e2b7807 100644
+--- a/drivers/ufs/core/ufshcd-gating-test.c
++++ b/drivers/ufs/core/ufshcd-gating-test.c
+@@ -220,7 +220,33 @@ static void ufs_gating_reset_failure(struct kunit *test)
+ 	KUNIT_EXPECT_EQ(test, hba->outstanding_reqs, BIT(0));
+ }
+ 
++static void ufs_gating_tm_slot(struct kunit *test)
++{
++	DECLARE_COMPLETION_ONSTACK(done);
++	struct ufs_gating_test *ctx = test->priv;
++	struct ufs_hba *hba = &ctx->hba;
++	struct request req = { .tag = 0, .end_io_data = &done };
++	struct request *slots[1] = {};
++	bool busy, claimed;
++
++	hba->tmf_rqs = slots;
++	hba->outstanding_tasks = BIT(0);
++	scoped_guard(spinlock_irqsave, hba->host->host_lock) {
++		busy = !ufshcd_claim_tm_slot(hba, &req);
++		ufshcd_complete_tm_slot(hba, 0);
++		claimed = ufshcd_claim_tm_slot(hba, &req);
++		ufshcd_complete_tm_slot(hba, 0);
++	}
++	hba->tmf_rqs = NULL;
++	hba->outstanding_tasks = 0;
++	KUNIT_EXPECT_TRUE(test, busy);
++	KUNIT_EXPECT_TRUE(test, claimed);
++	KUNIT_EXPECT_TRUE(test, try_wait_for_completion(&done));
++	KUNIT_EXPECT_FALSE(test, try_wait_for_completion(&done));
++}
++
+ static struct kunit_case ufs_gating_test_cases[] = {
++	KUNIT_CASE(ufs_gating_tm_slot),
+ 	KUNIT_CASE(ufs_gating_reset_failure),
+ 	KUNIT_CASE(ufs_gating_two_waiters),
+ 	KUNIT_CASE(ufs_gating_post_failure),
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index 4114c98f6b..f446b1fb0c 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -7671,6 +7671,32 @@ static irqreturn_t ufshcd_check_errors(struct ufs_hba *hba, u32 intr_status)
+ 	return retval;
+ }
+ 
++/*
++ * Only the descriptor array is shared with the HBA. After a failed clear
++ * keep its slot reserved, but detach the software request and stack waiter.
++ */
++static bool ufshcd_claim_tm_slot(struct ufs_hba *hba, struct request *req)
++{
++	lockdep_assert_held(hba->host->host_lock);
++
++	if (test_bit(req->tag, &hba->outstanding_tasks))
++		return false;
++	hba->tmf_rqs[req->tag] = req;
++	__set_bit(req->tag, &hba->outstanding_tasks);
++	return true;
++}
++
++static void ufshcd_complete_tm_slot(struct ufs_hba *hba, int tag)
++{
++	struct request *req = hba->tmf_rqs[tag];
++
++	lockdep_assert_held(hba->host->host_lock);
++	if (req)
++		complete(req->end_io_data);
++	else
++		__clear_bit(tag, &hba->outstanding_tasks);
++}
++
+ /**
+  * ufshcd_tmc_handler - handle task management function completion
+  * @hba: per adapter instance
+@@ -7689,10 +7715,7 @@ static irqreturn_t ufshcd_tmc_handler(struct ufs_hba *hba)
+ 	pending = ufshcd_readl(hba, REG_UTP_TASK_REQ_DOOR_BELL);
+ 	issued = hba->outstanding_tasks & ~pending;
+ 	for_each_set_bit(tag, &issued, hba->nutmrs) {
+-		struct request *req = hba->tmf_rqs[tag];
+-		struct completion *c = req->end_io_data;
+-
+-		complete(c);
++		ufshcd_complete_tm_slot(hba, tag);
+ 		ret = IRQ_HANDLED;
+ 	}
+ 	spin_unlock_irqrestore(hba->host->host_lock, flags);
+@@ -7828,10 +7851,11 @@ static int ufshcd_clear_tm_cmd(struct ufs_hba *hba, int tag)
+ 	int err = 0;
+ 	u32 mask = 1 << tag;
+ 
+-	if (!test_bit(tag, &hba->outstanding_tasks))
+-		goto out;
+-
+-	ufshcd_utmrl_clear(hba, tag);
++	scoped_guard(spinlock_irqsave, hba->host->host_lock) {
++		if (!test_bit(tag, &hba->outstanding_tasks))
++			return 0;
++		ufshcd_utmrl_clear(hba, tag);
++	}
+ 
+ 	/* poll for max. 1 sec to clear door bell register by h/w */
+ 	err = ufshcd_wait_for_register(hba,
+@@ -7841,7 +7865,6 @@ static int ufshcd_clear_tm_cmd(struct ufs_hba *hba, int tag)
+ 	dev_err(hba->dev, "Clearing task management function with tag %d %s\n",
+ 		tag, err < 0 ? "failed" : "succeeded");
+ 
+-out:
+ 	return err;
+ }
+ 
+@@ -7854,6 +7877,7 @@ static int __ufshcd_issue_tm_cmd(struct ufs_hba *hba,
+ 	struct request *req;
+ 	unsigned long flags;
+ 	int task_tag, err;
++	bool clear_failed = false;
+ 
+ 	/*
+ 	 * blk_mq_alloc_request() is used here only to get a free tag.
+@@ -7869,20 +7893,21 @@ static int __ufshcd_issue_tm_cmd(struct ufs_hba *hba,
+ 
+ 	spin_lock_irqsave(host->host_lock, flags);
+ 
++	if (!ufshcd_claim_tm_slot(hba, req)) {
++		spin_unlock_irqrestore(host->host_lock, flags);
++		err = -EBUSY;
++		goto out_release;
++	}
+ 	task_tag = req->tag;
+-	hba->tmf_rqs[req->tag] = req;
+ 	treq->upiu_req.req_header.task_tag = task_tag;
+ 
+ 	memcpy(hba->utmrdl_base_addr + task_tag, treq, sizeof(*treq));
+ 	ufshcd_vops_setup_task_mgmt(hba, task_tag, tm_function);
+ 
+-	__set_bit(task_tag, &hba->outstanding_tasks);
+-
++	/* Publish the doorbell before the completion handler can see the slot. */
++	ufshcd_writel(hba, BIT(task_tag), REG_UTP_TASK_REQ_DOOR_BELL);
+ 	spin_unlock_irqrestore(host->host_lock, flags);
+ 
+-	/* send command to the controller */
+-	ufshcd_writel(hba, 1 << task_tag, REG_UTP_TASK_REQ_DOOR_BELL);
+-
+ 	ufshcd_add_tm_upiu_trace(hba, task_tag, UFS_TM_SEND);
+ 
+ 	/* wait until the task management command is completed */
+@@ -7892,9 +7917,7 @@ static int __ufshcd_issue_tm_cmd(struct ufs_hba *hba,
+ 		ufshcd_add_tm_upiu_trace(hba, task_tag, UFS_TM_ERR);
+ 		dev_err(hba->dev, "%s: task management cmd 0x%.2x timed-out\n",
+ 				__func__, tm_function);
+-		if (ufshcd_clear_tm_cmd(hba, task_tag))
+-			dev_WARN(hba->dev, "%s: unable to clear tm cmd (slot %d) after timeout\n",
+-					__func__, task_tag);
++		clear_failed = ufshcd_clear_tm_cmd(hba, task_tag) != 0;
+ 		err = -ETIMEDOUT;
+ 	} else {
+ 		err = 0;
+@@ -7904,10 +7927,17 @@ static int __ufshcd_issue_tm_cmd(struct ufs_hba *hba,
+ 	}
+ 
+ 	spin_lock_irqsave(hba->host->host_lock, flags);
+-	hba->tmf_rqs[req->tag] = NULL;
+-	__clear_bit(task_tag, &hba->outstanding_tasks);
++	hba->tmf_rqs[task_tag] = NULL;
++	if (clear_failed) {
++		/* Reap this slot after a late completion or a confirmed reset. */
++		hba->force_reset = true;
++		ufshcd_schedule_eh_work(hba);
++	} else {
++		__clear_bit(task_tag, &hba->outstanding_tasks);
++	}
+ 	spin_unlock_irqrestore(hba->host->host_lock, flags);
+ 
++out_release:
+ 	ufshcd_release(hba);
+ out_free:
+ 	blk_mq_free_request(req);

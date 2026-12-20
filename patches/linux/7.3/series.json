@@ -11,8 +11,8 @@
   "kernel_version": "7.3.8",
   "base_commit": "5c986616994475d0e5f56f22dfddd2fadcd2c07b",
   "base_tree": "c07f927f90ab14b0f163035fa3723b50e1cf6ad3",
-  "target_tree": "f853f7fc937ec500a176c548e24686d96a6807a6",
-  "original_target_commit": "0b2e8c9af5bece93997948d71a74fbcfbe8dfa76",
+  "target_tree": "c8dbbf52f122bfbcbd213914a44c83c26a5b4550",
+  "original_target_commit": "31bc94f38506a82a3c710a2e231a7066ab8e6aa6",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -6786,6 +6786,253 @@
       "original_parent": "f9bccbf5cd6bd81ff8a73f47b0e92ee06f468707",
       "original_commit": "0b2e8c9af5bece93997948d71a74fbcfbe8dfa76",
       "tree": "f853f7fc937ec500a176c548e24686d96a6807a6"
+    },
+    {
+      "file": "0727-LOCAL-scsi-ufs-core-propagate-clock-gating-failures-to-i-o-and-recovery.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/drivers/ufs/core/ufshcd.c",
+        "drop_when": "Drop when Linux propagates UFS clock gating failures to all I/O paths."
+      },
+      "sha256": "75c4fbb787e052b66372a8bd42fb12b554d6f31b4b562f984db1caebaf602611",
+      "original_parent": "0b2e8c9af5bece93997948d71a74fbcfbe8dfa76",
+      "original_commit": "da23691e5283acdff2c6482ee9f0ce3574b4304a",
+      "tree": "dfcb8dd8e30c87382c5060628131b929b92380b9"
+    },
+    {
+      "file": "0728-LOCAL-scsi-ufs-core-check-controller-stop-before-forcing-completions.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/drivers/ufs/core/ufshcd.c",
+        "drop_when": "Drop when Linux requires a successful UFS host stop before forced completion."
+      },
+      "sha256": "2e41da70738aadb408f68e25457b52bfdfab5795c397838ecfd817759c46f830",
+      "original_parent": "da23691e5283acdff2c6482ee9f0ce3574b4304a",
+      "original_commit": "7863b7e7ffa737ac51f3cc8eaa69fe65a298121d",
+      "tree": "9b9dc2d12d7a774099cc97906b11daf7202362a8"
+    },
+    {
+      "file": "0729-LOCAL-scsi-ufs-core-keep-the-task-slot-reserved-after-a-failed-clear.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/drivers/ufs/core/ufshcd.c",
+        "drop_when": "Drop when Linux reserves task descriptors until the hardware releases them."
+      },
+      "sha256": "b36753feb5e9c8afaa457be3886eacbdc0c2838050f0f159021bff867aafb40b",
+      "original_parent": "7863b7e7ffa737ac51f3cc8eaa69fe65a298121d",
+      "original_commit": "e16c5262b1cd41ddff66746cf2eb817674d8caf9",
+      "tree": "03dbd87fad86520b5896a77c912f4d9dbf7ef3a7"
+    },
+    {
+      "file": "0730-LOCAL-scsi-ufs-check-hce-callbacks-before-using-the-controller.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/drivers/ufs/core/ufshcd.c",
+        "drop_when": "Drop when Linux checks host controller enable callbacks before proceeding."
+      },
+      "sha256": "84af75000485e7da7ed679e7d35b8f68338e771fef91f998bb36a90ff0769189",
+      "original_parent": "e16c5262b1cd41ddff66746cf2eb817674d8caf9",
+      "original_commit": "2156f0435621ca836cf9acb7284713052806ba20",
+      "tree": "0773156e791667b6bbe7c51d05406f54b24ce5e3"
+    },
+    {
+      "file": "0731-LOCAL-scsi-ufs-synchronize-qualcomm-queue-irqs-before-gating-and-reset.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/drivers/ufs/core/ufshcd.c",
+        "drop_when": "Drop when Linux synchronizes the Qualcomm UFS completion interrupts before gating."
+      },
+      "sha256": "e08ba27571beb4c46c2ba97d197ad8ad8df1e0a9138e0fa3c9c5d9c9a04d2213",
+      "original_parent": "2156f0435621ca836cf9acb7284713052806ba20",
+      "original_commit": "f49b1e39f8639bd3313e76bd9a97d19db3df9fc0",
+      "tree": "022a37d0b030a093ff022e6493122f2e8fac9823"
+    },
+    {
+      "file": "0732-LOCAL-dt-bindings-ufs-qcom-describe-the-sm8750-reference-pad-supply.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L258-L310",
+        "drop_when": "Drop when Linux describes the SM8750 reference pad supply."
+      },
+      "sha256": "a6b9a994c63db4108528f14946d748231f9a76ebda44f95db750bcf4e9fafd81",
+      "original_parent": "f49b1e39f8639bd3313e76bd9a97d19db3df9fc0",
+      "original_commit": "68cbbcfc5e6b3971e987bff62f59eb3449c7c236",
+      "tree": "00c0b0be6c19694ada6d34f78a704ecca9b3c17f"
+    },
+    {
+      "file": "0733-LOCAL-scsi-ufs-qcom-power-reference-clock-pads-before-asserting-reset.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L258-L310",
+        "drop_when": "Drop when Linux manages the UFS reference pad supply before reset."
+      },
+      "sha256": "c25e35e586a783e25ff151e8e2af49577966c6dc534bd2d45c56f4e0135eb1ef",
+      "original_parent": "68cbbcfc5e6b3971e987bff62f59eb3449c7c236",
+      "original_commit": "408971b2c34b99b9a02c354de44527ffe14f1b5a",
+      "tree": "8a5c687e2fa52ef54114488233952ec94bfd9a0d"
+    },
+    {
+      "file": "0734-LOCAL-scsi-ufs-qcom-keep-the-ufs-i-o-rail-active-at-piano-shutdown.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.c",
+        "drop_when": "Drop when Linux keeps the I/O supply active at Piano shutdown."
+      },
+      "sha256": "3e39d12fdce18882749c7222e648bc58d3df5dad1c99dd121ff90e37508a876b",
+      "original_parent": "408971b2c34b99b9a02c354de44527ffe14f1b5a",
+      "original_commit": "b47c301cae4b5fccc081c9093e30915e9fca433f",
+      "tree": "649430b2b6b2d50d3def4509999d5423b2b90711"
+    },
+    {
+      "file": "0735-LOCAL-scsi-ufs-qcom-keep-phy-power-while-the-link-is-active.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.c#L2752-L2766",
+        "drop_when": "Drop when Linux keeps the Qualcomm PHY powered while its link is active."
+      },
+      "sha256": "3695b6507a627e8f83542ee36aa001a9d1a9aa99fd69086b03d5d3ae1c906e06",
+      "original_parent": "b47c301cae4b5fccc081c9093e30915e9fca433f",
+      "original_commit": "f18159e0b3dbea184327fa3bcf8b5c17269e725a",
+      "tree": "560bd8c97c3926b471443c10ef3b54bc53bb4b9b"
+    },
+    {
+      "file": "0736-LOCAL-dt-bindings-phy-qcom-describe-sm8750-ufs-reference-supplies.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L258-L310",
+        "drop_when": "Drop when Linux describes SM8750 UFS QREF and REFGEN supplies."
+      },
+      "sha256": "39a27dd83503b45deaf8433b5ef00e307190f704457cccc32c88089c89615337",
+      "original_parent": "f18159e0b3dbea184327fa3bcf8b5c17269e725a",
+      "original_commit": "f1eb47c7af709fc75971d7786217df9ab3846b82",
+      "tree": "a5a7918366154b477b23865bf756732014ba95ed"
+    },
+    {
+      "file": "0737-LOCAL-phy-qcom-qmp-ufs-sequence-the-sm8750-reference-supplies.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/phy/qualcomm/phy-qcom-ufs.c#L706-L760",
+        "drop_when": "Drop when Linux sequences the SM8750 UFS PHY supplies and sets the HS-G5 voltage floor."
+      },
+      "sha256": "ef9352aaa80577abf0a37962095ad6965ad8c825cdc8ce0837b0b74329b788b7",
+      "original_parent": "f1eb47c7af709fc75971d7786217df9ab3846b82",
+      "original_commit": "47b99d2e3f69770837900cbf073ec3306226a334",
+      "tree": "3171a02d03b8bdf258a01932120b39e4933d819a"
+    },
+    {
+      "file": "0738-LOCAL-arm64-dts-qcom-sm8750-connect-the-ufs-symbol-clocks-to-gcc.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/Documentation/devicetree/bindings/clock/qcom,sm8750-gcc.yaml",
+        "drop_when": "Drop when Linux connects the SM8750 UFS clock parents."
+      },
+      "sha256": "7a515dc925cf48d29348efb234fffd715b98bfbb0fe67c9704903f7d62414365",
+      "original_parent": "47b99d2e3f69770837900cbf073ec3306226a334",
+      "original_commit": "98667da608c9a2d538df352b994ee74780224892",
+      "tree": "69a200cc1b8fd05c9bc32f75180e7b856b055c26"
+    },
+    {
+      "file": "0739-LOCAL-arm64-dts-qcom-sm8750-piano-describe-ufs-power-and-device-reset.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L258-L310",
+        "drop_when": "Drop when Linux describes the Piano UFS supplies and reset."
+      },
+      "sha256": "d3b3bae667beacff72f285c3971df7c42ce3cc4ca038584466d0963ef5dfd378",
+      "original_parent": "98667da608c9a2d538df352b994ee74780224892",
+      "original_commit": "fe966e3cc5ac806a43710bf9efeb6c8218d780c1",
+      "tree": "bc6fceb66b430eb91e76673e9f17626c1e6681c9"
+    },
+    {
+      "file": "0740-LOCAL-scsi-ufs-qcom-use-the-factory-clock-gating-delays-on-piano.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.h#L66-L68",
+        "drop_when": "Drop when Linux selects the Piano UFS software gating delays."
+      },
+      "sha256": "f97f1b682520d94f0100856d1b4c9e0cfba9c48bc5a08b60999120f2fcf3a560",
+      "original_parent": "fe966e3cc5ac806a43710bf9efeb6c8218d780c1",
+      "original_commit": "8171d28a54826272aae60b1cb378d2c0044c9b03",
+      "tree": "68a1c45138a1096a3e19633d7975f1e930dc828c"
+    },
+    {
+      "file": "0741-LOCAL-soc-qcom-ice-unwind-clocks-on-resume-failure.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/drivers/soc/qcom/ice.c",
+        "drop_when": "Drop when Linux unwinds the ICE clocks on all resume errors."
+      },
+      "sha256": "5d84a67442b3cef13e7120642c1a4ee3b218646de855a0eaa9e0ea718efe1189",
+      "original_parent": "8171d28a54826272aae60b1cb378d2c0044c9b03",
+      "original_commit": "5cd750a04bf8f6ca3367500ca20ad794d36be79c",
+      "tree": "36b663837927ce72634f8870f047f2828a2aa615"
+    },
+    {
+      "file": "0742-LOCAL-soc-qcom-ice-release-the-shared-ufs-domain-on-sm8750.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/drivers/soc/qcom/ice.c",
+        "drop_when": "Drop when Linux allows the standalone SM8750 UFS ICE device to suspend."
+      },
+      "sha256": "2ab7529e5c592dc404cea50b4587f7f048b17297ff68c21ee760f06adee3aae0",
+      "original_parent": "5cd750a04bf8f6ca3367500ca20ad794d36be79c",
+      "original_commit": "0e3fb0a9851d45ae93139711d43161470cc8fcdf",
+      "tree": "a369607312fb6caa79cbd04b9e98a5608a9fd6b2"
+    },
+    {
+      "file": "0743-LOCAL-phy-qcom-qmp-ufs-allow-the-piano-phy-power-domain-to-idle.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c",
+        "drop_when": "Drop when Linux handles UFS PHY runtime PM on Piano."
+      },
+      "sha256": "b73af2937196b6a60048b664529adf2918adfcf54ad099fcc8954f40c7cd2a4c",
+      "original_parent": "0e3fb0a9851d45ae93139711d43161470cc8fcdf",
+      "original_commit": "da212e831dcd75dc02fc002745372064ecdb3402",
+      "tree": "d6307caf06c7a8c5e0692adcc6ca845065fac06d"
+    },
+    {
+      "file": "0744-LOCAL-dt-bindings-ufs-qcom-allow-sm8750-to-scale-the-ice-clock.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/Documentation/devicetree/bindings/ufs/qcom,ufs.yaml",
+        "drop_when": "Drop when Linux documents the optional SM8750 UFS ICE scaling clock."
+      },
+      "sha256": "d7df5e5d81399bd56b9475fb7b15cc8508b00e5fe027d189d08d67fd79218ddd",
+      "original_parent": "da212e831dcd75dc02fc002745372064ecdb3402",
+      "original_commit": "62efcce6fca6350824ad9a7818384ba898d3d039",
+      "tree": "fad15487f79c40170eeb974eb242b5aaf75c5421"
+    },
+    {
+      "file": "0745-LOCAL-arm64-dts-qcom-sm8750-scale-the-ice-clock-with-ufs.patch",
+      "committer_date": "2026-12-20T22:34:10+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/torvalds/linux/blob/v7.3/drivers/clk/qcom/gcc-sm8750.c",
+        "drop_when": "Drop when Linux scales the SM8750 ICE core clock with UFS."
+      },
+      "sha256": "63fd71d10882b5bd9e7782db5be7a760bad2926f1562f2321a8a68b750f5c070",
+      "original_parent": "62efcce6fca6350824ad9a7818384ba898d3d039",
+      "original_commit": "31bc94f38506a82a3c710a2e231a7066ab8e6aa6",
+      "tree": "c8dbbf52f122bfbcbd213914a44c83c26a5b4550"
     }
   ],
   "provenance": {

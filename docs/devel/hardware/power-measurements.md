@@ -129,7 +129,7 @@ Android 两轮的平均值反映熄屏待机。两次实际挂起时间都过短
 | --- | --- | --- |
 | 内核及板级修复 | 启动 RPMh／互联释放，面板偏压，DPU 时钟、带宽及关断，固件日志转发，独立无线数据带宽，两簇 BWMON 及高档遗漏中断恢复，DDR／LLCC 快速接口及 LLCC 单域 governor，PCIe NoC 时钟与 QoS，蓝牙 UART 空闲，QUP 与 GCC 未用时钟，GPU GX 与 GMU 生命周期，PEACH 站点省电及统计，UFS 符号时钟、TX pulldown、PHY 引用及错误恢复，功放 PCM 停止，机身温度及电池读取 | 各项独立测试覆盖实际驱动、目标对象或错误路径；应用全部修复的完整内核已进行冷启动、图形、硬解、内存、存储、无线和真实深睡联合验收。 |
 | 测量环境的配套配置与软件优化 | KFENCE 可延迟定时器、Freon、UPower、TuneD、共享相机的事件等待，VA-API 缓冲区复制及导出布局 | 通过实际功能或唤醒对照；测量时包含这些优化。UPower 重读、Freon 属性筛选及 TuneD 周期唤醒试验未量出独立整机节电量，未作为通用方案保留；不能假定所有发行版均有相同用户空间配置。 |
-| 尚未启用或仍未解决 | PCIe 普通根带宽下降后的完整冷关断恢复；DDR 的可靠每核 LLCC miss 与最低档独立升档中断；USB、UFS PHY 运行时掉电的所有连接和恢复路径；AOSD；清醒时显示 UIDLE、网页视频直接扫描；关联 beacon 过滤；键盘的原厂空闲模式 | 保留可可靠恢复的供电和带宽请求；不把短时降频、寄存器写入成功或一次联网视为完整可用。 |
+| 尚未启用或仍未解决 | PCIe 普通根带宽下降后的完整冷关断恢复、DDR 的每核 LLCC miss 与最低档独立升档中断、USB 运行时掉电后的恢复、UFS 与无线电共享的 S7I 低档、AOSD、清醒时显示 UIDLE、网页视频直接扫描、关联 beacon 过滤、键盘的原厂空闲模式 | 保留已验证能恢复的供电和带宽请求。 |
 
 应用全部内核修复的冷启动验收采用电池供电、GDM 登录页及 Wi-Fi 连接。实际显示关屏、亮屏恢复正常；两簇 CPU 完成内存复制，DDR 和 LLCC 的测量策略均为 `userspace`，`qcom_memlat` 已可选。UFS 三路时钟父节点正确，项目 ESP 三次直接读取内容一致，休眠前后错误计数未增加。Adreno 830 实际绘制及像素读回在深睡前后均通过；NV12、P010 各 12 个硬解帧与独立验收的像素校验一致，蓝牙实际扫描成功。35 秒 RTC 窗口核实内核 `deep` 入口、出口和成功计数增加一次，APSS／CXSD／DDR 驻留约 29.160／28.851／28.852 秒，AOSD 为零。同次启动恢复 Wi-Fi 实际收发，以及图形、蓝牙、UFS 和桌面服务。
 
@@ -666,9 +666,17 @@ Linux 的固件也能通过 MHI 专用事件环 2 请求链速调整：启用前
 
 #### 已验证的普通门控和 PHY 时钟
 
-原厂 UFS 软件时钟门控延迟在节能档／性能档为 10／50 ms，Linux 为 150 ms，与硬件 Auto-Hibern8 延迟不是同一设置。在清醒熄屏状态下，30 秒本机采集及前 4 秒内七个完整时钟开启窗口只累计 0.529 秒，14 次开关均正常，31 个叶时钟样本中 30 次全部引用为零，UFS 互联最终撤票。另一组独立试验临时将 Auto-Hibern8 延迟 150→5→150 ms 的 36／72／36 秒三窗，DDR 始终 1708 MHz，电池为 0.443／0.543／0.386 W，系统盘写请求 67／48／24 次；没有量到缩短延迟使整机节电，也不证明 UFS 普通时钟一直开启。[原厂 UFS 软件策略](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.h#L66-L68) · [AOSD 与 UFS](aosd.md)
+Piano 沿用原厂的软件门控延迟，低频 10 ms，高频 50 ms。
+写入 `clkgate_delay_ms` 后，后续调频保留用户设置。硬件 Auto-Hibern8 计时器另行工作。
+单独把 Auto-Hibern8 从 150 ms 缩短到 5 ms 的对照中，DDR 始终为 1708 MHz，未观察到整机节电。[原厂 UFS 软件策略](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.h#L66-L68) · [AOSD 与 UFS](aosd.md)
 
-GCC 三路 UFS RX0／RX1／TX0 符号时钟原来缺少实际 PHY 父级，现已补齐；随后使用 CCF 的 PHY mux 操作在关钟时将硬件 mux 停泊于 XO，再单独按原厂适配 SM8750 TX pulldown，最后让 UFS 主控正确持有各自 PHY 初始化和供电引用。下表是各项隔离内存根、UFS 数据分区只读的验证，不能当成 PHY 电源域掉电试验。[当时的 UFS 父时钟配置](https://github.com/slwyts/Project-SunUEFI/commit/b2199e20f91a995d85bb599fbd76d8cddba29396) · [时钟停泊修复](../../../patches/linux/7.3/0638-LOCAL-clk-qcom-gcc-sm8750-park-UFS-symbol-clock-muxes.patch) · [TX pulldown 修复](../../../patches/linux/7.3/0639-LOCAL-phy-qcom-qmp-ufs-control-SM8750-TX-pulldown.patch)
+熄屏、拔线、保持 Wi-Fi，每 100 ms 对项目 ESP 直接读取 4 KiB。每档采样 20 秒。
+150 ms 门控的前后两轮为 0.847 和 0.726 W，单次读取中位耗时约 0.42 ms。
+50 和 10 ms 分别为 0.571 和 0.468 W，中位耗时 2.21 和 2.13 ms。
+短间隔读取能更早关钟，代价是下一次读取需要唤醒链路。这个结果只适用于该读取间隔。
+
+GCC 的 RX0、RX1、TX0 以 PHY 的三路输出为父时钟。关钟时通过 CCF 将硬件多路选择器
+切到 XO，并在 SM8750 上启用 TX 下拉。下表列出各项独立内存系统的实测结果。
 
 | 修复 | 实际独立测试 |
 | --- | --- |
@@ -686,11 +694,17 @@ GCC 三路 UFS RX0／RX1／TX0 符号时钟原来缺少实际 PHY 父级，现�
 | 加入三路符号时钟停泊 | 11.94／11.94 s（提前唤醒） | 同次启动 UFS、GPU、Wi-Fi 恢复。 |
 | 加入 TX pulldown、PHY 引用及显示关断修复 | 29.500／29.502 s（APSS 30.061 s） | UFS 零新增错误、Adreno 绘制和 Wi-Fi 恢复。 |
 
-上述测试均没有启用 UFS PHY 自动掉电，AOSD 没有增加。
-
-项目内核还包含 UFS 主线运行时 PM／BSG／sysfs 等十二枚错误恢复修复。三枚 12 月 3 日 UFS 门控邮件修正 `REQ_CLKS_OFF` 提前退出、活动链路 Hibern8 判断及挂起前 Hibern8 顺序，保留 150 ms 门控。独立 ARM64 对象和实际源码错误路径验证通过，没有在真实系统盘故意制造 UFS 故障。[UFS 门控系列](https://lore.kernel.org/all/20261202235113.1632498-1-vladimir.zapolskiy@linaro.org/) · [主线运行时 PM 修复](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=cbab12e5b4a7f49d5add4301de275351269cd431)
+表中的早期对照使用 150 ms 软件门控，PHY 电源域保持开启，AOSD 没有增加。
+当前的[供电和时钟配置](#ufs-供电与时钟)允许 PHY 自动挂起。
 
 #### UFS 与通用电源错误修复
+
+[UFS 门控系列](https://lore.kernel.org/all/20261202235113.1632498-1-vladimir.zapolskiy@linaro.org/)
+修正了 `REQ_CLKS_OFF` 提前退出、活动链路判断和挂起前的 Hibern8 顺序。
+[主线运行时 PM 修复](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=cbab12e5b4a7f49d5add4301de275351269cd431)
+之外，Piano 还会[检查唤钟和复位的结果](../linux/kernel.md#ufs-多队列)。
+ARM64 KUnit 覆盖了多个请求同时等待唤钟、链路恢复失败、控制器停止超时和任务槽复用。
+这些故障在虚拟机中注入，实机使用正常的读写和挂起流程。
 
 现有 UFS 的独立正确性修复包括：devfreq getter 失败使用正常回退、UFS 起始和当前请求频率正确读回的三枚已接受补丁；四枚已接受的 UFS PM/EH 补丁，清除已恢复错误、避免重复 reset，并把 WLUN 休眠/poweroff/EH 的 host semaphore 使用与正常系统恢复串行。上述目标 ARM64 对象逐枚编译通过，不改变 100／403 MHz 频率表，也不直接宣称最初的 devfreq 读回等于物理时钟实际驻留。
 
@@ -698,11 +712,53 @@ GCC 三路 UFS RX0／RX1／TX0 符号时钟原来缺少实际 PHY 父级，现�
 
 通用 genpd 整机 noirq／syscore 路径原来忽略父域和本域上电错误并标记 ON；采用原邮件修复，失败前不进入对应设备 start/noirq 回调、逆序撤取得的父域引用、保持 suspended_count 平衡；无法保证整个 Linux 后续恢复阶段停止所有硬件访问。GDSC collapse 请求的错误同样应立即返回，不以之后轮询掩盖真实错误；独立两行恢复 2022 年 helper 转换前语义，不采用整套 required-power-domain RFC 或额外掉电。genpd 九项实际函数检查、GDSC 11/11（旧 6/11）以及两者 ARM64 内建对象编译均通过。没有证据说历史 PCIe/CESTA、UFS 失败一定命中这两个错误分支。
 
-#### UFS PHY 低功耗仍未解决
+#### UFS 供电与时钟
 
-在补齐三路符号时钟停泊的普通内核中，短时只读检查证实 UFS 自然调频正常：100 MHz、HS-G1 Rate B 双 lane，连续直接读取升 403 MHz、HS-G5 双 lane，停止后回到普通时钟门控；哈希与错误计数不变。原厂最终 DT 同为 100／403 MHz、最低 gear G1。主线 SM8750 OPP 表虽为相同频率，却将 100 MHz 映射 G2 并带 required-opps；当前 Piano 的 UFS GDSC 缺少能正确传递 CX/MX 性能态的关系，机械套入反而可能增加低档带宽／电压请求，故保持现有策略。[初始化顺序](https://lore.kernel.org/all/20260505100523.1922388-12-vladimir.oltean@nxp.com/) · [供电引用](https://lore.kernel.org/all/20260505100523.1922388-14-vladimir.oltean@nxp.com/)
+主线 SM8750 的 OPP 表以 100 和 403 MHz 驱动双通道链路。连续直接读取时，
+实机从 HS-G2 Rate B 升到 HS-G5，结束后回到 G2，再进入 Hibern8。
+早期采用 `freq-table-hz` 的内核和原厂驱动把低档设为 G1。
+当前 Qualcomm 驱动将 100 MHz 映射到 G2，Piano 沿用主线映射。
 
-普通 UFS 测试中的 `gcc_ufs_mem_phy_gdsc` 仍始终 on，PHY runtime PM 为 unsupported。一次独立内存根尝试换 PHY 模块并计划测试自动挂起没有留下早期只读校验或状态归档，需硬件重启恢复正常系统；不能认为已经执行过 PHY 掉电。普通门控、PHY 停泊和 TX pulldown 的实机成功也不是掉电成功。由于 `ufshcd_hold()` 仍为 void，实际 ungate、H8 退出和 EH 准备失败后的 I/O／DMA 拒绝尚未完整建立；仅让一个工作提前 return 还会造成无限等待。必须处理全部普通／reserved 命令及错误恢复路径后，才可改变 UFS PHY 或 S7I retention 策略。
+ICE 启用后，即使读取未加密的数据，ICE 核心时钟也会影响吞吐。
+[UFS 工作点](../../../patches/linux/7.3/0745-LOCAL-arm64-dts-qcom-sm8750-scale-the-ice-clock-with-ufs.patch)
+让 ICE 与 AXI 和 UniPro 同步调频。时钟名沿用主线 SM8150 的 `ice_core_clk`，
+两档频率来自 SM8750 GCC 频率表，与原厂 `core_clk_ice` 配置一致。
+
+在约 1.5 秒内反复直接读取项目 ESP 的前 64 MiB，关闭 ICE 时完成 27 次。
+启用 ICE 后，若 ICE 时钟停在 19.2 MHz，即使链路已升到 G5，也只完成 6 次。
+保持内核和模块不变，仅增加 ICE 时钟和两档频率后恢复到 27 次。
+三次测试的读回校验都通过。这个短测只用于比较相同的读取负载。
+
+主机在申请低有效 GPIO215 之前先开启 L2I，为复位脚和参考时钟引脚供电。
+控制器复位仍由 GCC 提供。VCC 接 L17B，VCCQ 接 L1D。关机时保留 VCCQ
+的活动负载，正常运行时挂起和休眠镜像写入不走这条路径。
+PHY 按 QREF、REFGEN、核心、PLL 顺序请求 L3I、L1F、L1J、L3G。
+HS-G5 Rate B 对 L1J 请求的最低电压为 912 mV。
+[原厂供电配置](https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L258-L310)
+
+主机和 ICE 共用 `gcc_ufs_phy_gdsc`。PHY 使用独立的 `gcc_ufs_mem_phy_gdsc`。
+检查前者关闭只能说明主机和 ICE 释放了请求。还需查看后者的状态，才能判断 PHY
+是否也已断电。PHY 在注册时启用运行时电源管理，传输期间由 PHY 框架和 GCC
+的 RX0、RX1、TX0 时钟引用保持供电。
+
+在独立内存系统中，先保持 PHY 电源域开启。反复关钟和恢复后，37 次对比 SERDES、
+PCS 以及两条通道的 TX 和 RX 寄存器，读数均一致。允许自动挂起后，PHY 域从
+`off-0` 切到 `on`，64 MiB 直接读取期间三路符号时钟各有一个引用，数据与关断前
+一致。空闲后 PHY 域回到 `off-0`，ICE 核心时钟引用归零。该次启动的 55 轮门控
+和 58 轮 Hibern8 进出均无 UFS 错误。
+
+在 UFS 上运行完整系统时，两次均拔线启动，停在登录页并保持 Wi-Fi 连接，
+磁吸键盘接入，内屏和键盘背光关闭。电量均为 98%，电池温度均为 29.6°C。
+每组采样 36 秒，旧配置从开机后第 29 秒开始，新配置从第 47 秒开始。
+
+| UFS 配置 | 整机平均功率 | 采样中位数 |
+| --- | ---: | ---: |
+| 固定供电描述，ICE 关闭，PHY 电源域常开 | 0.346 W | 0.349 W |
+| 实际供电，ICE 随主机调频，PHY 自动挂起 | 0.356 W | 0.349 W |
+
+新配置另外两次熄屏短测为 0.348 W 和 0.343 W，后一次在深睡恢复后采集。
+这些短测未显示稳定的功耗变化。对比[深睡前后](aosd.md)的 16 MiB 临时文件
+和项目 ESP 前 64 MiB，直接读回的哈希一致，13 项 UFS 统计均无新增事件。
 
 ### GPU 供电和带宽
 
@@ -789,5 +845,5 @@ Android 在 5 分钟熄屏保持唤醒之后，从启动以来的累计驻留为
 ### 尚未分解的功耗
 
 - 当前清醒熄屏为 0.393 W，比原厂多约 0.103 W，桌面亮屏多约 0.235 W，固定灰阶多约 0.55–0.79 W，视频多约 1.75 W。后几项不能仅由熄屏空闲差值解释；不同条件的局部对照也不能相加得到整机功耗。
-- 清醒 DDR 高档已有普通 PCIe SN4 根请求和独立 BWMON 高档遗漏的真实证据，尚未解决最低档独立升档、CESTA 完整 cold restore、USB 全生命周期自动挂起及 UFS PHY/S7I 低功耗。普通策略保留可用性，不以设置值或寄存器读回代替固件驻留。
+- 清醒 DDR 高档已有普通 PCIe SN4 根请求和独立 BWMON 高档遗漏的真实证据，尚未解决最低档独立升档、CESTA 完整 cold restore、USB 全生命周期自动挂起及 S7I 低功耗。普通策略保留可用性，不以设置值或寄存器读回代替固件驻留。
 - 网页视频仍存在浏览器／Mutter 双重 RGB 合成、高频小损坏提交，真实 HDR 和直接扫描条件未对齐；显示 UIDLE 的实际门控情况见[显示与触控](#显示与触控)。AOSD 与整夜待机要搭配真正挂起时长和唤醒来源，不把 RTC 连续挂起 20 分钟当成完整过夜结果。[待机统计方法](aosd.md)

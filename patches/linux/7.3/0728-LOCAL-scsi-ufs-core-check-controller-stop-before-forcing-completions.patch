@@ -1,0 +1,234 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] scsi: ufs: core: Check controller stop before forcing
+ completions
+
+A timeout waiting for HCE to clear does not prove that the host
+has stopped DMA. Propagate the error before forcing completions,
+starting the controller again or marking the link off. Leave a
+failed synchronous PM recovery to the SCSI timeout handler.
+
+Use KUnit to inject a failed stop during reset and check that a
+pending request is left alone.
+
+The failed-stop KUnit case passes on ARM64.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/torvalds/linux/blob/v7.3/drivers/ufs/core/ufshcd.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd-gating-test.c | 17 +++++++++
+ drivers/ufs/core/ufshcd.c             | 52 +++++++++++++++++----------
+ drivers/ufs/host/ufs-mediatek.c       |  8 +++--
+ include/ufs/ufshcd.h                  |  2 +-
+ 4 files changed, 57 insertions(+), 22 deletions(-)
+
+diff --git a/drivers/ufs/core/ufshcd-gating-test.c b/drivers/ufs/core/ufshcd-gating-test.c
+index 3055572637..859142a5f9 100644
+--- a/drivers/ufs/core/ufshcd-gating-test.c
++++ b/drivers/ufs/core/ufshcd-gating-test.c
+@@ -204,7 +204,24 @@ static void ufs_gating_cancel_and_suspend(struct kunit *test)
+ 	KUNIT_EXPECT_EQ(test, ctx->pre, 1);
+ }
+ 
++static int ufs_gating_stop_timeout(struct ufs_hba *hba)
++{
++	return -ETIMEDOUT;
++}
++
++static void ufs_gating_reset_failure(struct kunit *test)
++{
++	struct ufs_gating_test *ctx = test->priv;
++	struct ufs_hba *hba = &ctx->hba;
++
++	kunit_activate_static_stub(test, ufshcd_hba_stop, ufs_gating_stop_timeout);
++	hba->outstanding_reqs = BIT(0);
++	KUNIT_EXPECT_EQ(test, ufshcd_host_reset_and_restore(hba), -ETIMEDOUT);
++	KUNIT_EXPECT_EQ(test, hba->outstanding_reqs, BIT(0));
++}
++
+ static struct kunit_case ufs_gating_test_cases[] = {
++	KUNIT_CASE(ufs_gating_reset_failure),
+ 	KUNIT_CASE(ufs_gating_two_waiters),
+ 	KUNIT_CASE(ufs_gating_post_failure),
+ 	KUNIT_CASE(ufs_gating_off_failure),
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index a56b828698..4114c98f6b 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -9,6 +9,7 @@
+  *	Vinayak Holikatti <h.vinayak@samsung.com>
+  */
+ 
++#include <kunit/static_stub.h>
+ #include <linux/async.h>
+ #include <linux/devfreq.h>
+ #include <linux/nls.h>
+@@ -5342,11 +5343,14 @@ EXPORT_SYMBOL_GPL(ufshcd_make_hba_operational);
+ /**
+  * ufshcd_hba_stop - Send controller to reset state
+  * @hba: per adapter instance
++ *
++ * Return: 0 if the controller acknowledged the stop, -ETIMEDOUT otherwise.
+  */
+-void ufshcd_hba_stop(struct ufs_hba *hba)
++int ufshcd_hba_stop(struct ufs_hba *hba)
+ {
+ 	int err;
+ 
++	KUNIT_STATIC_STUB_REDIRECT(ufshcd_hba_stop, hba);
+ 	ufshcd_disable_irq(hba);
+ 	ufshcd_writel(hba, CONTROLLER_DISABLE,  REG_CONTROLLER_ENABLE);
+ 	err = ufshcd_wait_for_register(hba, REG_CONTROLLER_ENABLE,
+@@ -5355,6 +5359,7 @@ void ufshcd_hba_stop(struct ufs_hba *hba)
+ 	ufshcd_enable_irq(hba);
+ 	if (err)
+ 		dev_err(hba->dev, "%s: Controller disable failed\n", __func__);
++	return err;
+ }
+ EXPORT_SYMBOL_GPL(ufshcd_hba_stop);
+ 
+@@ -5370,12 +5375,14 @@ EXPORT_SYMBOL_GPL(ufshcd_hba_stop);
+  */
+ static int ufshcd_hba_execute_hce(struct ufs_hba *hba)
+ {
+-	int retry;
++	int retry, err;
+ 
+ 	for (retry = 3; retry > 0; retry--) {
+-		if (ufshcd_is_hba_active(hba))
+-			/* change controller state to "reset state" */
+-			ufshcd_hba_stop(hba);
++		if (ufshcd_is_hba_active(hba)) {
++			err = ufshcd_hba_stop(hba);
++			if (err)
++				return err;
++		}
+ 
+ 		/* UniPro link is disabled at this point */
+ 		ufshcd_set_link_off(hba);
+@@ -8506,11 +8513,11 @@ static int ufshcd_host_reset_and_restore(struct ufs_hba *hba)
+ {
+ 	int err;
+ 
+-	/*
+-	 * Stop the host controller and complete the requests
+-	 * cleared by h/w
+-	 */
+-	ufshcd_hba_stop(hba);
++	/* Only a confirmed stop permits unmapping requests without a CQE. */
++	err = ufshcd_hba_stop(hba);
++	if (err)
++		return err;
++
+ 	hba->silence_err_logs = true;
+ 	ufshcd_complete_requests(hba, true);
+ 	hba->silence_err_logs = false;
+@@ -9813,7 +9820,9 @@ static int ufshcd_probe_hba(struct ufs_hba *hba, bool init_dev_params)
+ 		/* Reset the device and controller before doing reinit */
+ 		ufshcd_device_reset(hba);
+ 		ufs_put_device_desc(hba);
+-		ufshcd_hba_stop(hba);
++		ret = ufshcd_hba_stop(hba);
++		if (ret)
++			return ret;
+ 		ret = ufshcd_hba_enable(hba);
+ 		if (ret) {
+ 			dev_err(hba->dev, "Host controller enable failed\n");
+@@ -9892,7 +9901,8 @@ static enum scsi_timeout_action ufshcd_eh_timed_out(struct scsi_cmnd *scmd)
+ 	 * Handle the timeout directly to prevent a deadlock between
+ 	 * ufshcd_set_dev_pwr_mode() and ufshcd_err_handler().
+ 	 */
+-	ufshcd_link_recovery(hba);
++	if (ufshcd_link_recovery(hba))
++		return SCSI_EH_NOT_HANDLED;
+ 	dev_info(hba->dev, "%s() finished; outstanding_tasks = %#lx.\n",
+ 		 __func__, hba->outstanding_tasks);
+ 
+@@ -10477,11 +10487,11 @@ static int ufshcd_link_state_transition(struct ufs_hba *hba,
+ 		 * Change controller state to "reset state" which
+ 		 * should also put the link in off/reset state
+ 		 */
+-		ufshcd_hba_stop(hba);
+-		/*
+-		 * TODO: Check if we need any delay to make sure that
+-		 * controller is reset
+-		 */
++		ret = ufshcd_hba_stop(hba);
++		if (ret) {
++			ufshcd_set_link_broken(hba);
++			goto out;
++		}
+ 		ufshcd_set_link_off(hba);
+ 	}
+ 
+@@ -10727,6 +10737,8 @@ static int __ufshcd_wl_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+ 		ufshcd_force_error_recovery(hba);
+ 		ret = -EBUSY;
+ 	}
++	if (ret && ufshcd_is_link_broken(hba))
++		goto enable_scaling;
+ 	if (ret)
+ 		goto set_dev_active;
+ 
+@@ -11288,7 +11300,11 @@ void ufshcd_remove(struct ufs_hba *hba)
+ 		scsi_remove_host(hba->host);
+ 	if (!ret) {
+ 		ufshcd_disable_intr(hba, hba->intr_mask);
+-		ufshcd_hba_stop(hba);
++		ret = ufshcd_hba_stop(hba);
++		if (ret) {
++			ufshcd_disable_irq(hba);
++			ufshcd_controller_unavailable(hba, ret);
++		}
+ 		hba->clk_gating.is_suspended = true;
+ 		ufshcd_release(hba);
+ 	}
+diff --git a/drivers/ufs/host/ufs-mediatek.c b/drivers/ufs/host/ufs-mediatek.c
+index 1fa4ad3170..5c66ba84c8 100644
+--- a/drivers/ufs/host/ufs-mediatek.c
++++ b/drivers/ufs/host/ufs-mediatek.c
+@@ -1674,11 +1674,12 @@ static int ufs_mtk_link_startup_notify(struct ufs_hba *hba,
+ static int ufs_mtk_device_reset(struct ufs_hba *hba)
+ {
+ 	struct arm_smccc_res res;
++	int ret;
+ 
+ 	ufs_mtk_device_reset_ctrl(0, res);
+ 
+ 	/* disable hba in middle of device reset */
+-	ufshcd_hba_stop(hba);
++	ret = ufshcd_hba_stop(hba);
+ 
+ 	/*
+ 	 * The reset signal is active low. UFS devices shall detect
+@@ -1694,9 +1695,10 @@ static int ufs_mtk_device_reset(struct ufs_hba *hba)
+ 	/* Some devices may need time to respond to rst_n */
+ 	usleep_range(10000, 15000);
+ 
+-	dev_info(hba->dev, "device reset done\n");
++	if (!ret)
++		dev_info(hba->dev, "device reset done\n");
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ static int ufs_mtk_link_set_hpm(struct ufs_hba *hba)
+diff --git a/include/ufs/ufshcd.h b/include/ufs/ufshcd.h
+index 9cbce2914d..b2681ac94e 100644
+--- a/include/ufs/ufshcd.h
++++ b/include/ufs/ufshcd.h
+@@ -1512,7 +1512,7 @@ int ufshcd_uic_hibern8_exit(struct ufs_hba *hba);
+ void ufshcd_delay_us(unsigned long us, unsigned long tolerance);
+ void ufshcd_parse_dev_ref_clk_freq(struct ufs_hba *hba, struct clk *refclk);
+ void ufshcd_update_evt_hist(struct ufs_hba *hba, u32 id, u32 val);
+-void ufshcd_hba_stop(struct ufs_hba *hba);
++int __must_check ufshcd_hba_stop(struct ufs_hba *hba);
+ void ufshcd_schedule_eh_work(struct ufs_hba *hba);
+ void ufshcd_mcq_config_mac(struct ufs_hba *hba, u32 max_active_cmds);
+ unsigned int ufshcd_mcq_queue_cfg_addr(struct ufs_hba *hba);

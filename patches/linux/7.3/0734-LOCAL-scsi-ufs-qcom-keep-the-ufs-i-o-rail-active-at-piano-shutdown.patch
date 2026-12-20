@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] scsi: ufs: qcom: Keep the UFS I/O rail active at Piano
+ shutdown
+
+The downstream driver holds a separate VCCQ vote when shutting
+down. Keep the existing vote through the link-off transition on
+Piano. Cover both the regulator disable and low-load branches,
+including devices with a power-on write protected logical unit.
+
+Do not change VCC or the runtime, system suspend and hibernation
+paths. Check the regulator votes at runtime and exercise reboot.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd.c   | 6 ++++--
+ drivers/ufs/host/ufs-qcom.c | 3 +++
+ include/ufs/ufshcd.h        | 3 +++
+ 3 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index ca176a44e8..174c3b899d 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -10581,6 +10581,8 @@ static int ufshcd_link_state_transition(struct ufs_hba *hba,
+ 
+ static void ufshcd_vreg_set_lpm(struct ufs_hba *hba)
+ {
++	bool keep_io = hba->shutting_down &&
++		       (hba->quirks & UFSHCD_QUIRK_KEEP_VCCQ_ON_SHUTDOWN);
+ 	bool vcc_off = false;
+ 
+ 	/*
+@@ -10609,13 +10611,13 @@ static void ufshcd_vreg_set_lpm(struct ufs_hba *hba)
+ 	 * buffer OR if bkops status is urgent for WB, keep Vcc on.
+ 	 */
+ 	if (ufshcd_is_ufs_dev_poweroff(hba) && ufshcd_is_link_off(hba) &&
+-	    !hba->dev_info.is_lu_power_on_wp) {
++	    !hba->dev_info.is_lu_power_on_wp && !keep_io) {
+ 		ufshcd_setup_vreg(hba, false);
+ 		vcc_off = true;
+ 	} else if (!ufshcd_is_ufs_dev_active(hba)) {
+ 		ufshcd_toggle_vreg(hba->dev, hba->vreg_info.vcc, false);
+ 		vcc_off = true;
+-		if (ufshcd_is_link_hibern8(hba) || ufshcd_is_link_off(hba)) {
++		if (!keep_io && (ufshcd_is_link_hibern8(hba) || ufshcd_is_link_off(hba))) {
+ 			ufshcd_config_vreg_lpm(hba, hba->vreg_info.vccq);
+ 			ufshcd_config_vreg_lpm(hba, hba->vreg_info.vccq2);
+ 		}
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 5ea4974f7d..500dae6f14 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -1392,6 +1392,9 @@ static void ufs_qcom_advertise_quirks(struct ufs_hba *hba)
+ 	if (host->hw_ver.major == 0x7 && host->hw_ver.minor == 0x1)
+ 		hba->quirks |= UFSHCD_QUIRK_EXTENDED_TX_EQTR_ADAPT_LENGTH_L0L1L2L3;
+ 
++	if (of_machine_is_compatible("xiaomi,piano"))
++		hba->quirks |= UFSHCD_QUIRK_KEEP_VCCQ_ON_SHUTDOWN;
++
+ 	if (drvdata && drvdata->quirks)
+ 		hba->quirks |= drvdata->quirks;
+ }
+diff --git a/include/ufs/ufshcd.h b/include/ufs/ufshcd.h
+index 1e4362a280..8c9f97a609 100644
+--- a/include/ufs/ufshcd.h
++++ b/include/ufs/ufshcd.h
+@@ -821,6 +821,9 @@ enum ufshcd_quirks {
+ 	 * allowed by M-PHY spec ver 6.0.
+ 	 */
+ 	UFSHCD_QUIRK_EXTENDED_TX_EQTR_ADAPT_LENGTH_L0L1L2L3	= 1 << 28,
++
++	/* Keep the I/O supplies at their active load through shutdown. */
++	UFSHCD_QUIRK_KEEP_VCCQ_ON_SHUTDOWN		= 1 << 29,
+ };
+ 
+ enum ufshcd_caps {

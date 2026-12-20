@@ -101,8 +101,9 @@ PMIH0108 原厂两档放电电流为 13.5 A 和 15 A。驱动初始化和恢复�
 
 SM8750 内核使用两簇 CPU 带宽监测器，以及独立的 DDR／LLCC RPMh 快速频率请求。
 LLCC 的 `qcom_memlat` governor 已提供独立的内存延迟调节接口，默认仍使用
-`userspace` 策略；不给普通 PCIe 根端口设置已经证实会破坏恢复的低带宽请求，
-也不强制关闭 USB 和 UFS PHY 的运行时电源域。
+`userspace` 策略。普通 PCIe 根端口保留能正常恢复的带宽请求。USB 沿用驱动
+的电源策略。[UFS PHY](../hardware/power-measurements.md#ufs-供电与时钟)
+在主机和符号时钟都释放引用后自动挂起。
 
 各设备不再使用的时钟、互联和供电应由其驱动释放，并保留标准内核接口。
 已修复的路径、实机对照和未解决的限制见[同机功耗对照](../hardware/power-measurements.md)；
@@ -209,10 +210,12 @@ Linux 7.3.8 的 QCE 驱动受 `BROKEN` 或 `COMPILE_TEST` 限制。启用这个�
 实机在触控持续读帧时出现闪屏。重新启用 QCE 前，需确认互连控制器都已完成
 `sync_state()`，并检查手指滑动和熄屏唤醒后的显示。
 
-UFS 内联加密引擎（ICE）位于 `0x1d88000`，独立于 QCE。项目配置关闭了
-`CONFIG_SCSI_UFS_CRYPTO`，UFS 驱动会跳过 ICE 初始化。此时启动日志中
-GCC 等待 `1d88000.crypto`，实机 GCC 的 `state_synced` 为 0，ICE 核心
-时钟已关闭。14 个互连控制器均已完成同步，UFS 主机可在空闲时挂起。
+UFS 内联加密引擎（ICE）位于 `0x1d88000`，由 `qcom_ice` 驱动管理。
+`CONFIG_SCSI_UFS_CRYPTO=y` 让 `ufs_qcom` 在探测时取得 ICE，启动镜像
+需包含这两个模块。缺少 ICE 驱动时，GCC 会一直等待 `1d88000.crypto`
+完成探测。读 `/sys/bus/platform/devices/100000.clock-controller/state_synced`
+得到 `1` 表示 GCC 已完成同步。这个状态和上面 QCE 影响的互连同步要分开检查。
+启用驱动只提供块层内联加密能力，已有文件系统的加密设置保持不变。
 
 SoC 温区和 GPU 降温映射来自 `sm8750.dtsi` 的 `thermal-zones`。
 [CPU 降频配置](../../../patches/linux/7.3/0684-LOCAL-arm64-dts-qcom-sm8750-piano-add-the-cluster-cooling-trips.patch) 把九个温区分别关联到 `cpu0` 和 `cpu6` 的调频策略。
@@ -956,10 +959,20 @@ MCQ 配置、厂商状态和队列门铃分别从 `0x1da0000`、`0x1da4000`、
 `0x1da5000` 开始；主线驱动使用一个 28 KiB 的 `mcq` 窗口访问它们。
 ITS 的 UFS 设备编号沿用原厂的 `0x60`，DMA 仍使用既有 SMMU 路由。
 
-2026-10-22 正常重启后，驱动启用 8 个 I/O 队列、1 个轮询队列，
-队列深度为 64；8 路 ESI 中断均有完成记录，SteamOS 从内部存储启动。
-这解决了之前缺少 MCQ 资源而退回普通队列的问题。启动时写
-`wExceptionEventControl` 仍被设备拒绝，属于另一项待处理的属性兼容问题。
+实机启用了 8 个 I/O 队列和 1 个轮询队列，队列深度为 64。
+关钟或复位前要同时停用主中断和 8 路 ESI 完成中断，防止回调访问已停钟的队列。
+控制器没有确认停止时，驱动会保留仍可能被 DMA 使用的描述符。
+如果只是 Hibern8 退出失败且时钟仍可用，UFS 错误恢复线程可以复位控制器。
+若供电或时钟恢复失败，继续访问控制器可能使系统卡死。驱动会停止提交请求，
+这时可能需要重启。
+
+检查 `/sys/kernel/debug/ufshcd/1d84000.ufs/stats` 时，比较同一次启动中
+读写或挂起前后的增量。`Logical Unit Resets` 也统计 `ufshcd_init()` 调用的
+设备复位。接管 GPIO215 后，正常启动就会记一次。
+
+Samsung KLUGG8NHHB-F0G1 的 1500 固件拒绝启用健康告警。
+[设备兼容处理](../../../patches/linux/7.3/0557-LOCAL-ufs-samsung-health-critical.patch)
+仅对这组型号和固件跳过该告警，保留紧急后台操作通知。
 
 ## CDSP
 

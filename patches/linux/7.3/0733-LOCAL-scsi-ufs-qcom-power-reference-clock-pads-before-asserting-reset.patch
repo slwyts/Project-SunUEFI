@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] scsi: ufs: qcom: Power reference clock pads before asserting
+ reset
+
+Requesting the active-low reset GPIO with GPIOD_OUT_HIGH can assert
+it immediately. Enable the pad supply first and account for the
+100 uA load from the downstream reference design. Keep the supply
+until the GPIO is released, including during Hibern8.
+
+On Xiaomi Piano the kernel acquired GPIO215 with L2I at 1.2 V and
+completed repeated direct reads across 23 clock gating cycles.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L258-L310
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/host/ufs-qcom.c | 36 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 193b283cd0..5ea4974f7d 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -15,6 +15,7 @@
+ #include <linux/phy/phy.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_domain.h>
++#include <linux/regulator/consumer.h>
+ #include <linux/reset-controller.h>
+ #include <linux/time.h>
+ #include <linux/unaligned.h>
+@@ -1618,6 +1619,34 @@ static int ufs_qcom_icc_init(struct ufs_qcom_host *host)
+ 	return 0;
+ }
+ 
++static void ufs_qcom_disable_vddp_ref_clk(void *data)
++{
++	regulator_disable(data);
++}
++
++static int ufs_qcom_enable_vddp_ref_clk(struct device *dev)
++{
++	struct regulator *supply;
++	int ret;
++
++	if (!of_property_present(dev->of_node, "vddp-ref-clk-supply"))
++		return 0;
++
++	supply = devm_regulator_get_optional(dev, "vddp-ref-clk");
++	if (IS_ERR(supply))
++		return PTR_ERR(supply);
++
++	ret = regulator_set_load(supply, 100);
++	if (ret)
++		return ret;
++
++	ret = regulator_enable(supply);
++	if (ret)
++		return ret;
++
++	return devm_add_action_or_reset(dev, ufs_qcom_disable_vddp_ref_clk, supply);
++}
++
+ /**
+  * ufs_qcom_init - bind phy with controller
+  * @hba: host controller instance
+@@ -1673,6 +1702,13 @@ static int ufs_qcom_init(struct ufs_hba *hba)
+ 	if (err)
+ 		goto out_variant_clear;
+ 
++	/* Requesting the GPIO immediately drives the shared reset pad. */
++	err = ufs_qcom_enable_vddp_ref_clk(dev);
++	if (err) {
++		err = dev_err_probe(dev, err, "Failed to power UFS reference clock pads\n");
++		goto out_variant_clear;
++	}
++
+ 	host->device_reset = devm_gpiod_get_optional(dev, "reset",
+ 						     GPIOD_OUT_HIGH);
+ 	if (IS_ERR(host->device_reset)) {

@@ -1,0 +1,202 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: Describe UFS power and device
+ reset
+
+Replace the fixed bootloader supply with the regulators used by
+Piano. Use the MTP voltage ranges, parent rails and GPIO215 reset.
+The downstream board also identifies L2I as the pad supply, L3I
+as QREF and L1F as REFGEN. Preserve the other users of S1D and S7I
+when the storage path drops its references.
+
+Boot an isolated RAM root, check the votes during traffic and at
+idle, and compare two 64 MiB reads of the project ESP. The hashes
+matched and all 24 gating and 28 Hibern8 pairs completed without
+UFS errors.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L258-L310
+Link: https://github.com/torvalds/linux/blob/v7.3/arch/arm64/boot/dts/qcom/sm8750-mtp.dts
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 91 ++++++++++++++++---
+ 1 file changed, 79 insertions(+), 12 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index fad89569c2..1d82ddfdf4 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -243,14 +243,6 @@ splash@fc800000 {
+ 		};
+ 	};
+ 
+-	/* Firmware maintains both the UFS controller and PHY supplies. */
+-	ufs_rails: regulator-ufs {
+-		compatible = "regulator-fixed";
+-		regulator-name = "ufs-bootloader-rails";
+-		regulator-boot-on;
+-		regulator-always-on;
+-	};
+-
+ 	vph_pwr: vph-pwr-regulator {
+ 		compatible = "regulator-fixed";
+ 
+@@ -536,6 +528,16 @@ regulators-0 {
+ 		compatible = "qcom,pm8550-rpmh-regulators";
+ 		qcom,pmic-id = "b";
+ 
++		vdd-bob2-supply = <&vph_pwr>;
++		vdd-l17-supply = <&vreg_bob2>;
++
++		vreg_bob2: bob2 {
++			regulator-name = "vreg_bob2";
++			regulator-min-microvolt = <2704000>;
++			regulator-max-microvolt = <3008000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
+ 		vreg_l1b_1p8: ldo1 {
+ 			regulator-name = "vreg_l1b_1p8";
+ 			regulator-min-microvolt = <1800000>;
+@@ -622,14 +624,34 @@ vreg_l15b_1p8: ldo15 {
+ 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
++
++		vreg_l17b_2p5: ldo17 {
++			regulator-name = "vreg_l17b_2p5";
++			regulator-min-microvolt = <2504000>;
++			regulator-max-microvolt = <2504000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-allow-set-load;
++			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++						   RPMH_REGULATOR_MODE_HPM>;
++		};
+ 	};
+ 
+ 	regulators-1 {
+ 		compatible = "qcom,pm8550ve-rpmh-regulators";
+ 		qcom,pmic-id = "d";
+ 
++		vdd-l1-supply = <&vreg_s7i_1p2>;
++		vdd-l2-supply = <&vreg_s1d_0p97>;
++		vdd-s1-supply = <&vph_pwr>;
+ 		vdd-s4-supply = <&vph_pwr>;
+ 
++		vreg_s1d_0p97: smps1 {
++			regulator-name = "vreg_s1d_0p97";
++			regulator-min-microvolt = <880000>;
++			regulator-max-microvolt = <1100000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
+ 		vreg_s4d_0p85: smps4 {
+ 			regulator-name = "vreg_s4d_0p85";
+ 			regulator-min-microvolt = <852000>;
+@@ -638,6 +660,16 @@ vreg_s4d_0p85: smps4 {
+ 			regulator-always-on;
+ 		};
+ 
++		vreg_l1d_1p2: ldo1 {
++			regulator-name = "vreg_l1d_1p2";
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1200000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-allow-set-load;
++			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++						   RPMH_REGULATOR_MODE_HPM>;
++		};
++
+ 		vreg_l2d_0p88: ldo2 {
+ 			regulator-name = "vreg_l2d_0p88";
+ 			regulator-min-microvolt = <880000>;
+@@ -653,6 +685,7 @@ regulators-2 {
+ 		compatible = "qcom,pm8550ve-rpmh-regulators";
+ 		qcom,pmic-id = "f";
+ 
++		vdd-l1-supply = <&vreg_s1d_0p97>;
+ 		vdd-l2-supply = <&vreg_s7i_1p2>;
+ 		vdd-l3-supply = <&vreg_s3g_1p8>;
+ 		vdd-s5-supply = <&vph_pwr>;
+@@ -729,6 +762,8 @@ regulators-4 {
+ 		compatible = "qcom,pm8550ve-rpmh-regulators";
+ 		qcom,pmic-id = "i";
+ 
++		vdd-l2-supply = <&vreg_s7i_1p2>;
++		vdd-l3-supply = <&vreg_s1d_0p97>;
+ 		vdd-s7-supply = <&vph_pwr>;
+ 
+ 		vreg_s7i_1p2: smps7 {
+@@ -746,6 +781,16 @@ vreg_l1i_1p1: ldo1 {
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
++		vreg_l2i_1p2: ldo2 {
++			regulator-name = "vreg_l2i_1p2";
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1200000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-allow-set-load;
++			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++						   RPMH_REGULATOR_MODE_HPM>;
++		};
++
+ 		vreg_l3i_0p88: ldo3 {
+ 			regulator-name = "vreg_l3i_0p88";
+ 			regulator-min-microvolt = <880000>;
+@@ -756,6 +801,23 @@ vreg_l3i_0p88: ldo3 {
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 	};
++
++	regulators-5 {
++		compatible = "qcom,pm8550vs-rpmh-regulators";
++		qcom,pmic-id = "j";
++
++		vdd-l1-supply = <&vreg_s1d_0p97>;
++
++		vreg_l1j_0p91: ldo1 {
++			regulator-name = "vreg_l1j_0p91";
++			regulator-min-microvolt = <880000>;
++			regulator-max-microvolt = <920000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-allow-set-load;
++			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++						   RPMH_REGULATOR_MODE_HPM>;
++		};
++	};
+ };
+ 
+ &cpu0 {
+@@ -1456,8 +1518,11 @@ &pcie_noc SLAVE_ANOC_PCIE_GEM_NOC QCOM_ICC_TAG_ALWAYS>,
+ };
+ 
+ &ufs_mem_phy {
+-	vdda-phy-supply = <&ufs_rails>;
+-	vdda-pll-supply = <&ufs_rails>;
++	vdda-phy-supply = <&vreg_l1j_0p91>;
++	vdda-pll-supply = <&vreg_l3g_1p2>;
++	vdda-qref-supply = <&vreg_l3i_0p88>;
++	vdda-refgen-supply = <&vreg_l1f_0p88>;
++
+ 	status = "okay";
+ };
+ 
+@@ -1466,9 +1531,11 @@ &ufs_mem_hc {
+ 	reg-names = "std", "mcq";
+ 	msi-parent = <&gic_its 0x60>;
+ 
+-	vcc-supply = <&ufs_rails>;
++	reset-gpios = <&tlmm 215 GPIO_ACTIVE_LOW>;
++	vddp-ref-clk-supply = <&vreg_l2i_1p2>;
++	vcc-supply = <&vreg_l17b_2p5>;
+ 	vcc-max-microamp = <1300000>;
+-	vccq-supply = <&ufs_rails>;
++	vccq-supply = <&vreg_l1d_1p2>;
+ 	vccq-max-microamp = <1200000>;
+ 
+ 	status = "okay";

@@ -105,11 +105,11 @@ MX 单变量保留档实验在入口前约 3.961 s 得到 ACTIVE 索引 1 应答
 
 内部闪存 UFS 的普通挂起顺序已经在设备上确认：WLUN 设备先进入 SLEEP，链路进入 Hibern8，然后主控挂起；主控恢复返回时两者仍为 SLEEP/Hibern8，约 2.97 ms 后 WLUN 恢复完成。正常内核的复核包括项目 ESP 的 4 MiB 直接读取哈希，恢复前后的错误计数不增。已收录的 [UFS lane clock 修复](../../../patches/linux/7.3/0050-UPSTREAM-scsi-ufs-qcom-enable-only-lane-clocks.patch) 使 AP 最后晶振请求归零，CXSD 进出重新对齐原厂的 586 tick 周期；仍未进入 AOSD。[上游 UFS lane clock 修复](https://kernel.googlesource.com/pub/scm/linux/kernel/git/next/linux-next/+/f07317a8d57f382ec505597816271dd72ffa20c7)
 
-S7I 是原厂与 Linux 的真实模式差异：
+S7I 同时给 UFS 和无线电供电。两边都能让 UFS 进入 SLEEP，但对 S7I 的请求不同。
 
 | 条件 | 原厂 | Linux |
 | --- | --- | --- |
-| UFS 上游负载 | 210 mA；S7I DRMS 阈值 200 mA | folded DT 的 UFS VCC/VCCQ、PHY 仍引用固件已开启的固定 `ufs-rails-ml`；保留 210 mA 数值但没有独立 `qcom,vccq-parent-supply`。 |
+| UFS 上游负载 | UFS 请求 210 mA，S7I 的模式切换阈值为 200 mA | [板级供电](power-measurements.md#ufs-供电与时钟)中 L1D、L2I 和 L3G 的上游都是 S7I。L1D 的负载不会自动计入 S7I 的直接负载。 |
 | 挂起入口 | MODE 3（retention），由 `ufs_qcom_suspend`、`regulator_disable`、`drms_uA_update` 在 PSCI 前约 7.3–8.6 ms 触发 | 合批只读探针在 suspend_late 读回 `0x80000007`，低三位为 7（PWM）。 |
 | 恢复边界 | 退出后约 27.8–29.1 ms，UFS 重新申请负载时 MODE 7 得到应答 | resume_early 同样读回 `0x80000007`，检测时 UFS 仍为 SLEEP/Hibern8。 |
 | AOSD | 允许与阻止对照均有 MODE 3/7 转换，恢复 standby 的快照既有前窗 197 次，也有零次 AOSD 的结果 | RTC 有效阴性。正常内核一次 35 s RTC 窗口的跟踪共 625 条 ACTIVE、23 条 SLEEP、23 条 WAKE 命令，8 核无丢失，未见 S7I 电压／使能／模式地址 `0x40600/0x40604/0x40608` 的 AP 请求和应答；实际 TCS 也无该资源。 |
@@ -122,11 +122,20 @@ S7I 是原厂与 Linux 的真实模式差异：
 
 RAM 根安全基线使用无挂载、无交换空间、只读 UFS。补齐 UFS、显示、WLAN 与 RPMh/GCC/GPUCC 供应者依赖后，取得 55.79 s CXSD/DDR，S7I 保持 PWM、UFS 读回一致。最初缺依赖的 RAM 根只有 APSS 驻留，不能作为切档基线。RTC 的固件 NVMEM 偏移、ADSP 固件、共享 GPIO、DisplayPort 热插拔桥、背光、LPG 以及 `qrtr_mhi` 是成功启动和同步所需依赖；详见[RTC 时间偏移注入](../../../uefi/components/rtc/PianoRtcOffset.c)和[共享 GPIO 代理](https://github.com/torvalds/linux/blob/master/drivers/gpio/gpiolib-shared.c)。另一次 USB 在线的挂起对照因 [Piano MCA 挂起策略](../../../patches/linux/7.3/0484-LOCAL-power-mca-direct-charge-session-pm.patch) 返回 `-EBUSY`，未执行 UFS PM。
 
-S7I 低档仍未实现为产品功能。共享无线电的 RFA1P2 直接由 S7I 供电，当前 Linux 对其负载票为零；普通 regulator 汇总只包含已启用的直接请求，不能判断无线是否能够安全地进入 retention。已有 UFS 时钟错误回滚、任务管理错误传播和持钟范围修复均经过源级测试及目标对象编译；这些修复不能替代以下条件：
+Piano 保留 S7I 的 PWM 模式。无线电的 RFA1P2 直接由 S7I 供电，
+Wi-Fi 工作时也可以报告零负载。UFS 唤钟失败会阻止新的 I/O 和管理命令，
+但这不能约束无线电自主唤醒。
+
+接入实际 UFS 供电后，35 秒 RTC 测试中 CXSD 和 DDR 各驻留 26.93 秒。
+Wi-Fi 的 PCIe 设备开始 `resume_noirq` 时，距 UFS 主机恢复完成还有约 585 ms。
+主机返回时链路仍处于 Hibern8，约 2.7 ms 后 WLUN 恢复到 ACTIVE。
+这次跟踪没有记录到 AP 对 S7I 的电压、使能或模式请求。若只在 UFS 恢复时
+切回 PWM，就无法保证无线电在更早的唤醒阶段已经获得所需供电。
+
+切到低档前还需满足两个条件。
 
 - UFS 设备、链路确为 SLEEP/Hibern8，BKOPS 和待刷写关闭，且共享无线供电允许低档。
 - 在主控恢复开启 lane clocks、UFS 错误恢复和任何无线唤醒之前，必须先收到 PWM 的同步应答并读回实际模式；仅使用缓存不够。PM core 的父级恢复失败仍可能继续调用子设备，必须保证后续 I/O 不能越过恢复失败。
-- 现有 `ufshcd_hold()` 为 void，错误恢复及 reserved 命令还有独立访问路径。不能因局部修复或试验中 MODE 7 读回正常而开启 retention。对共享无线的电源时序器，已准备区分批量关断失败与引用已释放后单纯清理约束失败的修复；程序错误路径和 ARM64 对象已验证。这只保证按实际供电引用处理软件状态，不证明电源轨物理关闭。
 
 相关实现：[主线稳压器框架](https://github.com/torvalds/linux/blob/master/drivers/regulator/core.c) · [RPMh regulator](https://github.com/torvalds/linux/blob/master/drivers/regulator/qcom-rpmh-regulator.c) · [UFS PM](https://github.com/torvalds/linux/blob/master/drivers/ufs/core/ufshcd.c) · [Qualcomm UFS 时钟](https://github.com/torvalds/linux/blob/master/drivers/ufs/host/ufs-qcom.c) · [Piano PCIe 电源时序](../../../patches/linux/7.3/0350-EXTERNAL-pcie-qcom-piano-reset-and-clock-order.patch) · [挂起阶段测试](https://docs.kernel.org/power/basic-pm-debugging.html) · [设备链接](https://docs.kernel.org/driver-api/device_link.html) · [挂起中断](https://docs.kernel.org/power/suspend-and-interrupts.html)
 
