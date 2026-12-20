@@ -564,6 +564,13 @@ for menu_path,menu_old,menu_new in HOOKS:
             end=prior.index('\t\tUINT32 action=',begin)
             prior=prior[:begin]+prior[end:]
     if prior!=menu_new:MENU_MIGRATIONS.append((menu_path,prior,menu_new))
+for menu_path,menu_old,menu_new in HOOKS:
+    prior=menu_new.replace(
+        '\t\t\tstrcmp(bi->cfg.ident,"shell")==0?PIANO_PRODUCT_ACTION_SHELL:\n'
+        '\t\t\tstrcmp(bi->cfg.ident,"android")==0?PIANO_PRODUCT_ACTION_ANDROID_BOOT:PIANO_PRODUCT_ACTION_NONE;\n',
+        '\t\t\tstrcmp(bi->cfg.ident,"shell")==0?PIANO_PRODUCT_ACTION_SHELL:PIANO_PRODUCT_ACTION_NONE;\n',
+    )
+    if prior!=menu_new:MENU_MIGRATIONS.append((menu_path,prior,menu_new))
 PREVIOUS_HOOKS=tuple(HOOKS)
 HOOKS=[(p,o,n.replace('PianoProductReturnCoreRequested ()','PianoProductUiReturnRequested ()'))
        for p,o,n in HOOKS]
