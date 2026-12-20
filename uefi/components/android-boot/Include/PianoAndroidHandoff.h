@@ -4,7 +4,7 @@
 
   Supports:
   1. SunUEFI combined-boot handoff (BootHandoff at 0xA7FFF000,
-     SUNUEFI-EMBEDv1 at 0xA7FFF100, and optional SUNUEFI-ANDRv1 at 0xA7FFF180)
+     SUNUEFI-EMBEDv1 at 0xA7FFF100, and SUNUEFI-ANDRv1 at 0xA7FFF180 written by bootselect)
   2. piano-uefi Visor handoff (0xD7FFF000) and ABL SMMU snapshot (0xD7FFD000)
 
   SPDX-License-Identifier: BSD-2-Clause-Patent

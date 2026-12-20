@@ -298,6 +298,13 @@ ResolveAndroidHandoff (
       (SunAndr->Version == PIANO_SUNUEFI_ANDROID_VERSION) &&
       (SunAndr->HeaderBytes == sizeof (PIANO_SUNUEFI_ANDROID_HANDOFF)))
   {
+    // The combined BOOT patches the branch at ImageBase+4 to bootselect.
+    // Jumping to the image base or that patched branch re-enters bootselect.
+    if ((SunAndr->Entry == SunAndr->Base) || (SunAndr->Entry == SunAndr->Base + 4)) {
+      Print (L"Android entry 0x%lx is the patched selector header, not the stock primary_entry.\n", SunAndr->Entry);
+      return FALSE;
+    }
+
     if (KernelAndFdtValid (SunAndr->Base, SunAndr->Entry, SunAndr->Fdt)) {
       *BaseOut  = SunAndr->Base;
       *EntryOut = SunAndr->Entry;
@@ -329,13 +336,7 @@ ResolveAndroidHandoff (
       (Embed->HeaderBytes == sizeof (PIANO_SUNUEFI_EMBED_HANDOFF)) &&
       (Boot->Magic == PIANO_SUNUEFI_HANDOFF_MAGIC))
   {
-    if (KernelAndFdtValid (Embed->ImageBase, Embed->ImageBase, Boot->Fdt)) {
-      *BaseOut  = Embed->ImageBase;
-      *EntryOut = Embed->ImageBase;
-      *FdtOut   = Boot->Fdt;
-      return TRUE;
-    }
-
+    Print (L"Android stock entry record SUNUEFI-ANDRv1 is missing; refusing to jump to the patched image header.\n");
     return FALSE;
   }
 

@@ -25,7 +25,22 @@ bash tools/build_stage0.sh product
 
 组件位于 `uefi/components/android-boot/`，移植自 `android_device_xiaomi_piano-uefi`（提交 `bc10ac4`），并针对 `79995a2` 暴露的 SM8750 触屏 SMMU 约束做了显式清理：
 
-1. **交接记录解析**：按优先级识别 SunUEFI `0xA7FFF180`（`SUNUEFI-ANDRv1`）、Visor `0xD7FFF000`（`PIANOPAND`）与合体 BOOT `0xA7FFF100`（`SUNUEFI-EMBEDv1`）+ `0xA7FFF000`（`BootHandoff`），并核验内核魔数 `ARMd`（偏移 `0x38`）与设备树魔数 `0xEDFE0DD0`。
+1. **交接记录解析**：只从带有真实原厂入口的记录启动。优先使用 bootselect 写入 `0xA7FFF180` 的 `SUNUEFI-ANDRv1`，其次使用 Visor `0xD7FFF000`（`PIANOPAND`）。两条路径都核验内核魔数 `ARMd`（偏移 `0x38`）与设备树魔数 `0xEDFE0DD0`。
+
+   合体 BOOT 会把 Android 镜像 `ImageBase + 4` 处的原厂 `B` 指令改成跳到 bootselect，并把原指令保存在 `bootselect_metadata + 44`。进入 UEFI 的 `.Lrecovery` 在写完 `0xA7FFF100` 的 `SUNUEFI-EMBEDv1` 之后，按与 `.Lnormal` 相同的算法还原原厂 `primary_entry`：
+
+   ```asm
+   ldr w8, [x20, #44]
+   sbfx x8, x8, #0, #26
+   add x4, x19, #4
+   add x4, x4, x8, lsl #2
+   ```
+
+   然后写入 56 字节的 `SUNUEFI-ANDRv1`：`Base = ImageBase (x19)`，`Entry = 原厂 primary_entry`，`Fdt = x22`，`ImageSize` 取元数据中的原镜像大小，并对这 56 字节做 `PianoBootSelectCleanPoC`。交给 BootShim 的 `x3` 仍是 `0xA7FFF100`，因此 `SUNUEFI-EMBEDv1` 不会被 BootShim 清掉。
+
+   `SUNUEFI-EMBEDv1` 只记录镜像基址，不记录原厂入口。若只看到它而没有 `SUNUEFI-ANDRv1`，`AndroidBoot.efi` 会报错并返回菜单，不会跳到 `ImageBase` 或 `ImageBase + 4`，否则会重新进入 bootselect。记录里的 `Entry` 若等于 `Base` 或 `Base + 4`，同样拒绝跳转。
+
+   SimpleInit 菜单在「从文件启动」之后、「固件设置」之前提供 **启动Android**。该项不是默认自动启动项。选择后由常驻核心按固件卷文件 GUID `2F6C1A4E-8B3D-4C57-A1E9-6D0B7F3C5A21` 启动 `AndroidBoot.efi`，方式与固件设置、UEFI Shell 相同。若 `AndroidBoot.efi` 返回，核心重新进入 SimpleInit 菜单。
 2. **退出 Boot Services 前的硬件停机**：通过 `PianoProductCore` 注册的 `PIANO_ANDROID_QUIESCE_PROTOCOL` 调用 `PianoTouchStop`（关闭 QUP1 SE2 GPI1 DMA 通道、释放 DMA 缓冲与自建 SMMU 域、恢复时钟和引脚）及 `PianoPogoStop`，随后通过 `QCOM_SCM_PROTOCOL->ScmExitBootServicesHandler` 释放 TrustZone RPMB 等监听器，并停止高通 USB 设备模式协议。
 3. **退出 Boot Services 后的 SMMU 清理与恢复**：
    * 扫描 ARM SMMUv2（`0x15000000`）`SMR[0..NumSmrg-1]`，对 ABL 基线中原本无效但仍处于有效状态的 QUP1 触屏流（SID `0xB6` / `0xA3`）清除 `SMR.VALID`、将 `S2CR` 置为 Fault，并执行 `TLBIALLNSNH` + `TLBGSYNC`；

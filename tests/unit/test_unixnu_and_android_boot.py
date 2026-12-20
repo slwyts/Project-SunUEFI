@@ -74,5 +74,46 @@ class UnixnuAndAndroidBootTests(unittest.TestCase):
         self.assertIn('EMBEDDED_PAYLOAD_SIZE', text)
 
 
+    def test_bootselect_writes_stock_android_entry(self):
+        entry = (ROOT / 'uefi/handoff/bootselect/Entry.S').read_text()
+        recovery = entry.split('.Lrecovery:', 1)[1].split('.Lrestore:', 1)[0]
+        self.assertIn('SUNUEFI-ANDRv1', entry)
+        self.assertIn('.Landroid_magic', recovery)
+        self.assertIn('movz x21, #0xf180', recovery)
+        self.assertIn('ldr w8, [x20, #44]', recovery)
+        self.assertIn('sbfx x8, x8, #0, #26', recovery)
+        self.assertIn('add x4, x19, #4', recovery)
+        self.assertIn('str x4, [x21, #32]', recovery)
+        self.assertIn('str x19, [x21, #24]', recovery)
+        self.assertIn('str x22, [x21, #40]', recovery)
+        self.assertIn('mov x1, #56', recovery)
+        self.assertIn('bl PianoBootSelectCleanPoC', recovery)
+        self.assertIn('movz x3, #0xf100', recovery)
+        self.assertIn('movk x3, #0xa7ff, lsl #16', recovery)
+
+    def test_android_boot_does_not_jump_to_patched_image_base(self):
+        source = (ROOT / 'uefi/components/android-boot/Applications/AndroidBoot/AndroidBoot.c').read_text()
+        self.assertNotIn('*EntryOut = Embed->ImageBase', source)
+        self.assertNotIn('*EntryOut = Embed->ImageBase;', source)
+        self.assertIn('SUNUEFI-ANDRv1 is missing', source)
+        self.assertIn('SunAndr->Entry == SunAndr->Base + 4', source)
+
+    def test_simpleinit_menu_launches_android_boot_from_fv(self):
+        cfg = (ROOT / 'config/simpleinit.static.uefi.cfg').read_text()
+        self.assertIn('boot.configs.android {', cfg)
+        block = cfg.split('boot.configs.android {', 1)[1].split('}', 1)[0]
+        self.assertIn('desc = "启动Android"', block)
+        self.assertIn('order = 45', block)
+        self.assertIn('boot.default = "linux"', cfg)
+        self.assertNotIn('boot.default = "android"', cfg)
+        ui = (ROOT / 'tools/prepare_product_ui.py').read_text()
+        self.assertIn('strcmp(bi->cfg.ident,"android")==0?PIANO_PRODUCT_ACTION_ANDROID_BOOT', ui)
+        policy = (ROOT / 'uefi/core/boot/PianoBootPolicy.c').read_text()
+        self.assertIn('mAndroidBootGuid={0x2f6c1a4e,0x8b3d,0x4c57,{0xa1,0xe9,0x6d,0x0b,0x7f,0x3c,0x5a,0x21}}', policy)
+        self.assertIn('Action==PIANO_PRODUCT_ACTION_ANDROID_BOOT?&mAndroidBootGuid', policy)
+        runtime = (ROOT / 'uefi/core/Protocol/PianoProductRuntime.h').read_text()
+        self.assertIn('#define PIANO_PRODUCT_ACTION_ANDROID_BOOT 13U', runtime)
+
+
 if __name__ == '__main__':
     unittest.main()
