@@ -11,7 +11,7 @@
 ## UEFI 菜单与 USB
 
 SimpleInit 菜单和 TianoCore 设置页可以显示，用音量键移动、电源键确认。
-官方键盘已能在固件设置中操作；UEFI 触屏、触控板及 USB Host 还不能作为
+官方磁吸键盘与触屏已能在 UEFI 菜单和固件设置页中操作；UEFI 触控板及 USB Host 还不能作为
 日常输入和外设连接方式使用。UEFI Fastboot 在菜单、固件设置和 Shell 里保持连接。
 
 电脑能识别 UEFI 设备时，可以查询固件：

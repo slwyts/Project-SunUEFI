@@ -76,7 +76,7 @@ Combined BOOT supports both Chinese and international Xiaomi Pad 8 Pro units. Th
 | Video codecs | Iris and V4L2 hardware acceleration with the supplied FFmpeg package. |
 | SteamOS | Gaming and desktop modes, with Proton and FEX for supported games. Some games need their own launch options. |
 | Fingerprint reader | Linux enrollment and authentication through libfprint and fprintd, separate from Android enrollment. |
-| Firmware menu | Use the volume and power buttons on Piano. The fourth-generation Y700 supports single-finger taps and swipes in UEFI. |
+| Firmware menu | Supports the official magnetic keyboard, touchscreen, and volume/power buttons on Piano. The fourth-generation Y700 supports single-finger taps and swipes in UEFI. |
 
 ## Install Linux
 

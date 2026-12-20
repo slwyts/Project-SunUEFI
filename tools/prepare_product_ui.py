@@ -349,7 +349,8 @@ hook(SI+'src/gui/interface/core/bootmenu.c', '\t#ifdef ENABLE_UEFI\n\tif(bi->cfg
      '\t\t\treturn;\n\t\t}\n'
      '\t\tUINT32 action=strcmp(bi->cfg.ident,"setup")==0?PIANO_PRODUCT_ACTION_SETUP:\n'
      '\t\t\tstrcmp(bi->cfg.ident,"linux")==0?PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE:\n'
-     '\t\t\tstrcmp(bi->cfg.ident,"shell")==0?PIANO_PRODUCT_ACTION_SHELL:PIANO_PRODUCT_ACTION_NONE;\n'
+     '\t\t\tstrcmp(bi->cfg.ident,"shell")==0?PIANO_PRODUCT_ACTION_SHELL:\n'
+     '\t\t\tstrcmp(bi->cfg.ident,"android")==0?PIANO_PRODUCT_ACTION_ANDROID_BOOT:PIANO_PRODUCT_ACTION_NONE;\n'
      '\t\tif(action!=PIANO_PRODUCT_ACTION_NONE){\n'
      '\t\t\tEFI_STATUS status=PianoProductRequestNavigation(action);\n'
      '\t\t\tif(status==EFI_SUCCESS)gui_run_and_exit(NULL);\n'
@@ -562,6 +563,13 @@ for menu_path,menu_old,menu_new in HOOKS:
         if begin>=0:
             end=prior.index('\t\tUINT32 action=',begin)
             prior=prior[:begin]+prior[end:]
+    if prior!=menu_new:MENU_MIGRATIONS.append((menu_path,prior,menu_new))
+for menu_path,menu_old,menu_new in HOOKS:
+    prior=menu_new.replace(
+        '\t\t\tstrcmp(bi->cfg.ident,"shell")==0?PIANO_PRODUCT_ACTION_SHELL:\n'
+        '\t\t\tstrcmp(bi->cfg.ident,"android")==0?PIANO_PRODUCT_ACTION_ANDROID_BOOT:PIANO_PRODUCT_ACTION_NONE;\n',
+        '\t\t\tstrcmp(bi->cfg.ident,"shell")==0?PIANO_PRODUCT_ACTION_SHELL:PIANO_PRODUCT_ACTION_NONE;\n',
+    )
     if prior!=menu_new:MENU_MIGRATIONS.append((menu_path,prior,menu_new))
 PREVIOUS_HOOKS=tuple(HOOKS)
 HOOKS=[(p,o,n.replace('PianoProductReturnCoreRequested ()','PianoProductUiReturnRequested ()'))

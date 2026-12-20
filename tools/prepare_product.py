@@ -22,6 +22,14 @@ from core_source import core_source, has_core_source
 
 CORE_GUID='35E0D1B5-93CE-4D6A-9A93-6ADAA3F26C40'
 SIMPLEINIT_BOOT_MODULE='Applications/SimpleInitBoot/SimpleInitBoot.inf'
+ANDROID_BOOT_MODULE='Applications/AndroidBoot/AndroidBoot.inf'
+UNIXNU_PAYLOAD_MODULE='Drivers/PianoPayloadDxe/PianoPayloadDxe.inf'
+UNIXNU_EXTERNAL_MODULES=(
+    'UniXNUPkg/Application/UniXNU/UniXNU.inf',
+    'UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf',
+    'UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf',
+    'DarwinBootPkg/Driver/DarwinBoot.inf',
+)
 BOOT_PICKER_MODULE='MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf'
 OS_BOOT_SOURCE_BUDGET=128*1024*1024
 SOURCE_NAMES=(
@@ -485,6 +493,10 @@ def prepare(root=ROOT):
     shutil.rmtree(target/'Library/Stage0BootManagerLib')
     shutil.rmtree(target/'Library/RamLogSerialPortLib')
     shutil.copytree(root/'uefi/components/product-support',target,dirs_exist_ok=True)
+    shutil.copytree(root/'uefi/components/android-boot/Applications/AndroidBoot',target/'Applications/AndroidBoot',dirs_exist_ok=True)
+    shutil.copyfile(root/'uefi/components/android-boot/Include/PianoAndroidHandoff.h',target/'Applications/AndroidBoot/PianoAndroidHandoff.h')
+    shutil.copytree(root/'uefi/components/unixnu/Drivers/PianoPayloadDxe',target/'Drivers/PianoPayloadDxe',dirs_exist_ok=True)
+    shutil.copyfile(root/'uefi/components/unixnu/Include/PianoUnixnuHandoff.h',target/'Drivers/PianoPayloadDxe/PianoUnixnuHandoff.h')
     shutil.copytree(root/'uefi/components/acpi',target/'AcpiTables')
     app=target/'Applications/ProductCore';app.mkdir(parents=True)
     for name in SOURCE_NAMES:shutil.copyfile(core_source(name, root),app/name)
@@ -600,6 +612,15 @@ def prepare(root=ROOT):
   }
 '''
     text+='  pianoProductPkg/'+SIMPLEINIT_BOOT_MODULE+'\n'
+    text+='  pianoProductPkg/'+ANDROID_BOOT_MODULE+'\n'
+    text+='''
+!ifdef UNIXNU
+[LibraryClasses]
+  UniXNULib|UniXNUPkg/Library/UniXNULib/UniXNULib.inf
+[Components]
+  pianoProductPkg/'''+UNIXNU_PAYLOAD_MODULE+'''
+'''+''.join('  '+m+'\n' for m in UNIXNU_EXTERNAL_MODULES)+'''!endif
+'''
     text+='  '+ACPI_TABLES+'\n'
     text+=SETUP_DSC_ADDITIONS
     # All service flags bind actual product implementations; diagnostics are
@@ -612,10 +633,10 @@ def prepare(root=ROOT):
     fdf=target/'pianoProduct.fdf';text=fdf.read_text().replace('# Host-only stage-0 diagnostic; NOT hardware validated.','# Single PianoUEFI product integration candidate; INCOMPLETE_NOT_RELEASE.')
     text=text.replace('SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf','pianoProductPkg/Drivers/PianoGopDxe/PianoGopDxe.inf')
     modules=DISK_MODULES+HOST_MODULES+ACPI_MODULES+SETUP_FV_MODULES+(
-        BOOT_PICKER_MODULE,'pianoProductPkg/'+SIMPLEINIT_BOOT_MODULE,'MdeModulePkg/Logo/LogoDxe.inf',
+        BOOT_PICKER_MODULE,'pianoProductPkg/'+SIMPLEINIT_BOOT_MODULE,'pianoProductPkg/'+ANDROID_BOOT_MODULE,'MdeModulePkg/Logo/LogoDxe.inf',
         'ShellPkg/Application/Shell/Shell.inf','pianoProductPkg/Applications/ProductCore/ProductCore.inf')
     text=text.replace('!include SiliciumPkg/Common.fdf.inc',''.join('  INF '+module+'\n' for module in modules)+
-        '  INF RuleOverride = ACPITABLE '+ACPI_TABLES+'\n'+native_fdf+'\n!include SiliciumPkg/Common.fdf.inc')
+        '  INF RuleOverride = ACPITABLE '+ACPI_TABLES+'\n'+native_fdf+'\n!ifdef UNIXNU\n  INF pianoProductPkg/'+UNIXNU_PAYLOAD_MODULE+'\n'+''.join('  INF '+m+'\n' for m in UNIXNU_EXTERNAL_MODULES)+'!endif\n!include SiliciumPkg/Common.fdf.inc')
     fdf.write_text(text)
     early_memory=prepare_early_memory(root,target)
     verify_early_memory(root,target,early_memory)
