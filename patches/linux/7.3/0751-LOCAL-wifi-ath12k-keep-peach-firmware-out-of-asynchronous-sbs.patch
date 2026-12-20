@@ -1,0 +1,187 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <slwyts@foxmail.com>
+Date: Mon, 21 Dec 2026 03:00:00 +0800
+Subject: [PATCH] wifi: ath12k: keep the Peach/WCN7860 firmware out of
+ asynchronous SBS
+
+The Peach/WCN7860 firmware advertises DBS_OR_SBS and enables
+WMI_DBS_FW_MODE_CFG_ASYNC_SBS by default in WMI_SERVICE_READY_EXT_EVENTID,
+whereas Xiaomi's vendor peach_v2 configuration sets enable_sbs=0. Save
+the firmware default dual-MAC bits and send WMI_PDEV_SET_MAC_CONFIG_CMDID
+with WMI_DBS_FW_MODE_CFG_ASYNC_SBS cleared after setting DBS mode on
+Peach hw2.0. Also spell out supports_cong_ctrl_max_msdus = false on
+peach hw2.0 to match its WCN7850/QCC2072 siblings.
+
+Adapted from yzddmr6/linux-sm8750 for SunUEFI's Linux 7.3.8 Peach entry.
+
+Link: https://github.com/yzddmr6/linux-sm8750/commit/658c139dd9f3f51acd019545febb65f7a7956be2
+Link: https://github.com/yzddmr6/linux-sm8750/commit/871edd7f936ee77440e9b83aef9edeb95a5c5e21
+Signed-off-by: slwyts <slwyts@foxmail.com>
+---
+ drivers/net/wireless/ath/ath12k/core.c     |  4 ++
+ drivers/net/wireless/ath/ath12k/hw.h       |  3 ++
+ drivers/net/wireless/ath/ath12k/wifi7/hw.c |  3 ++
+ drivers/net/wireless/ath/ath12k/wmi.c      | 47 ++++++++++++++++++++++
+ drivers/net/wireless/ath/ath12k/wmi.h      | 17 ++++++++
+ 5 files changed, 74 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
+index 6e274fe3c..e5e592de7 100644
+--- a/drivers/net/wireless/ath/ath12k/core.c
++++ b/drivers/net/wireless/ath/ath12k/core.c
+@@ -981,6 +981,10 @@ static int ath12k_core_start(struct ath12k_base *ab)
+ 		}
+ 	}
+ 
++	/* Failure only leaves the firmware default in place. */
++	if (ab->hw_params->disable_async_sbs)
++		ath12k_wmi_disable_async_sbs(ab);
++
+ 	ret = ath12k_dp_tx_htt_h2t_ver_req_msg(ab);
+ 	if (ret) {
+ 		ath12k_err(ab, "failed to send htt version request message: %d\n",
+diff --git a/drivers/net/wireless/ath/ath12k/hw.h b/drivers/net/wireless/ath/ath12k/hw.h
+index 6c6d9b4cb..e2a7074ff 100644
+--- a/drivers/net/wireless/ath/ath12k/hw.h
++++ b/drivers/net/wireless/ath/ath12k/hw.h
+@@ -241,6 +241,9 @@ struct ath12k_hw_params {
+ 	} client;
+ 
+ 	bool host_alloc_ml_id;
++
++	/* firmware must not switch to SBS on its own */
++	bool disable_async_sbs:1;
+ };
+ 
+ struct ath12k_hw_ops {
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hw.c b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+index a148d57c9..cf2c8c7b2 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+@@ -851,6 +851,7 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
+ 				   BIT(NL80211_IFTYPE_P2P_CLIENT) |
+ 				   BIT(NL80211_IFTYPE_P2P_GO),
+ 		.supports_monitor = true,
++		.supports_cong_ctrl_max_msdus = false,
+ 
+ 		.idle_ps = true,
+ 		.download_calib = false,
+@@ -903,6 +904,8 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
+ 		},
+ 
+ 		.host_alloc_ml_id = false,
++
++		.disable_async_sbs = true,
+ 	},
+ 	{
+ 		.name = "ipq5424 hw1.0",
+diff --git a/drivers/net/wireless/ath/ath12k/wmi.c b/drivers/net/wireless/ath/ath12k/wmi.c
+index b5fb35b9d..1bc721b3c 100644
+--- a/drivers/net/wireless/ath/ath12k/wmi.c
++++ b/drivers/net/wireless/ath/ath12k/wmi.c
+@@ -4471,6 +4471,48 @@ int ath12k_wmi_set_hw_mode(struct ath12k_base *ab,
+ 	return ret;
+ }
+ 
++/* Keep the dual MAC configuration the firmware advertised in
++ * WMI_SERVICE_READY_EXT_EVENTID, minus asynchronous SBS. This is what the
++ * vendor driver sends with enable_sbs=0.
++ */
++int ath12k_wmi_disable_async_sbs(struct ath12k_base *ab)
++{
++	struct ath12k_wmi_base *wmi_ab = &ab->wmi_ab;
++	struct ath12k_wmi_pdev_set_mac_config_cmd *cmd;
++	u32 scan_config, fw_mode_config;
++	struct sk_buff *skb;
++	int ret;
++
++	scan_config = wmi_ab->default_conc_scan_config_bits;
++	fw_mode_config = wmi_ab->default_fw_config_bits &
++			 ~WMI_DBS_FW_MODE_CFG_ASYNC_SBS;
++
++	skb = ath12k_wmi_alloc_skb(wmi_ab, sizeof(*cmd));
++	if (!skb)
++		return -ENOMEM;
++
++	cmd = (struct ath12k_wmi_pdev_set_mac_config_cmd *)skb->data;
++	cmd->tlv_header = ath12k_wmi_tlv_cmd_hdr(WMI_TAG_PDEV_SET_MAC_CONFIG_CMD,
++						 sizeof(*cmd));
++	cmd->pdev_id = cpu_to_le32(WMI_PDEV_ID_SOC);
++	cmd->concurrent_scan_config_bits = cpu_to_le32(scan_config);
++	cmd->fw_mode_config_bits = cpu_to_le32(fw_mode_config);
++
++	ath12k_dbg(ab, ATH12K_DBG_WMI,
++		   "WMI pdev set mac config scan 0x%x fw mode 0x%x (default 0x%x)\n",
++		   scan_config, fw_mode_config, wmi_ab->default_fw_config_bits);
++
++	ret = ath12k_wmi_cmd_send(&wmi_ab->wmi[0], skb,
++				  WMI_PDEV_SET_MAC_CONFIG_CMDID);
++	if (ret) {
++		ath12k_warn(ab, "failed to send WMI_PDEV_SET_MAC_CONFIG_CMDID: %d\n",
++			    ret);
++		dev_kfree_skb(skb);
++	}
++
++	return ret;
++}
++
+ int ath12k_wmi_cmd_init(struct ath12k_base *ab)
+ {
+ 	struct ath12k_dp *dp = ath12k_ab_to_dp(ab);
+@@ -5114,6 +5156,11 @@ static int ath12k_wmi_svc_rdy_ext_parse(struct ath12k_base *ab,
+ 			ath12k_warn(ab, "unable to extract ext params\n");
+ 			return ret;
+ 		}
++
++		ab->wmi_ab.default_conc_scan_config_bits =
++			svc_rdy_ext->arg.default_conc_scan_config_bits;
++		ab->wmi_ab.default_fw_config_bits =
++			svc_rdy_ext->arg.default_fw_config_bits;
+ 		break;
+ 
+ 	case WMI_TAG_SOC_MAC_PHY_HW_MODE_CAPS:
+diff --git a/drivers/net/wireless/ath/ath12k/wmi.h b/drivers/net/wireless/ath/ath12k/wmi.h
+index b508aa759..295414e37 100644
+--- a/drivers/net/wireless/ath/ath12k/wmi.h
++++ b/drivers/net/wireless/ath/ath12k/wmi.h
+@@ -2549,6 +2549,18 @@ struct ath12k_wmi_pdev_set_hw_mode_cmd {
+ 	__le32 num_band_to_mac;
+ } __packed;
+ 
++/* fw_mode_config_bits of WMI_PDEV_SET_MAC_CONFIG_CMDID: firmware may enter
++ * SBS (both MACs in the 5/6 GHz band) on its own.
++ */
++#define WMI_DBS_FW_MODE_CFG_ASYNC_SBS	BIT(26)
++
++struct ath12k_wmi_pdev_set_mac_config_cmd {
++	__le32 tlv_header;
++	__le32 pdev_id;
++	__le32 concurrent_scan_config_bits;
++	__le32 fw_mode_config_bits;
++} __packed;
++
+ struct ath12k_wmi_ppe_threshold_params {
+ 	__le32 numss_m1; /** NSS - 1*/
+ 	__le32 ru_info;
+@@ -5413,6 +5425,10 @@ struct ath12k_wmi_base {
+ 
+ 	enum wmi_host_hw_mode_config_type preferred_hw_mode;
+ 
++	/* dual MAC configuration the firmware starts with */
++	u32 default_conc_scan_config_bits;
++	u32 default_fw_config_bits;
++
+ 	struct ath12k_wmi_target_cap_arg *targ_cap;
+ 
+ 	struct ath12k_svc_ext_info svc_ext_info;
+@@ -6663,6 +6679,7 @@ int ath12k_wmi_probe_resp_tmpl(struct ath12k *ar, u32 vdev_id,
+ 			       struct sk_buff *tmpl);
+ int ath12k_wmi_set_hw_mode(struct ath12k_base *ab,
+ 			   enum wmi_host_hw_mode_config_type mode);
++int ath12k_wmi_disable_async_sbs(struct ath12k_base *ab);
+ int ath12k_wmi_set_bios_cmd(struct ath12k_base *ab, u32 param_id,
+ 			    const u8 *buf, size_t buf_len);
+ int ath12k_wmi_set_bios_sar_cmd(struct ath12k_base *ab, const u8 *psar_table);
+-- 
+2.47.3
+
