@@ -35,6 +35,9 @@
 #define PIANO_PRODUCT_ACTION_REQUEST_BOOTLOADER 10U
 #define PIANO_PRODUCT_ACTION_REQUEST_EDL 11U
 #define PIANO_PRODUCT_ACTION_BOOT_PICKER 12U
+// Launch AndroidBoot.efi from the firmware volume. Not a reset and not the
+// default auto-boot item. If AndroidBoot returns, the menu is shown again.
+#define PIANO_PRODUCT_ACTION_ANDROID_BOOT 13U
 #define PIANO_PRODUCT_RESET_NORMAL 0U
 #define PIANO_PRODUCT_RESET_SHUTDOWN 1U
 #define PIANO_PRODUCT_RESET_RECOVERY 2U

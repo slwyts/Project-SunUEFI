@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#include <IndustryStandard/DebugPort2Table.h>
+#include "PianoAcpi.h"
+
+// Microsoft DBG2 Serial Subtype 0x0011: Qualcomm QUPv3 GENI UART.
+#define PIANO_DBG2_SUBTYPE_QCOM_GENI_UART  0x0011
+
+#pragma pack(1)
+
+typedef struct {
+  EFI_ACPI_DBG2_DEBUG_DEVICE_INFORMATION_STRUCT    Info;
+  EFI_ACPI_6_3_GENERIC_ADDRESS_STRUCTURE           BaseAddressRegister;
+  UINT32                                           AddressSize;
+  CHAR8                                            NameSpaceString[10];
+} PIANO_DBG2_DEVICE;
+
+typedef struct {
+  EFI_ACPI_DEBUG_PORT_2_DESCRIPTION_TABLE    Header;
+  PIANO_DBG2_DEVICE                          Uart0;
+} PIANO_DBG2;
+
+#pragma pack()
+
+// Debug UART from piano.dtb (/aliases/serial0 -> qcom,qup_uart@a9c000):
+// MMIO 0x00a9c000, size 0x4000, matching DSDT \_SB.UAR0.
+STATIC PIANO_DBG2 mDbg2 = {
+  .Header = {
+    .Header              = PIANO_ACPI_HEADER (
+                             EFI_ACPI_6_3_DEBUG_PORT_2_TABLE_SIGNATURE,
+                             PIANO_DBG2,
+                             EFI_ACPI_DEBUG_PORT_2_TABLE_REVISION
+                             ),
+    .OffsetDbgDeviceInfo = (UINT32)OFFSET_OF (PIANO_DBG2, Uart0),
+    .NumberDbgDeviceInfo = 1
+  },
+  .Uart0 = {
+    .Info = {
+      .Revision                        = EFI_ACPI_DBG2_DEBUG_DEVICE_INFORMATION_STRUCT_REVISION,
+      .Length                          = sizeof (PIANO_DBG2_DEVICE),
+      .NumberofGenericAddressRegisters = 1,
+      .NameSpaceStringLength           = sizeof (mDbg2.Uart0.NameSpaceString),
+      .NameSpaceStringOffset           = (UINT16)OFFSET_OF (PIANO_DBG2_DEVICE, NameSpaceString),
+      .OemDataLength                   = 0,
+      .OemDataOffset                   = 0,
+      .PortType                        = EFI_ACPI_DBG2_PORT_TYPE_SERIAL,
+      .PortSubtype                     = PIANO_DBG2_SUBTYPE_QCOM_GENI_UART,
+      .BaseAddressRegisterOffset       = (UINT16)OFFSET_OF (PIANO_DBG2_DEVICE, BaseAddressRegister),
+      .AddressSizeOffset               = (UINT16)OFFSET_OF (PIANO_DBG2_DEVICE, AddressSize)
+    },
+    .BaseAddressRegister = {
+      .AddressSpaceId    = EFI_ACPI_6_3_SYSTEM_MEMORY,
+      .RegisterBitWidth  = 32,
+      .RegisterBitOffset = 0,
+      .AccessSize        = EFI_ACPI_6_3_DWORD,
+      .Address           = 0x00A9C000ULL
+    },
+    .AddressSize     = 0x4000,
+    .NameSpaceString = "\\_SB.UAR0"
+  }
+};
+
+VOID *
+EFIAPI
+ReferenceAcpiTable (
+  VOID
+  )
+{
+  return &mDbg2;
+}

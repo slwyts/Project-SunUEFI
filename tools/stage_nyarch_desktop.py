@@ -49,6 +49,9 @@ def stage(root, source, extensions=None):
         "picture-uri-dark='file:///usr/share/backgrounds/Nyarch_Wallpaper.png'\n\n"
         "[org/gnome/shell]\nfavorite-apps=['org.gnome.Nautilus.desktop', "
         "'chromium.desktop', 'org.gnome.Console.desktop', 'moe.nyarchlinux.customize.desktop']\n")
+    # kimpanel draws Fcitx 5 candidates and stays hidden while IBus runs.
+    dconf.write_text(dconf.read_text() +
+                     "\n[org/gnome/shell]\nenabled-extensions=['kimpanel@kde.org']\n")
     if extensions:
         enabled = []
         defaults = {
@@ -84,6 +87,8 @@ def stage(root, source, extensions=None):
                 config.write_text(text)
             if metadata['uuid'] in defaults:
                 enabled.append(metadata['uuid'])
+        # kimpanel draws Fcitx 5 candidates and stays hidden while IBus runs.
+        enabled.append('kimpanel@kde.org')
         if 'blur-my-shell@aunetx' not in enabled:
             raise ValueError('Nyarch desktop requires Blur my Shell')
         with dconf.open('a') as stream:
@@ -122,7 +127,7 @@ def stage(root, source, extensions=None):
         'XMODIFIERS=@im=ibus\nSDL_IM_MODULE=ibus\n')
     (root / 'etc/xdg/autostart/piano-ibus.desktop').write_text(
         '[Desktop Entry]\nType=Application\nName=IBus\n'
-        'Exec=ibus-daemon --replace --xim\nOnlyShowIn=GNOME;\n'
+        'Exec=/usr/libexec/piano-ibus-autostart\nOnlyShowIn=GNOME;\n'
         'NoDisplay=true\n')
     (root / 'etc/hostname').write_text('piano\n')
     (root / 'etc/gdm/custom.conf').write_text(

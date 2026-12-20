@@ -367,6 +367,9 @@ def read_debian(path, desktop):
     needed = [*DEBIAN_SHARED, 'fingerprint']
     if desktop == 'gnome':
         needed.extend(DEBIAN_GNOME)
+    # Published sets built before the GNOME Shell lock fixes do not carry it.
+    if desktop == 'gnome' and 'gnome_shell' in manifest['components']:
+        needed.append('gnome_shell')
     # Once sid includes the fix, the builder uses Debian's original packages.
     if 'kwin' in manifest['components']:
         from desktop.build_kwin_package import RUNTIME as KWIN_PACKAGES

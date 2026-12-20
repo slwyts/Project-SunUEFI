@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#include <IndustryStandard/MemoryMappedConfigurationSpaceAccessTable.h>
+#include "PianoAcpi.h"
+
+#pragma pack(1)
+
+typedef struct {
+  EFI_ACPI_MEMORY_MAPPED_CONFIGURATION_BASE_ADDRESS_TABLE_HEADER                           Header;
+  EFI_ACPI_MEMORY_MAPPED_ENHANCED_CONFIGURATION_SPACE_BASE_ADDRESS_ALLOCATION_STRUCTURE    Entry[1];
+} PIANO_MCFG;
+
+#pragma pack()
+
+// PCIe0 ECAM from piano.dtb (/soc/pcie@1c00000):
+// dm_core (bus 0) at 0x40000000, conf (bus 1, WCN7860) at 0x40100000 (size 0x100000).
+STATIC PIANO_MCFG mMcfg = {
+  .Header = {
+    .Header = PIANO_ACPI_HEADER (
+                EFI_ACPI_6_3_PCI_EXPRESS_MEMORY_MAPPED_CONFIGURATION_SPACE_BASE_ADDRESS_DESCRIPTION_TABLE_SIGNATURE,
+                PIANO_MCFG,
+                EFI_ACPI_MEMORY_MAPPED_CONFIGURATION_SPACE_ACCESS_TABLE_REVISION
+                ),
+    .Reserved = 0
+  },
+  .Entry = {
+    {
+      .BaseAddress           = 0x40000000ULL,
+      .PciSegmentGroupNumber = 0,
+      .StartBusNumber        = 0,
+      .EndBusNumber          = 1,
+      .Reserved              = 0
+    }
+  }
+};
+
+VOID *
+EFIAPI
+ReferenceAcpiTable (
+  VOID
+  )
+{
+  return &mMcfg;
+}
