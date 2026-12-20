@@ -36,6 +36,10 @@ QCA 驱动没有读取这个 ext4 文件的 NVMEM／OTP provider。不能只添�
 Piano 的 FM19511 是供手机靠近读取的 [NFC Type 2 标签](https://nfc-forum.org/uploads/Certified-Products-Certificates/Shanghai-Fudan-Microelectronics-Group-Co.%2C-Ltd._FM19511%28A%29_Certificate_ID_60249.pdf)。
 [小米的产品说明](https://www.mi.com/tw/support/faq/details/KA-690971/)将跨设备传输与读卡、支付分开列出。
 
+横拿平板，屏幕朝向自己，前置摄像头在上方。打开手机 NFC Tools 的「读」页，
+把手机背面的 NFC 感应区贴近平板正面右上角。原厂标签会显示一条 128 字节的
+外部类型记录（External）。如果要从 Linux 改写标签，先移开手机，写完再贴近读取。
+
 原厂 Android `OS3.0.304.0.WPYMIXM` 启动时运行一次 `/odm/bin/ntag_tool update`，
 用蓝牙地址和系统地区生成小米互联的标签记录（NDEF），再与芯片里的内容比对。
 同机读回的记录类型是 `com.xiaomi.mi_connect_service:externaltype`，
