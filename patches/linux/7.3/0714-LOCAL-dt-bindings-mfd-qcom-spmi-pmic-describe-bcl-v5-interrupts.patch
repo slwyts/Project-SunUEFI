@@ -5,7 +5,8 @@ Subject: [PATCH] dt-bindings: mfd: qcom,spmi-pmic: Describe BCL v5 interrupts
 
 The two SPMI battery current limit peripherals on SM8750 each expose
 three rising severity levels. Describe the peripheral address, ordered
-interrupts, GPU target and wakeup capability.
+interrupts, GPU target and wakeup capability. Describe the PMIH0108
+reference current and upper discharge limit in microamps.
 
 OpenAI Codex helped write this change, checked the schema and validated
 the Piano DTB.
@@ -14,14 +15,14 @@ Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942f
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- .../bindings/mfd/qcom,spmi-pmic.yaml          | 29 +++++++++++++++++++
- 1 file changed, 29 insertions(+)
+ .../bindings/mfd/qcom,spmi-pmic.yaml          | 44 +++++++++++++++++++
+ 1 file changed, 44 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml b/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml
-index 5e0ed30a9a..297d0caea4 100644
+index 5e0ed30a9a..dfba748799 100644
 --- a/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml
 +++ b/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml
-@@ -154,6 +154,35 @@ patternProperties:
+@@ -154,6 +154,50 @@ patternProperties:
      oneOf:
        - $ref: /schemas/power/supply/qcom,pm8916-bms-vm.yaml#
  
@@ -29,8 +30,8 @@ index 5e0ed30a9a..297d0caea4 100644
 +    type: object
 +    description:
 +      Battery current limiter with three increasing levels of severity.
-+      Firmware configures the comparators. The GPU must reduce its maximum
-+      frequency by one, two or three operating points while a level is active.
++      The GPU must reduce its maximum frequency by one, two or three
++      operating points while a level is active.
 +    properties:
 +      compatible:
 +        enum:
@@ -46,12 +47,27 @@ index 5e0ed30a9a..297d0caea4 100644
 +      qcom,gpu:
 +        $ref: /schemas/types.yaml#/definitions/phandle
 +        description: GPU whose peak load is limited during battery droop.
++      qcom,ibat-thresholds-microamp:
++        description: |
++          PMIH0108 battery discharge current thresholds in increasing order.
++          The first threshold identifies the current scale set by firmware.
++          The second is an upper bound on the next comparator threshold.
++        items:
++          - description: Level 0 reference current
++          - description: Level 1 maximum current
 +      wakeup-source: true
 +    required:
 +      - compatible
 +      - reg
 +      - interrupts
 +      - qcom,gpu
++    if:
++      properties:
++        compatible:
++          const: qcom,pm8550-bcl-v5
++    then:
++      properties:
++        qcom,ibat-thresholds-microamp: false
 +    additionalProperties: false
 +
    "^charger@[0-9a-f]+$":

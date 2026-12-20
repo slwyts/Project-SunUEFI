@@ -8,6 +8,10 @@ Android handles three levels at offset 0x4700 on both SPMI SIDs 1 and
 7. Describe their independent interrupts and shared GPU target so
 either PMIC can limit demand and signal a new event during sleep.
 
+Use the shipping PMIH0108 current limits of 13.5 A and 15 A. Both
+systems report code 86 for the first level. Use it as a scale
+check before applying the second limit.
+
 OpenAI Codex helped write this change, compared the factory FDT and
 checked the arm64 DTB against the bindings.
 
@@ -15,14 +19,14 @@ Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 24 +++++++++++++++++++
- 1 file changed, 24 insertions(+)
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 25 +++++++++++++++++++
+ 1 file changed, 25 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 697243e298..e6a648da94 100644
+index 8970df6982..cff8b1e807 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -1024,6 +1024,18 @@ &mdss_dsi1_phy {
+@@ -1006,6 +1006,18 @@ &mdss_dsi1_phy {
  	status = "okay";
  };
  
@@ -41,7 +45,7 @@ index 697243e298..e6a648da94 100644
  &pm8550_gpios {
  	volume_up_n: volume-up-n-state {
  		pins = "gpio6";
-@@ -1045,6 +1057,18 @@ bt_en: bt-en-state {
+@@ -1027,6 +1039,19 @@ bt_en: bt-en-state {
  	};
  };
  
@@ -53,6 +57,7 @@ index 697243e298..e6a648da94 100644
 +			     <0x7 0x47 1 IRQ_TYPE_EDGE_RISING>,
 +			     <0x7 0x47 2 IRQ_TYPE_EDGE_RISING>;
 +		qcom,gpu = <&gpu>;
++		qcom,ibat-thresholds-microamp = <13500000 15000000>;
 +		wakeup-source;
 +	};
 +};

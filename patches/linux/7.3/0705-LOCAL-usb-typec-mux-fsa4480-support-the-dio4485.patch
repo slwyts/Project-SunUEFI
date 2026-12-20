@@ -10,7 +10,9 @@ cover this sequence.
 
 Check the ID before writes, disable the path before switching and
 verify AUX status. Restore the previous route on failure and handle
-disconnect before alternate mode teardown.
+disconnect before alternate mode teardown. Request the same 50 to
+55 us delay as the shipping driver between selecting and enabling
+the path.
 
 OpenAI Codex helped write this change, checked the stock module and
 live switch ID and built the arm64 mux driver.
@@ -19,11 +21,11 @@ Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- drivers/usb/typec/mux/fsa4480.c | 129 ++++++++++++++++++++++++++++----
- 1 file changed, 115 insertions(+), 14 deletions(-)
+ drivers/usb/typec/mux/fsa4480.c | 136 ++++++++++++++++++++++++++++----
+ 1 file changed, 122 insertions(+), 14 deletions(-)
 
 diff --git a/drivers/usb/typec/mux/fsa4480.c b/drivers/usb/typec/mux/fsa4480.c
-index e05ab3c10c..da2a81ebbe 100644
+index e05ab3c10c..96d2c1dd00 100644
 --- a/drivers/usb/typec/mux/fsa4480.c
 +++ b/drivers/usb/typec/mux/fsa4480.c
 @@ -34,6 +34,11 @@
@@ -46,7 +48,7 @@ index e05ab3c10c..da2a81ebbe 100644
  };
  
  static const struct regmap_config fsa4480_regmap_config = {
-@@ -76,6 +82,83 @@ static const struct regmap_config fsa4480_regmap_config = {
+@@ -76,6 +82,90 @@ static const struct regmap_config fsa4480_regmap_config = {
  	.disable_locking = true,
  };
  
@@ -75,11 +77,18 @@ index e05ab3c10c..da2a81ebbe 100644
 +{
 +	const struct reg_sequence route[] = {
 +		{ FSA4480_SWITCH_ENABLE, FSA4480_ENABLE_DEVICE },
-+		{ FSA4480_SWITCH_SELECT, sel, 50 },
-+		{ FSA4480_SWITCH_ENABLE, enable },
++		{ FSA4480_SWITCH_SELECT, sel },
 +	};
++	int ret;
 +
-+	return regmap_multi_reg_write(map, route, ARRAY_SIZE(route));
++	ret = regmap_multi_reg_write(map, route, ARRAY_SIZE(route));
++	if (ret)
++		return ret;
++
++	/* Match the DIO4485 settling time before closing the switch. */
++	usleep_range(50, 55);
++
++	return regmap_write(map, FSA4480_SWITCH_ENABLE, enable);
 +}
 +
 +static int dio4485_set(struct fsa4480 *fsa, u8 sel, u8 enable)
@@ -130,7 +139,7 @@ index e05ab3c10c..da2a81ebbe 100644
  static int fsa4480_set(struct fsa4480 *fsa)
  {
  	bool reverse = (fsa->orientation == TYPEC_ORIENTATION_REVERSE);
-@@ -112,6 +195,9 @@ static int fsa4480_set(struct fsa4480 *fsa)
+@@ -112,6 +202,9 @@ static int fsa4480_set(struct fsa4480 *fsa)
  	} else
  		return -EOPNOTSUPP;
  
@@ -140,7 +149,7 @@ index e05ab3c10c..da2a81ebbe 100644
  	if (fsa->cur_enable & FSA4480_ENABLE_SBU) {
  		/* Disable SBU output while re-configuring the switch */
  		regmap_write(fsa->regmap, FSA4480_SWITCH_ENABLE,
-@@ -165,7 +251,7 @@ static int fsa4480_mux_set(struct typec_mux_dev *mux, struct typec_mux_state *st
+@@ -165,7 +258,7 @@ static int fsa4480_mux_set(struct typec_mux_dev *mux, struct typec_mux_state *st
  
  	mutex_lock(&fsa->lock);
  
@@ -149,7 +158,7 @@ index e05ab3c10c..da2a81ebbe 100644
  		fsa->mode = state->mode;
  
  		if (state->alt)
-@@ -245,6 +331,7 @@ static int fsa4480_parse_data_lanes_mapping(struct fsa4480 *fsa)
+@@ -245,6 +338,7 @@ static int fsa4480_parse_data_lanes_mapping(struct fsa4480 *fsa)
  
  static int fsa4480_probe(struct i2c_client *client)
  {
@@ -157,7 +166,7 @@ index e05ab3c10c..da2a81ebbe 100644
  	struct device *dev = &client->dev;
  	struct typec_switch_desc sw_desc = { };
  	struct typec_mux_desc mux_desc = { };
-@@ -263,7 +350,10 @@ static int fsa4480_probe(struct i2c_client *client)
+@@ -263,7 +357,10 @@ static int fsa4480_probe(struct i2c_client *client)
  	if (ret)
  		return ret;
  
@@ -169,7 +178,7 @@ index e05ab3c10c..da2a81ebbe 100644
  	if (IS_ERR(fsa->regmap))
  		return dev_err_probe(dev, PTR_ERR(fsa->regmap), "failed to initialize regmap\n");
  
-@@ -285,18 +375,27 @@ static int fsa4480_probe(struct i2c_client *client)
+@@ -285,18 +382,27 @@ static int fsa4480_probe(struct i2c_client *client)
  	fsa->mode = TYPEC_STATE_SAFE;
  	fsa->orientation = TYPEC_ORIENTATION_NONE;
  
@@ -209,7 +218,7 @@ index e05ab3c10c..da2a81ebbe 100644
  
  	sw_desc.drvdata = fsa;
  	sw_desc.fwnode = dev_fwnode(dev);
-@@ -329,12 +428,14 @@ static void fsa4480_remove(struct i2c_client *client)
+@@ -329,12 +435,14 @@ static void fsa4480_remove(struct i2c_client *client)
  }
  
  static const struct i2c_device_id fsa4480_table[] = {

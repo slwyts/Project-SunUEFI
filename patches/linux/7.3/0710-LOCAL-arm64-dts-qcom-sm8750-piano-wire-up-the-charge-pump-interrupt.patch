@@ -4,8 +4,8 @@ Date: Sun, 20 Dec 2026 15:40:16 +0800
 Subject: [PATCH] arm64: dts: qcom: sm8750-piano: Wire up the charge pump
  interrupt
 
-The charge pump asserts TLMM 68 on input events. Use the falling edge
-and input pin configuration from the factory FDT.
+The charge pump asserts TLMM 68 on input events. Use the factory pin
+configuration and the falling edge from the shipping SC8541 module.
 
 OpenAI Codex helped write this change, compared the factory FDT and
 checked the arm64 DTB against the bindings.

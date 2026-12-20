@@ -25,7 +25,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 15 insertions(+), 6 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 02a044fb99..d9319effc0 100644
+index b67a394339..5143370d66 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -340,6 +340,14 @@ splash@fc800000 {
@@ -40,10 +40,10 @@ index 02a044fb99..d9319effc0 100644
 +		regulator-always-on;
 +	};
 +
- 	/* Firmware keeps the PCIe PHY supplies on across the handoff. */
- 	pcie_phy_rails: regulator-pcie-phy {
+ 	vph_pwr: vph-pwr-regulator {
  		compatible = "regulator-fixed";
-@@ -1609,18 +1617,19 @@ &pcie_noc SLAVE_ANOC_PCIE_GEM_NOC QCOM_ICC_TAG_ALWAYS>,
+ 
+@@ -1602,18 +1610,19 @@ &pcie_noc SLAVE_ANOC_PCIE_GEM_NOC QCOM_ICC_TAG_ALWAYS>,
  };
  
  &ufs_mem_phy {

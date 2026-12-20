@@ -238,7 +238,7 @@ class PianoFullKernelTests(unittest.TestCase):
         public=(KERNEL/'arch/arm64/configs/piano_rootfs.config').read_text()
         config=path.read_text();modules=RECORD['local_module_overrides'];requirements=full.validate_config(config,public,modules)
         self.assertEqual(requirements['VIDEO_QCOM_CAMSS'],'m');self.assertEqual(requirements['DRM_MSM'],'m');self.assertEqual(requirements['SND_SOC_SC8280XP'],'m')
-        for symbol in ('VIDEO_OV32D40','HID_NANOSIC_WN8030','BATTERY_PIANO_MCA','CHARGER_SC8541','QCOM_Q6V5_PAS'):
+        for symbol in ('VIDEO_OV32D40','HID_NANOSIC_WN8030','BATTERY_PIANO_MCA','CHARGER_SC8541','QCOM_SPMI_BCL','QCOM_Q6V5_PAS'):
             with self.subTest(symbol=symbol),self.assertRaises(ValueError):full.validate_config(config.replace('CONFIG_'+symbol+'=m','# CONFIG_'+symbol+' is not set'),public,modules)
 
     def test_boot_arguments_are_external_and_protect_android(self):

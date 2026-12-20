@@ -30,7 +30,7 @@ WORK=ROOT/'build/kernel-worktrees/piano-full-integration'
 OUT=ROOT/'build/kernels/full-integration'
 ARTIFACTS=ROOT/'artifacts/kernels/full-integration'
 BOARD_DTB='qcom/sm8750-xiaomi-piano.dtb'
-SOURCE_PINS={'arch/arm64/configs/piano_defconfig':'0525361e8c96891c3462ad8a081ec7f2f144197ce0b6fe2d3448a20271ce6dea',
+SOURCE_PINS={'arch/arm64/configs/piano_defconfig':'0b247d3ee69df54a80b0d61a0e2db8154d4fa2c21b27a1d73a486f11eec0117b',
              'arch/arm64/configs/piano_rootfs.config':'db201a064a89e53c45b5d018f56497d9633a699b205bef89a6db26f5c96ac009'}
 REQUIRED={
  'MODULES':'y','BLK_DEV_INITRD':'y','EFI':'y','EFI_STUB':'y','CMDLINE_FORCE':'n',
@@ -38,7 +38,7 @@ REQUIRED={
  'VIDEO_QCOM_CAMSS':'m','PHY_QCOM_MIPI_CSI2':'m','VIDEO_OV32D40':'m','VIDEO_S5KJN1':'m','VIDEO_DW9768':'m','VIDEO_QCOM_IRIS':'m',
  'SND_SOC_SC8280XP':'m','SND_SOC_QDSP6':'m','SND_SOC_FS19XX':'m','QCOM_FASTRPC':'m',
  'BATTERY_PIANO_MCA':'m','CHARGER_SC8541':'m','QCOM_PMIC_GLINK':'m','POWER_RESET_PIANO':'y',
- 'QCOM_SPMI_ADC5_GEN3':'y','BATTERY_BQ27XXX_IIO':'y',
+ 'QCOM_SPMI_ADC5_GEN3':'y','QCOM_SPMI_BCL':'m','BATTERY_BQ27XXX_IIO':'y',
  'TOUCHSCREEN_NT36532E_SPI':'m','INPUT_EVDEV':'y','INPUT_UINPUT':'m','HID_NANOSIC_WN8030':'m',
  'ATH12K':'m','BT':'m','BT_HCIUART':'m','BT_HCIUART_QCA':'y',
  'EXT4_FS':'y','SCSI_UFSHCD':'m','SCSI_UFS_QCOM':'m','PHY_QCOM_QMP_UFS':'m','SCSI_UFS_CRYPTO':'n',
