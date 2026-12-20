@@ -28,7 +28,7 @@ flowchart LR
     F --> G["Linux desktop"]
 ```
 
-From Linux, run `piano-next-boot android --reboot` to return to Android. In Android, `reboot recovery` starts the stock Recovery without changing the saved boot preference. After a HyperOS update, open the boot assistant and choose **维护 → 重新安装引导** (Maintenance → Reinstall bootloader). See [how combined BOOT works](docs/devel/boot/combined-boot.md).
+From Linux, run `sunuefi-next-boot android --reboot` to return to Android. In Android, `reboot recovery` starts the stock Recovery without changing the saved boot preference. After a HyperOS update, open the boot assistant and choose **维护 → 重新安装引导** (Maintenance → Reinstall bootloader). See [how combined BOOT works](docs/devel/boot/combined-boot.md).
 
 | Connection | When it appears | What it does |
 | --- | --- | --- |

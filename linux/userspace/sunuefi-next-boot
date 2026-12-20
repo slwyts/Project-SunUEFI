@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-HELPER = '/usr/libexec/piano-next-boot-helper'
+HELPER = '/usr/libexec/sunuefi-next-boot-helper'
 LABELS = {'android': 'Android', 'menu': '启动选择菜单', 'linux': 'Linux', 'setup': 'UEFI 设置'}
 
 
@@ -54,10 +54,10 @@ def main():
             if not desktop_dialog(args):
                 return 0
         except (ImportError, ValueError, RuntimeError) as error:
-            show_error(f'桌面入口需要 GTK3/Python GI；可在终端使用 piano-next-boot。{error}', False)
+            show_error(f'桌面入口需要 GTK3/Python GI；可在终端使用 sunuefi-next-boot。{error}', False)
             return 1
     if not Path(HELPER).is_file():
-        show_error('缺少 /usr/libexec/piano-next-boot-helper，请安装 SunUEFI 启动工具。', args.desktop)
+        show_error('缺少 /usr/libexec/sunuefi-next-boot-helper，请安装 SunUEFI 启动工具。', args.desktop)
         return 1
     command = [HELPER, args.action]
     if args.reboot:

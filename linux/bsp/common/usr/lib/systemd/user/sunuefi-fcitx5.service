@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Fcitx 5 in the place GNOME gives IBus (org.freedesktop.IBus.session.GNOME.service),
-# when the user chose it (see /usr/libexec/piano-input-method). Fcitx 5 serves
+# when the user chose it (see /usr/libexec/sunuefi-input-method). Fcitx 5 serves
 # the IBus protocol to GNOME Shell, so the Shell, Wayland clients and Xwayland
 # keep their IBus paths; the kimpanel extension draws its candidates.
 [Unit]
@@ -18,7 +18,7 @@ ConditionPathExists=/usr/bin/fcitx5
 [Service]
 Type=dbus
 BusName=org.fcitx.Fcitx5
-ExecCondition=/usr/libexec/piano-input-method
+ExecCondition=/usr/libexec/sunuefi-input-method
 ExecStart=/usr/bin/fcitx5
 Restart=on-abnormal
 TimeoutStopSec=5

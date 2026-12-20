@@ -204,7 +204,7 @@ def configure(rootfs, run, input_method='fcitx'):
             'VirtualKeyboardEnabled=true\n')
     elif input_method != 'ibus':
         raise ValueError('Unsupported input method: ' + input_method)
-    input_environment = rootfs / 'etc/environment.d/60-piano-input-method.conf'
+    input_environment = rootfs / 'etc/environment.d/60-sunuefi-input-method.conf'
     input_environment.parent.mkdir(parents=True, exist_ok=True)
     settings = f'XMODIFIERS=@im={input_method}\n'
     if input_method == 'fcitx':
@@ -219,7 +219,7 @@ def configure(rootfs, run, input_method='fcitx'):
     (input_environment.parent / '60-piano-display.conf').write_text(
         'KWIN_DRM_FORCE_SCALING_MODE=FULL\n')
     if input_method == 'fcitx':
-        autostart = rootfs / 'etc/xdg/autostart/piano-fcitx5.desktop'
+        autostart = rootfs / 'etc/xdg/autostart/sunuefi-fcitx5.desktop'
         autostart.unlink(missing_ok=True)
     for source in sorted((desktop / 'config').iterdir()):
         if source.name != 'kwinoutputconfig.json':

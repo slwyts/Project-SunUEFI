@@ -83,7 +83,7 @@ chroot "$ROOTFS" systemctl mask sleep.target suspend.target hibernate.target hyb
             session = root / 'usr/share/wayland-sessions/plasma.desktop'
             session.parent.mkdir(parents=True)
             session.touch()
-            autostart = root / 'etc/xdg/autostart/piano-fcitx5.desktop'
+            autostart = root / 'etc/xdg/autostart/sunuefi-fcitx5.desktop'
             autostart.parent.mkdir(parents=True)
             autostart.touch()
 
@@ -92,7 +92,7 @@ chroot "$ROOTFS" systemctl mask sleep.target suspend.target hibernate.target hyb
             kwin = (root / 'home/piano/.config/kwinrc').read_text().splitlines()
             self.assertIn('InputMethod=/usr/share/applications/org.fcitx.Fcitx5.desktop', kwin)
             self.assertFalse(autostart.exists())
-            settings = (root / 'etc/environment.d/60-piano-input-method.conf').read_text().splitlines()
+            settings = (root / 'etc/environment.d/60-sunuefi-input-method.conf').read_text().splitlines()
             self.assertCountEqual(settings, [
                 'QT_IM_MODULES=wayland;fcitx', 'QT_IM_MODULE=fcitx', 'XMODIFIERS=@im=fcitx',
             ])

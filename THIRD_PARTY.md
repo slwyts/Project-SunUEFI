@@ -127,4 +127,4 @@ SteamOS Manager 使用 [Valve 26.4.1 源码](https://gitlab.steamos.cloud/holo/s
 
 ## GNOME kimpanel 扩展
 
-`linux/bsp/common/usr/share/gnome-shell/extensions/kimpanel@kde.org/` 是 [wengxt/gnome-shell-extension-kimpanel](https://github.com/wengxt/gnome-shell-extension-kimpanel) 的 `b1e7718f445666cbe4e19ead8422f316e8cb3e39`（Weng Xuetian 及贡献者，GPL-2.0-or-later），经 [yzddmr6/xiaomipad-8pro-mainline](https://github.com/yzddmr6/xiaomipad-8pro-mainline) 加入触摸选词处理后取得。目录内保留上游 `COPYING`。Fcitx 5 接管用的用户单元和 `piano-input-method` 也参考该仓库的 `device/text-input`。
+`linux/bsp/common/usr/share/gnome-shell/extensions/kimpanel@kde.org/` 是 [wengxt/gnome-shell-extension-kimpanel](https://github.com/wengxt/gnome-shell-extension-kimpanel) 的 `b1e7718f445666cbe4e19ead8422f316e8cb3e39`（Weng Xuetian 及贡献者，GPL-2.0-or-later），经 [yzddmr6/xiaomipad-8pro-mainline](https://github.com/yzddmr6/xiaomipad-8pro-mainline) 加入触摸选词处理后取得。目录内保留上游 `COPYING`。Fcitx 5 接管用的用户单元和 `sunuefi-input-method` 也参考该仓库的 `device/text-input`。

@@ -4,7 +4,7 @@ SunUEFI 不替换原厂引导程序。正常扫描和启动不会改写 Android 
 
 | 现象 | 原因 | 怎么做 |
 | --- | --- | --- |
-| 在 Linux 里想回 Android | 保存的启动路线是 Linux | 运行 `piano-next-boot android --reboot`，或点桌面上的“返回 Android” |
+| 在 Linux 里想回 Android | 保存的启动路线是 Linux | 运行 `sunuefi-next-boot android --reboot`，或点桌面上的“返回 Android” |
 | 在 Android 里想改回 Linux 或 Android | 路线保存在 BOOT 分区的记录区 | 在助手的 **启动** 页重新选择；没有助手时见下文“用命令改启动路线” |
 | 屏幕停在原厂 Fastboot | 没有选到系统，或刷写后没有重启 | 电脑上运行 `fastboot reboot` |
 | 电脑能看到 `SunUEFI-piano` | 固件还在运行 | 运行 `fastboot -s SunUEFI-piano reboot`，固件保存设置、同步存储后重启。看到开机选择页时，可用音量键选择 Android |

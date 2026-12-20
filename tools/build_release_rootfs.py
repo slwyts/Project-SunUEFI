@@ -499,8 +499,8 @@ def native_boot_request(rootfs, output):
     binary.chmod(0o755)
     installed = {}
     for name, destination, mode in (
-        ('piano-next-boot', 'usr/bin/piano-next-boot', 0o755),
-        ('piano-next-boot-helper', 'usr/libexec/piano-next-boot-helper', 0o755),
+        ('sunuefi-next-boot', 'usr/bin/sunuefi-next-boot', 0o755),
+        ('sunuefi-next-boot-helper', 'usr/libexec/sunuefi-next-boot-helper', 0o755),
         ('org.sunuefi.boot-request.policy', 'usr/share/polkit-1/actions/org.sunuefi.boot-request.policy', 0o644),
         ('49-piano-boot-request.rules', 'usr/share/polkit-1/rules.d/49-piano-boot-request.rules', 0o644),
         ('org.sunuefi.ReturnAndroid.desktop', 'usr/share/applications/org.sunuefi.ReturnAndroid.desktop', 0o644),
@@ -514,8 +514,8 @@ def native_boot_request(rootfs, output):
         installed[destination] = digest(source)
     record['next_boot_tools'] = installed
     # Remove only obsolete project-owned configuration from reused roots.
-    for name in ('etc/piano/boot-request.json', 'usr/sbin/piano-next-boot-configure',
-                 'usr/share/doc/piano-next-boot/boot-request.example.json'):
+    for name in ('etc/piano/boot-request.json', 'usr/sbin/sunuefi-next-boot-configure',
+                 'usr/share/doc/sunuefi-next-boot/boot-request.example.json'):
         userspace.guest_resolve(rootfs, name).unlink(missing_ok=True)
     record['boot_device_detection'] = 'read-only Qualcomm GPT A/B attributes'
     return record

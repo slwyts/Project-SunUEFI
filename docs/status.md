@@ -15,7 +15,7 @@ Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（
 | 合体 BOOT：Android 直通 | 可用。普通开机进入原厂 Android |
 | 合体 BOOT：保存 Linux 路线并重启 | 可用。路线在 Android 侧保存，重启后经 UEFI 进入内部磁盘 Linux |
 | 标准 EFI 启动 | 默认通过 systemd-boot 启动分离的内核、initramfs 和设备树，也支持标准 UKI。固件处理 EFI 启动项和一次性启动请求，详见[标准 UEFI 启动与存储](devel/release.md#标准-uefi-启动与存储) |
-| Linux 返回 Android | 可用。`piano-next-boot android --reboot`，见[Linux 下次启动入口](devel/boot/linux-next-boot.md) |
+| Linux 返回 Android | 可用。`sunuefi-next-boot android --reboot`，见[Linux 下次启动入口](devel/boot/linux-next-boot.md) |
 | 原厂 Recovery | 保留。`reboot recovery` 进入 Mi Recovery。持久 Linux 偏好与 Recovery 同时存在时的行为还没有在设备上试过 |
 | 独立 Recovery 安装 | 不可用。ABL 对“Recovery 自带内核”的分支不加载 vendor_boot 和 pvmfw，启动停在 Fastboot；合体 BOOT 走普通启动路径，绕开了这个问题。安装器拒绝 `--recovery` |
 | 启动路线管理 | 模块保存 Android／UEFI 路线，普通开机沿用；前置选择页显示约三秒，音量键可临时改选，电源键确认。临时选择不改保存的路线 |

@@ -70,7 +70,7 @@ def configure_package_updates(root, published_packages=False):
 
 def configure_input_method(root):
     # Qt 6 prefers the compositor protocol; Qt 5 and Xwayland use IBus directly.
-    put(root, 'etc/environment.d/60-piano-input-method.conf',
+    put(root, 'etc/environment.d/60-sunuefi-input-method.conf',
         'QT_IM_MODULES=wayland;ibus\nQT_IM_MODULE=ibus\n'
         'XMODIFIERS=@im=ibus\nSDL_IM_MODULE=ibus\n'
         'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
@@ -86,7 +86,7 @@ def configure_input_method(root):
         "[general]\npreload-engines=['pinyin', 'xkb:us::eng']\n"
         "engines-order=['pinyin', 'xkb:us::eng']\n"
         "[general/hotkey]\ntriggers=['<Control>space']\n")
-    put(root, 'etc/dconf/db/local.d/60-piano-input-method',
+    put(root, 'etc/dconf/db/local.d/60-sunuefi-input-method',
         "[desktop/ibus/general]\npreload-engines=['pinyin', 'xkb:us::eng']\n"
         "engines-order=['pinyin', 'xkb:us::eng']\n"
         "[desktop/ibus/general/hotkey]\ntriggers=['<Control>space']\n")

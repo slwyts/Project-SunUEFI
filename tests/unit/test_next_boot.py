@@ -14,7 +14,7 @@ from core_source import core_source
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATION = hashlib.sha256(b'next-boot-host-fixture').digest()[:16]
-HELPER = runpy.run_path(str(ROOT/'linux/userspace/piano-next-boot-helper'))
+HELPER = runpy.run_path(str(ROOT/'linux/userspace/sunuefi-next-boot-helper'))
 
 
 def fixture():
@@ -88,11 +88,11 @@ class NextBootTests(unittest.TestCase):
     def test_bad_generation_and_helper_arbitrary_arguments_rejected(self):
         result = self.run_native('set', '--device', '/nonexistent', '--expect-generation', 'z'*32)
         self.assertIn('32 hex digits', result.stderr)
-        result = subprocess.run([str(ROOT/'linux/userspace/piano-next-boot-helper'), 'android', '--device', '/nonexistent'],
+        result = subprocess.run([str(ROOT/'linux/userspace/sunuefi-next-boot-helper'), 'android', '--device', '/nonexistent'],
                                 capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('用法', result.stderr)
-        result = subprocess.run([str(ROOT/'linux/userspace/piano-next-boot-helper'), 'status', '--reboot'],
+        result = subprocess.run([str(ROOT/'linux/userspace/sunuefi-next-boot-helper'), 'status', '--reboot'],
                                 capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('只读', result.stderr)

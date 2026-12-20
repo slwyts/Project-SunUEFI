@@ -1,6 +1,6 @@
 # Linux 下次启动入口
 
-`piano-next-boot` 使用现有合体 BOOT 请求页选择 Android、启动菜单、Linux 或 UEFI 设置。默认只保存下次路线；`--reboot` 才请求 systemd 正常重启。本工具不重包内核、不切槽、不写 misc/PMIC，也不增加后台服务。
+`sunuefi-next-boot` 使用现有合体 BOOT 请求页选择 Android、启动菜单、Linux 或 UEFI 设置。默认只保存下次路线；`--reboot` 才请求 systemd 正常重启。本工具不重包内核、不切槽、不写 misc/PMIC，也不增加后台服务。
 
 当前选择会持续保留，后续正常开机继续沿用，直到改选其他路线。一次性请求自动消费尚未实现。已部署的新选择器让原厂 Recovery 优先，持久 Linux 偏好与 Recovery 的组合检查仍待完成。
 
@@ -9,10 +9,10 @@ Android 与 Linux 可通过同一份合体 BOOT 相互切换。原生工具校�
 ## 使用
 
 ```sh
-piano-next-boot status
-piano-next-boot android          # 保存下次进入原厂 Android
-piano-next-boot menu             # 保存下次进入启动选择菜单
-piano-next-boot android --reboot # 保存成功后正常重启
+sunuefi-next-boot status
+sunuefi-next-boot android          # 保存下次进入原厂 Android
+sunuefi-next-boot menu             # 保存下次进入启动选择菜单
+sunuefi-next-boot android --reboot # 保存成功后正常重启
 ```
 
 普通用户通过 pkexec 调用。本地活动会话中的 sudo／wheel 管理员可使用这一项 polkit 授权；其他用户需要管理员认证。默认账户和密码见项目首页。root 可直接调用同一 CLI。
@@ -37,8 +37,8 @@ Android=0、menu=1、Linux=2、Setup=3；设置Android以更高sequence写target
 
 | 仓库源 | guest安装位置 |
 | --- | --- |
-| `linux/userspace/piano-next-boot` | `/usr/bin/piano-next-boot`，0755 root |
-| `linux/userspace/piano-next-boot-helper` | `/usr/libexec/piano-next-boot-helper`，0755 root |
+| `linux/userspace/sunuefi-next-boot` | `/usr/bin/sunuefi-next-boot`，0755 root |
+| `linux/userspace/sunuefi-next-boot-helper` | `/usr/libexec/sunuefi-next-boot-helper`，0755 root |
 | 原生 `piano-boot-request` ELF | `/usr/local/sbin/piano-boot-request`，0755 root |
 | `org.sunuefi.boot-request.policy` | `/usr/share/polkit-1/actions/org.sunuefi.boot-request.policy`，0644 root |
 | `49-piano-boot-request.rules` | `/usr/share/polkit-1/rules.d/49-piano-boot-request.rules`，0644 root |

@@ -120,14 +120,14 @@ def stage(root, source, extensions=None):
     locale_environment = root / 'etc/environment.d/60-piano-locale.conf'
     locale_environment.parent.mkdir(parents=True, exist_ok=True)
     locale_environment.write_text('LANGUAGE=zh_CN:zh\n')
-    input_environment = root / 'etc/environment.d/60-piano-input-method.conf'
+    input_environment = root / 'etc/environment.d/60-sunuefi-input-method.conf'
     input_environment.parent.mkdir(parents=True, exist_ok=True)
     input_environment.write_text(
         'GTK_IM_MODULE=ibus\nQT_IM_MODULE=ibus\n'
         'XMODIFIERS=@im=ibus\nSDL_IM_MODULE=ibus\n')
     (root / 'etc/xdg/autostart/piano-ibus.desktop').write_text(
         '[Desktop Entry]\nType=Application\nName=IBus\n'
-        'Exec=/usr/libexec/piano-ibus-autostart\nOnlyShowIn=GNOME;\n'
+        'Exec=/usr/libexec/sunuefi-ibus-autostart\nOnlyShowIn=GNOME;\n'
         'NoDisplay=true\n')
     (root / 'etc/hostname').write_text('piano\n')
     (root / 'etc/gdm/custom.conf').write_text(
