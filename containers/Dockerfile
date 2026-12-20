@@ -13,7 +13,7 @@ RUN if [ "$(dpkg --print-architecture)" != arm64 ]; then \
     python3 python3-venv python3-pip python3-packaging gettext fonts-noto-cjk libfreetype6 \
     debootstrap debian-archive-keyring gpgv gnupg apt-utils qemu-user-static \
     dpkg-dev debhelper fakeroot pacman-package-manager libdw-dev libarchive-dev \
-    mtools dosfstools e2fsprogs cpio kmod device-tree-compiler \
+    mtools dosfstools e2fsprogs cpio kmod \
     zstd rsync ccache alsa-utils m4 pkg-config curl ca-certificates openssh-client openssl \
     util-linux file squashfs-tools busybox-static libarchive-tools libglib2.0-bin systemd-ukify && rm -rf /var/lib/apt/lists/*
 

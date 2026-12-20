@@ -1,0 +1,134 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:02 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: connect the Nanosic keyboard
+ controller
+
+Connect the keyboard MCU on SE6. The bootloader leaves the shared
+1.8 V I/O rail on. Keep it on while switching the 3.3 V rail and
+select 3.296 V so an 8 mV step never crosses the board limit.
+
+Based on the WN8030 description by bluseliu50.
+Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-keyboard.dts
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 64 ++++++++++++++-----
+ 1 file changed, 49 insertions(+), 15 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index b2d5d02f54..24980962e8 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -400,7 +400,6 @@ regulators-0 {
+ 		vdd-l5-l16-supply = <&vreg_bob1>;
+ 		vdd-l6-l7-supply = <&vreg_bob1>;
+ 		vdd-l8-l9-supply = <&vreg_bob1>;
+-		vdd-l11-supply = <&vreg_s7i_1p2>;
+ 		vdd-l15-supply = <&vreg_s3g_1p8>;
+ 		vdd-l17-supply = <&vreg_bob2>;
+ 
+@@ -510,14 +509,13 @@ vreg_l10b_1p8: ldo10 {
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l11b_1p0: ldo11 {
+-			regulator-name = "vreg_l11b_1p0";
+-			regulator-min-microvolt = <1064000>;
+-			regulator-max-microvolt = <1292000>;
++		vreg_l11b_1p8: ldo11 {
++			regulator-name = "vreg_l11b_1p8";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
++			regulator-boot-on;
++			regulator-always-on;
+ 		};
+ 
+ 		/*
+@@ -543,14 +541,11 @@ vreg_l13b_3p0: ldo13 {
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l14b_3p2: ldo14 {
+-			regulator-name = "vreg_l14b_3p2";
+-			regulator-min-microvolt = <3200000>;
+-			regulator-max-microvolt = <3200000>;
++		vreg_l14b_3p3: ldo14 {
++			regulator-name = "vreg_l14b_3p3";
++			regulator-min-microvolt = <3296000>;
++			regulator-max-microvolt = <3296000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+ 		vreg_l15b_1p8: ldo15 {
+@@ -946,6 +941,24 @@ &gpu_zap_shader {
+ 	firmware-name = "qcom/sm8750/xiaomi/piano/gen80000_zap.mbn";
+ };
+ 
++&i2c6 {
++	clock-frequency = <1000000>;
++	status = "okay";
++
++	keyboard@4c {
++		compatible = "nanosic,wn8030-piano";
++		reg = <0x4c>;
++		interrupts-extended = <&tlmm 97 IRQ_TYPE_EDGE_RISING>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&kbd_mcu>;
++		reset-gpios = <&tlmm 188 GPIO_ACTIVE_LOW>;
++		sleep-gpios = <&tlmm 3 GPIO_ACTIVE_LOW>;
++		status-gpios = <&tlmm 95 GPIO_ACTIVE_HIGH>;
++		vddio-supply = <&vreg_l11b_1p8>;
++		dvdd-supply = <&vreg_l14b_3p3>;
++	};
++};
++
+ &i2c8 {
+ 	clock-frequency = <400000>;
+ 	status = "okay";
+@@ -1114,6 +1127,22 @@ &pmih0108_eusb2_repeater {
+ };
+ 
+ &tlmm {
++	kbd_mcu: kbd-mcu-state {
++		sleep-pins {
++			pins = "gpio3";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++
++		reset-status-pins {
++			pins = "gpio188", "gpio95";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
++
+ 	disp0_reset_n_active: disp0-reset-n-active-state {
+ 		pins = "gpio98";
+ 		function = "gpio";
+@@ -1138,6 +1167,11 @@ &pon_resin {
+ 	status = "okay";
+ };
+ 
++&qup_i2c6_data_clk {
++	/delete-property/ bias-pull-up;
++	bias-disable;
++};
++
+ &qupv3_1 {
+ 	status = "okay";
+ };

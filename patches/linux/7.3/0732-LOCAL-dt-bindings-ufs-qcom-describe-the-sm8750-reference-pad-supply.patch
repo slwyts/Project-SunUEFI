@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] dt-bindings: ufs: qcom: Describe the SM8750 reference pad
+ supply
+
+The UFS reference clock and reset pads share the 1.2 V VDD_PX14
+supply. Describe the reference pad supply separately from the I/O
+rail of the storage device. Leave existing boards unaffected.
+
+Check the binding and the Xiaomi Piano DTB with dt-schema.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L258-L310
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml   | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml b/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml
+index d032958066..8e885bdf56 100644
+--- a/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml
++++ b/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml
+@@ -68,12 +68,24 @@ properties:
+     $ref: /schemas/types.yaml#/definitions/phandle
+     description: phandle to the Inline Crypto Engine node
+ 
++  vddp-ref-clk-supply:
++    description: Supply for the UFS reference clock and device reset pads.
++
+ required:
+   - compatible
+   - reg
+ 
+ allOf:
+   - $ref: qcom,ufs-common.yaml
++  - if:
++      properties:
++        compatible:
++          not:
++            contains:
++              const: qcom,sm8750-ufshc
++    then:
++      properties:
++        vddp-ref-clk-supply: false
+   - if:
+       properties:
+         compatible:

@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:54:59 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: connect DisplayPort over
+ USB-C
+
+Use the four-lane DP output and allow the PMIC to set data role,
+mode and orientation. Start in peripheral mode like the Piano
+USB Type-C and DisplayPort overlays.
+
+Based on the Piano Linux overlay by slwyts.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/542e3cf37973e4b9aeecfe48e0c1945777052ecf/linux/dts/piano-displayport.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index d6ecdaa9a6..04dabfcd81 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -1250,6 +1250,14 @@ &mdss {
+ 	status = "okay";
+ };
+ 
++&mdss_dp0 {
++	status = "okay";
++};
++
++&mdss_dp0_out {
++	data-lanes = <0 1 2 3>;
++};
++
+ &mdss_dsi0 {
+ 	vdda-supply = <&display_rails>;
+ 	qcom,dual-dsi-mode;
+@@ -1653,10 +1661,15 @@ &ufs_mem_hc {
+ };
+ 
+ &usb {
++	dr_mode = "otg";
++	role-switch-default-mode = "peripheral";
++	maximum-speed = "super-speed";
+ 	status = "okay";
+ };
+ 
+ &usb_dp_qmpphy {
++	mode-switch;
++	orientation-switch;
+ 	vdda-phy-supply = <&vreg_l2d_0p88>;		/* (M) */
+ 	vdda-pll-supply = <&vreg_l3g_1p2>;		/* (M) */
+ 

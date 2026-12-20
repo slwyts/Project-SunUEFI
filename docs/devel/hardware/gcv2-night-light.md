@@ -4,7 +4,7 @@
 
 ## 硬件资源
 
-实现对照 [MiCode 固定显示源码](https://github.com/MiCode/vendor_opensource_display-drivers/tree/aa06fd1757c28dce96fbe4e04d4530ec21b52aac)和原厂最终设备树：REGDMA3 的 MMIO 为 `0x0af80000/0x7000`，XIN 为 7，GCv2 相对 DSPP 的偏移为 `0x17c0`。启动设备树通过 [piano-regdma-resource.dtso](../../../linux/dts/piano-regdma-resource.dtso)提供命名资源。
+实现对照 [MiCode 固定显示源码](https://github.com/MiCode/vendor_opensource_display-drivers/tree/aa06fd1757c28dce96fbe4e04d4530ec21b52aac)和原厂最终设备树：REGDMA3 的 MMIO 为 `0x0af80000/0x7000`，XIN 为 7，GCv2 相对 DSPP 的偏移为 `0x17c0`。[SM8750 设备树补丁](../../../patches/linux/7.3/0340-EXTERNAL-arm64-dts-sm8750-piano.patch) 在 DPU 节点中将这段寄存器命名为 `regdma`。
 
 驱动使用正常 DPU GPUVM 中的 64 KiB GEM 缓冲区与 IOVA，容纳 GC、IGC 和 Gamut v4.3 的组合状态，不把 CPU 物理地址当作 DMA 地址。LUT 命令与最终描述符共享映射；描述符按照命令长度对齐。CTL 只使用 catalog 中存在的实例，寄存器范围在访问前核对。
 

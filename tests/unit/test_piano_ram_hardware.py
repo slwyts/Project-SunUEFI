@@ -1,5 +1,4 @@
 """Actual runtime/adapter source against bounded sysfs fixtures, never hardware."""
-import copy
 import errno
 import importlib.machinery
 import importlib.util
@@ -8,7 +7,6 @@ import io
 import os
 from pathlib import Path
 import struct
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,9 +16,10 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 import stage_piano_ram_hardware as stage
-import apply_piano_tcsr_clocks as clocks
 import stage_piano_full_userspace as full_stage
-from compose_piano_dtb import read_fdt
+from fdt import read_fdt
+
+BOARD_DTB = ROOT / 'artifacts/kernels/release/board.dtb'
 
 loader = importlib.machinery.SourceFileLoader('hardware', str(ROOT / 'linux/userspace/piano-ram-hardware-prepare'))
 spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -97,8 +96,15 @@ class RamHardwareTests(unittest.TestCase):
         self.temp.cleanup()
 
     def fixture(self):
+        if not BOARD_DTB.is_file():
+            self.skipTest('Build the Piano DTB with ./build.sh linux')
+        self.tree = read_fdt(BOARD_DTB.read_bytes())['tree']
+        provider = self.tree['/soc@0/iommu@15000000']['phandle']
         for device, sid in self.module.DEVICES.items():
-            node = self.sysfs / ('firmware/devicetree/base' + self.module.NODES[device])
+            props = self.tree[self.module.device_node(device)]
+            self.assertEqual(props['iommus'], provider + struct.pack('>II', sid, 0))
+            self.assertEqual(props['status'], b'okay\0')
+            node = self.sysfs / ('firmware/devicetree/base' + self.module.device_node(device))
             node.mkdir(parents=True, exist_ok=True)
             dev = self.sysfs / 'bus/platform/devices' / device
             dev.mkdir(parents=True, exist_ok=True)
@@ -107,19 +113,16 @@ class RamHardwareTests(unittest.TestCase):
                 'piano-dma-route-v1 domain=identity ids=1\n'
                 f'sid={sid:x} mask=0 slot=2 origin=kernel-installed smr={0x80000000 | sid:08x} '
                 's2cr=00000003 expected=00000003 cb=3 sctlr=00000000 cbar=00010000 fsr=00000400\n')
-        # Actual folded DT properties, not a second hand-coded clock binding.
-        real = ROOT / 'private/analysis/piano-linux-managed-clocks-v1/Piano-full-linux-managed-clocks.dtb'
-        if not real.exists():
-            self.skipTest('actual clock candidate required')
-        tree = read_fdt(real.read_bytes())['tree']
-        for path in (clocks.REAL, clocks.WRONG, clocks.RPMH, clocks.GCC, clocks.UFS, clocks.PCIE, clocks.HS, clocks.SS):
+        tcsr = '/soc@0/clock-controller@f204008'
+        for path in (tcsr, '/soc@0/rsc@16500000/clock-controller', '/soc@0/clock-controller@100000',
+                     '/soc@0/phy@1d80000', '/soc@0/phy@1c06000', '/soc@0/phy@88e3000', '/soc@0/phy@88e8000'):
             dest = self.sysfs / ('firmware/devicetree/base' + path)
             dest.mkdir(parents=True, exist_ok=True)
-            for key, value in tree[path].items():
+            for key, value in self.tree[path].items():
                 (dest / key).write_bytes(value)
         device = self.sysfs / 'bus/platform/devices/f204008.clock-controller'
         device.mkdir(parents=True)
-        (device / 'of_node').symlink_to(self.sysfs / ('firmware/devicetree/base' + clocks.REAL))
+        (device / 'of_node').symlink_to(self.sysfs / ('firmware/devicetree/base' + tcsr))
         driver = self.sysfs / 'bus/platform/drivers/tcsr_cc-sm8750'
         driver.mkdir(parents=True)
         (device / 'driver').symlink_to(driver)
@@ -139,7 +142,7 @@ class RamHardwareTests(unittest.TestCase):
         self.assertTrue((self.run / 'piano-hardware/bootstrap.json').is_file())
         self.assertFalse((self.run / 'piano-smmu-ready').exists())
         (self.run / 'piano-smmu-ready').write_text('ready')
-        route = self.sysfs / 'bus/platform/devices/a00000.qcom,gpi-dma/piano_dma_route'
+        route = self.sysfs / 'bus/platform/devices/a00000.dma-controller/piano_dma_route'
         route.write_text(route.read_text().replace('fsr=00000400', 'fsr=00000402'))
         with self.assertRaises(ValueError):
             hardware.prove(self.module, 'touch', self.sysfs)
@@ -155,9 +158,10 @@ class RamHardwareTests(unittest.TestCase):
 
     def test_wrong_provider_dummy_consumer_or_unbound_driver_refused(self):
         self.fixture()
-        node = self.sysfs / 'firmware/devicetree/base/soc/phy@1c06000/clocks'
+        node = self.sysfs / 'firmware/devicetree/base/soc@0/phy@1c06000/clocks'
         original = node.read_bytes()
-        node.write_bytes(original[:16] + struct.pack('>I', 0x8ea) + original[20:])
+        wrong_provider = self.tree['/soc@0/clock-controller@100000']['phandle']
+        node.write_bytes(original[:16] + wrong_provider + original[20:])
         with self.assertRaises(hardware.Refused):
             hardware.require_clock(self.sysfs)
         node.write_bytes(original)
@@ -233,8 +237,8 @@ class RamHardwareTests(unittest.TestCase):
 
     def context_fixture(self):
         module = hardware.context_checker(ROOT / 'tools/check_piano_kernel_contexts.py')
-        actual = read_fdt((ROOT / 'private/analysis/piano-linux-managed-dsp-pcie-v1/Piano-full-linux-managed-dsp-pcie.dtb').read_bytes())['tree']
-        for path in ('/soc/iommu@15000000', '/soc/iommu@3da0000'):
+        actual = self.tree
+        for path in ('/soc@0/iommu@15000000', '/soc@0/iommu@3da0000'):
             node = self.sysfs / ('firmware/devicetree/base' + path)
             node.mkdir(parents=True, exist_ok=True)
             for key, value in actual[path].items():
@@ -259,9 +263,9 @@ class RamHardwareTests(unittest.TestCase):
             if scope == 'radio':
                 (dev / 'vendor').write_text('0x17cb\n')
                 (dev / 'device').write_text('0x110e\n')
-                host = self.sysfs / 'firmware/devicetree/base/soc/pcie@1c00000'
+                host = self.sysfs / 'firmware/devicetree/base/soc@0/pcie@1c00000'
                 host.mkdir(parents=True, exist_ok=True)
-                for key, value in actual['/soc/pcie@1c00000'].items():
+                for key, value in actual['/soc@0/pcie@1c00000'].items():
                     (host / key).write_bytes(value)
             stage1 = mode in ('stage1', 'managed')
             mode = 'stage1' if stage1 else 'identity'
@@ -289,7 +293,7 @@ class RamHardwareTests(unittest.TestCase):
                 if scope != 'all':
                     self.assertTrue(all(row['configuration_readback_verified']
                         for context in proof['contexts'] for row in context['routes']))
-        video = self.sysfs / 'bus/platform/devices/aa00000.video-codec-ml/piano_dma_context'
+        video = self.sysfs / 'bus/platform/devices/aa00000.video-codec/piano_dma_context'
         original = video.read_text()
         video.write_text(original.replace('domain=stage1', 'domain=identity'))
         with self.assertRaises(ValueError):
@@ -305,7 +309,7 @@ class RamHardwareTests(unittest.TestCase):
         gmu.unlink()
         with self.assertRaises(OSError):
             hardware.prove(self.module, 'gpu', self.sysfs, contexts)
-        video = self.sysfs / 'bus/platform/devices/aa00000.video-codec-ml/piano_dma_context'
+        video = self.sysfs / 'bus/platform/devices/aa00000.video-codec/piano_dma_context'
         text = video.read_text()
         video.write_text('\n'.join(text.splitlines()[:2]) + '\n')
         with self.assertRaises(ValueError):
@@ -334,41 +338,6 @@ class RamHardwareTests(unittest.TestCase):
                 self.assertFalse(result['full_hardware_ready'])
                 self.assertEqual(result['observation_only'], flag == '--observe-scope')
 
-    def test_actual_clock_overlay_only_exact_seven_properties_and_rejects_drift(self):
-        base = ROOT / 'private/analysis/piano-linux-owned-dma/Piano-full-linux-owned-dma.dtb'
-        kernel = ROOT / 'build/kernel-worktrees/piano-smmu-routes'
-        rom = ROOT / 'private/analysis/android-memory-2026-10-05/live.dtb'
-        dtc = ROOT / 'build/kernel-topics/piano-panel/scripts/dtc/dtc'
-        fdtoverlay = dtc.with_name('fdtoverlay')
-        libfdt = ROOT / 'upstream/dtc/libfdt/libfdt.so.1.8.1'
-        required = [base, rom, dtc, fdtoverlay, libfdt,
-                    *(kernel / name for name in clocks.INPUTS)]
-        if any(not path.is_file() for path in required):
-            self.skipTest('complete clock-overlay hardware inputs required')
-        # Tool's output policy requires the explicit private directory.
-        with tempfile.TemporaryDirectory(dir=ROOT / 'private/analysis', prefix='clock-test-') as tmp:
-            out = Path(tmp) / 'candidate'
-            args = SimpleNamespace(base=base, base_sha256=clocks.sha(base.read_bytes()),
-                kernel_tree=kernel, rom=rom, output_dir=out,
-                dtc=dtc, fdtoverlay=fdtoverlay, libfdt=libfdt)
-            report = clocks.fold(args)
-            self.assertEqual(len(report['changes']), 7)
-            self.assertFalse(report['hardware_verified'])
-            before = read_fdt(base.read_bytes())
-            after = read_fdt((out / 'Piano-full-linux-managed-clocks.dtb').read_bytes())
-            self.assertEqual(before['reservations'], after['reservations'])
-            self.assertEqual(before['phandles'], after['phandles'])
-            for path in before['tree']:
-                for key in ('iommus', 'status', 'reg', 'gpios'):
-                    self.assertEqual(before['tree'][path].get(key), after['tree'][path].get(key))
-            bad = copy.deepcopy(after)
-            bad['tree'][clocks.UFS]['clocks'] = before['tree'][clocks.UFS]['clocks']
-            with self.assertRaises(ValueError):
-                clocks.expected(bad, True)
-            args.base_sha256 = '0' * 64
-            with self.assertRaises(ValueError):
-                clocks.fold(args)
-
 
 class RouteReadTests(unittest.TestCase):
     def setUp(self):
@@ -376,8 +345,8 @@ class RouteReadTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.sysfs = Path(self.temp.name)
         self.module = hardware.checker(ROOT / 'tools/check_piano_kernel_dma_routes.py')
-        self.device = 'a00000.qcom,gpi-dma'
-        node = self.sysfs / ('firmware/devicetree/base' + self.module.NODES[self.device])
+        self.device = 'a00000.dma-controller'
+        node = self.sysfs / ('firmware/devicetree/base' + self.module.device_node(self.device))
         node.mkdir(parents=True)
         directory = self.sysfs / 'bus/platform/devices' / self.device
         directory.mkdir(parents=True)

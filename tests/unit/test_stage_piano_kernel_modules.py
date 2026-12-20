@@ -9,24 +9,18 @@ import stage_piano_kernel_modules as stage
 
 
 class KernelModuleStageTests(unittest.TestCase):
-    def test_actual_complete_kernel_module_manifest_is_verified(self):
-        artifact=ROOT/'artifacts/kernels/full-smmu-context'
-        if not(artifact/'manifest.json').exists():self.skipTest('Full context kernel artifact unavailable')
-        metadata,digest=stage.inspect(artifact)
-        self.assertEqual(metadata['source_commit'],'d42158782b81c4aaa47c8643f1400a471785370b')
-        self.assertEqual(metadata['module_summary']['count'],1637)
-        self.assertEqual(len(digest),64)
-
-    def test_actual_complete_next_module_manifest_is_verified(self):
-        artifact=ROOT/'artifacts/kernels/next-full/498569101e34'
-        if not(artifact/'manifest.json').exists():self.skipTest('Full Next artifact unavailable')
-        metadata,_=stage.inspect(artifact)
-        self.assertEqual(metadata['source_commit'],'498569101e34cbb6ec9c27ebe609949279a59bce')
-        self.assertEqual(metadata['module_summary']['count'],1672)
+    def test_release_image_dtb_and_modules_match_the_manifest(self):
+        artifact = ROOT / 'artifacts/kernels/release'
+        if not (artifact / 'board.dtb').is_file():
+            self.skipTest('Build the Piano kernel and DTB with ./build.sh linux')
+        metadata, digest = stage.inspect(artifact)
+        self.assertEqual(metadata['dtb']['sha256'], stage.sha(artifact / 'board.dtb'))
+        self.assertEqual(metadata['module_summary']['count'], len(metadata['modules']))
+        self.assertEqual(digest, stage.sha(artifact / 'manifest.json'))
 
     def test_original_base_and_symlink_destinations_are_rejected_before_write(self):
         with self.assertRaisesRegex(ValueError,'derived workspace'):
-            stage.stage(ROOT/'artifacts/distros/debian13-arm64-v1/rootfs',ROOT/'artifacts/kernels/full-smmu-context')
+            stage.stage(ROOT/'artifacts/distros/debian13-arm64-v1/rootfs',ROOT/'artifacts/kernels/release')
         with tempfile.TemporaryDirectory(dir=ROOT/'build',prefix='module-stage-')as temporary:
             root=Path(temporary);(root/'usr').symlink_to('/usr')
             with self.assertRaisesRegex(ValueError,'symlink'):

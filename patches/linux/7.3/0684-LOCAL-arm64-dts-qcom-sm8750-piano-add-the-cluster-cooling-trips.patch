@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:09 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: add the cluster cooling trips
+
+Keep the hot and critical trips from sm8750.dtsi. Map the nine
+sensors used by the shipping cpufreq policy to their CPU clusters.
+Use its 95 C trip, 8 C hysteresis and 4 ms passive polling period.
+
+The other seven sensors request a scheduler pause of an individual
+CPU at 118 C on Android. Do not give them a cluster frequency limit.
+
+Adapted from the Piano TSENS overlay by slwyts.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/b2ea102f4cae328c744737bf1d76510e2e16fe48/linux/dts/piano-tsens.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 35 +++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 11f32f6a4a..ed26c6fd59 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -366,6 +366,41 @@ vreg_pmu_pcie_1p8: ldo9 {
+ 	};
+ };
+ 
++/* Only the factory cpufreq trips apply to the shared cluster policies. */
++#define PIANO_CPU_COOLING(zone, label, policy) \
++	zone { \
++		polling-delay-passive = <4>; \
++		trips { \
++			label: cpu-passive { \
++				temperature = <95000>; \
++				hysteresis = <8000>; \
++				type = "passive"; \
++			}; \
++		}; \
++		cooling-maps { \
++			map-cpu { \
++				trip = <&label>; \
++				cooling-device = <&policy THERMAL_NO_LIMIT THERMAL_NO_LIMIT>; \
++			}; \
++		}; \
++	};
++
++/ {
++	thermal-zones {
++		PIANO_CPU_COOLING(cpu-0-0-0-thermal, piano_cpu000, cpu0)
++		PIANO_CPU_COOLING(cpu-0-2-0-thermal, piano_cpu020, cpu0)
++		PIANO_CPU_COOLING(cpu-0-2-1-thermal, piano_cpu021, cpu0)
++		PIANO_CPU_COOLING(cpu-0-4-0-thermal, piano_cpu040, cpu0)
++		PIANO_CPU_COOLING(cpu-0-4-1-thermal, piano_cpu041, cpu0)
++		PIANO_CPU_COOLING(cpu-1-0-0-thermal, piano_cpu100, cpu6)
++		PIANO_CPU_COOLING(cpu-1-0-1-thermal, piano_cpu101, cpu6)
++		PIANO_CPU_COOLING(cpu-1-1-0-thermal, piano_cpu110, cpu6)
++		PIANO_CPU_COOLING(cpu-1-1-1-thermal, piano_cpu111, cpu6)
++	};
++};
++
++#undef PIANO_CPU_COOLING
++
+ &gunyah_hyp_mem {
+ 	reg = <0 0x80000000 0 0x1200000>;
+ };

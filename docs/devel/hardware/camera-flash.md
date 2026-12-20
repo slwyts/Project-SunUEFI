@@ -20,8 +20,8 @@
 
 ## 内核与设备树
 
-共享的 [flash overlay](../../../linux/dts/piano-camera-flash.dtso) 禁用原厂
-flash 节点和 trigger 配置，在原位置创建标准 PM8550 `led-controller@ee00`。
+[相机设备树](../../../patches/linux/7.3/0688-LOCAL-arm64-dts-qcom-sm8750-piano-connect-both-cameras-to-camss.patch) 启用 PM8550 的 `&pm8550_flash`，
+在控制器下定义 1＋4 和 2＋3 两个灯组。
 S5KJN1 的 `flash-leds` 引用两个配对节点，由
 `v4l2_async_register_subdev_sensor()` 建立关联，不增加用户空间设备或守护进程。
 绑定见 [qcom,spmi-flash-led.yaml](https://github.com/torvalds/linux/blob/master/Documentation/devicetree/bindings/leds/qcom,spmi-flash-led.yaml)。

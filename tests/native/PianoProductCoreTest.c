@@ -79,6 +79,7 @@ EFI_STATUS PianoBootPolicyCancelExit(VOID){++BootCancels;return EFI_SUCCESS;}
 EFI_STATUS PianoStartBootOption(EFI_HANDLE Parent,EFI_HANDLE *Device,PIANO_FV_APPLICATION *Application,
   PIANO_BOOT_DISPATCH *Dispatch){
   assert(Parent==CORE&&Device==&mLinuxBootDevice&&Application==&mLinuxApplication&&!mLinuxActive);
+  assert(Dispatch->SkipMenuInOrder==(mStartupTarget==2));
   Application->StartCalled=FALSE;
   if(MenuLaunch){Dispatch->StartedMenu=TRUE;*Device=NULL;return LoadStatus;}
   *Device=EspStatus==EFI_SUCCESS?ESP:NULL;
@@ -160,6 +161,7 @@ STATIC VOID Reset(VOID){
   memset(&ChildLoaded,0,sizeof(ChildLoaded));
   Services.HandleProtocol=Handle;gBS=&Services;gST=&System;System.BootServices=gBS;
   mBootLogEnabled=mBootLogExited=FALSE;mBootLogStage="MENU";
+  mStartupTarget=0;
   mLinuxActive=TRUE;mLinuxBootDevice=ESP;
   mLinuxApplication.Image=MANAGER;mLinuxApplication.StartCalled=TRUE;
   ChildLoaded=(EFI_LOADED_IMAGE_PROTOCOL){.Revision=EFI_LOADED_IMAGE_PROTOCOL_REVISION,
@@ -256,7 +258,7 @@ STATIC VOID UkiLoadFailure(VOID){
   assert(!FileLoads&&FailureStatus==EFI_NOT_FOUND);
   Reset();MenuLaunch=TRUE;Policy.BootSelection=PianoBootAutomatic;
   assert(StartInstalledLinux(CORE)==EFI_NOT_READY&&!FileLoads&&!HostLeaves&&!BootCancels);
-  Reset();EspStatus=EFI_NOT_FOUND;Policy.BootSelection=PianoBootAutomatic;
+  Reset();mStartupTarget=2;EspStatus=EFI_NOT_FOUND;Policy.BootSelection=PianoBootAutomatic;
   assert(StartInstalledLinux(CORE)==EFI_NOT_READY&&!FileLoads&&!HostLeaves&&BootCancels==1);
 }
 STATIC VOID PrepareFallback(VOID){
@@ -296,7 +298,25 @@ STATIC VOID PrepareErrorDiagnostics(VOID){
   mOwners.Report.Initialized=TRUE;mOwners.Report.Phase=PianoProductOwnersRunning;
   mOwners.Config.StartedOwnerMask=PIANO_OWNER_USB|PIANO_OWNER_UFS;
 }
+STATIC UINTN EarlyStops;
+STATIC EFI_STATUS StopEarlyPogo(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){
+  assert(!Context && !mOwners.Report.Initialized && !Restricts && !mEarlyPogoStop);
+  ++EarlyStops;
+  Report->Started=Report->Returned=TRUE;
+  Report->Clean=EarlyStops==1;Report->Retained=!Report->Clean;
+  return Report->Status=Report->Clean?EFI_SUCCESS:EFI_DEVICE_ERROR;
+}
 STATIC VOID ErrorDiagnostics(VOID){
+  for(UINTN I=1;I<=2;++I){
+    Reset();mBootLogStage="UFS";mEarlyPogoStop=StopEarlyPogo;
+    if(!setjmp(Escape)){FailStop(EFI_LOAD_ERROR);assert(FALSE);}
+    assert(EarlyStops==I && !mEarlyPogoStop && mOwners.Report.Retained==(I==2));
+    assert(!ResetReached && !Retires && mFailureStatus==EFI_LOAD_ERROR);
+  }
+  Reset();mBootLogExited=TRUE;mEarlyPogoStop=StopEarlyPogo;
+  if(!setjmp(Escape)){FailStop(EFI_LOAD_ERROR);assert(FALSE);}
+  assert(EarlyStops==2 && !Restricts);
+  mEarlyPogoStop=NULL;
   PrepareErrorDiagnostics();
   if(!setjmp(Escape)){InstalledSystemWatchdogExpired(3000000000ULL);assert(FALSE);}
   assert(FailureStatus==EFI_TIMEOUT&&!Restricts&&!Retires&&!ResetReached);

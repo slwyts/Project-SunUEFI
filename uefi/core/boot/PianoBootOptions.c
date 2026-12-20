@@ -163,7 +163,10 @@ STATIC EFI_STATUS RunOption(EFI_HANDLE Parent,EFI_BOOT_MANAGER_LOAD_OPTION *Opti
   if(Option->OptionNumber>MAX_UINT16 || !Option->FilePath ||
      !IsDevicePathValid(Option->FilePath,0))return EFI_COMPROMISED_DATA;
   BOOLEAN Menu=PianoBootOptionIsSimpleInit(Option->FilePath);
-  if(Menu && Dispatch->Selection==PianoBootSystems)return EFI_NOT_FOUND;
+  // A Linux request bypasses the menu in BootOrder, but BootNext and
+  // explicitly selected options can still open SimpleInit.
+  if(Menu && !Explicit && (Dispatch->Selection==PianoBootSystems || Dispatch->SkipMenuInOrder))
+    return EFI_NOT_FOUND;
   EfiBootManagerConnectDevicePath(Option->FilePath,NULL);
   EFI_DEVICE_PATH_PROTOCOL *Path=NULL;
   EFI_STATUS Status=EFI_NOT_FOUND;

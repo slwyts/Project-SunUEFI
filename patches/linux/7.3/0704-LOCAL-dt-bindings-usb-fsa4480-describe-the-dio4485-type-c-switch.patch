@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] dt-bindings: usb: fsa4480: Describe the DIO4485 Type-C switch
+
+The DIO4485 shares the switch controls with FSA4480 but needs a
+different startup sequence and register range. Give it its own
+compatible without an FSA4480 fallback.
+
+OpenAI Codex helped write this change, checked the schema and validated
+the Piano DTB.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ Documentation/devicetree/bindings/usb/fcs,fsa4480.yaml | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/usb/fcs,fsa4480.yaml b/Documentation/devicetree/bindings/usb/fcs,fsa4480.yaml
+index 89b1fb90ae..e41cd98243 100644
+--- a/Documentation/devicetree/bindings/usb/fcs,fsa4480.yaml
++++ b/Documentation/devicetree/bindings/usb/fcs,fsa4480.yaml
+@@ -4,7 +4,7 @@
+ $id: http://devicetree.org/schemas/usb/fcs,fsa4480.yaml#
+ $schema: http://devicetree.org/meta-schemas/core.yaml#
+ 
+-title: ON Semiconductor Analog Audio Switch
++title: FSA4480 and related USB Type-C analog switches
+ 
+ maintainers:
+   - Bjorn Andersson <bjorn.andersson@linaro.org>
+@@ -12,7 +12,9 @@ maintainers:
+ properties:
+   compatible:
+     oneOf:
+-      - const: fcs,fsa4480
++      - enum:
++          - dioo,dio4485
++          - fcs,fsa4480
+       - items:
+           - enum:
+               - ocs,ocp96011

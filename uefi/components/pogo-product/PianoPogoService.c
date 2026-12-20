@@ -240,7 +240,8 @@ STATIC VOID Runtime(UINT64 Now) {
   while(PianoPogoReadControl(&mDxe.Adapter.Core,&Event)==EFI_SUCCESS) {
     if(Event.Kind!=PianoPogoAttachment)continue;
     mPogo.Attached=Event.Value!=0;
-    DEBUG((DEBUG_WARN,"PIANO_POGO_COVER attached=%u frames=%u reads=%u irq_mode=%a\n",mPogo.Attached,mPogo.Frames,mPogo.Reads,mPogo.Board.EdgeSeen?"edge":"poll"));
+    DEBUG((DEBUG_WARN,"PIANO_POGO_COVER attached=%u frames=%u reads=%u irq_mode=%a elapsed_ms=%lu\n",
+      mPogo.Attached,mPogo.Frames,mPogo.Reads,mPogo.Board.EdgeSeen?"edge":"poll",(Now-mPogo.StartUs)/1000));
     if(mPogo.Attached) {
       // Linux attach handling: touchpad on, keyboard power on, Caps LED
       Command(PIANO_POGO_CMD_TOUCHPAD,1);Command(PIANO_POGO_CMD_KEYBOARD_POWER,1);
@@ -274,6 +275,17 @@ EFI_STATUS PianoPogoStart(CONST VOID *Fdt) {
   mPogo.Started=TRUE;mPogo.Step=StepClocks;mPogo.StartUs=mPogo.NextUs=NowUs();mPogo.LastStatus=EFI_NOT_STARTED;
   DEBUG((DEBUG_WARN,"PIANO_POGO_START status=%r firmware=%a code_bytes=%u\n",EFI_SUCCESS,PIANO_POGO_MCU_FIRMWARE_SHA256,(UINT32)sizeof(mPianoPogoMcuCode)));
   return EFI_SUCCESS;
+}
+
+VOID PianoPogoAdvancePower(VOID) {
+  if(!mPogo.Started || mPogo.Busy || mPogo.Step>StepWake)return;
+  mPogo.Busy=TRUE;
+  // Clock setup has no settling interval. Apply power immediately, then let
+  // other startup work cover the reset and wake intervals whenever possible.
+  if(mPogo.Step==StepClocks)BringUp(NowUs());
+  UINT64 Now=NowUs();
+  if(mPogo.Step<=StepWake && Now>=mPogo.NextUs)BringUp(Now);
+  mPogo.Busy=FALSE;
 }
 
 VOID PianoPogoPump(VOID) {

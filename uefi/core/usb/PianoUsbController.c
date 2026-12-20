@@ -30,7 +30,7 @@ STATIC VOID ControllerZero(VOID *Buffer,UINTN Bytes) {
 }
 #if PIANO_USB_SERVICE
 STATIC struct {
-  BOOLEAN Opening,Started,Unknown,ServicesLost,DiagnosticsOnly;
+  BOOLEAN Opening,Started,Unknown,ServicesLost,DiagnosticsOnly,Deferred;
   EFI_BOOT_SERVICES *Services;EFI_SYSTEM_TABLE *SystemTable;
   EFI_CLOCK_PROTOCOL *Clock;UINTN Ids[PIANO_USB_CLOCK_COUNT],Held,Domain,PhyDomain;BOOLEAN DomainHeld,PhyDomainHeld;
   EFI_EVENT Timer,ExitEvent;PIANO_DWC3_SERVICE_CONFIG Config;
@@ -367,10 +367,19 @@ STATIC EFI_STATUS RunController(CONST VOID *Fdt,BOOLEAN Deferred,BOOLEAN *Reboot
     MmioRead32(0x88E303C),MmioRead32(0x88E3054),MmioRead32(0x88E3064),MmioRead32(0x88E8008)));
   Status=UsbHalt();DEBUG((DEBUG_WARN,"SUNUEFI_USB_HALTED %r dsts=%08x\n",Status,UsbRead(0xC70C)));
   if(EFI_ERROR(Status)){SafeToDisable=FALSE;goto Exit;}
-  Status=PianoUsbPhyStart(Clock);
-  DEBUG((DEBUG_WARN,"SUNUEFI_USB_PHY_START %r\n",Status));
-  if(Status!=EFI_SUCCESS)goto Exit;
-  PianoProbeUsbPower(Fdt);
+#if PIANO_USB_SERVICE
+  // Attach the USB SID before touch takes its GPI snapshot. Only an idle
+  // inherited device can stay halted without resetting and starting the PHY.
+  mPersistent.Deferred=mPersistent.Opening && mPersistent.Config.DeferConnect &&
+    PianoDwc3ServiceCanDefer();
+  if(!mPersistent.Deferred)
+#endif
+  {
+    Status=PianoUsbPhyStart(Clock);
+    DEBUG((DEBUG_WARN,"SUNUEFI_USB_PHY_START %r\n",Status));
+    if(Status!=EFI_SUCCESS)goto Exit;
+    PianoProbeUsbPower(Fdt);
+  }
   mUsbDevice=(PIANO_DMA_DEVICE){.Name="usb",.StreamId=0x40,.AddressBits=32,.CacheLine=64};
   Status=PianoOwnedSmmuOpenUsb(Fdt,&mUsbContext,&mUsbDevice);
 #if PIANO_USB_SERVICE
@@ -464,11 +473,13 @@ STATIC EFI_STATUS RunController(CONST VOID *Fdt,BOOLEAN Deferred,BOOLEAN *Reboot
   if(!EFI_ERROR(Status)) {
 #if PIANO_USB_SERVICE
     if(mPersistent.Opening) {
-      Status=PianoDwc3ServiceStart(&mUsbContext,&mUsbDevice,&mPersistent.Config);
+      if(!mPersistent.Deferred)
+        Status=PianoDwc3ServiceStart(&mUsbContext,&mUsbDevice,&mPersistent.Config);
       if(Status==EFI_SUCCESS) {
         mPersistent.Clock=Clock;mPersistent.Held=Held;mPersistent.Domain=Domain;mPersistent.DomainHeld=DomainHeld;
         mPersistent.PhyDomain=PhyDomain;mPersistent.PhyDomainHeld=PhyDomainHeld;
         for(UINTN I=0;I<Held;++I)mPersistent.Ids[I]=Ids[I];
+        DEBUG((DEBUG_WARN,"SUNUEFI_USB_CONNECT deferred=%u\n",mPersistent.Deferred));
         mPersistent.Started=TRUE;return EFI_SUCCESS;
       }
       PIANO_DWC3_SERVICE_STATUS DeviceState;EFI_STATUS Stop=PianoDwc3ServiceStop(Status);
@@ -658,6 +669,7 @@ EFI_STATUS PianoUsbControllerValidateStartupFailureProof(CONST VOID *Fdt,CONST P
 #if PIANO_USB_SERVICE
 STATIC VOID EFIAPI ServiceTimer(EFI_EVENT Event,VOID *Context) {
   (VOID)Event;(VOID)Context;
+  if(mPersistent.Deferred || mPersistent.Opening || mUsbCleanupBlocked)return;
   if(mPersistent.DiagnosticsOnly && !ControllerDiagnosticsLive())return;
   if(mPersistent.Started && !mPersistent.ServicesLost)PianoDwc3ServicePollBounded(16);
 }
@@ -804,6 +816,8 @@ STATIC EFI_STATUS ControllerDiagnosticsReady(VOID) {
 }
 EFI_STATUS PianoUsbControllerRestrictToDiagnostics(BOOLEAN AllowReboot) {
   EFI_STATUS Status=ControllerDiagnosticsReady();if(Status!=EFI_SUCCESS)return Status;
+  Status=PianoUsbControllerServiceConnect();if(Status!=EFI_SUCCESS)return Status;
+  if(!ControllerDiagnosticsLive())return EFI_ABORTED;
   Status=PianoDwc3ServiceRestrictToDiagnostics(AllowReboot);if(Status!=EFI_SUCCESS)return Status;
   if(!ControllerDiagnosticsLive())return EFI_ABORTED;
   mPersistent.DiagnosticsOnly=TRUE;return EFI_SUCCESS;
@@ -853,6 +867,34 @@ BOOLEAN PianoUsbControllerHostFailed(VOID) {
   return FALSE;
 #endif
 }
+STATIC EFI_STATUS StartServiceTimer(VOID) {
+  EFI_STATUS S=gBS->CreateEvent(EVT_TIMER|EVT_NOTIFY_SIGNAL,TPL_CALLBACK,ServiceTimer,NULL,&mPersistent.Timer);
+  if(S!=EFI_SUCCESS)return S;
+  if(!mPersistent.Timer)return EFI_COMPROMISED_DATA;
+  return gBS->SetTimer(mPersistent.Timer,TimerPeriodic,10000);
+}
+EFI_STATUS PianoUsbControllerServiceConnect(VOID) {
+  if(!ControllerAtApp())return EFI_UNSUPPORTED;
+  if(!mPersistent.Started || mPersistent.Opening || mPersistent.Unknown || mUsbCleanupBlocked ||
+     mPersistent.ServicesLost || mPersistent.DiagnosticsOnly)return EFI_NOT_READY;
+  if(!mPersistent.Deferred)return EFI_SUCCESS;
+  if(!ControllerDiagnosticsLive() || !PianoDwc3ServiceCanDefer())return EFI_NOT_READY;
+  mPersistent.Opening=TRUE;
+  EFI_STATUS S=PianoUsbPhyStart(mPersistent.Clock);
+  if(S==EFI_SUCCESS && !mPersistent.ServicesLost)
+    S=PianoDwc3ServiceStart(&mUsbContext,&mUsbDevice,&mPersistent.Config);
+  if(S==EFI_SUCCESS && !mPersistent.ServicesLost)S=StartServiceTimer();
+  mPersistent.Opening=FALSE;
+  if(mPersistent.ServicesLost)return EFI_ABORTED;
+  mPersistent.Deferred=FALSE;
+  if(S!=EFI_SUCCESS){
+    // A partial start cannot be retired as a never-connected controller.
+    mUsbCleanupBlocked=TRUE;
+    (VOID)PianoDwc3ServiceStop(S);
+    return EFI_ERROR(S)?S:EFI_DEVICE_ERROR;
+  }
+  return EFI_SUCCESS;
+}
 EFI_STATUS PianoUsbControllerServiceStart(CONST VOID *Fdt,CONST PIANO_DWC3_SERVICE_CONFIG *Config) {
   if(Config==NULL || Config->NowUs==NULL)return EFI_INVALID_PARAMETER;
   if(Config->Storage!=NULL && (Config->Storage->Ready==NULL || Config->Storage->Info==NULL || Config->Storage->ReadBlocks==NULL))return EFI_INVALID_PARAMETER;
@@ -893,11 +935,8 @@ EFI_STATUS PianoUsbControllerServiceStart(CONST VOID *Fdt,CONST PIANO_DWC3_SERVI
     return S==EFI_SUCCESS?EFI_DEVICE_ERROR:S;
   }
   S=gBS->CreateEventEx(EVT_NOTIFY_SIGNAL,TPL_NOTIFY,ServiceExit,NULL,&gEfiEventExitBootServicesGuid,&mPersistent.ExitEvent);
-  if(S==EFI_SUCCESS && mPersistent.ExitEvent!=NULL)
-    S=gBS->CreateEvent(EVT_TIMER|EVT_NOTIFY_SIGNAL,TPL_CALLBACK,ServiceTimer,NULL,&mPersistent.Timer);
-  else if(S==EFI_SUCCESS)S=EFI_COMPROMISED_DATA;
-  if(S==EFI_SUCCESS && mPersistent.Timer!=NULL)S=gBS->SetTimer(mPersistent.Timer,TimerPeriodic,10000);
-  else if(S==EFI_SUCCESS)S=EFI_COMPROMISED_DATA;
+  if(S==EFI_SUCCESS && !mPersistent.ExitEvent)S=EFI_COMPROMISED_DATA;
+  if(S==EFI_SUCCESS && !mPersistent.Deferred)S=StartServiceTimer();
   if(S!=EFI_SUCCESS) {
     // A warning cannot confirm whether an event object/notification is live.
     if(!EFI_ERROR(S)){mPersistent.Unknown=TRUE;mUsbCleanupBlocked=TRUE;return EFI_DEVICE_ERROR;}
@@ -912,6 +951,7 @@ EFI_STATUS PianoUsbControllerServicePumpApp(UINT32 Reason,UINTN BudgetUs) {
   }
   if(mPersistent.ServicesLost || !mPersistent.Started)return EFI_NOT_READY;
   if(!ControllerAtApp())return EFI_UNSUPPORTED;
+  if(mPersistent.Deferred)return mPersistent.Opening?EFI_NOT_READY:EFI_SUCCESS;
 #if PIANO_USB_HOST
   EFI_STATUS S=mRole.Parked?EFI_SUCCESS:PianoDwc3ServicePumpApp(Reason,BudgetUs);
   // Only while a UI waits for input, never during the boot window or a file load
@@ -923,6 +963,11 @@ EFI_STATUS PianoUsbControllerServicePumpApp(UINT32 Reason,UINTN BudgetUs) {
 }
 EFI_STATUS PianoUsbControllerServiceGetStatus(PIANO_DWC3_SERVICE_STATUS *Status) {
   EFI_STATUS S=PianoDwc3ServiceGetStatus(Status);if(S!=EFI_SUCCESS)return S;
+  if(mPersistent.Started && mPersistent.Deferred){
+    // Listening describes the controller lifetime, not a connected device.
+    *Status=(PIANO_DWC3_SERVICE_STATUS){.Revision=1,.Started=TRUE,.Deferred=TRUE,
+      .Phase=PianoUsbServiceListening,.Busy=mPersistent.Opening};
+  }
 #if PIANO_USB_HOST
   if(mRole.Parked && !mRole.Failed) {
     // Fastboot is offline, so no PC action, transfer or event can exist
@@ -958,18 +1003,29 @@ EFI_STATUS PianoUsbControllerServiceStop(EFI_STATUS Reason,PIANO_USB_SERVICE_RET
     if(S!=EFI_SUCCESS){mPersistent.Unknown=TRUE;mUsbCleanupBlocked=TRUE;Report->Retained=TRUE;return Report->Status=EFI_ERROR(S)?S:EFI_DEVICE_ERROR;}
     mPersistent.Timer=NULL;
   }
+  if(mPersistent.Deferred){
+    if(Report->HostSessions || Report->HostWasActive || mPersistent.ProbeBuffer.Signature ||
+       !PianoDwc3ServiceCanDefer()){
+      mUsbCleanupBlocked=TRUE;
+      Report->Retained=TRUE;
+      return Report->Status=EFI_DEVICE_ERROR;
+    }
+    Report->Deferred=Report->DeviceHalted=Report->DmaFreed=TRUE;
+    Report->DeviceStatus=EFI_SUCCESS;
+  }else{
 #if PIANO_USB_HOST
-  // The device service already stopped cleanly when the host role began
-  if(mRole.Parked)Report->DeviceStatus=mRole.ParkStatus;
-  else
+    // The device service already stopped cleanly when the host role began.
+    if(mRole.Parked)Report->DeviceStatus=mRole.ParkStatus;
+    else
 #endif
-  {Report->DeviceStatus=PianoDwc3ServiceStop(Reason);}
-  PIANO_DWC3_SERVICE_STATUS DeviceState;
-  S=PianoDwc3ServiceGetStatus(&DeviceState);
-  if(S!=EFI_SUCCESS || DeviceState.Retained || !DeviceState.DeviceHalted || !DeviceState.DmaFreed) {
-    mUsbCleanupBlocked=TRUE;Report->Retained=TRUE;return Report->Status=Report->DeviceStatus==EFI_SUCCESS?EFI_DEVICE_ERROR:Report->DeviceStatus;
+    Report->DeviceStatus=PianoDwc3ServiceStop(Reason);
+    PIANO_DWC3_SERVICE_STATUS DeviceState;
+    S=PianoDwc3ServiceGetStatus(&DeviceState);
+    if(S!=EFI_SUCCESS || DeviceState.Retained || !DeviceState.DeviceHalted || !DeviceState.DmaFreed) {
+      mUsbCleanupBlocked=TRUE;Report->Retained=TRUE;return Report->Status=Report->DeviceStatus==EFI_SUCCESS?EFI_DEVICE_ERROR:Report->DeviceStatus;
+    }
+    Report->DeviceHalted=DeviceState.DeviceHalted;Report->DmaFreed=DeviceState.DmaFreed;Report->DmaBuffersFreed=DeviceState.DmaBuffersFreed;
   }
-  Report->DeviceHalted=DeviceState.DeviceHalted;Report->DmaFreed=DeviceState.DmaFreed;Report->DmaBuffersFreed=DeviceState.DmaBuffersFreed;
 #if PIANO_USB_UFS_FETCH
   if(mCombinedBusy) {
     S=CoexistCheck(mUsbContext.Fdt,"service-usb-halted",TRUE);
@@ -1014,6 +1070,8 @@ EFI_STATUS PianoUsbControllerServiceStop(EFI_STATUS Reason,PIANO_USB_SERVICE_RET
   if(!Report->Retained)mUsbControllerRunning=FALSE;
   if(Report->Clean) {
     mControllerRetire=(PIANO_SMMU_USB_RETIRE_EVIDENCE){.Revision=1,.DeviceCleanupStatus=Report->DeviceStatus,.ControllerCleanupStatus=EFI_SUCCESS,
+      .Kind=Report->Deferred?PIANO_USB_RETIRE_DEFERRED:PIANO_USB_RETIRE_RUNNING,
+      .StartupStatus=Report->Deferred?EFI_NOT_STARTED:EFI_SUCCESS,
       .DeviceHalted=Report->DeviceHalted,.DmaFreed=Report->DmaFreed,.ClocksReleased=Report->ClocksReleased,.GdscReleased=TRUE,
       .DmaBuffersFreed=Report->DmaBuffersFreed,.ClockReleaseMask=Report->ClockReleaseMask};mControllerRetireValid=TRUE;mRetireProofConsumed=FALSE;
   }
@@ -1022,6 +1080,7 @@ EFI_STATUS PianoUsbControllerServiceStop(EFI_STATUS Reason,PIANO_USB_SERVICE_RET
 }
 #else
 EFI_STATUS PianoUsbControllerServiceStart(CONST VOID *Fdt,CONST PIANO_DWC3_SERVICE_CONFIG *Config){(VOID)Fdt;(VOID)Config;return EFI_UNSUPPORTED;}
+EFI_STATUS PianoUsbControllerServiceConnect(VOID){return EFI_UNSUPPORTED;}
 EFI_STATUS PianoUsbControllerServicePumpApp(UINT32 Reason,UINTN BudgetUs){(VOID)Reason;(VOID)BudgetUs;return EFI_UNSUPPORTED;}
 EFI_STATUS PianoUsbControllerRestrictToDiagnostics(BOOLEAN AllowReboot){(VOID)AllowReboot;return EFI_UNSUPPORTED;}
 EFI_STATUS PianoUsbControllerPumpDiagnostics(UINTN BudgetUs){(VOID)BudgetUs;return EFI_UNSUPPORTED;}

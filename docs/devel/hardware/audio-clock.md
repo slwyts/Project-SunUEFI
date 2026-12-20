@@ -1,6 +1,6 @@
 # Piano 麦克风时钟
 
-`linux/dts/piano-audio-dmic-clock.dtso` 在完整音频 overlay 之后应用，将 Linux 绑定的 `/soc/codec@7660000` 的 `qcom,dmic-sample-rate` 从 4800000 改为 2400000。主线驱动据此选择 divider 4。它只改变这一属性，不修改原厂 DTB；路由和增益由统一 UCM 管理，当前为 DMIC2、DEC0、Volume98（+14dB）、48 kHz/S16 和两通道 PCM。
+[音频设备树](../../../patches/linux/7.3/0675-LOCAL-arm64-dts-qcom-sm8750-piano-route-audioreach-to-four-fs19xx-amplifiers.patch) 在 `&lpass_vamacro` 中设置 `qcom,dmic-sample-rate = <2400000>`，主线驱动据此选择 4 分频。路由和增益由 UCM 管理，当前为 DMIC2、DEC0、Volume98（+14dB）、48 kHz/S16 和两通道 PCM。
 
 依据是同机 Android 最终 DTB（2026-10-05，SHA256 `8056ae623549f4dbefbf3c2615c134fa670cafa83387235575ab573896636fcc`）及 [MiCode piano-w-oss 音频源码](https://github.com/MiCode/vendor_qcom_opensource_audio-kernel/tree/baeb7389997a6f6074dae31ec26565d6c286986e)。原厂 TX 四组 DMIC 配置均为 divider 4；VA 的 DT 配置为 divider 16，但 [VA hw_params](https://github.com/MiCode/vendor_qcom_opensource_audio-kernel/blob/baeb7389997a6f6074dae31ec26565d6c286986e/asoc/codecs/lpass-cdc/lpass-cdc-va-macro.c#L1414) 在采样率超过 16 kHz 时设置切换标志，[分频 getter](https://github.com/MiCode/vendor_qcom_opensource_audio-kernel/blob/baeb7389997a6f6074dae31ec26565d6c286986e/asoc/codecs/lpass-cdc/lpass-cdc-va-macro.c#L233) 返回 divider 4。
 

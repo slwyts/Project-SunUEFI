@@ -12,9 +12,12 @@ typedef struct {
   BOOLEAN HostWasActive;
   EFI_STATUS HostStopStatus;
   UINT32 HostSessions;
+  BOOLEAN Deferred;
 } PIANO_USB_SERVICE_RETIRE_REPORT;
 // One persistent real USB0 owner. UI app return never invokes Stop.
 EFI_STATUS PianoUsbControllerServiceStart(CONST VOID *Fdt,CONST PIANO_DWC3_SERVICE_CONFIG *Config);
+// APP only. Start enumeration when a firmware UI or diagnostics needs USB.
+EFI_STATUS PianoUsbControllerServiceConnect(VOID);
 EFI_STATUS PianoUsbControllerServicePumpApp(UINT32 Reason,UINTN BudgetUs);
 EFI_STATUS PianoUsbControllerServiceGetStatus(PIANO_DWC3_SERVICE_STATUS *Status);
 // Full APP cleanup; a failed/unknown stage returns retained and prevents retry.

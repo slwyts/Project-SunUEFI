@@ -13,6 +13,8 @@ PINS={
  BASE+'MdeModulePkg/Core/Dxe/Image/Image.c':'6790ba708a531f866db05ce3b1abe9edccebb6c79513bafadc5332e2d5254983',
  BASE+'MdeModulePkg/Core/Dxe/Mem/Page.c':'ec16ef78e7c817fbc7e238ae94ce90d8662d0e3872fdd44e92472505fe1c816a',
 }
+# The arm64 placement patch changes the image loader independently of the getter.
+ALIGNED_IMAGE_PIN='dedd9fb5a0527c9b42ba5c70dbd5d476b2f54369f074232e7d82fe9e710cc74b'
 IMAGE_GETTER='''
 // Native current StartImage frame; never trust the caller's handle alone.
 EFI_LOADED_IMAGE_PROTOCOL *
@@ -107,7 +109,8 @@ def desired_core(root=ROOT):
                 if not text.endswith(suffix)or text.count(suffix)!=1:raise ValueError('Native getter drift: '+relative)
                 text=text[:-len(suffix)]
             original=(text+tail).replace('\n',newline.decode()).encode()
-            if hashlib.sha256(text.encode()).hexdigest()!=pin or raw!=transform_core(relative,original):
+            pins=(pin,ALIGNED_IMAGE_PIN) if relative.endswith('Image/Image.c') else (pin,)
+            if hashlib.sha256(text.encode()).hexdigest() not in pins or raw!=transform_core(relative,original):
                 raise ValueError('Native Core source drift: '+relative)
             result[relative]=raw
         else:result[relative]=transform_core(relative,raw)

@@ -12,6 +12,9 @@ typedef enum {
 
 // Only checks the board DT; EFI_NOT_FOUND means the owner is absent
 EFI_STATUS PianoPogoStart(IN CONST VOID *Fdt);
+// Advance power and reset between startup stages, without waiting for the MCU.
+// Firmware transfers and input publication stay in the shared APP pump.
+VOID PianoPogoAdvancePower(VOID);
 // APP-only: one bring-up step or one report read per call. Any failure
 // releases the resources already acquired.
 VOID PianoPogoPump(VOID);

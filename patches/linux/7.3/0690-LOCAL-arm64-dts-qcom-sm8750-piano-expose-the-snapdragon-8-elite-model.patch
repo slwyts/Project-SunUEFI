@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:15 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: expose the Snapdragon 8 Elite
+ model
+
+Use the processor model from the Piano CPU model overlay for all
+eight cores. Userspace can read the processor name without using
+the tablet model or changing CPU topology.
+
+Based on the Piano Linux overlay by slwyts.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/fd61f86f58ac9a663358860f4086eb11230686f1/linux/dts/piano-cpu-model.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 32 +++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index c34eaeb328..56fdc9090a 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -1057,6 +1057,38 @@ vreg_l7m_2p96: ldo7 {
+ 	/* No regulators-7 (pmic-id "n"): piano omits the second PM8010 die. (R) */
+ };
+ 
++&cpu0 {
++	model = "Qualcomm Snapdragon 8 Elite Mobile Platform";
++};
++
++&cpu1 {
++	model = "Qualcomm Snapdragon 8 Elite Mobile Platform";
++};
++
++&cpu2 {
++	model = "Qualcomm Snapdragon 8 Elite Mobile Platform";
++};
++
++&cpu3 {
++	model = "Qualcomm Snapdragon 8 Elite Mobile Platform";
++};
++
++&cpu4 {
++	model = "Qualcomm Snapdragon 8 Elite Mobile Platform";
++};
++
++&cpu5 {
++	model = "Qualcomm Snapdragon 8 Elite Mobile Platform";
++};
++
++&cpu6 {
++	model = "Qualcomm Snapdragon 8 Elite Mobile Platform";
++};
++
++&cpu7 {
++	model = "Qualcomm Snapdragon 8 Elite Mobile Platform";
++};
++
+ &gpi_dma1 {
+ 	status = "okay";
+ };

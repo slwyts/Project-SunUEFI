@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] arm64: configs: piano: Enable the Qualcomm SPMI BCL driver
+
+Build the battery current monitor as a module so the two PMIC devices
+can trigger GPU throttling when the GPU and its OPP table are
+available.
+
+OpenAI Codex helped write this change, checked the generated arm64
+configuration.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/thermal/qcom/qti_bcl_pmic5.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/configs/piano_defconfig | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/configs/piano_defconfig b/arch/arm64/configs/piano_defconfig
+index 8200a72c55..dce10939d2 100644
+--- a/arch/arm64/configs/piano_defconfig
++++ b/arch/arm64/configs/piano_defconfig
+@@ -741,6 +741,7 @@ CONFIG_NVMEM_REBOOT_MODE=m
+ CONFIG_POWER_SEQUENCING_PCIE_M2=m
+ CONFIG_POWER_SEQUENCING=y
+ CONFIG_POWER_SEQUENCING_QCOM_WCN=m
++CONFIG_QCOM_SPMI_BCL=m
+ CONFIG_BATTERY_QCOM_BATTMGR=m
+ CONFIG_BATTERY_SBS=m
+ CONFIG_BATTERY_BQ27XXX=y

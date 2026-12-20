@@ -69,7 +69,7 @@ class ProductOsBootWiringTests(unittest.TestCase):
         import piano_display_mapping as display
         for path in display.source_files(prepared):
             copy=root/path.relative_to(prepared);copy.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,copy)
-        for name in ('tools/compose_piano_dtb.py','tools/analyze_capture.py','tools/source_input_tail.py'):
+        for name in ('tools/fdt.py','tools/analyze_capture.py','tools/source_input_tail.py'):
             copy=root/name;copy.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(ROOT/name,copy)
         bound_memory=(prepared/display.NATIVE).read_text()
         original=display.recover_original(unbind_memory_map(bound_memory))
@@ -172,7 +172,7 @@ class ProductOsBootWiringTests(unittest.TestCase):
                     else:source=source.replace('0x1F5000','0x1F4000')
                     table.write_text(source)
                 elif mutation in ('generator','driver_pin','parser'):
-                    name='tools/piano_display_mapping.py'if mutation=='generator'else 'tools/compose_piano_dtb.py'if mutation=='parser'else 'upstream/Mu-Silicium/Mu_Basecore/MdePkg/Include/Library/ArmLib.h'
+                    name='tools/piano_display_mapping.py'if mutation=='generator'else 'tools/fdt.py'if mutation=='parser'else 'upstream/Mu-Silicium/Mu_Basecore/MdePkg/Include/Library/ArmLib.h'
                     path=root/name;path.write_bytes(path.read_bytes()+b'\n// changed input\n')
                 else:
                     path=root/'build/product/prepared-manifest.json';manifest=json.loads(path.read_text())

@@ -23,7 +23,7 @@ from pathlib import Path
 
 import make_kernel_initramfs as ram
 from build_kernel import image_info
-from compose_piano_dtb import read_fdt
+from fdt import read_fdt
 
 
 ROOT = Path(__file__).resolve().parents[1]

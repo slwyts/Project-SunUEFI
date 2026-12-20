@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import struct
 
-from compose_piano_dtb import read_fdt
+from fdt import read_fdt
 import piano_vendor_inputs as vendor_inputs
 
 ROOT = Path(__file__).resolve().parents[1]

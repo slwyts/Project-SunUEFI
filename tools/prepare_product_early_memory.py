@@ -54,6 +54,12 @@ def sec_source(text):
     text,tail=split_source_tail(text)
     if hashlib.sha256(text.encode()).hexdigest()!=SEC_SOURCE:
         raise ValueError('SEC source drift: re-audit first MemoryPeim ordering')
+    # The product serial port writes to RAM. Leave the inherited splash in
+    # place until GOP takes over instead of clearing all display memory.
+    start=text.index('STATIC\nVOID\nClearFrameBuffer (VOID)')
+    end=text.index('STATIC\nVOID\nPrintFirmwareVersion (VOID)',start)
+    text=text[:start]+text[end:]
+    text=text.replace('  // Clear Frame Buffer\n  ClearFrameBuffer ();\n\n','',1)
     text=text.replace('#include "Sec.h"','#include "Sec.h"\n#include "PianoEarlyMemory.h"\n#include "PianoColdBootObjects.h"\n#include "PianoColdMemory.h"',1)
     anchor='  // Locate "DXE Heap" Memory Region'
     if text.count(anchor)!=1:

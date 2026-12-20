@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] power: supply: sc8541: Verify the VAC1 threshold before pump
+ start
+
+The factory SC8541 module encodes the Piano 14 V VAC1 threshold as 0x60
+in CTRL1 bits 7:5. This input protection is separate from BUSOVP. Linux
+inherits CTRL1 from firmware and cannot assume the expected threshold
+is still in place.
+
+Check it before programming the pump protections. Refuse to start on a
+read failure or unexpected value and leave the other input control bits
+untouched.
+
+OpenAI Codex helped write this change, compared the factory module with
+CTRL1 readback on Piano and built the arm64 driver.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/sc8541_charger.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/drivers/power/supply/sc8541_charger.c b/drivers/power/supply/sc8541_charger.c
+index da90a53362..b020f8764b 100644
+--- a/drivers/power/supply/sc8541_charger.c
++++ b/drivers/power/supply/sc8541_charger.c
+@@ -43,6 +43,9 @@
+ #define SC8541_BUSOVP		0x06	/* 7000 + 50 mV * [7:0] */
+ #define SC8541_BUSOVP_ALM	0x07
+ #define SC8541_BUSOCP		0x08	/* bit7 disable, 1000 + 250 mA * [4:0] */
++#define SC8541_CTRL1		0x0e
++#define SC8541_VAC1_OVP_MASK	GENMASK(7, 5)
++#define SC8541_VAC1_OVP_14V	0x60
+ #define SC8541_CTRL2		0x0f
+ #define SC8541_CHG_EN		BIT(4)
+ #define SC8541_EN_BYPASS	BIT(3)
+@@ -212,8 +215,22 @@ static int sc8541_disable_locked(struct sc8541 *sc)
+ /* Protections and the ADC, written before every start */
+ static int sc8541_arm(struct sc8541 *sc)
+ {
++	unsigned int ctrl;
+ 	int ret;
+ 
++	/*
++	 * VAC1 also feeds the buck charger. Require the factory 14 V
++	 * protection before switching, without changing the input gate
++	 * or raising a lower threshold left by firmware.
++	 */
++	ret = regmap_read(sc->regmap, SC8541_CTRL1, &ctrl);
++	if (ret)
++		return ret;
++	if ((ctrl & SC8541_VAC1_OVP_MASK) != SC8541_VAC1_OVP_14V) {
++		dev_err_ratelimited(sc->dev, "Unexpected VAC1 overvoltage threshold\n");
++		return -ERANGE;
++	}
++
+ 	ret = sc8541_write_check(sc, SC8541_BATOVP, 0xff,
+ 				 (SC8541_BATOVP_MV - SC8541_BATOVP_OFFSET_MV) /
+ 				 SC8541_BATOVP_STEP_MV);

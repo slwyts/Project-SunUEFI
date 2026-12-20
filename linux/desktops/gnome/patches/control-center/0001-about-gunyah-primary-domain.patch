@@ -4,11 +4,12 @@ Subject: [PATCH] about: distinguish Qualcomm Gunyah hardware domain from guests
 Keep low-level virtualization discovery unchanged. The primary Qualcomm
 HLOS domain has VMID 3 and owns the physical tablet. Hide its generic
 vm-other row, retaining the hardware model and firmware details.
+Recognize both the Gunyah binding and the Qualcomm firmware spelling.
 Secondary or unknown domains keep the original virtualization display.
 
 --- a/panels/system/about/cc-about-page.c
 +++ b/panels/system/about/cc-about-page.c
-@@ -598,13 +598,39 @@
+@@ -598,13 +598,40 @@
                          { "lxc-libvirt", "LXC (libvirt)" },
                          { "systemd-nspawn", "systemd (nspawn)" } };
  
@@ -26,7 +27,8 @@ Secondary or unknown domains keep the original virtualization display.
 +
 +    if (!g_file_get_contents ("/proc/device-tree/hypervisor/compatible",
 +                              &compatible, NULL, NULL) ||
-+        !g_str_has_prefix (compatible, "qcom,gunyah-hypervisor"))
++        (!g_str_equal (compatible, "gunyah-hypervisor") &&
++         !g_str_has_prefix (compatible, "qcom,gunyah-hypervisor")))
 +        return FALSE;
 +
 +    if (!g_file_get_contents ("/proc/device-tree/hypervisor/qcom,gunyah-vm/qcom,vmid",

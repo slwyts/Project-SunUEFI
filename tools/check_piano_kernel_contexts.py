@@ -13,17 +13,19 @@ from pathlib import Path
 import re
 
 SCOPES = {
-    'mdss-prebind': ('ae00000.display-subsystem', '/soc/display-subsystem@ae00000', 'identity', [(0x800, 2)]),
-    'mdss': ('ae00000.display-subsystem', '/soc/display-subsystem@ae00000', 'stage1', [(0x800, 2)]),
-    'gpu': ('3d00000.gpu', '/soc/gpu@3d00000', 'stage1', [(0, 0), (1, 0)]),
-    'gmu': ('3d6c000.gmu', '/soc/gmu@3d6c000', 'stage1', [(5, 0)]),
-    'video': ('aa00000.video-codec-ml', '/soc/video-codec-ml@aa00000', 'stage1', [(0x1940, 0), (0x1947, 0)]),
-    'camera': ('ad27000.isp-ml', '/soc/isp-ml@ad27000', 'stage1', [(0x1c00, 0)]),
-    'audio': (None, '/soc/remoteproc-adsp@03000000/glink-edge/qcom,gpr/service@3/dais', 'managed', [(0x1001, 0x80), (0x1041, 0x20)]),
-    **{f'fastrpc-{i}': (None, '/soc/remoteproc-adsp@03000000/glink-edge/qcom,fastrpc/compute-cb@' + str(i),
-       'managed', [(0x1007, 0x40), (0x1067, 0), (0x1087, 0)] if i == 5 else
-       [(0x1002 + i, 0x80), (0x1042 + i, 0x20)]) for i in range(1, 7)},
-    'radio': ('0000:01:00.0', '/soc/pcie@1c00000/pcie0_rp/wifi@0', 'managed', [(0x1401, 0)]),
+    'mdss-prebind': ('ae00000.display-subsystem', '/soc@0/display-subsystem@ae00000', 'identity', [(0x800, 2)]),
+    'mdss': ('ae00000.display-subsystem', '/soc@0/display-subsystem@ae00000', 'stage1', [(0x800, 2)]),
+    'gpu': ('3d00000.gpu', '/soc@0/gpu@3d00000', 'stage1', [(0, 0), (1, 0)]),
+    'gmu': ('3d6c000.gmu', '/soc@0/gmu@3d6c000', 'stage1', [(5, 0)]),
+    'video': ('aa00000.video-codec', '/soc@0/video-codec@aa00000', 'stage1', [(0x1940, 0), (0x1947, 0)]),
+    'camera': ('ac04000.isp', '/soc@0/isp@ac04000', 'stage1', [(0x1c00, 0)]),
+    'audio': (None, '/soc@0/remoteproc@6800000/glink-edge/gpr/service@3/dais',
+              'managed', [(0x1001, 0x80), (0x1041, 0x20)]),
+    # The six ADSP compute banks start at 3. Bank 7 also serves SID 0x1087.
+    **{f'fastrpc-{i}': (None, f'/soc@0/remoteproc@6800000/glink-edge/fastrpc/compute-cb@{i}',
+                        'managed', [(0x1007, 0x40), (0x1067, 0), (0x1087, 0)] if i == 7 else
+                        [(0x1000 + i, 0x80), (0x1040 + i, 0x20)]) for i in range(3, 9)},
+    'radio': ('0000:01:00.0', '/soc@0/pcie@1c00000/pcie@0/wifi@0', 'managed', [(0x1401, 0)]),
 }
 BASE_FIELDS = {'sid', 'mask', 'slot', 'origin', 'smr', 's2cr', 'expected', 'cb', 'sctlr', 'cbar', 'fsr'}
 CONTEXT_FIELDS = {'ttbr0', 'ttbr1', 'tcr', 'tcr2', 'mair0', 'mair1'}
@@ -146,7 +148,7 @@ def pci_consumer(sysfs, device, expected, handle):
         raise ValueError('PCI endpoint does not match the actual wifi DT node')
     if read_sysfs_text(directory / 'vendor').strip() != '0x17cb' or read_sysfs_text(directory / 'device').strip() != '0x110e':
         raise ValueError('PCI endpoint is not the WCN7861 consumer')
-    host = sysfs / 'firmware/devicetree/base/soc/pcie@1c00000'
+    host = expected.parent.parent
     wanted = b''.join(value.to_bytes(4, 'big') for value in
                      (0, int.from_bytes(handle, 'big'), 0x1400, 0, 1,
                       0x100, int.from_bytes(handle, 'big'), 0x1401, 0, 1))
@@ -164,7 +166,7 @@ def pci_consumer(sysfs, device, expected, handle):
 def read_scope(scope, sysfs=Path('/sys')):
     device, node, mode, pairs = SCOPES[scope]
     expected = sysfs / ('firmware/devicetree/base' + node)
-    provider_node = '/soc/iommu@3da0000' if scope in ('gpu', 'gmu') else '/soc/iommu@15000000'
+    provider_node = '/soc@0/iommu@3da0000' if scope in ('gpu', 'gmu') else '/soc@0/iommu@15000000'
     provider = sysfs / ('firmware/devicetree/base' + provider_node)
     handle = (provider / 'phandle').read_bytes()
     if len(handle) != 4 or handle == bytes(4) or (provider / '#iommu-cells').read_bytes() != b'\0\0\0\2':

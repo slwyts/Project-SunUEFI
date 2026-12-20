@@ -4,18 +4,36 @@ Date: Thu, 22 Oct 2026 12:27:17 +0800
 Subject: [PATCH] usb: typec: ucsi: set USB mux mode for a partner present at
  boot
 
-The normal partner-change path switches the Type-C mux to USB. Initial port registration only sets direction and USB role, leaving a boot-attached cable in the PHY default mode until a later alternate-mode event. Apply USB mode before initial orientation and role notifications, so the first gadget connection does not race a delayed PHY reconfiguration.
+Initial port registration reports orientation and USB role without
+setting the mux to USB. A cable attached before boot can leave the
+PHY in its default mode until a later notification reconfigures it,
+racing the first USB gadget connection.
+
+Set USB mode before reporting orientation and role. Match the check
+in ucsi_partner_change() from stable commit 2ecf8948c726. A dock can
+advertise both USB and alternate mode support. Forcing USB mode in
+that case can disconnect the DisplayPort AUX lines after PMIC GLINK
+has already routed them. Keep the USB role selection independent so
+the dock can still carry USB data.
+
+OpenAI Codex adapted the boot path, replayed the UCSI changes on
+Linux 7.3.8 and checked that the role selection in both paths is
+unchanged.
 
 Signed-off-by: slwyts <slwyts@foxmail.com>
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=2ecf8948c726de3f387448d3daacdc3220e7d51d
+Assisted-by: LLM
+Co-developed-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- drivers/usb/typec/ucsi/ucsi.c | 7 +++++++
- 1 file changed, 7 insertions(+)
+ drivers/usb/typec/ucsi/ucsi.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
 
 diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index 449c46804..620b9e403 100644
+index a6dcf8c357..c49176faf0 100644
 --- a/drivers/usb/typec/ucsi/ucsi.c
 +++ b/drivers/usb/typec/ucsi/ucsi.c
-@@ -1940,6 +1940,13 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+@@ -1941,6 +1941,14 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
  		goto out;
  	}
  
@@ -23,12 +41,10 @@ index 449c46804..620b9e403 100644
 +	 * Configure the PHY's USB mode before reporting orientation/roles.
 +	 */
 +	if (UCSI_CONSTAT(con, CONNECTED) &&
-+	    UCSI_CONSTAT(con, PARTNER_FLAG_USB))
++	    UCSI_CONSTAT(con, PARTNER_FLAG_USB) &&
++	    !UCSI_CONSTAT(con, PARTNER_FLAG_ALT_MODE))
 +		typec_set_mode(con->port, TYPEC_STATE_USB);
 +
  	if (ucsi->ops->connector_status)
  		ucsi->ops->connector_status(con);
  
--- 
-2.56.1
-

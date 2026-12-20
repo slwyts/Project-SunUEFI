@@ -18,16 +18,21 @@ The upstream no-CSR reset regression fix is applied before the
 HPG PHY split. The board sequencing and retained-CSR handling here
 build on that reset policy.
 
+Omit the temporary per-port trace. Its device_type argument
+is an untyped property pointer passed as a string. OpenAI Codex
+spotted this while building the arm64 PCIe driver with W=1.
+
 Link: https://github.com/Cryolitia/xiaomi-piano-nixos/commit/b06301d14f50ee09e995aae50ecbaac05e89f55e
 Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0dbe5039438bf76c13
+Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- drivers/pci/controller/dwc/pcie-qcom.c   | 217 +++++++++++++++++------
+ drivers/pci/controller/dwc/pcie-qcom.c   | 209 +++++++++++++++++------
  drivers/phy/qualcomm/phy-qcom-qmp-pcie.c | 131 +++++++-------
- 2 files changed, 227 insertions(+), 121 deletions(-)
+ 2 files changed, 219 insertions(+), 121 deletions(-)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
-index 38fc29fb0..77108a883 100644
+index 38fc29fb0c..02d5bb4231 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
 @@ -512,13 +512,13 @@ static void qcom_pcie_phy_exit(struct qcom_pcie *pcie)
@@ -389,33 +394,20 @@ index 38fc29fb0..77108a883 100644
  }
  
  static void qcom_pcie_host_post_init(struct dw_pcie_rp *pp)
-@@ -2281,13 +2372,24 @@ static int qcom_pcie_parse_ports(struct qcom_pcie *pcie)
- 			return PTR_ERR(pcie->reset);
- 	}
- 
-+	int n_ports = 0;
-+
- 	for_each_available_child_of_node_scoped(dev->of_node, of_port) {
-+		dev_info(dev, "piano-dbg: child %pOF type=%s\n", of_port,
-+			 of_get_property(of_port, "device_type", NULL) ? : "(none)");
+@@ -2285,8 +2376,11 @@ static int qcom_pcie_parse_ports(struct qcom_pcie *pcie)
  		if (!of_node_is_type(of_port, "pci"))
  			continue;
-+		n_ports++;
  		ret = qcom_pcie_parse_port(pcie, of_port);
 -		if (ret)
-+		dev_info(dev, "piano-dbg: parse_port(%pOF) -> %d\n", of_port, ret);
 +		if (ret) {
 +			dev_err_probe(dev, ret, "failed to parse port %pOF\n",
 +				      of_port);
  			goto err_port_del;
 +		}
  	}
-+	if (!n_ports)
-+		dev_info(dev, "piano-dbg: no pci-type child port found\n");
  
  	return ret;
- 
-@@ -2455,17 +2557,21 @@ static int qcom_pcie_probe(struct platform_device *pdev)
+@@ -2455,17 +2549,21 @@ static int qcom_pcie_probe(struct platform_device *pdev)
  	} else {
  		/* Skip ICC init if OPP is supported as it is handled by OPP */
  		ret = qcom_pcie_icc_init(pcie);
@@ -440,7 +432,7 @@ index 38fc29fb0..77108a883 100644
  	if (ret) {
  		if (ret != -ENODEV) {
  			dev_err_probe(pci->dev, ret,
-@@ -2479,10 +2585,13 @@ static int qcom_pcie_probe(struct platform_device *pdev)
+@@ -2479,10 +2577,13 @@ static int qcom_pcie_probe(struct platform_device *pdev)
  		 * node. This is to maintain DT backwards compatibility.
  		 */
  		ret = qcom_pcie_parse_legacy_binding(pcie);
@@ -455,7 +447,7 @@ index 38fc29fb0..77108a883 100644
  
  	ret = dw_pcie_host_init(pp);
 diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c b/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
-index bec5678b2..e75c6f732 100644
+index bec5678b24..e75c6f7323 100644
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
 @@ -5672,6 +5672,12 @@ static void qmp_pcie_init_registers(struct qmp_pcie *qmp, const struct qmp_phy_c
@@ -678,6 +670,3 @@ index bec5678b2..e75c6f732 100644
  }
  
  static int qmp_pcie_set_mode(struct phy *phy, enum phy_mode mode, int submode)
--- 
-2.56.1
-

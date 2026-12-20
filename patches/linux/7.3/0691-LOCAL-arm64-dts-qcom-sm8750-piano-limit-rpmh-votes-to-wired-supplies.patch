@@ -1,0 +1,457 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:16 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: limit RPMh votes to wired
+ supplies
+
+The reference grid declares L13B at 3 V. The running Xiaomi system
+reports 1.8 V on this unused output. Other outputs belong to the
+firmware-managed storage path or have no consumer on the tablet.
+Do not let RPMh initialize them with reference board voltages.
+
+Keep the regulators used by the Linux peripherals and the shared
+WCN power inputs. Retain the S7I parent of L3G for the PCIe PLL
+and the USB PHY supplies as on the SM8750 MTP.
+Group the LDOs and switchers by physical PMIC.
+
+Based on the factory regulator data from OS3.0.304.0.WPYMIXM and
+bluseliu50's Piano power and wireless wiring.
+Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-wlanbt.dts
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 308 +-----------------
+ 1 file changed, 6 insertions(+), 302 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 113691dcf7..657cd1c48c 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -522,42 +522,12 @@ opp-1211000000 {
+ 		};
+ 	};
+ 
+-	/*
+-	 * Regulator network follows the SM8750 MTP power grid (v8 variant,
+-	 * same grid downstream sun-mtp-v8). Per-rail assignment for the
+-	 * piano board is carried from MTP and not yet device-verified. (M)
+-	 * Open question #10 tracks per-rail validation.
+-	 */
++	/* Leave regulators without a Linux supply connection to firmware. */
++
+ 	regulators-0 {
+ 		compatible = "qcom,pm8550-rpmh-regulators";
+-
+-		vdd-bob1-supply = <&vph_pwr>;
+-		vdd-bob2-supply = <&vph_pwr>;
+-		vdd-l1-l4-l10-supply = <&vreg_s3g_1p8>;
+-		vdd-l2-l13-l14-supply = <&vreg_bob1>;
+-		vdd-l3-supply = <&vreg_s7i_1p2>;
+-		vdd-l5-l16-supply = <&vreg_bob1>;
+-		vdd-l6-l7-supply = <&vreg_bob1>;
+-		vdd-l8-l9-supply = <&vreg_bob1>;
+-		vdd-l15-supply = <&vreg_s3g_1p8>;
+-		vdd-l17-supply = <&vreg_bob2>;
+-
+ 		qcom,pmic-id = "b";
+ 
+-		vreg_bob1: bob1 {
+-			regulator-name = "vreg_bob1";
+-			regulator-min-microvolt = <3008000>;
+-			regulator-max-microvolt = <4000000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_bob2: bob2 {
+-			regulator-name = "vreg_bob2";
+-			regulator-min-microvolt = <2704000>;
+-			regulator-max-microvolt = <3008000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_l1b_1p8: ldo1 {
+ 			regulator-name = "vreg_l1b_1p8";
+ 			regulator-min-microvolt = <1800000>;
+@@ -568,26 +538,6 @@ vreg_l1b_1p8: ldo1 {
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l2b_3p0: ldo2 {
+-			regulator-name = "vreg_l2b_3p0";
+-			regulator-min-microvolt = <3008000>;
+-			regulator-max-microvolt = <3048000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l4b_1p8: ldo4 {
+-			regulator-name = "vreg_l4b_1p8";
+-			regulator-min-microvolt = <1800000>;
+-			regulator-max-microvolt = <1800000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_l5b_3p1: ldo5 {
+ 			regulator-name = "vreg_l5b_3p1";
+ 			regulator-min-microvolt = <3100000>;
+@@ -612,16 +562,6 @@ vreg_l7b_2p8: ldo7 {
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l8b_1p8: ldo8 {
+-			regulator-name = "vreg_l8b_1p8";
+-			regulator-min-microvolt = <1800000>;
+-			regulator-max-microvolt = <3008000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_l9b_3p3: ldo9 {
+ 			regulator-name = "vreg_l9b_3p3";
+ 			regulator-min-microvolt = <3296000>;
+@@ -658,16 +598,6 @@ vreg_l12b: ldo12 {
+ 			regulator-boot-on;
+ 		};
+ 
+-		vreg_l13b_3p0: ldo13 {
+-			regulator-name = "vreg_l13b_3p0";
+-			regulator-min-microvolt = <3000000>;
+-			regulator-max-microvolt = <3000000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_l14b_3p3: ldo14 {
+ 			regulator-name = "vreg_l14b_3p3";
+ 			regulator-min-microvolt = <3296000>;
+@@ -684,53 +614,13 @@ vreg_l15b_1p8: ldo15 {
+ 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+-
+-		vreg_l16b_2p8: ldo16 {
+-			regulator-name = "vreg_l16b_2p8";
+-			regulator-min-microvolt = <2800000>;
+-			regulator-max-microvolt = <2800000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l17b_2p5: ldo17 {
+-			regulator-name = "vreg_l17b_2p5";
+-			regulator-min-microvolt = <2504000>;
+-			regulator-max-microvolt = <2504000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+ 	};
+ 
+ 	regulators-1 {
+ 		compatible = "qcom,pm8550ve-rpmh-regulators";
+-
+-		vdd-l1-supply = <&vreg_s7i_1p2>;
+-		vdd-l2-supply = <&vreg_s1d_0p97>;
+-		vdd-l3-supply = <&vreg_s1d_0p97>;
+-		vdd-s1-supply = <&vph_pwr>;
+-		vdd-s3-supply = <&vph_pwr>;
+-		vdd-s4-supply = <&vph_pwr>;
+-
+ 		qcom,pmic-id = "d";
+ 
+-		vreg_s1d_0p97: smps1 {
+-			regulator-name = "vreg_s1d_0p97";
+-			regulator-min-microvolt = <880000>;
+-			regulator-max-microvolt = <1100000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_s3d_1p2: smps3 {
+-			regulator-name = "vreg_s3d_1p2";
+-			regulator-min-microvolt = <1200000>;
+-			regulator-max-microvolt = <1300000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
++		vdd-s4-supply = <&vph_pwr>;
+ 
+ 		vreg_s4d_0p85: smps4 {
+ 			regulator-name = "vreg_s4d_0p85";
+@@ -740,16 +630,6 @@ vreg_s4d_0p85: smps4 {
+ 			regulator-always-on;
+ 		};
+ 
+-		vreg_l1d_1p2: ldo1 {
+-			regulator-name = "vreg_l1d_1p2";
+-			regulator-min-microvolt = <1200000>;
+-			regulator-max-microvolt = <1200000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_l2d_0p88: ldo2 {
+ 			regulator-name = "vreg_l2d_0p88";
+ 			regulator-min-microvolt = <880000>;
+@@ -759,28 +639,16 @@ vreg_l2d_0p88: ldo2 {
+ 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+-
+-		vreg_l3d_0p88: ldo3 {
+-			regulator-name = "vreg_l3d_0p88";
+-			regulator-min-microvolt = <880000>;
+-			regulator-max-microvolt = <920000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+ 	};
+ 
+ 	regulators-2 {
+ 		compatible = "qcom,pm8550ve-rpmh-regulators";
++		qcom,pmic-id = "f";
+ 
+-		vdd-l1-supply = <&vreg_s1d_0p97>;
+ 		vdd-l2-supply = <&vreg_s7i_1p2>;
+ 		vdd-l3-supply = <&vreg_s3g_1p8>;
+ 		vdd-s5-supply = <&vph_pwr>;
+ 
+-		qcom,pmic-id = "f";
+-
+ 		vreg_s5f_0p85: smps5 {
+ 			regulator-name = "vreg_s5f_0p85";
+ 			regulator-min-microvolt = <852000>;
+@@ -818,22 +686,11 @@ vreg_l3f_1p8: ldo3 {
+ 
+ 	regulators-3 {
+ 		compatible = "qcom,pm8550ve-rpmh-regulators";
++		qcom,pmic-id = "g";
+ 
+-		vdd-l1-supply = <&vreg_s1d_0p97>;
+-		vdd-l2-supply = <&vreg_s3g_1p8>;
+ 		vdd-l3-supply = <&vreg_s7i_1p2>;
+-		vdd-s1-supply = <&vph_pwr>;
+ 		vdd-s3-supply = <&vph_pwr>;
+ 
+-		qcom,pmic-id = "g";
+-
+-		vreg_s1g_0p5: smps1 {
+-			regulator-name = "vreg_s1g_0p5";
+-			regulator-min-microvolt = <300000>;
+-			regulator-max-microvolt = <700000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_s3g_1p8: smps3 {
+ 			regulator-name = "vreg_s3g_1p8";
+ 			regulator-min-microvolt = <1856000>;
+@@ -842,23 +699,6 @@ vreg_s3g_1p8: smps3 {
+ 			regulator-always-on;
+ 		};
+ 
+-		vreg_s4g_0p75: smps4 {
+-			regulator-name = "vreg_s4g_0p75";
+-			regulator-min-microvolt = <300000>;
+-			regulator-max-microvolt = <900000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l1g_0p91: ldo1 {
+-			regulator-name = "vreg_l1g_0p91";
+-			regulator-min-microvolt = <912000>;
+-			regulator-max-microvolt = <936000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_l2g_1p2: ldo2 {
+ 			regulator-name = "vreg_l2g_1p2";
+ 			regulator-min-microvolt = <1200000>;
+@@ -879,14 +719,9 @@ vreg_l3g_1p2: ldo3 {
+ 
+ 	regulators-4 {
+ 		compatible = "qcom,pm8550ve-rpmh-regulators";
++		qcom,pmic-id = "i";
+ 
+-		vdd-l1-supply = <&vreg_s7i_1p2>;
+-		vdd-l2-supply = <&vreg_s7i_1p2>;
+-		vdd-l3-supply = <&vreg_s1d_0p97>;
+ 		vdd-s7-supply = <&vph_pwr>;
+-		vdd-s8-supply = <&vph_pwr>;
+-
+-		qcom,pmic-id = "i";
+ 
+ 		vreg_s7i_1p2: smps7 {
+ 			regulator-name = "vreg_s7i_1p2";
+@@ -896,13 +731,6 @@ vreg_s7i_1p2: smps7 {
+ 			regulator-always-on;
+ 		};
+ 
+-		vreg_s8i_0p9: smps8 {
+-			regulator-name = "vreg_s8i_0p9";
+-			regulator-min-microvolt = <900000>;
+-			regulator-max-microvolt = <972000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_l1i_1p1: ldo1 {
+ 			regulator-name = "vreg_l1i_1p1";
+ 			regulator-min-microvolt = <1096000>;
+@@ -910,16 +738,6 @@ vreg_l1i_1p1: ldo1 {
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 
+-		vreg_l2i_1p2: ldo2 {
+-			regulator-name = "vreg_l2i_1p2";
+-			regulator-min-microvolt = <1200000>;
+-			regulator-max-microvolt = <1200000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+ 		vreg_l3i_0p88: ldo3 {
+ 			regulator-name = "vreg_l3i_0p88";
+ 			regulator-min-microvolt = <880000>;
+@@ -930,120 +748,6 @@ vreg_l3i_0p88: ldo3 {
+ 						   RPMH_REGULATOR_MODE_HPM>;
+ 		};
+ 	};
+-
+-	regulators-5 {
+-		compatible = "qcom,pm8550vs-rpmh-regulators";
+-
+-		vdd-l1-supply = <&vreg_s1d_0p97>;
+-		vdd-l2-supply = <&vreg_s7i_1p2>;
+-		vdd-s2-supply = <&vph_pwr>;
+-		vdd-s3-supply = <&vph_pwr>;
+-		vdd-s4-supply = <&vph_pwr>;
+-
+-		qcom,pmic-id = "j";
+-
+-		vreg_s2j_1p1: smps2 {
+-			regulator-name = "vreg_s2j_1p1";
+-			regulator-min-microvolt = <1000000>;
+-			regulator-max-microvolt = <1100000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_s3j_1p1: smps3 {
+-			regulator-name = "vreg_s3j_1p1";
+-			regulator-min-microvolt = <1000000>;
+-			regulator-max-microvolt = <1100000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l1j_0p91: ldo1 {
+-			regulator-name = "vreg_l1j_0p91";
+-			regulator-min-microvolt = <880000>;
+-			regulator-max-microvolt = <920000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l2j_1p2: ldo2 {
+-			regulator-name = "vreg_l2j_1p2";
+-			regulator-min-microvolt = <1200000>;
+-			regulator-max-microvolt = <1200000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-	};
+-
+-	regulators-6 {
+-		compatible = "qcom,pm8010-rpmh-regulators";
+-		qcom,pmic-id = "m";
+-
+-		vdd-l1-l2-supply = <&vreg_s7i_1p2>;
+-		vdd-l3-l4-supply = <&vreg_bob2>;
+-		vdd-l5-supply = <&vreg_s3g_1p8>;
+-		vdd-l6-supply = <&vreg_bob1>;
+-		vdd-l7-supply = <&vreg_bob1>;
+-
+-		vreg_l1m_1p1: ldo1 {
+-			regulator-name = "vreg_l1m_1p1";
+-			regulator-min-microvolt = <1104000>;
+-			regulator-max-microvolt = <1104000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l2m_1p056: ldo2 {
+-			regulator-name = "vreg_l2m_1p056";
+-			regulator-min-microvolt = <1056000>;
+-			regulator-max-microvolt = <1056000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l3m_2p8: ldo3 {
+-			regulator-name = "vreg_l3m_2p8";
+-			regulator-min-microvolt = <2800000>;
+-			regulator-max-microvolt = <2800000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l4m_2p8: ldo4 {
+-			regulator-name = "vreg_l4m_2p8";
+-			regulator-min-microvolt = <2800000>;
+-			regulator-max-microvolt = <2800000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l5m_1p8: ldo5 {
+-			regulator-name = "vreg_l5m_1p8";
+-			regulator-min-microvolt = <1800000>;
+-			regulator-max-microvolt = <1800000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l6m_2p8: ldo6 {
+-			regulator-name = "vreg_l6m_2p8";
+-			regulator-min-microvolt = <2800000>;
+-			regulator-max-microvolt = <2800000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-
+-		vreg_l7m_2p96: ldo7 {
+-			regulator-name = "vreg_l7m_2p96";
+-			regulator-min-microvolt = <2960000>;
+-			regulator-max-microvolt = <2960000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-	};
+-
+-	/* No regulators-7 (pmic-id "n"): piano omits the second PM8010 die. (R) */
+ };
+ 
+ &cpu0 {

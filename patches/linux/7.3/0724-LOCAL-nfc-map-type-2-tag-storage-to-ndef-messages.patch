@@ -1,0 +1,342 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 21:27:55 +0800
+Subject: [PATCH] nfc: Map Type 2 Tag storage to NDEF messages
+
+Locate the first NDEF Message TLV using the capability container
+and control TLVs. Restrict writes to the contiguous space before
+reserved areas or unrecognized trailing data. Handle both length
+encodings without assuming a fixed message offset.
+
+Keep the length zero while replacing the body. Check each stage,
+publish the new length last and try to restore the original bytes
+on errors. This is not power-fail atomic.
+
+OpenAI Codex assisted with implementation and testing. Verify the
+254 to 255 byte transition and a full data area in arm64 KUnit,
+then inject write failures and compare every byte after rollback.
+
+Link: https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/nfc/3252/1/NFCForum-Type-2-Tag_1.1%20Specification.pdf
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/nfc/ndef/Makefile |   2 +-
+ drivers/nfc/ndef/type2.c  | 269 ++++++++++++++++++++++++++++++++++++++
+ include/linux/ndef.h      |  21 +++
+ 3 files changed, 291 insertions(+), 1 deletion(-)
+ create mode 100644 drivers/nfc/ndef/type2.c
+
+diff --git a/drivers/nfc/ndef/Makefile b/drivers/nfc/ndef/Makefile
+index 5969f12b4d..bcb0414531 100644
+--- a/drivers/nfc/ndef/Makefile
++++ b/drivers/nfc/ndef/Makefile
+@@ -1,3 +1,3 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ obj-$(CONFIG_NFC_NDEF) += ndef.o
+-ndef-y := core.o
++ndef-y := core.o type2.o
+diff --git a/drivers/nfc/ndef/type2.c b/drivers/nfc/ndef/type2.c
+new file mode 100644
+index 0000000000..8c2b056ad6
+--- /dev/null
++++ b/drivers/nfc/ndef/type2.c
+@@ -0,0 +1,269 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* NFC Forum Type 2 Tag Operation, sections 2.3 and 6.4. */
++
++#include <linux/errno.h>
++#include <linux/export.h>
++#include <linux/minmax.h>
++#include <linux/ndef.h>
++#include <linux/slab.h>
++#include <linux/string.h>
++#include <linux/unaligned.h>
++
++#define T2_CC			12
++#define T2_DATA			16
++#define T2_NULL			0x00
++#define T2_LOCK			0x01
++#define T2_MEMORY		0x02
++#define T2_NDEF			0x03
++#define T2_END			0xfe
++#define T2_EXTENDED		0xff
++
++/* Offsets relative to block 4, the beginning of the data area. */
++struct t2_message {
++	size_t length_off;
++	size_t limit;
++	size_t start;
++	size_t len;
++	size_t end;
++	size_t capacity;
++	bool readonly;
++};
++
++/*
++ * Only expose the contiguous region before the first lock or reserved
++ * area. Its address is relative to block 0, not to the data area.
++ */
++static int t2_limit(const u8 *control, u8 type, size_t *limit)
++{
++	unsigned int lock_shift = control[2] >> 4;
++	unsigned int shift = control[2] & 0x0f;
++	unsigned int page = control[0] >> 4;
++	unsigned int offset = control[0] & 0x0f;
++	size_t address = (page << shift) + offset;
++
++	if (!shift || address < T2_DATA || (type == T2_LOCK && !lock_shift) ||
++	    (type == T2_MEMORY && lock_shift))
++		return -EBADMSG;
++
++	*limit = min(*limit, address - T2_DATA);
++	return 0;
++}
++
++static size_t t2_capacity(const u8 *data, const struct t2_message *msg,
++			  size_t limit, size_t size)
++{
++	size_t pos = msg->end;
++	size_t space;
++
++	/* Don't grow into another TLV or private data after the message. */
++	while (pos < limit && (data[pos] == T2_NULL || data[pos] == 0xff))
++		pos++;
++
++	/* A terminator is optional only at the very end of the data area. */
++	space = pos - msg->length_off;
++	if (pos < size)
++		space--;
++	if (space < 2)
++		return 0;
++	if (space >= T2_EXTENDED + 3)
++		return space - 3;
++	return min_t(size_t, space - 1, T2_EXTENDED - 1);
++}
++
++static int t2_load(const struct ndef_type2 *tag, u8 *data,
++		   struct t2_message *msg)
++{
++	size_t pos = 0, limit = tag->size;
++	u8 cc[4];
++	int ret;
++
++	ret = tag->read(tag->priv, T2_CC, cc, sizeof(cc));
++	if (ret)
++		return ret;
++	if (cc[0] != 0xe1 || (cc[1] >> 4) != 1 || cc[2] * 8 != tag->size ||
++	    (cc[3] & 0xf0))
++		return -EBADMSG;
++	msg->readonly = !tag->write || (cc[3] & 0x0f);
++
++	ret = tag->read(tag->priv, T2_DATA, data, tag->size);
++	if (ret)
++		return ret;
++
++	while (pos < limit) {
++		u8 type = data[pos++];
++		size_t len;
++
++		if (type == T2_NULL)
++			continue;
++		if (type == T2_END)
++			break;
++		if (pos == limit)
++			return -EBADMSG;
++
++		msg->length_off = pos;
++		len = data[pos++];
++		if (len == T2_EXTENDED) {
++			if (limit - pos < 2)
++				return -EBADMSG;
++			len = get_unaligned_be16(data + pos);
++			if (len < T2_EXTENDED)
++				return -EBADMSG;
++			pos += 2;
++		}
++		if (len > limit - pos)
++			return -EBADMSG;
++
++		if (type == T2_LOCK || type == T2_MEMORY) {
++			if (len != 3)
++				return -EBADMSG;
++			ret = t2_limit(data + pos, type, &limit);
++			if (ret || pos + len > limit)
++				return -EBADMSG;
++		} else if (type == T2_NDEF) {
++			msg->limit = limit;
++			msg->start = pos;
++			msg->len = len;
++			msg->end = pos + len;
++			if (msg->end < limit && data[msg->end] == T2_END)
++				msg->end++;
++			msg->capacity = t2_capacity(data, msg, limit, tag->size);
++			return 0;
++		}
++		pos += len;
++	}
++	return -ENODATA;
++}
++
++/* Raw access may repair a failed update, but must preserve the TLV layout. */
++int ndef_type2_data_range(const struct ndef_type2 *tag, size_t *start, size_t *end)
++{
++	u8 *data __free(kfree_sensitive) = kmalloc(tag->size, GFP_KERNEL);
++	struct t2_message msg;
++	int ret;
++
++	if (!data)
++		return -ENOMEM;
++	ret = t2_load(tag, data, &msg);
++	if (ret)
++		return ret;
++	if (msg.readonly)
++		return -EROFS;
++
++	*start = msg.length_off;
++	*end = msg.limit;
++	return 0;
++}
++EXPORT_SYMBOL_GPL(ndef_type2_data_range);
++
++int ndef_type2_read(const struct ndef_type2 *tag, u8 *buf, size_t *len,
++		    size_t *capacity, bool *readonly)
++{
++	struct t2_message msg;
++	int ret;
++
++	ret = t2_load(tag, buf, &msg);
++	if (ret)
++		return ret;
++
++	*readonly = msg.readonly;
++	*capacity = msg.capacity;
++	*len = msg.len;
++	memmove(buf, buf + msg.start, *len);
++	memzero_explicit(buf + *len, tag->size - *len);
++	return 0;
++}
++EXPORT_SYMBOL_GPL(ndef_type2_read);
++
++/*
++ * Start at the length field. Keep it zero until the new body and, for
++ * extended lengths, both size bytes have been programmed and verified.
++ */
++static int t2_program(const struct ndef_type2 *tag, unsigned int off,
++		      const u8 *image, size_t count, u8 *check)
++{
++	const u8 zero = 0;
++	int ret;
++
++	ret = tag->write(tag->priv, off, &zero, 1);
++	if (ret)
++		return ret;
++	ret = tag->read(tag->priv, off, check, 1);
++	if (ret)
++		return ret;
++	if (check[0])
++		return -EIO;
++
++	ret = tag->write(tag->priv, off + 1, image + 1, count - 1);
++	if (ret)
++		return ret;
++	ret = tag->read(tag->priv, off, check, count);
++	if (ret)
++		return ret;
++	if (check[0] || memcmp(check + 1, image + 1, count - 1))
++		return -EIO;
++
++	ret = tag->write(tag->priv, off, image, 1);
++	if (ret)
++		return ret;
++	ret = tag->read(tag->priv, off, check, count);
++	if (ret)
++		return ret;
++	return memcmp(check, image, count) ? -EIO : 0;
++}
++
++int ndef_type2_write(const struct ndef_type2 *tag, const u8 *buf, size_t len)
++{
++	struct t2_message msg;
++	size_t off, pos, count;
++	u8 *old, *image, *check;
++	int ret;
++
++	if (!len)
++		return -EINVAL;
++	old = kmalloc_array(3, tag->size, GFP_KERNEL);
++	if (!old)
++		return -ENOMEM;
++	image = old + tag->size;
++	check = image + tag->size;
++
++	ret = t2_load(tag, old, &msg);
++	if (ret)
++		goto out;
++	if (msg.readonly) {
++		ret = -EROFS;
++		goto out;
++	}
++	if (len > msg.capacity) {
++		ret = -ENOSPC;
++		goto out;
++	}
++	if (len == msg.len && !memcmp(old + msg.start, buf, len))
++		goto out;
++
++	off = msg.length_off;
++	pos = off;
++	if (len >= T2_EXTENDED) {
++		image[pos++] = T2_EXTENDED;
++		put_unaligned_be16(len, image + pos);
++		pos += 2;
++	} else {
++		image[pos++] = len;
++	}
++	memcpy(image + pos, buf, len);
++	pos += len;
++	if (pos < tag->size)
++		image[pos++] = T2_END;
++
++	/* Erase leftover payload and the old terminator when shrinking. */
++	if (pos < msg.end)
++		memset(image + pos, 0xff, msg.end - pos);
++	count = max(pos, msg.end) - off;
++
++	ret = t2_program(tag, T2_DATA + off, image + off, count, check);
++	if (ret && t2_program(tag, T2_DATA + off, old + off, count, check))
++		ret = -EIO;
++out:
++	kfree_sensitive(old);
++	return ret;
++}
++EXPORT_SYMBOL_GPL(ndef_type2_write);
+diff --git a/include/linux/ndef.h b/include/linux/ndef.h
+index 88c9e1c2d3..9377f86067 100644
+--- a/include/linux/ndef.h
++++ b/include/linux/ndef.h
+@@ -25,4 +25,25 @@ struct ndef_ops {
+ int devm_ndef_register(struct device *parent, const struct ndef_ops *ops,
+ 		       void *priv, size_t size);
+ 
++/**
++ * struct ndef_type2 - byte access to a Type 2 Tag
++ * @priv: driver context
++ * @size: physical size of the data area starting at byte 16
++ * @read: read bytes at an absolute tag offset, including the CC at byte 12
++ * @write: update data bytes, or NULL for a read-only device
++ *
++ * Hold the storage lock across the entire operation. Callbacks return zero
++ * or a negative errno.
++ */
++struct ndef_type2 {
++	void *priv;
++	size_t size;
++	int (*read)(void *priv, unsigned int off, void *buf, size_t len);
++	int (*write)(void *priv, unsigned int off, const void *buf, size_t len);
++};
++
++int ndef_type2_data_range(const struct ndef_type2 *tag, size_t *start, size_t *end);
++int ndef_type2_read(const struct ndef_type2 *tag, u8 *buf, size_t *len,
++		    size_t *capacity, bool *readonly);
++int ndef_type2_write(const struct ndef_type2 *tag, const u8 *buf, size_t len);
+ #endif

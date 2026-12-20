@@ -1,0 +1,315 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:54:53 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: describe WCN7861 power and
+ Bluetooth
+
+Use the WCN7861 PMU and UART wiring of the shipping board. Describe
+the PDC votes consumed by the Qualcomm PMU driver and enable both
+wireless control pins. The controller reports board ID zero, so select
+the P81 calibration explicitly to preserve Bluetooth range.
+
+Give UART14 the serial0 alias so the GENI driver can assign its
+line number and register the Bluetooth controller on ttyHS0.
+
+Keep the six shared inputs enabled. Dropping the APPS vote during
+a failed probe can cut the DSI and USB PHY parent rails.
+
+Use the SM8750 MTP supplies L1F and L3G for the PCIe PHY. Describe
+S7I as the input to L3G and keep its 1.224 V minimum. The shipping
+regulator description uses 1.256 V as a boot voltage only.
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/arch/arm64/boot/dts/qcom/sm8750-mtp.dts?id=e457975f8ddb92f7d22a13d6539e5eb6400216d9
+Link: https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L279-L284
+
+Based on bluseliu50's WCN7861 description and lanlf's board NVM fix.
+Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-wlanbt.dts
+Link: https://github.com/slwyts/Project-SunUEFI/commit/3993f9e69a5d1cf9adc2ecc787d6afaee8bda01e
+
+The UART suspend state, PDC pin states and interconnect votes follow
+the Piano Linux overlays by Cryolitia PukNgae.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/f07b6264d70a3a95597ef55f9bd9ddef72123230/linux/dts/piano-wlan-pdc-pins.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 133 +++++++++++-------
+ 1 file changed, 86 insertions(+), 47 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 2ec47e18b8..d6a8d0963d 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -42,6 +42,10 @@ / {
+ 	compatible = "xiaomi,piano", "qcom,sm8750";
+ 	chassis-type = "tablet";
+ 
++	aliases {
++		serial0 = &uart14;
++	};
++
+ 	chosen {
+ 		#address-cells = <2>;
+ 		#size-cells = <2>;
+@@ -384,19 +388,11 @@ display_panel_vsn: regulator-vsn {
+ 		regulator-always-on;
+ 	};
+ 
+-	/*
+-	 * WLAN/BT combo power sequencing: Qualcomm "peach" — the WCN7850
+-	 * family compute SKU used on piano (downstream: qcom,cnss-peach with
+-	 * PCI function 17cb:110e, dtbo fragment@80; stock firmware dirs
+-	 * wlan/qca_cld/{peach,peach_v2} and non-hlos/image/peach/bdwlan.*).
+-	 * Rail assignment and GPIO numbers match the in-tree SM8750 MTP
+-	 * reference platform and the stock dtbo. (M)/(R)
+-	 */
+-	wcn7850-pmu {
+-		compatible = "qcom,wcn7850-pmu";
++	wcn7861-pmu {
++		compatible = "qcom,wcn7861-pmu";
+ 
+ 		pinctrl-names = "default";
+-		pinctrl-0 = <&wlan_en>, <&bt_default>;
++		pinctrl-0 = <&wlan_en>, <&bt_en>, <&wcn_sw_ctrl>, <&wcn_sw>;
+ 
+ 		wlan-enable-gpios = <&tlmm 16 GPIO_ACTIVE_HIGH>;
+ 		bt-enable-gpios = <&pm8550ve_f_gpios 3 GPIO_ACTIVE_HIGH>;
+@@ -411,6 +407,20 @@ wcn7850-pmu {
+ 
+ 		clocks = <&rpmhcc RPMH_RF_CLK1>;
+ 
++		qcom,qmp = <&aoss_qmp>;
++		qcom,pdc-init-table =
++			"{class: wlan_pdc, ss: rf, res: s5f.m, enable: 1}",
++			"{class: wlan_pdc, ss: rf, res: s5f.v, enable: 1}",
++			"{class: wlan_pdc, ss: rf, res: s5f.v, upval: 876}",
++			"{class: wlan_pdc, ss: rf, res: s5f.v, dwnval: 876}";
++		qcom,vreg-pdc-map = "s5f:rf", "s4d:bb", "s3g:rf", "s7i:rf";
++		qcom,pmu-vreg-map =
++			"VDDD_AON_0P9:s5f", "VDDA_RFA_1P9:s3g",
++			"VDDA_RFA_1P3:s7i", "VDDA_RFA_0P9:s5f",
++			"VDDD_WLMX_0P9:s4d", "VDDD_WLCX_0P9:s5f",
++			"VDDD_BTCX_0P9:s5f", "VDDD_BTCMX_0P9:s5f",
++			"VDDA_PCIE_1P2:s7i", "VDDA_PCIE_0P9:s7i";
++
+ 		regulators {
+ 			vreg_pmu_rfa_cmn: ldo0 {
+ 				regulator-name = "vreg_pmu_rfa_cmn";
+@@ -712,6 +722,7 @@ vreg_s4d_0p85: smps4 {
+ 			regulator-min-microvolt = <852000>;
+ 			regulator-max-microvolt = <1036000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-always-on;
+ 		};
+ 
+ 		vreg_l1d_1p2: ldo1 {
+@@ -760,6 +771,7 @@ vreg_s5f_0p85: smps5 {
+ 			regulator-min-microvolt = <852000>;
+ 			regulator-max-microvolt = <1000000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-always-on;
+ 		};
+ 
+ 		vreg_l1f_0p88: ldo1 {
+@@ -777,9 +789,7 @@ vreg_l2f_1p2: ldo2 {
+ 			regulator-min-microvolt = <1200000>;
+ 			regulator-max-microvolt = <1200000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
++			regulator-always-on;
+ 		};
+ 
+ 		vreg_l3f_1p8: ldo3 {
+@@ -787,9 +797,7 @@ vreg_l3f_1p8: ldo3 {
+ 			regulator-min-microvolt = <1800000>;
+ 			regulator-max-microvolt = <1800000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
++			regulator-always-on;
+ 		};
+ 	};
+ 
+@@ -815,10 +823,8 @@ vreg_s3g_1p8: smps3 {
+ 			regulator-name = "vreg_s3g_1p8";
+ 			regulator-min-microvolt = <1856000>;
+ 			regulator-max-microvolt = <2000000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
+-			regulator-allow-set-load;
+-			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+-						   RPMH_REGULATOR_MODE_HPM>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-always-on;
+ 		};
+ 
+ 		vreg_s4g_0p75: smps4 {
+@@ -875,6 +881,7 @@ vreg_s7i_1p2: smps7 {
+ 			regulator-min-microvolt = <1224000>;
+ 			regulator-max-microvolt = <1340000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++			regulator-always-on;
+ 		};
+ 
+ 		vreg_s8i_0p9: smps8 {
+@@ -1221,6 +1228,17 @@ &mdss_dsi0_phy {
+ 	status = "okay";
+ };
+ 
++&pm8550ve_f_gpios {
++	bt_en: bt-en-state {
++		pins = "gpio3";
++		function = "normal";
++		power-source = <1>;
++		output-enable;
++		input-disable;
++		bias-disable;
++	};
++};
++
+ &pmih0108_eusb2_repeater {
+ 	qcom,tune-usb2-preem = /bits/ 8 <0x3>;		/* (M) */
+ 	qcom,tune-usb2-amplitude = /bits/ 8 <0xa>;	/* (M) */
+@@ -1286,6 +1304,10 @@ &qupv3_1 {
+ 	status = "okay";
+ };
+ 
++&qupv3_2 {
++	status = "okay";
++};
++
+ &spi2 {
+ 	status = "okay";
+ 
+@@ -1371,8 +1393,6 @@ piano_ts_cs_suspend: piano-ts-cs-suspend-state {
+ 		output-low;
+ 	};
+ 
+-	/* WCN peach combo: WLAN enable (tlmm 16) and BT sw-ctrl monitor
+-	 * (tlmm 18), stock dtbo fragments 78/84. (R) */
+ 	wlan_en: wlan-en-state {
+ 		pins = "gpio16";
+ 		function = "gpio";
+@@ -1380,13 +1400,46 @@ wlan_en: wlan-en-state {
+ 		bias-pull-down;
+ 	};
+ 
++	wcn_sw_ctrl: wcn-sw-ctrl-state {
++		pins = "gpio18";
++		function = "wcn_sw_ctrl";
++	};
++
++	wcn_sw: wcn-sw-state {
++		pins = "gpio19";
++		function = "wcn_sw";
++	};
++
++	bt_uart_default: bt-uart-default-state {
++		cts-rx-pins {
++			pins = "gpio24", "gpio27";
++			function = "qup2_se6";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		rts-pins {
++			pins = "gpio25";
++			function = "qup2_se6";
++			drive-strength = <2>;
++			bias-pull-down;
++		};
++
++		tx-pins {
++			pins = "gpio26";
++			function = "qup2_se6";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
++	};
++
+ 	bt_uart_sleep: bt-uart-sleep-state {
+ 		rx-pins {
+ 			pins = "gpio27";
+ 			function = "gpio";
+ 			drive-strength = <2>;
+ 			bias-disable;
+-			input-enable;
++			output-disable;
+ 		};
+ 
+ 		tx-pins {
+@@ -1410,35 +1463,25 @@ cts-pins {
+ 			bias-disable;
+ 		};
+ 	};
+-
+-	bt_default: bt-default-state {
+-		sw-ctrl-pins {
+-			pins = "gpio18";
+-			function = "gpio";
+-			bias-pull-down;
+-		};
+-	};
+ };
+ 
+-/*
+- * BT HCI UART: SE14 4-wire (CTS gpio24 / RTS gpio25 / TX gpio26 / RX
+- * gpio27), stock vbdtb qupv3_se14_4uart. The hci_qca serdev driver
+- * power-sequences the controller through the wcn7850-pmu above and
+- * downloads firmware from qca/hmtbtfw*.tlv + qca/hmtnv*. (R)
+- */
+ &uart14 {
+ 	/delete-property/ interrupts;
+ 	interrupts-extended = <&intc GIC_SPI 461 IRQ_TYPE_LEVEL_HIGH>,
+ 			      <&tlmm 27 IRQ_TYPE_EDGE_FALLING>;
+ 
+-	pinctrl-0 = <&qup_uart14_default>, <&qup_uart14_cts_rts>;
++	pinctrl-0 = <&bt_uart_default>;
+ 	pinctrl-1 = <&bt_uart_sleep>;
+ 	pinctrl-names = "default", "sleep";
+ 
+ 	status = "okay";
+ 
+ 	bluetooth {
+-		compatible = "qcom,wcn7850-bt";
++		compatible = "qcom,wcn7861-bt";
++
++		/* The controller reports board ID zero and needs the P81 RF calibration. */
++		firmware-name = "brhbtnv20.b2e", "brhbtfw20.tlv";
++		max-speed = <8000000>;
+ 
+ 		qcom,ibs-uart-wakeup;
+ 
+@@ -1449,16 +1492,12 @@ bluetooth {
+ 		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
+ 		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+ 		vddrfa1p8-supply = <&vreg_pmu_rfa_1p8>;
+-
+-		max-speed = <3200000>;
+ 	};
+ };
+ 
+ /*
+  * WLAN: peach on PCIe0 (downstream supported-ids 0x110e; perst gpio102,
+- * clkreq gpio103, wake gpio104 — stock vbdtb pcie0 pinctrl). ath12k
+- * binds through the experimental peach PCI ID on the bring-up branch.
+- * (R)
++ * clkreq gpio103 and wake gpio104). (R)
+  */
+ &pcie0 {
+ 	pinctrl-0 = <&pcie0_default_state>;
+@@ -1468,8 +1507,8 @@ &pcie0 {
+ };
+ 
+ &pcie0_phy {
+-	vdda-phy-supply = <&vreg_l3i_0p88>;
+-	vdda-pll-supply = <&vreg_l1d_1p2>;
++	vdda-phy-supply = <&vreg_l1f_0p88>;
++	vdda-pll-supply = <&vreg_l3g_1p2>;
+ 
+ 	status = "okay";
+ };

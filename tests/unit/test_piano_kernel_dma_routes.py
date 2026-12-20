@@ -1,14 +1,11 @@
-"""Actual route ABI parser and actual six-master overlay; no device reads."""
-import importlib.util
+"""Check the kernel DMA route ABI parser."""
 from pathlib import Path
 import sys
-import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 import check_piano_kernel_dma_routes as checker
-import apply_piano_dma_masters as patch
 
 
 class KernelDmaRouteTests(unittest.TestCase):
@@ -47,25 +44,6 @@ class KernelDmaRouteTests(unittest.TestCase):
                     self.text().replace('s2cr=00000003', 's2cr=00020003')):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 checker.verify(raw, 0x40)
-
-    def test_actual_overlay_retargets_only_six_known_master_properties(self):
-        base = ROOT / 'private/analysis/piano-full-dtb-fd6266-impact-fixed/Piano-full-camera.dtb'
-        kernel = ROOT / 'build/kernel-worktrees/piano-smmu-routes'
-        if not base.exists() or not kernel.exists():
-            self.skipTest('actual private folded input/kernel worktree required')
-        from types import SimpleNamespace
-        with tempfile.TemporaryDirectory() as directory:
-            args = SimpleNamespace(base=base, base_sha256='b03853bb56cd38fcacc296f8824ecb4432154d7aebc04403fabe9ba04455b3c4',
-                                   kernel_tree=kernel, output_dir=Path(directory),
-                                   dtc=ROOT / 'build/kernel-topics/piano-panel/scripts/dtc/dtc',
-                                   fdtoverlay=ROOT / 'build/kernel-topics/piano-panel/scripts/dtc/fdtoverlay',
-                                   libfdt=ROOT / 'upstream/dtc/libfdt/libfdt.so.1.8.1')
-            result = patch.apply(args)
-            self.assertEqual(len(result['changes']), 6)
-            self.assertEqual({x['property'] for x in result['changes']}, {'iommus'})
-            self.assertEqual({x['sid'] for x in result['masters']}, {0x40, 0x60, 0xb6, 0xa3, 0x436, 0x423})
-            self.assertFalse(result['hardware_verified'])
-            self.assertFalse(result['memory_ownership_authorized'])
 
 
 if __name__ == '__main__':

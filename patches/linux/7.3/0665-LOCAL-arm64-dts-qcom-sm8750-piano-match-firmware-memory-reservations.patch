@@ -1,0 +1,199 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:54:50 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: match firmware memory
+ reservations
+
+The reference board reserves a modem and places the ADSP image at
+0x9ee00000. Piano boots the ADSP at 0xb8200000 instead. Match the
+fixed ranges in the factory FDT and protect the boot framebuffer from
+the linear mapping. Use the existing 256 MiB CMA policy for video.
+
+Declare the CMA pool before including the SoC description. Its
+256 MiB allocation needs the largest contiguous range below 4 GiB.
+Allocating the 12 MiB FastRPC heap first fragments that range and
+leaves Linux with its 32 MiB fallback. Keep both pools dynamic.
+
+Keep the Gunyah resource manager disabled until the firmware supplies
+this boot's capability IDs and interrupts. RAM size and DDR regions
+are also provided by the boot firmware.
+
+Source: Piano OS3.0.304.0.WPYMIXM runtime FDT and the Linux board DTB.
+Link: https://github.com/slwyts/Project-SunUEFI/blob/759d0d09069f4624a46731aa9bbb33e67cef7eb9/linux/dts/piano-cma.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 121 +++++++++++++++++-
+ 1 file changed, 119 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index f1b056ef27..8ad1133a70 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -14,6 +14,21 @@
+ 
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
++
++/* Allocate the larger pool before the DSP heap fragments low memory. */
++/ {
++	reserved-memory {
++		linux,cma {
++			compatible = "shared-dma-pool";
++			alloc-ranges = <0 0 0 0xffffffff>;
++			alignment = <0 0x400000>;
++			size = <0 0x10000000>;
++			reusable;
++			linux,cma-default;
++		};
++	};
++};
++
+ #include "sm8750.dtsi"
+ #include "pm8550.dtsi"
+ #define PMK8550VE_SID 8
+@@ -27,6 +42,34 @@ / {
+ 	compatible = "xiaomi,piano", "qcom,sm8750";
+ 	chassis-type = "tablet";
+ 
++	chosen {
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
++		framebuffer@fc800000 {
++			compatible = "simple-framebuffer";
++			reg = <0 0xfc800000 0 0x02b00000>;
++			width = <3200>;
++			height = <2136>;
++			stride = <12800>;
++			format = "a8r8g8b8";
++		};
++	};
++
++	hypervisor {
++		compatible = "gunyah-hypervisor";
++		#address-cells = <2>;
++		#size-cells = <0>;
++
++		/* UEFI supplies the capability IDs and IRQs for this boot. */
++		gunyah-resource-mgr@0 {
++			reg = <0 0>, <0 1>;
++			compatible = "gunyah-resource-manager";
++			status = "disabled";
++		};
++	};
++
+ 	clocks {
+ 		xo_board: xo-board {
+ 			compatible = "fixed-clock";
+@@ -243,6 +286,56 @@ platform {
+ 		};
+ 	};
+ 
++	reserved-memory {
++		/* The Wi-Fi SKU has no modem. Gunyah covers the CPU VM area. */
++		/delete-node/ cpusys-vm-mem@80e00000;
++		/delete-node/ mpss@8ba00000;
++		/delete-node/ adspslpi@9ee00000;
++		/delete-node/ oem-vm@f7c00000;
++
++		display-dump@81cf4000 {
++			reg = <0 0x81cf4000 0 0x800>;
++			no-map;
++		};
++
++		reserved@9b09c000 {
++			reg = <0 0x9b09c000 0 0x4000>;
++			no-map;
++		};
++
++		reserved@9eb80000 {
++			reg = <0 0x9eb80000 0 0x80000>;
++			no-map;
++		};
++
++		ramoops@a3500000 {
++			compatible = "ramoops";
++			reg = <0 0xa3500000 0 0x400000>;
++			console-size = <0x200000>;
++			pmsg-size = <0x200000>;
++		};
++
++		adspslpi_mem: adspslpi@b8200000 {
++			reg = <0 0xb8200000 0 0x5780000>;
++			no-map;
++		};
++
++		oem-vm@f8800000 {
++			reg = <0 0xf8800000 0 0x3800000>;
++			no-map;
++		};
++
++		shm@fc000000 {
++			reg = <0 0xfc000000 0 0x400000>;
++			no-map;
++		};
++
++		splash@fc800000 {
++			reg = <0 0xfc800000 0 0x2b00000>;
++			no-map;
++		};
++	};
++
+ 	vph_pwr: vph-pwr-regulator {
+ 		compatible = "regulator-fixed";
+ 
+@@ -362,6 +455,32 @@ vreg_pmu_pcie_1p8: ldo9 {
+ 	};
+ };
+ 
++&gunyah_hyp_mem {
++	reg = <0 0x80000000 0 0x1200000>;
++};
++
++&qdss_mem {
++	/delete-property/ no-map;
++	compatible = "shared-dma-pool";
++	reusable;
++};
++
++&remoteproc_mpss {
++	/delete-property/ memory-region;
++};
++
++&trust_ui_vm_mem {
++	/delete-property/ no-map;
++	compatible = "shared-dma-pool";
++	reg = <0 0xf3800000 0 0x5000000>;
++	alignment = <0 0x400000>;
++	reusable;
++};
++
++&xbl_ramdump_mem {
++	reg = <0 0xb8000000 0 0x200000>;
++};
++
+ &apps_rsc {
+ 	/*
+ 	 * Regulator network follows the SM8750 MTP power grid (v8 variant,
+@@ -1150,7 +1269,6 @@ spkr_1_sd_n_active: spkr-1-sd-n-active-state {
+ 		output-low;
+ 	};
+ 
+-
+ 	disp0_reset_n_active: disp0-reset-n-active-state {
+ 		pins = "gpio98";
+ 		function = "gpio";
+@@ -1186,7 +1304,6 @@ &spi2 {
+ 		    <&piano_ts_spi_miso_suspend>;
+ 	pinctrl-names = "default", "sleep";
+ 
+-
+ 	touchscreen@0 {
+ 		compatible = "novatek,NVT-ts-spi";			/* (R) */
+ 		reg = <0>;

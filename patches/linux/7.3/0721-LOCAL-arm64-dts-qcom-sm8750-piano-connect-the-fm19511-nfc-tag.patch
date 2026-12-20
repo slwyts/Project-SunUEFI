@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 20:16:42 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: Connect the FM19511 NFC tag
+
+Enable QUP2 SE2 in I2C mode at 400 kHz. The shipping device tree
+places the FM19511 at address 0x57 and routes its interrupt to TLMM
+209. Use the falling edge requested by the Android driver.
+
+Keep the SoC's active state for SDA and SCL. Return both pins to
+pulled-up GPIO inputs when the controller suspends. The tag uses
+the same pull-up on its interrupt line in both power states.
+
+OpenAI Codex assisted with the board description and checked the
+pin assignments against the factory FDT and Android pinctrl readings
+with the display on and off.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ntag/fm19511/ntag_i2c_drv.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 31 +++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index cff8b1e807..fad89569c2 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -861,6 +861,21 @@ backlight_secondary: backlight@11 {
+ 	};
+ };
+ 
++&i2c10 {
++	clock-frequency = <400000>;
++	pinctrl-names = "default", "sleep";
++	pinctrl-1 = <&qup_i2c10_sleep>;
++	status = "okay";
++
++	eeprom@57 {
++		compatible = "fmsh,fm19511";
++		reg = <0x57>;
++		interrupts-extended = <&tlmm 209 IRQ_TYPE_EDGE_FALLING>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&fm19511_irq>;
++	};
++};
++
+ &i2c13 {
+ 	clock-frequency = <400000>;
+ 	status = "okay";
+@@ -1108,6 +1123,22 @@ qup_i2c3_sleep: qup-i2c3-sleep-state {
+ 		output-disable;
+ 	};
+ 
++	qup_i2c10_sleep: qup-i2c10-sleep-state {
++		pins = "gpio8", "gpio9";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++		output-disable;
++	};
++
++	fm19511_irq: fm19511-irq-state {
++		pins = "gpio209";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++		output-disable;
++	};
++
+ 	typec_orientation: typec-orientation-state {
+ 		pins = "gpio61";
+ 		function = "gpio";

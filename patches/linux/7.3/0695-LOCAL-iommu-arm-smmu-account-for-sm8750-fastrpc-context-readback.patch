@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] iommu/arm-smmu: Account for SM8750 FastRPC context readback
+
+The firmware handoff diagnostic reports stale contexts on all 15 bound
+FastRPC banks on Piano. The page table bases match, but both TCR2 bits
+6:5 read as one and SCTLR.ASIDPNE reads as zero.
+
+Model those values in both expected snapshots for SM8750 compute banks
+only. Keep the full comparisons, the stream checks and register
+programming unchanged.
+
+OpenAI Codex helped write this change, traced both context snapshots on
+Piano and built the arm64 SMMU object.
+
+Link: https://github.com/blu-sharky/linux-piano/commit/5c2c95fddbe9c29720b7b4e84119357358e9f0cb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/iommu/arm/arm-smmu/arm-smmu.c | 18 +++++++++++++-----
+ 1 file changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu.c b/drivers/iommu/arm/arm-smmu/arm-smmu.c
+index e66bbb263e..423a2965d2 100644
+--- a/drivers/iommu/arm/arm-smmu/arm-smmu.c
++++ b/drivers/iommu/arm/arm-smmu/arm-smmu.c
+@@ -1744,7 +1744,7 @@ static ssize_t piano_dma_identity_read(struct device *dev, char *buf,
+ 	arm_smmu_rpm_put(smmu);
+ 	return ret ? ret : len;
+ }
+-static void piano_context_owned(struct arm_smmu_cb *cb,
++static void piano_context_owned(struct arm_smmu_cb *cb, bool sm8750_rpc,
+ 				struct piano_smmu_context_snapshot *state)
+ {
+ 	memset(state, 0, sizeof(*state));
+@@ -1752,6 +1752,9 @@ static void piano_context_owned(struct arm_smmu_cb *cb,
+ 	state->ttbr[1] = READ_ONCE(cb->ttbr[1]);
+ 	state->tcr[0] = READ_ONCE(cb->tcr[0]);
+ 	state->tcr[1] = READ_ONCE(cb->tcr[1]);
++	/* SM8750 FastRPC banks read back both TCR2 bits set. */
++	if (sm8750_rpc)
++		state->tcr[1] |= GENMASK(6, 5);
+ 	state->mair[0] = READ_ONCE(cb->mair[0]);
+ 	state->mair[1] = READ_ONCE(cb->mair[1]);
+ }
+@@ -1781,6 +1784,7 @@ static ssize_t piano_dma_stage1_read(struct device *dev, char *buf)
+ 	struct arm_smmu_device *smmu;
+ 	struct arm_smmu_cb *bank;
+ 	struct piano_smmu_context_snapshot expected, fresh, first, second;
++	bool sm8750_rpc;
+ 	unsigned int i, cb;
+ 	ssize_t len;
+ 	int ret;
+@@ -1811,12 +1815,16 @@ static ssize_t piano_dma_stage1_read(struct device *dev, char *buf)
+ 		goto out_domain;
+ 	}
+ 	mutex_lock(&smmu->stream_map_mutex);
+-	piano_context_owned(bank, &expected);
++	sm8750_rpc = of_device_is_compatible(dev->of_node, "qcom,fastrpc-compute-cb") &&
++		     of_device_is_compatible(smmu->dev->of_node, "qcom,sm8750-smmu-500");
++	piano_context_owned(bank, sm8750_rpc, &expected);
+ 	expected.cba2r = ARM_SMMU_CBA2R_VA64;
+ 	if (smmu->features & ARM_SMMU_FEAT_VMID16)
+ 		expected.cba2r |= FIELD_PREP(ARM_SMMU_CBA2R_VMID16, owned->cfg.vmid);
+-	expected.sctlr = ARM_SMMU_SCTLR_S1_ASIDPNE | ARM_SMMU_SCTLR_AFE |
+-		ARM_SMMU_SCTLR_TRE | ARM_SMMU_SCTLR_M;
++	expected.sctlr = ARM_SMMU_SCTLR_AFE | ARM_SMMU_SCTLR_TRE | ARM_SMMU_SCTLR_M;
++	/* ASIDPNE reads as zero on these banks, even when written as one. */
++	if (!sm8750_rpc)
++		expected.sctlr |= ARM_SMMU_SCTLR_S1_ASIDPNE;
+ 	if (IS_ENABLED(CONFIG_CPU_BIG_ENDIAN))
+ 		expected.sctlr |= ARM_SMMU_SCTLR_E;
+ 	piano_context_hardware(smmu, cb, &first);
+@@ -1862,7 +1870,7 @@ static ssize_t piano_dma_stage1_read(struct device *dev, char *buf)
+ 			first.sctlr, first.cbar, first.fsr, first.ttbr[0], first.ttbr[1],
+ 			first.tcr[0], first.tcr[1], first.mair[0], first.mair[1]);
+ 	}
+-	piano_context_owned(bank, &fresh);
++	piano_context_owned(bank, sm8750_rpc, &fresh);
+ 	fresh.cba2r = expected.cba2r;
+ 	fresh.sctlr = expected.sctlr;
+ 	piano_context_hardware(smmu, cb, &second);

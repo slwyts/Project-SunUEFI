@@ -18,20 +18,20 @@ import struct
 import sys
 import time
 
-CHECKER_SHA256 = '1f2c26329c00b5b791a101d409032cd3d8b1962f83018937807c5cbbb7f5a2e1'
+CHECKER_SHA256 = '05b04263dd7b409eb57f392f2733a9c8a3861505de612273d8daf745e83b5064'
 CHECKER_PATH = Path('/usr/lib/piano/piano_dma_routes.py')
-CONTEXT_CHECKER_SHA256 = '9731f4027c0656d50a930ed2fb087d0ccfb3a99bb4373cfb65e9e0a0865ac63d'
+CONTEXT_CHECKER_SHA256 = '4a9a44e7fe816c403baa727e939c1d50f6e9325178ad26f658c538fe0dd9d198'
 CONTEXT_CHECKER_PATH = Path('/usr/lib/piano/piano_dma_contexts.py')
-QUP = ('a00000.qcom,gpi-dma', 'ac0000.qcom,qupv3_1_geni_se',
-       '800000.qcom,gpi-dma', '8c0000.qcom,qupv3_2_geni_se')
-SCOPES = {'usb': ('a600000.ssusb',), 'qup': QUP, 'touch': QUP,
-          'keyboard': QUP, 'storage': ('1d84000.ufshc',)}
+QUP = ('a00000.dma-controller', 'ac0000.geniqup',
+       '800000.dma-controller', '8c0000.geniqup')
+SCOPES = {'usb': ('a600000.usb',), 'qup': QUP, 'touch': QUP,
+          'keyboard': QUP, 'storage': ('1d84000.ufs',)}
 CONTEXT_SCOPES = {'gpu': ('gpu', 'gmu'), 'gmu': ('gmu',), 'mdss': ('mdss',),
                   'mdss-prebind': ('mdss-prebind',),
                   'video': ('video',), 'camera': ('camera',),
                   'display': ('mdss', 'gpu', 'gmu'),
                   'display-active': ('mdss', 'gpu', 'gmu'),
-                  'adsp': tuple('fastrpc-' + str(i) for i in range(1, 7)),
+                  'adsp': tuple(f'fastrpc-{i}' for i in range(3, 9)),
                   'audio': ('audio',), 'radio': ('radio',)}
 
 
@@ -91,7 +91,7 @@ def read_routes(module, devices, sysfs=Path('/sys')):
     result = {}
     for device in devices:
         directory = sysfs / 'bus/platform/devices' / device
-        expected = sysfs / ('firmware/devicetree/base' + module.NODES[device])
+        expected = sysfs / ('firmware/devicetree/base' + module.device_node(device))
         if (directory / 'of_node').resolve(strict=True) != expected.resolve(strict=True):
             raise Refused('actual DT master mismatch: ' + device)
         path = directory / 'piano_dma_route'
@@ -169,14 +169,14 @@ def require_ram(proc=Path('/proc'), run=Path('/run'), sysfs=Path('/sys')):
 
 
 def require_clock(sysfs=Path('/sys')):
-    """The published fixed-clock stand-ins cannot operate the reference gates."""
-    dt = sysfs / 'firmware/devicetree/base/soc/clock-controller@f204008'
+    """Check the SM8750 reference clock provider and its PHY connections."""
+    soc = sysfs / 'firmware/devicetree/base/soc@0'
+    dt = soc / 'clock-controller@f204008'
     dev = sysfs / 'bus/platform/devices/f204008.clock-controller'
     compat = (dt / 'compatible').read_bytes().split(b'\0')
     if b'qcom,sm8750-tcsr' not in compat:
         raise Refused('real SM8750 TCSR clock provider is missing')
-    # Captured downstream /soc uses one address and one size cell.
-    if (dt / 'reg').read_bytes() != bytes.fromhex('0f20400800003004'):
+    if (dt / 'reg').read_bytes() != struct.pack('>QQ', 0xf204008, 0x3004):
         raise Refused('real TCSR clock register range differs from the reviewed binding')
     if (dev / 'of_node').resolve(strict=True) != dt.resolve(strict=True):
         raise Refused('TCSR clock device does not own the expected DT node')
@@ -185,30 +185,29 @@ def require_clock(sysfs=Path('/sys')):
     handle = (dt / 'phandle').read_bytes()
     if len(handle) != 4 or handle == bytes(4) or (dt / '#clock-cells').read_bytes() != bytes.fromhex('00000001'):
         raise Refused('TCSR clock provider identity is invalid')
-    node = sysfs / 'firmware/devicetree/base'
-    rpmh = node / 'soc/rsc@16500000/clock-controller-ml'
-    gcc = node / 'soc/clock-controller@100000'
+    rpmh = soc / 'rsc@16500000/clock-controller'
+    gcc = soc / 'clock-controller@100000'
     rpmh_handle, gcc_handle = (rpmh / 'phandle').read_bytes(), (gcc / 'phandle').read_bytes()
-    if len(rpmh_handle) != 4 or len(gcc_handle) != 4:
+    if len(rpmh_handle) != 4 or len(gcc_handle) != 4 or bytes(4) in (rpmh_handle, gcc_handle):
         raise Refused('normal RPMh/GCC clock identities are missing')
+
     def encode(*parts):
         return b''.join(part if isinstance(part, bytes) else struct.pack('>I', part) for part in parts)
+
     if (dt / 'clocks').read_bytes() != encode(rpmh_handle, 0):
         raise Refused('real TCSR XO parent is not the normal RPMh CXO clock')
     wants = {
-        'soc/ufsphy_mem@1d80000': encode(rpmh_handle, 0, gcc_handle, 0x90, handle, 1),
-        'soc/phy@1c06000': encode(gcc_handle, 0x25, gcc_handle, 0x27, handle, 0,
-                                gcc_handle, 0x29, gcc_handle, 0x2b),
-        'soc/hsphy@88e3000': encode(handle, 2),
-        'soc/ssphy@88e8000': encode(gcc_handle, 0xa2, handle, 3, gcc_handle, 0xa4, gcc_handle, 0xa5),
+        'phy@1d80000': encode(rpmh_handle, 0, gcc_handle, 0x90, handle, 1),
+        'phy@1c06000': encode(gcc_handle, 0x25, gcc_handle, 0x27, handle, 0,
+                              gcc_handle, 0x29, gcc_handle, 0x2b),
+        'phy@88e3000': encode(handle, 2),
+        'phy@88e8000': encode(gcc_handle, 0xa2, handle, 3, gcc_handle, 0xa4, gcc_handle, 0xa5),
     }
     for path, expected in wants.items():
-        if (node / path / 'clocks').read_bytes() != expected:
-            raise Refused('real PHY clock consumer does not match normal TCSR binding: ' + path)
-    if (node / 'soc/syscon@1fc0000/compatible').read_bytes() != b'syscon\0':
-        raise Refused('wrongly addressed legacy syscon must not bind the SM8750 clock driver')
-    return {'provider': '/soc/clock-controller@f204008', 'driver': 'tcsr_cc-sm8750',
-            'phy_consumers': list(wants), 'verification': 'actual-DT-consumers-and-bound-normal-provider',
+        if (soc / path / 'clocks').read_bytes() != expected:
+            raise Refused('PHY clock consumer does not match the TCSR binding: ' + path)
+    return {'provider': '/soc@0/clock-controller@f204008', 'driver': 'tcsr_cc-sm8750',
+            'phy_consumers': ['soc@0/' + path for path in wants], 'verification': 'actual-DT-consumers-and-bound-normal-provider',
             'clock_enable_or_rate_readback_verified': False}
 
 

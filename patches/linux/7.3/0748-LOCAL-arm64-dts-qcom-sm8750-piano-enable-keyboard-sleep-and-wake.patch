@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 23:49:12 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: Enable keyboard sleep and
+ wake
+
+The factory Piano tree connects WN8030 to the internal panel and
+uses GPIO97 both as a rising edge interrupt and a ready level.
+Expose both functions and mark the controller as a wake source.
+GPIO95 remains the separate status and wake input.
+
+Check the DTB against the binding and inspect the pins and wake
+interrupts on the tablet.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/blu-sharky/linux-piano/commit/f8afe7ff7127f46f5339fdaf5c24ecbffbfbb92b
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 1d82ddfdf4..c1889d50ac 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -904,6 +904,9 @@ keyboard@4c {
+ 		interrupts-extended = <&tlmm 97 IRQ_TYPE_EDGE_RISING>;
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&kbd_mcu>;
++		irq-gpios = <&tlmm 97 GPIO_ACTIVE_HIGH>;
++		panel = <&display_panel>;
++		wakeup-source;
+ 		reset-gpios = <&tlmm 188 GPIO_ACTIVE_LOW>;
+ 		sleep-gpios = <&tlmm 3 GPIO_ACTIVE_LOW>;
+ 		status-gpios = <&tlmm 95 GPIO_ACTIVE_HIGH>;

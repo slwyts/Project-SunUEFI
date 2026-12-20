@@ -311,6 +311,29 @@ STATIC VOID TestFallback(VOID){
   assert(PianoStartBootOption((VOID *)1,&Device,&App,&Dispatch)==EFI_LOAD_ERROR);
   assert(Loads==1&&RetryChecks==1&&Dispatch.StartedSystem&&App.StartCalled);
 }
+STATIC VOID TestDirectBoot(VOID){
+  PIANO_FV_APPLICATION App={0};EFI_HANDLE Device;
+  PIANO_BOOT_DISPATCH Dispatch={.Selection=PianoBootAutomatic,.SkipMenuInOrder=TRUE,
+    .PrepareSystem=Prepare,.FinishSystem=FinishSystem,.WatchdogExpired=Expired};
+  Reset();
+  assert(PianoRefreshBootOptions()==EFI_SUCCESS);
+  Options[0].FilePath=&MenuPath.Volume.Header;
+  Options[0].OptionalData=NULL;Options[0].OptionalDataSize=0;
+  ImageStatus[2]=EFI_SUCCESS;
+  assert(PianoStartBootOption((VOID *)1,&Device,&App,&Dispatch)==EFI_SUCCESS);
+  assert(Loads==1&&Order[0]==2&&Dispatch.StartedSystem&&!Dispatch.StartedMenu);
+
+  Count=1;
+  assert(PianoStartBootOption((VOID *)1,&Device,&App,&Dispatch)==EFI_NOT_FOUND);
+  assert(Loads==1&&!Dispatch.StartedMenu&&!Dispatch.StartedSystem);
+
+  Reset();HasNext=TRUE;
+  assert(PianoRefreshBootOptions()==EFI_SUCCESS);
+  NextOption.FilePath=&MenuPath.Volume.Header;
+  NextOption.OptionalData=NULL;NextOption.OptionalDataSize=0;
+  assert(PianoStartBootOption((VOID *)1,&Device,&App,&Dispatch)==EFI_SUCCESS);
+  assert(NextDeletes==1&&NextSaves==1&&Loads==1&&Order[0]==0&&Dispatch.StartedMenu);
+}
 STATIC VOID TestBootNextSize(VOID){
   PIANO_FV_APPLICATION App;
   EFI_HANDLE Device;
@@ -404,6 +427,7 @@ int main(void){
   assert(PianoStartBootOption((VOID *)1,&Device,&App,&Dispatch)==EFI_DEVICE_ERROR);
   assert(!LoadFileLookups&&!Loads&&!PrepareCalls&&!FinishCalls);
   TestFallback();
+  TestDirectBoot();
   TestBootNextSize();
   TestBootNextPersistence();
   Reset();

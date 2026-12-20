@@ -15,7 +15,7 @@ FULL_FILES = {'.github/workflows/build-products.yml', '.gitmodules',
               'uefi/handoff/bootselect/BootRequest.h',
               'docs/user/install-from-artifact.md'}
 FULL_PREFIXES = ('.github/workflows/_', '.github/actions/', '.github/scripts/',
-                 'tools/', 'config/', 'containers/', 'linux/', 'vendor/piano-linux/',
+                 'tools/', 'config/', 'containers/', 'linux/',
                  'vendor/firmware/', 'patches/', 'upstream/')
 UEFI_FILES = {'requirements-build.txt', 'tools/build_android_product_module.py',
               'tools/build_android_module.py', 'tools/build_boot_repack.py',

@@ -1,0 +1,250 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 21:27:55 +0800
+Subject: [PATCH] nvmem: fm19511: Expose the stored NFC message through NDEF
+
+Let the Type 2 parser determine the message and control areas
+instead of matching the lock descriptor of one formatted tag.
+Share byte access between NVMEM and NDEF. Serialize complete
+replacements with maintenance access, IRQ handling and suspend.
+Keep raw NVMEM writes restricted and disabled by default.
+
+OpenAI Codex assisted with implementation and testing. On Piano,
+read the stock 128-byte message from /dev/ndef0. Write UTF-8 text
+and a URI and read both back with a phone. After restoring the
+original message and padding, compare all 408 bytes to the backup.
+
+Link: https://nfc-forum.org/certified_products/shanghai-fudan-microelectronics-group-co-ltd-fm19511-a/
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/nvmem/Kconfig   |   5 +-
+ drivers/nvmem/fm19511.c | 113 ++++++++++++++++++++++++++++++----------
+ 2 files changed, 88 insertions(+), 30 deletions(-)
+
+diff --git a/drivers/nvmem/Kconfig b/drivers/nvmem/Kconfig
+index bed7492880..034c2e2d70 100644
+--- a/drivers/nvmem/Kconfig
++++ b/drivers/nvmem/Kconfig
+@@ -189,10 +189,11 @@ config NVMEM_FM19511
+ 	tristate "Fudan FM19511 NFC tag"
+ 	depends on I2C
+ 	select COUNTER
++	select NFC_NDEF
+ 	help
+ 	  Expose the Type 2 data area of a Fudan FM19511 NFC tag over
+-	  NVMEM. Boards with an interrupt line can also monitor RF activity
+-	  and field removal through the Counter subsystem.
++	  NVMEM and its NDEF message through a character device. Boards
++	  with an interrupt line can monitor RF events using Counter.
+ 
+ 	  To compile this driver as a module, choose M here. The module
+ 	  will be called fm19511.
+diff --git a/drivers/nvmem/fm19511.c b/drivers/nvmem/fm19511.c
+index 781df139fe..24783ffd21 100644
+--- a/drivers/nvmem/fm19511.c
++++ b/drivers/nvmem/fm19511.c
+@@ -9,6 +9,7 @@
+ #include <linux/interrupt.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
++#include <linux/ndef.h>
+ #include <linux/nvmem-provider.h>
+ #include <linux/property.h>
+ #include <linux/unaligned.h>
+@@ -33,14 +34,15 @@
+ #define FM19511_AUX_MASK	0xbf	/* RF off */
+ #define FM19511_IRQ_OPEN_DRAIN	0x02	/* Active low, clear on read */
+ 
+-/* Leading Type 2 Lock Control TLV: six bits at 0x1a8, 64 bytes per bit. */
+-static const u8 fm19511_lock_tlv[] = { 0x01, 0x03, 0xd8, 0x06, 0x65 };
+-
+ struct fm19511 {
+ 	struct i2c_client *client;
+ 	/* The address pointer is shared by EEPROM and interrupt reads. */
+ 	struct mutex lock;
+ 	struct counter_device *counter;
++	struct ndef_type2 t2;
++	size_t raw_start;
++	size_t raw_end;
++	bool suspended;
+ };
+ 
+ /* The chip expects a STOP between the address and data transactions. */
+@@ -92,18 +94,18 @@ static int fm19511_update(struct fm19511 *tag, u16 addr, const u8 *data,
+ 	return memcmp(check, data, len) ? -EIO : 0;
+ }
+ 
+-static int fm19511_nvmem_read(void *priv, unsigned int off, void *val,
+-			      size_t len)
++static int fm19511_read_bytes(void *priv, unsigned int addr, void *val, size_t len)
+ {
+ 	struct fm19511 *tag = priv;
+-	u16 addr = FM19511_DATA + off;
+ 	u8 *p = val;
+ 	int ret;
+ 
+-	if (off >= FM19511_SIZE || len > FM19511_SIZE - off)
++	lockdep_assert_held(&tag->lock);
++	if (addr < FM19511_CC || addr >= FM19511_LOCK || len > FM19511_LOCK - addr)
+ 		return -EINVAL;
++	if (tag->suspended)
++		return -EBUSY;
+ 
+-	guard(mutex)(&tag->lock);
+ 	while (len) {
+ 		size_t n = min_t(size_t, len, FM19511_READ_MAX -
+ 				 (addr % FM19511_READ_MAX));
+@@ -123,22 +125,18 @@ static int fm19511_nvmem_read(void *priv, unsigned int off, void *val,
+ 	return 0;
+ }
+ 
+-static int fm19511_nvmem_write(void *priv, unsigned int off, void *val,
+-			       size_t len)
++static int fm19511_write_bytes(void *priv, unsigned int addr, const void *val, size_t len)
+ {
+ 	struct fm19511 *tag = priv;
+-	u16 addr = FM19511_DATA + off;
+-	u8 *p = val;
++	const u8 *p = val;
+ 	int ret;
+ 
+-	if (off >= FM19511_SIZE || len > FM19511_SIZE - off)
++	lockdep_assert_held(&tag->lock);
++	if (addr < FM19511_DATA || addr >= FM19511_LOCK || len > FM19511_LOCK - addr)
+ 		return -EINVAL;
++	if (tag->suspended)
++		return -EBUSY;
+ 
+-	/* Protect the leading Type 2 Lock Control TLV as a unit. */
+-	if (off < sizeof(fm19511_lock_tlv))
+-		return -EPERM;
+-
+-	guard(mutex)(&tag->lock);
+ 	while (len) {
+ 		/* The EEPROM programs at most one aligned word per cycle. */
+ 		size_t n = min_t(size_t, len, 2 - (addr & 1));
+@@ -158,6 +156,50 @@ static int fm19511_nvmem_write(void *priv, unsigned int off, void *val,
+ 	return 0;
+ }
+ 
++static int fm19511_nvmem_read(void *priv, unsigned int off, void *val, size_t len)
++{
++	struct fm19511 *tag = priv;
++
++	guard(mutex)(&tag->lock);
++	return fm19511_read_bytes(tag, FM19511_DATA + off, val, len);
++}
++
++static int fm19511_nvmem_write(void *priv, unsigned int off, void *val, size_t len)
++{
++	struct fm19511 *tag = priv;
++
++	/* Keep control TLVs and lock areas out of raw maintenance writes. */
++	if (off < tag->raw_start || off >= tag->raw_end || len > tag->raw_end - off)
++		return -EPERM;
++
++	guard(mutex)(&tag->lock);
++	return fm19511_write_bytes(tag, FM19511_DATA + off, val, len);
++}
++
++static int fm19511_read_message(void *priv, u8 *buf, size_t *len,
++				size_t *capacity, bool *readonly)
++{
++	struct fm19511 *tag = priv;
++
++	guard(mutex)(&tag->lock);
++	return ndef_type2_read(&tag->t2, buf, len, capacity, readonly);
++}
++
++static int fm19511_write_message(void *priv, const u8 *buf, size_t len)
++{
++	struct fm19511 *tag = priv;
++
++	/* Serialize the entire replacement, including verification and rollback. */
++	guard(mutex)(&tag->lock);
++	return ndef_type2_write(&tag->t2, buf, len);
++}
++
++static const struct ndef_ops fm19511_ndef_ops = {
++	.type = 2,
++	.read = fm19511_read_message,
++	.write = fm19511_write_message,
++};
++
+ static const enum counter_function fm19511_functions[] = {
+ 	COUNTER_FUNCTION_INCREASE,
+ };
+@@ -331,25 +373,30 @@ static int fm19511_configure(struct fm19511 *tag)
+ static int fm19511_suspend(struct device *dev)
+ {
+ 	struct i2c_client *client = to_i2c_client(dev);
++	struct fm19511 *tag = i2c_get_clientdata(client);
+ 
+ 	/* Finish any delayed latch reads before the adapter suspends. */
+ 	if (client->irq)
+ 		disable_irq(client->irq);
+ 
++	guard(mutex)(&tag->lock);
++	tag->suspended = true;
+ 	return 0;
+ }
+ 
+ static int fm19511_resume(struct device *dev)
+ {
+ 	struct fm19511 *tag = dev_get_drvdata(dev);
+-	int ret;
++	int ret = 0;
+ 
++	scoped_guard(mutex, &tag->lock) {
++		if (tag->client->irq)
++			ret = fm19511_configure(tag);
++		tag->suspended = false;
++	}
+ 	if (!tag->client->irq)
+ 		return 0;
+ 
+-	scoped_guard(mutex, &tag->lock)
+-		ret = fm19511_configure(tag);
+-
+ 	enable_irq(tag->client->irq);
+ 	if (ret)
+ 		return ret;
+@@ -377,7 +424,7 @@ static int fm19511_probe(struct i2c_client *client)
+ 	};
+ 	struct nvmem_device *nvmem;
+ 	struct fm19511 *tag;
+-	u8 cc[4 + sizeof(fm19511_lock_tlv)];
++	u8 cc[4];
+ 	int ret;
+ 
+ 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
+@@ -409,13 +456,23 @@ static int fm19511_probe(struct i2c_client *client)
+ 			return dev_err_probe(dev, ret, "failed to set up RF events\n");
+ 	}
+ 
+-	/* Other tag formats can place control data at different offsets. */
+-	if (!device_property_read_bool(dev, "read-only") && !(cc[3] & 0x0f) &&
+-	    !memcmp(cc + 4, fm19511_lock_tlv, sizeof(fm19511_lock_tlv)))
+-		config.reg_write = fm19511_nvmem_write;
++	tag->t2.priv = tag;
++	tag->t2.size = FM19511_SIZE;
++	tag->t2.read = fm19511_read_bytes;
++	if (!device_property_read_bool(dev, "read-only")) {
++		tag->t2.write = fm19511_write_bytes;
++		scoped_guard(mutex, &tag->lock)
++			ret = ndef_type2_data_range(&tag->t2, &tag->raw_start, &tag->raw_end);
++		if (!ret)
++			config.reg_write = fm19511_nvmem_write;
++	}
++
+ 	config.priv = tag;
+ 	nvmem = devm_nvmem_register(dev, &config);
+-	return PTR_ERR_OR_ZERO(nvmem);
++	if (IS_ERR(nvmem))
++		return PTR_ERR(nvmem);
++
++	return devm_ndef_register(dev, &fm19511_ndef_ops, tag, FM19511_SIZE);
+ }
+ 
+ static const struct of_device_id fm19511_of_match[] = {

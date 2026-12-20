@@ -1,0 +1,192 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 05:33:37 +0800
+Subject: [PATCH] Input: nt36532e - put the Piano touchscreen in doze between
+ touches
+
+With the display on, the driver reads a full 5449-byte frame at
+120 Hz even when nothing is touching the screen. The stock Piano
+touch service uses the controller's baseline and operation mode
+commands to stop this traffic until the next contact.
+
+Follow the normal hand profile of piano_nova_csot_thp_config.ini
+and piano_nova_boe_thp_config.ini. On the stock tablet, the driver
+received DATA_MODE_124 (update the idle baseline) about 250 ms
+after release and DATA_MODE_53 (doze) at 500 ms. These map to
+extended commands 0x19 = 1 and 0x01 = 2.
+
+Use the validated mutual capacitance frame, including scan mode 4
+at byte 24 of the type 3 payload. Require the Linux decoder to find
+no peaks, including palms. Leave contact detection and reporting
+unchanged. Evaluate both deadlines on fresh frames under the existing
+IRQ thread lock. A gap in the stream, a supply change or a bad frame
+restarts qualification. Leave stylus and game sessions alone and
+stop sending idle commands after a failure until firmware reload.
+
+Match function definitions in the THP control test so the new
+forward declaration of nvt_thp_extended_cmd() cannot make the
+test extract the idle helper in its place.
+
+The controller signals the first touch by itself. On a Piano with
+firmware 0x12 (PID 0x59bb), all three presses and releases, including
+a swipe, reached evdev. While idle, mode 2 frames arrived about once
+per 1.5 seconds. On contact the driver rejected a bad header before
+receiving a valid mode 4 frame, with no SPI read errors.
+
+OpenAI Codex compared the stock configuration and HAL with MiCode's
+driver, wrote the Linux change and checked frame state, IRQ counts
+and input events on the tablet. The THP control test passed on
+arm64.
+
+Link: https://github.com/MiCode/vendor_xiaomi_proprietary_touch-driver/blob/6957f6b646d1c919e175e6f9000eb50c8635273c/p81/nt36532/nt36xxx.c#L4114-L4155
+Link: https://github.com/MiCode/vendor_xiaomi_proprietary_touch-driver/blob/6957f6b646d1c919e175e6f9000eb50c8635273c/p81/nt36532/nt36xxx_ext_proc.c#L4242-L4255
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/input/touchscreen/nt36532e/nt36xxx.c  | 60 +++++++++++++++++++
+ drivers/input/touchscreen/nt36532e/nt36xxx.h  |  5 ++
+ .../touchscreen/nt36532e/test_thp_control.py  |  2 +-
+ 3 files changed, 66 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.c b/drivers/input/touchscreen/nt36532e/nt36xxx.c
+index 276f1519b1..0d9e85a6df 100644
+--- a/drivers/input/touchscreen/nt36532e/nt36xxx.c
++++ b/drivers/input/touchscreen/nt36532e/nt36xxx.c
+@@ -117,6 +117,7 @@ static void nvt_input_release(bool palms)
+ 
+ static void nvt_input_reset(void)
+ {
++	ts->quiet_since = 0;
+ 	nvt_input_release(false);
+ 	nvt_pen_reset(ts);
+ 	if (ts->matrix)
+@@ -255,6 +256,60 @@ static bool nvt_input_pen_frame_valid(const u8 *payload, size_t bytes)
+ 	return (u16)(0U - sum) == checksum;
+ }
+ 
++static int nvt_thp_extended_cmd(u8 cmd, bool read, u16 *value);
++
++/*
++ * Piano's normal hand profile refreshes the controller's baseline after
++ * 250 ms without a peak, then asks it to doze at 500 ms. Check the next
++ * decoded frame at each deadline, so we never act on stale contact data.
++ * The controller continues to signal the first touch while dozing.
++ */
++static void nvt_thp_idle_scan(const u8 *payload, bool empty)
++{
++	ktime_t now = ts->thp_timestamp;
++	s64 elapsed;
++	u16 value;
++	int ret;
++
++	lockdep_assert_held(&ts->lock);
++	if (!ts->idle_scan || ts->idle_failed)
++		return;
++
++	if (!empty || payload[24] != 4 || payload[56] != 3 ||
++	    !READ_ONCE(ts->panel_on) || !bTouchIsAwake || ts->dev_pm_suspend ||
++	    ts->thp_stylus_mode || ts->thp_stylus_stop_pending ||
++	    (ts->thp_game_valid && ts->thp_game_requested)) {
++		ts->quiet_since = 0;
++		return;
++	}
++
++	if (!ts->quiet_since ||
++	    ktime_ms_delta(now, ts->last_quiet_frame) >= 250) {
++		ts->quiet_since = now;
++		ts->baseline_sent = false;
++	}
++	ts->last_quiet_frame = now;
++
++	elapsed = ktime_ms_delta(now, ts->quiet_since);
++	if (!ts->baseline_sent && elapsed >= 250) {
++		value = 1;
++		ret = nvt_thp_extended_cmd(0x19, false, &value);
++		ts->baseline_sent = !ret;
++	} else if (ts->baseline_sent && elapsed >= 500) {
++		value = 2;
++		ret = nvt_thp_extended_cmd(0x01, false, &value);
++		ts->quiet_since = 0;
++	} else {
++		return;
++	}
++
++	if (ret) {
++		/* Keep reporting contacts. Retry only after a firmware reload. */
++		ts->idle_failed = true;
++		dev_warn(&ts->client->dev, "Idle scan command failed: %d\n", ret);
++	}
++}
++
+ static bool nvt_input_frame(void)
+ {
+ 	const u8 *payload = ts->thp_frame + NVT_THP_HEADER_LEN;
+@@ -262,6 +317,7 @@ static bool nvt_input_frame(void)
+ 	int ret;
+ 
+ 	ret = nvt_matrix_process(ts->matrix, payload, ts->thp_payload_len, &frame);
++	nvt_thp_idle_scan(payload, ret > 0 && !frame.count);
+ 	if (ret < 0)
+ 		return false;
+ 	if (!ret && ts->thp_payload_len > 56 && payload[56] == 29) {
+@@ -443,6 +499,7 @@ void nvt_thp_mark_epoch(void)
+ 		return;
+ 
+ 	nvt_thp_invalidate_frame_page();
++	ts->idle_failed = false;
+ 	nvt_input_reset();
+ 	mutex_lock(&ts->thp_lock);
+ 	ts->thp_epoch_pending = true;
+@@ -1273,6 +1330,7 @@ static void nvt_power_supply_work(struct work_struct *work)
+ 	    ts_core->power_supply_status == supplied)
+ 		goto out;
+ 
++	ts_core->quiet_since = 0;
+ 	command[1] = supplied ? 0x53 : 0x51;
+ 	/* the host command byte lives in the event buffer page */
+ 	ret = nvt_set_page(ts_core->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
+@@ -2399,6 +2457,7 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
+ 	goto out;
+ 
+ XFER_ERROR:
++	ts->quiet_since = 0;
+ 	nvt_thp_invalidate_frame_page();
+ 	nvt_input_release(false);
+ 	nvt_pen_reset(ts);
+@@ -2601,6 +2660,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
+ 	}
+ 
+ 	ts->client = client;
++	ts->idle_scan = of_machine_is_compatible("xiaomi,piano");
+ 	spi_set_drvdata(client, ts);
+ 
+ 	//---prepare for spi parameter---
+diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.h b/drivers/input/touchscreen/nt36532e/nt36xxx.h
+index 469af3d838..5e25d8e6b3 100644
+--- a/drivers/input/touchscreen/nt36532e/nt36xxx.h
++++ b/drivers/input/touchscreen/nt36532e/nt36xxx.h
+@@ -175,6 +175,11 @@ struct nvt_ts_data {
+ 	u8 thp_game_fw_ver;
+ 	u16 thp_game_fw_pid;
+ 	u32 thp_game_fw_crc;
++	bool idle_scan;
++	bool idle_failed;
++	bool baseline_sent;
++	ktime_t quiet_since;
++	ktime_t last_quiet_frame;
+ 	bool thp_frame_valid;
+ 	bool thp_epoch_pending;
+ 	u64 thp_frame_count;
+diff --git a/drivers/input/touchscreen/nt36532e/test_thp_control.py b/drivers/input/touchscreen/nt36532e/test_thp_control.py
+index 52c11349b6..afd946a9b7 100644
+--- a/drivers/input/touchscreen/nt36532e/test_thp_control.py
++++ b/drivers/input/touchscreen/nt36532e/test_thp_control.py
+@@ -15,7 +15,7 @@ import tempfile
+ 
+ def function(source, name):
+     match = re.search(r"^(?:static )?(?:int|bool|void|ssize_t) " + name +
+-                      r"\(", source, re.MULTILINE)
++                      r"\([^;{}]*\)\s*\{", source, re.MULTILINE)
+     if not match:
+         raise RuntimeError("Missing production function: " + name)
+     opening = source.index("{", match.start())

@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:55:14 +0800
+Subject: [PATCH] dt-bindings: arm: describe the processor model on Oryon CPUs
+
+The downstream arm64 cpuinfo code reads the processor name from
+each CPU node. A core compatible string alone does not distinguish
+the mobile platform using those cores. Describe the optional model
+string on Qualcomm Oryon systems while retaining the CPU topology
+and compatible constraints.
+Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0dbe5039438bf76c13
+
+OpenAI Codex drafted the binding from the driver and checked it
+with dt-doc-validate and the compiled Piano device tree.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ Documentation/devicetree/bindings/arm/cpus.yaml | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/arm/cpus.yaml b/Documentation/devicetree/bindings/arm/cpus.yaml
+index 5be89c5840..e0b0c0c765 100644
+--- a/Documentation/devicetree/bindings/arm/cpus.yaml
++++ b/Documentation/devicetree/bindings/arm/cpus.yaml
+@@ -445,6 +445,16 @@ properties:
+ allOf:
+   - $ref: /schemas/cpu.yaml#
+   - $ref: /schemas/opp/opp-v1.yaml#
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: qcom,oryon
++    then:
++      properties:
++        model:
++          description: Processor model name reported by the board firmware.
++          $ref: /schemas/types.yaml#/definitions/string
+   - if:
+       not:
+         properties:

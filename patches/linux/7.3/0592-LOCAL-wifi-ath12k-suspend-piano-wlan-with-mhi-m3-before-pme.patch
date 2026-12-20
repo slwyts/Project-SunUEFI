@@ -40,6 +40,17 @@ port, both RTC s2idle runs reproduced the D0 timeout and left the
 endpoint in D3cold. From the reboot command returning to the host
 seeing USB disconnect, the elapsed time fell from 103.3 to 9.0 s.
 
+Without WoWLAN, Piano powers down the WLAN link in suspend. MHI
+enables system wakeup on its controller by default. The resulting
+wakeup path keeps the PCIe GDSC on even after link teardown, so its
+parent CX cannot power off. Disable that wakeup source by default
+on Piano when WoWLAN is not built. Leave the wakeup capability and
+the retained-link handling intact.
+
+OpenAI Codex traced the last active CX child across RTC suspend and
+tested the MHI wakeup setting on Piano. CX shut down with MHI wakeup
+disabled and stayed on when wakeup was re-enabled.
+
 Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/pci/controller/pci-msm.c#L9002-L9031
 
 Assisted-by: LLM
@@ -50,9 +61,9 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  drivers/net/wireless/ath/ath12k/mac.c  |   5 +
  drivers/net/wireless/ath/ath12k/mhi.c  |  50 +++-
  drivers/net/wireless/ath/ath12k/mhi.h  |   6 +-
- drivers/net/wireless/ath/ath12k/pci.c  | 357 ++++++++++++++++++++++++-
+ drivers/net/wireless/ath/ath12k/pci.c  | 361 ++++++++++++++++++++++++-
  drivers/net/wireless/ath/ath12k/pci.h  |  14 +-
- 7 files changed, 418 insertions(+), 20 deletions(-)
+ 7 files changed, 422 insertions(+), 20 deletions(-)
 
 diff --git a/drivers/net/wireless/ath/ath12k/ce.c b/drivers/net/wireless/ath/ath12k/ce.c
 index 67bbc6d8d..e41234583 100644
@@ -236,7 +247,7 @@ index 367432676..42db20ec0 100644
  void ath12k_mhi_coredump(struct mhi_controller *mhi_ctrl, bool in_panic);
  #endif
 diff --git a/drivers/net/wireless/ath/ath12k/pci.c b/drivers/net/wireless/ath/ath12k/pci.c
-index 421b3e201..2fd271f57 100644
+index 421b3e201..4d8df8af6 100644
 --- a/drivers/net/wireless/ath/ath12k/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/pci.c
 @@ -11,11 +11,13 @@
@@ -331,7 +342,18 @@ index 421b3e201..2fd271f57 100644
  }
  
  static const struct ath12k_hif_ops ath12k_pci_hif_ops = {
-@@ -1924,10 +1960,22 @@ static void ath12k_pci_hw_group_power_down(struct ath12k_hw_group *ag)
+@@ -1804,6 +1840,10 @@ static int ath12k_pci_probe(struct pci_dev *pdev,
+ 		goto err_irq_affinity_cleanup;
+ 	}
+ 
++	/* An MHI wakeup path keeps the PCIe domain on after link teardown. */
++	if (ath12k_pci_is_piano_wlan(pdev) && !IS_ENABLED(CONFIG_ATH12K_WOWLAN))
++		device_wakeup_disable(&ab_pci->mhi_ctrl->mhi_dev->dev);
++
+ 	ret = ath12k_hal_srng_init(ab);
+ 	if (ret)
+ 		goto err_mhi_unregister;
+@@ -1924,10 +1964,22 @@ static void ath12k_pci_hw_group_power_down(struct ath12k_hw_group *ag)
  	mutex_lock(&ag->mutex);
  
  	for (i = 0; i < ag->num_devices; i++) {
@@ -354,7 +376,7 @@ index 421b3e201..2fd271f57 100644
  		ath12k_pci_power_down(ab, false);
  	}
  
-@@ -1943,11 +1991,293 @@ static void ath12k_pci_shutdown(struct pci_dev *pdev)
+@@ -1943,11 +1995,293 @@ static void ath12k_pci_shutdown(struct pci_dev *pdev)
  	ath12k_pci_hw_group_power_down(ab->ag);
  }
  
@@ -648,7 +670,7 @@ index 421b3e201..2fd271f57 100644
  	ret = ath12k_core_suspend(ab);
  	if (ret)
  		ath12k_warn(ab, "failed to suspend core: %d\n", ret);
-@@ -1958,9 +2288,16 @@ static __maybe_unused int ath12k_pci_pm_suspend(struct device *dev)
+@@ -1958,9 +2292,16 @@ static __maybe_unused int ath12k_pci_pm_suspend(struct device *dev)
  static __maybe_unused int ath12k_pci_pm_resume(struct device *dev)
  {
  	struct ath12k_base *ab = dev_get_drvdata(dev);
@@ -665,7 +687,7 @@ index 421b3e201..2fd271f57 100644
  	if (ret)
  		ath12k_warn(ab, "failed to resume core: %d\n", ret);
  
-@@ -1970,9 +2307,13 @@ static __maybe_unused int ath12k_pci_pm_resume(struct device *dev)
+@@ -1970,9 +2311,13 @@ static __maybe_unused int ath12k_pci_pm_resume(struct device *dev)
  static __maybe_unused int ath12k_pci_pm_suspend_late(struct device *dev)
  {
  	struct ath12k_base *ab = dev_get_drvdata(dev);
@@ -680,7 +702,7 @@ index 421b3e201..2fd271f57 100644
  	if (ret)
  		ath12k_warn(ab, "failed to late suspend core: %d\n", ret);
  
-@@ -2015,9 +2356,15 @@ static int ath12k_pci_check_resume_bus(struct ath12k_base *ab)
+@@ -2015,9 +2360,15 @@ static int ath12k_pci_check_resume_bus(struct ath12k_base *ab)
  static __maybe_unused int ath12k_pci_pm_resume_early(struct device *dev)
  {
  	struct ath12k_base *ab = dev_get_drvdata(dev);
@@ -736,6 +758,3 @@ index bb56a10b5..6608940c3 100644
  };
  
  struct ath12k_pci_driver {
--- 
-2.56.1
-

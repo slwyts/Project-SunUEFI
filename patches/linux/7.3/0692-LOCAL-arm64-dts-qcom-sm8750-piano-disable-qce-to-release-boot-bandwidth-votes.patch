@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 02:56:33 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: disable QCE to release boot
+ bandwidth votes
+
+The SM8750 DTS enables QCE, but CRYPTO_DEV_QCE depends on BROKEN
+or COMPILE_TEST in Linux 7.3.8. Without a driver for 1dfa000.crypto,
+the aggregation NoC and memory controller providers wait for it in
+sync_state(). The interconnect core then retains the initial peak
+requests across the fabric, including QUP1 and the display path.
+
+On Piano this coincides with severe panel flicker while the NT36532
+touchscreen streams frames over SPI2. Disabling SPI2 alone stops
+the flicker but also removes touch input.
+
+Disable only the unused QCE node on Piano. Leave the UFS inline
+crypto engine and the touchscreen configuration unchanged. With
+this change all 14 interconnect providers reached sync_state() and
+the initial requests cleared. The display remained stable during
+finger input and after blanking and waking the panel.
+
+OpenAI Codex compared the booted device trees, prepared the test
+variants, checked the interconnect state on the tablet and wrote
+this change. The maintainer verified the panel and touch input.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index afb49c7b1f..ce5aa02ce5 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -792,6 +792,11 @@ &cpu7 {
+ 	model = "Qualcomm Snapdragon 8 Elite Mobile Platform";
+ };
+ 
++&crypto {
++	/* An unbound QCE blocks interconnect sync and leaves boot votes active. */
++	status = "disabled";
++};
++
+ &gpi_dma1 {
+ 	status = "okay";
+ };

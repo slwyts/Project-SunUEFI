@@ -11,7 +11,7 @@ pkgname=(
   gnome-keybindings
 )
 pkgver=51.1
-pkgrel=1.1
+pkgrel=1.2
 pkgdesc="GNOME's main interface to configure various aspects of the desktop"
 url="https://apps.gnome.org/Settings/"
 license=(GPL-2.0-or-later)
@@ -89,7 +89,7 @@ checkdepends=(
 source=("https://download.gnome.org/sources/$pkgbase/${pkgver%%.*}/$pkgbase-$pkgver.tar.xz"
         "0001-about-gunyah-primary-domain.patch")
 sha256sums=('1054976c2f1977f770ba134b872f547c89db7005e4422f09a96d521379c083cb'
-            'b409d4c96b97f54f2ddc5ccef047a9abb9a077eb4b21554f517bdfc5f4b31768')
+            '65c8113e672adc8221260632fff20984614a42c618ed9e8638339bbda9940d2d')
 
 prepare() {
   cd "$pkgbase-$pkgver"

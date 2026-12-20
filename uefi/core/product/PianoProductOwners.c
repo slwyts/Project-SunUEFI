@@ -61,6 +61,21 @@ STATIC EFI_STATUS FreshAbsentUsb(PIANO_PRODUCT_OWNERS *O) {
   EFI_STATUS S=PianoUsbControllerValidateStartupFailureProof(O->Config.Fdt,O->Config.StartupUsbProof);
   return O->Report.ServicesLost?EFI_ACCESS_DENIED:Exact(S);
 }
+STATIC BOOLEAN UsbClean(CONST PIANO_PRODUCT_OWNERS_REPORT *Report) {
+  CONST PIANO_USB_SERVICE_RETIRE_REPORT *R=&Report->Usb;
+  if(R->Deferred && (R->Deferred!=TRUE || R->HostWasActive || R->HostSessions ||
+     Report->Origin==PianoProductRequestUsb || Report->BootActionConsumed))return FALSE;
+  return R->Revision==1 && R->Attempted && R->Clean && !R->Retained && R->Status==EFI_SUCCESS &&
+    R->DeviceStatus==EFI_SUCCESS && R->OwnedCloseStatus==EFI_SUCCESS && R->TimerCloseStatus==EFI_SUCCESS &&
+    R->DeviceHalted && R->DmaFreed && R->DomainFreed && R->ClocksReleased &&
+    R->DmaBuffersFreed==(R->Deferred?0U:9U) && R->ClockReleaseMask==PIANO_USB_CLOCK_RELEASE_MASK;
+}
+STATIC BOOLEAN UsbProofMatchesStop(CONST PIANO_PRODUCT_OWNERS *O) {
+  CONST PIANO_SMMU_USB_RETIRE_EVIDENCE *E=&O->UsbProof.Execution;
+  if(!O->Report.Usb.Deferred)return E->Kind==PIANO_USB_RETIRE_RUNNING;
+  return E->Kind==PIANO_USB_RETIRE_DEFERRED && E->StartupStatus==EFI_NOT_STARTED &&
+    !E->DmaBuffersAllocated && !E->DmaBuffersFreed;
+}
 BOOLEAN PianoProductOwnersUsbRetired(CONST PIANO_PRODUCT_OWNERS *O) {
   if(!O||!O->Report.ProofAccepted||!O->UsbProof.Valid)return FALSE;
   if(UsbAbsent(O))return O->Report.UsbStartupFailedClean&&!O->Report.UsbStopped&&!O->Report.Usb.Attempted&&
@@ -68,7 +83,7 @@ BOOLEAN PianoProductOwnersUsbRetired(CONST PIANO_PRODUCT_OWNERS *O) {
     !CompareMem(&O->UsbProof,O->Config.StartupUsbProof,sizeof(O->UsbProof));
   return (O->Report.RegisteredStartedMask&PIANO_OWNER_USB)&&!(O->Report.RegisteredAbsentMask&PIANO_OWNER_USB)&&
     O->Report.UsbStopped&&!O->Report.UsbStartupFailedClean&&!O->Config.StartupUsbProof&&
-    O->UsbProof.Execution.Kind==PIANO_USB_RETIRE_RUNNING;
+    UsbClean(&O->Report) && UsbProofMatchesStop(O);
 }
 STATIC BOOLEAN RefIncrement(CONST UINT16 Before[2],CONST UINT16 After[2]){
   return Before[0]<MAX_UINT16&&After[0]==Before[0]+1&&After[1]==Before[1];
@@ -296,11 +311,6 @@ EFI_STATUS PianoProductOwnersResolveReturnedAction(PIANO_PRODUCT_OWNERS *Owners)
     return PianoProductOwnersRequestFileBoot(Owners,Owners->Report.FileContext,Owners->Report.FileToken);
   return EFI_NOT_READY;
 }
-STATIC BOOLEAN UsbClean(CONST PIANO_USB_SERVICE_RETIRE_REPORT *R) {
-  return R->Revision==1 && R->Attempted && R->Clean && !R->Retained && R->Status==EFI_SUCCESS &&
-    R->DeviceStatus==EFI_SUCCESS && R->OwnedCloseStatus==EFI_SUCCESS && R->TimerCloseStatus==EFI_SUCCESS &&
-    R->DeviceHalted && R->DmaFreed && R->DomainFreed && R->ClocksReleased && R->DmaBuffersFreed==9 && R->ClockReleaseMask==PIANO_USB_CLOCK_RELEASE_MASK;
-}
 STATIC BOOLEAN UfsClean(CONST PIANO_UFS_RESET_REPORT *R) {
   return R && R->Started && R->Prepared && R->Returned && R->Clean && !R->Failed && R->TplHeld &&
     R->Result==EFI_SUCCESS && R->Disconnect==EFI_SUCCESS && R->Halt==EFI_SUCCESS && R->Bases==EFI_SUCCESS &&
@@ -384,7 +394,7 @@ EFI_STATUS PianoProductOwnersRetire(PIANO_PRODUCT_OWNERS *Owners) {
     EFI_STATUS Take=PianoDwc3ConsumeBootAction(&Owners->Report.Boot);Owners->Report.BootActionConsumed=TRUE;
     if(Take!=EFI_SUCCESS && S==EFI_SUCCESS)S=Take;
   }
-  if(S!=EFI_SUCCESS || Owners->Report.ServicesLost || !UsbClean(&Owners->Report.Usb))return Retain(Owners,S==EFI_SUCCESS?EFI_COMPROMISED_DATA:S);
+  if(S!=EFI_SUCCESS || Owners->Report.ServicesLost || !UsbClean(&Owners->Report))return Retain(Owners,S==EFI_SUCCESS?EFI_COMPROMISED_DATA:S);
   if(Owners->Report.Origin==PianoProductRequestUsb && Owners->Report.RequestedAction==PianoUsbServiceActionBoot &&
      (Owners->Report.Boot.Status!=EFI_SUCCESS || !Owners->Report.Boot.Taken || Owners->Report.Boot.Retained || !Owners->Report.Boot.Token ||
       !Owners->Report.Boot.Proof.AckCompleted || !Owners->Report.Boot.Proof.QueueEmpty || !Owners->Report.Boot.Proof.DeviceHalted ||
@@ -392,7 +402,8 @@ EFI_STATUS PianoProductOwnersRetire(PIANO_PRODUCT_OWNERS *Owners) {
       Owners->Report.Boot.Proof.DmaBuffersFreed!=9))return Retain(Owners,EFI_COMPROMISED_DATA);
   Owners->Report.UsbStopped=TRUE;Owners->Report.RetiredMask|=PIANO_OWNER_USB;
   Owners->Report.ProofStatus=S=PianoUsbControllerMakeRetiredUsbProof(Owners->Config.Fdt,&Owners->UsbProof);
-  if(S!=EFI_SUCCESS || !Owners->UsbProof.Valid || Owners->Report.ServicesLost)return Retain(Owners,S==EFI_SUCCESS?EFI_COMPROMISED_DATA:S);
+  if(S!=EFI_SUCCESS || !Owners->UsbProof.Valid || !UsbProofMatchesStop(Owners) || Owners->Report.ServicesLost)
+    return Retain(Owners,S==EFI_SUCCESS?EFI_COMPROMISED_DATA:S);
   }
   // The live USB proxy is stopped, or the never-started controller's rollback
   // was revalidated. In both cases revoke software partition tokens.

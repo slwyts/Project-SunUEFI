@@ -4,7 +4,7 @@
 
 | 功能 | 原厂接口 | 当前 Linux 缺口 |
 | --- | --- | --- |
-| RGB 通道 | PM8550 SID1 上的 `qcom,pm8350c-pwm`，SPMI LPG，通道 1/2/3 为 red/green/blue | 标准驱动和产品DT已有；补齐SDAM/LPG模块加载后已出现三个标准LED接口。发光、可见位置和用途尚待确认。 |
+| RGB 通道 | PM8550 SID1 上的 `qcom,pm8350c-pwm`，SPMI LPG，通道 1/2/3 为 red/green/blue | 板级 DTS 将通道 2 用作相机隐私灯。三个通道的可见位置和发光情况还需光学检查。 |
 | 红外发射 | SE15 / SPI `0x89c000` / CS0，`ir-spi`，Android 原始波形字符设备 | 标准 LIRC 可一次发送 1 秒报文；载波、包络和距离没有测量。 |
 | 侧指纹 | Goodix，GPIO 控制与高通 QTEE 安全服务 | 已接入 fprintd、GNOME 锁屏与 PAM；依赖本地 UIO 驱动、libfprint 后端和静态客户端。 |
 
@@ -12,11 +12,11 @@
 
 原厂 `/soc/qcom,spmi@c42d000/qcom,pm8550@1/led-controller` 绑定 `qcom-spmi-lpg` / `leds_qcom_lpg`。三个子节点原样指定 `reg=1/2/3`、红/绿/蓝颜色和相应 label。其两个 nvmem 依赖是 **PMK8550 SID0 的 `sdam@8400`、`sdam@8500`**，用于 LPG 通道状态和图案数据，不是相机闪光灯的 `0xee00` 外设。
 
-当前产品 `board.dtb` 已保留上述节点和依赖，节点未写 status，按 DT 规则启用。当前配置已有 `LEDS_QCOM_LPG=m`、`LEDS_CLASS_MULTICOLOR=m`、`NVMEM_SPMI_SDAM=m`；[上游 LPG 驱动](https://github.com/torvalds/linux/blob/master/drivers/leds/rgb/leds-qcom-lpg.c)已经支持该 compatible、通道和标准 LED class，[绑定说明](https://github.com/torvalds/linux/blob/master/Documentation/devicetree/bindings/leds/leds-qcom-lpg.yaml)也接受这些字段。**无需再加一个重复 RGB overlay。**
+[相机设备树](../../../patches/linux/7.3/0688-LOCAL-arm64-dts-qcom-sm8750-piano-connect-both-cameras-to-camss.patch) 在 `&pm8550_pwm` 下为两颗传感器共用的隐私灯声明通道 2。内核配置包含 `LEDS_QCOM_LPG=m`、`LEDS_CLASS_MULTICOLOR=m`、`NVMEM_SPMI_SDAM=m`；[上游 LPG 驱动](https://github.com/torvalds/linux/blob/master/drivers/leds/rgb/leds-qcom-lpg.c)已经支持该 compatible、通道和标准 LED class，[绑定说明](https://github.com/torvalds/linux/blob/master/Documentation/devicetree/bindings/leds/leds-qcom-lpg.yaml)也接受这些字段。
 
-Linux起初没有RGB，LPG的deferred-probe原因为未取得LPG chan SDAM。正确提供者模块名为 `nvmem_qcom_spmi_sdam`；加载它及 `leds_qcom_lpg` 后，platform device绑定 `qcom-spmi-lpg`，出现 `red`、`green`、`blue`，初始brightness为0、max_brightness为255。没有读取SDAM内容或写brightness，尚不证明可见灯的位置或用途。
+早期使用原厂三个 LED 子节点的 Linux 设备树时，LPG 因无法取得通道 SDAM 而延迟探测。加载 `nvmem_qcom_spmi_sdam` 和 `leds_qcom_lpg` 后，系统出现 `red`、`green`、`blue` 三个接口，初始亮度为 0，最大亮度为 255。测试没有写入亮度或读取 SDAM 内容。
 
-LPG 和 SDAM 通过设备树的硬件别名自动加载，不需要模块列表或守护进程。`sdam@7000/sm1510_present@5d` cell 的无效位切片由打包器移除，保留原始字节，详见[启动设备树处理](../linux/kernel.md#piano-启动配置)。LPG 使用的是 8400/8500 两个 SDAM。
+相机启停时的亮度、占空比和错误处理见[摄像头隐私灯](camera-privacy-led.md)。
 
 ## 红外发射
 
@@ -49,7 +49,7 @@ GENI 向 SPI 核心公布 QUP 映射设备支持的单段 DMA 大小，GPI 用�
 GPI 成功时只通知 SPI 核心当前段完成，由核心累计实际长度并处理下一段；
 DMA 错误或有未传完的数据时标记消息失败。见[传输完成修复](../../../patches/linux/7.3/0562-LOCAL-spi-geni-qcom-complete-gpi-transfer.patch)。
 
-共享 [`设备树`](../../../linux/dts/piano-ir-spi-controller.dtso)沿用原厂
+[SPI15 板级配置](../../../patches/linux/7.3/0679-LOCAL-arm64-dts-qcom-sm8750-piano-drive-the-ir-emitter-through-spi15.patch) 沿用原厂
 GCC ID123、GIC SPI462、GPI2 SE7 和 IOMMU 路由。运行与休眠的差异只在
 GPIO29：idle/sleep 状态将 MOSI 主动拉低，其余引脚沿用原厂 GPIO 休眠配置。
 GENI 驱动在消息开始时选择 default，在队列空闲且 SE 确认停止后选择 idle；
@@ -135,21 +135,20 @@ QTEE 使用通用 Linux TEE uAPI 的对象调用，不是 GlobalPlatform（GP）
 [`0434-LOCAL-qcomtee-large-shared-memory.patch`](../../../patches/linux/7.3/0434-LOCAL-qcomtee-large-shared-memory.patch)
 让大缓冲区使用可回收的 CMA 连续内存，小缓冲区保留原来的路径，
 并继续登记和注销安全世界的共享内存桥。
-[`piano-cma.dtso`](../../../linux/dts/piano-cma.dtso) 将默认池从 36 MiB
+[板级内存配置](../../../patches/linux/7.3/0665-LOCAL-arm64-dts-qcom-sm8750-piano-match-firmware-memory-reservations.patch) 将默认池从 36 MiB
 扩大到 256 MiB，保留原厂允许的分配地址范围。这部分内存空闲时仍能
 供 Linux 使用，不是永久划走的固件内存。
 
-打包时停用没有主线消费者的 Android 动态可回收池，避免它们先占满
-4 GiB 以下的可用区，导致默认池创建失败并退回 32 MiB。固定分配、
-`no-map` 固件保留区和实际用于 FastRPC 的 ADSP 池不作回收。
+Linux 设备树省去仅供 Android 厂商驱动使用的动态内存池，避免它们占满
+4 GiB 以下的可用区，导致默认池创建失败并退回 32 MiB。固定预留区、
+`no-map` 固件内存和 FastRPC 使用的 ADSP 池仍由设备树描述。
 
 传感器控制依据[固定 MiCode 驱动](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/input/fingerprint/mi_fp/fp_driver.c)
 提供供电、复位和中断：原厂 DT 指定 GPIO73 复位、GPIO85 IRQ，
 `fp_3v3_vreg-supply` 指向 PM-HUMU L9。认证数据由安全服务处理；
 Goodix 客户端使用 `QSEECom_send_modified_cmd()` 发送请求。
 [`0437-LOCAL-uio-piano-fingerprint-control.patch`](../../../patches/linux/7.3/0437-LOCAL-uio-piano-fingerprint-control.patch)
-提供内核供电、复位和中断控制，设备树位于
-[`piano-fingerprint.dtso`](../../../linux/dts/piano-fingerprint.dtso)。
+管理传感器的供电、复位和中断，接线见[指纹设备树](../../../patches/linux/7.3/0678-LOCAL-arm64-dts-qcom-sm8750-piano-supply-the-goodix-fingerprint-controller.patch)。
 打开 `piano-goodix` UIO 设备时打开供电并释放复位，关闭时停止中断、
 拉低复位并归还电源引用；没有 MMIO 映射，也不把中断当成认证结果。
 原生客户端完成操作后关闭传感器及安全程序。桌面接口范围见下文的
@@ -208,7 +207,7 @@ QSEECOMPAT 的 lookup 返回 `architecture=2`，命令应使用 64 位地址，
 CLI 和 libfprint 后端共用源码，来源记录在
 [`config/fingerprint.json`](../../../config/fingerprint.json)。
 执行 `sudo piano-fingerprint-ctl info` 可查询设备信息，`--help` 不访问设备。
-签名程序与模型由 [本地固件包 `piano-firmware-fingerprint`](../../../linux/bsp/README.md#本地固件包)
+签名程序与模型由 [本地固件包 `piano-firmware-fingerprint`](../../../linux/bsp/README.md#本地安装的固件包)
 按固件清单安装，不包含用户模板或密码。
 
 libfprint 在自己的构建中直接编译同一份后端和依赖源码，不再通过

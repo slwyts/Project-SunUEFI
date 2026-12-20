@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] phy: qcom: qmp-ufs: Allow the Piano PHY power domain to idle
+
+The PHY and clock frameworks both check runtime PM support when
+registering their providers. Enable it before either registration
+so the PHY and its symbol clocks keep the domain active only while
+in use. Limit this change to Piano with the SM8750 PHY, where all
+three symbol clocks are connected to GCC.
+
+With the host and ICE suspended, the shared domain powered down.
+A 64 MiB direct read powered it up, held all three clock references
+and matched the original data. The domain powered down again when
+the link went idle.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/torvalds/linux/blob/v7.3/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-ufs.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
+index a72afe95b3..2638c6dccc 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
+@@ -15,6 +15,7 @@
+ #include <linux/of_address.h>
+ #include <linux/phy/phy.h>
+ #include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/reset.h>
+ #include <linux/slab.h>
+@@ -2480,6 +2481,13 @@ static int qmp_ufs_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		goto err_node_put;
+ 
++	/* Both frameworks sample the provider's PM state at registration. */
++	if (qmp->cfg == &sm8750_ufsphy_cfg && of_machine_is_compatible("xiaomi,piano")) {
++		ret = devm_pm_runtime_set_active_enabled(dev);
++		if (ret)
++			goto err_node_put;
++	}
++
+ 	ret = qmp_ufs_register_clocks(qmp, np);
+ 	if (ret)
+ 		goto err_node_put;

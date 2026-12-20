@@ -129,7 +129,7 @@ Android 两轮的平均值反映熄屏待机。两次实际挂起时间都过短
 | --- | --- | --- |
 | 内核及板级修复 | 启动 RPMh／互联释放，面板偏压，DPU 时钟、带宽及关断，固件日志转发，独立无线数据带宽，两簇 BWMON 及高档遗漏中断恢复，DDR／LLCC 快速接口及 LLCC 单域 governor，PCIe NoC 时钟与 QoS，蓝牙 UART 空闲，QUP 与 GCC 未用时钟，GPU GX 与 GMU 生命周期，PEACH 站点省电及统计，UFS 符号时钟、TX pulldown、PHY 引用及错误恢复，功放 PCM 停止，机身温度及电池读取 | 各项独立测试覆盖实际驱动、目标对象或错误路径；应用全部修复的完整内核已进行冷启动、图形、硬解、内存、存储、无线和真实深睡联合验收。 |
 | 测量环境的配套配置与软件优化 | KFENCE 可延迟定时器、Freon、UPower、TuneD、共享相机的事件等待，VA-API 缓冲区复制及导出布局 | 通过实际功能或唤醒对照；测量时包含这些优化。UPower 重读、Freon 属性筛选及 TuneD 周期唤醒试验未量出独立整机节电量，未作为通用方案保留；不能假定所有发行版均有相同用户空间配置。 |
-| 尚未启用或仍未解决 | PCIe 普通根带宽下降后的完整冷关断恢复；DDR 的可靠每核 LLCC miss 与最低档独立升档中断；USB、UFS PHY 运行时掉电的所有连接和恢复路径；AOSD；清醒时显示 UIDLE、网页视频直接扫描；关联 beacon 过滤；触控及键盘的原厂空闲模式 | 保留可可靠恢复的供电和带宽请求；不把短时降频、寄存器写入成功或一次联网视为完整可用。 |
+| 尚未启用或仍未解决 | PCIe 普通根带宽下降后的完整冷关断恢复、DDR 的每核 LLCC miss 与最低档独立升档中断、USB 运行时掉电后的恢复、UFS 与无线电共享的 S7I 低档、AOSD、清醒时显示 UIDLE、网页视频直接扫描、关联 beacon 过滤、键盘的原厂空闲模式 | 保留已验证能恢复的供电和带宽请求。 |
 
 应用全部内核修复的冷启动验收采用电池供电、GDM 登录页及 Wi-Fi 连接。实际显示关屏、亮屏恢复正常；两簇 CPU 完成内存复制，DDR 和 LLCC 的测量策略均为 `userspace`，`qcom_memlat` 已可选。UFS 三路时钟父节点正确，项目 ESP 三次直接读取内容一致，休眠前后错误计数未增加。Adreno 830 实际绘制及像素读回在深睡前后均通过；NV12、P010 各 12 个硬解帧与独立验收的像素校验一致，蓝牙实际扫描成功。35 秒 RTC 窗口核实内核 `deep` 入口、出口和成功计数增加一次，APSS／CXSD／DDR 驻留约 29.160／28.851／28.852 秒，AOSD 为零。同次启动恢复 Wi-Fi 实际收发，以及图形、蓝牙、UFS 和桌面服务。
 
@@ -217,7 +217,7 @@ systemd-oomd 在 15 秒无电脑查询的窗口有 12 次 timerfd 唤醒。syste
 
 修复后的驱动在 DRM 检查本次提交时，按已经拆分、裁剪和旋转的取数矩形及缩放比计算每条管线的时钟。旧驱动直到写硬件时才更新图层缓存，可能低估新图层第一帧的需求。平板关闭所有强制时钟和带宽设置后，七档刷新率均自动选到表中的 MDP 时钟和 MMCX 档位，两路欠载计数均为零。120 Hz 下用 DRM 直接提交画面，单层全屏使用 532 MHz。加入 1900 像素宽的图层、加入纵向缩小的图层，以及熄屏后直接启用宽图层，三种情况下第一次翻页完成时和稳定后的时钟均为 575 MHz，实测刷新率均为 119.989 Hz，两路接口均未新增欠载或超时。[项目显示时钟修复](../../../patches/linux/7.3/0599-LOCAL-drm-msm-dpu-vote-clock-for-allocated-mixers-and-pipes.patch) · [DPU 图层与时钟计算](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c?id=d50d994bffa3c7c6db2d8bc4c5f0c55e3f46b0cd) · [原厂核心与 UBWC 时钟字段](https://github.com/MiCode/vendor_opensource_display-drivers/blob/aa06fd1757c28dce96fbe4e04d4530ec21b52aac/msm/sde/sde_core_perf.c#L109-L115)
 
-刷新率切换还暴露了独立的带宽问题。仅回移上游对亮屏的修复后，驱动已能选对图层，但在计算本次提交的总带宽时仍读到旧值。90→144 Hz 后仍申请 3.193 GB/s，144→60 Hz 后仍申请 5.109 GB/s。项目补丁把每个取数矩形的带宽计算提前到图层检查。实机跟踪中，两次切换的第一笔请求分别为 **5.109 和 4.258 GB/s**，内存端的显示请求也随之更新。120 Hz 下单层全屏、加入宽图层、加入缩放图层、熄屏后启用宽图层，首帧翻页完成时与稳定后的请求分别为 4.258、6.786、5.921、6.786 GB/s。四种画面均未新增欠载或超时。这些数值表示驱动预留的读带宽，耗电差仍需独立测量。[上游亮屏修复](../../../patches/linux/7.3/0052-UPSTREAM-drm-msm-dpu-compute-bandwidth-from-new-crtc-state.patch) · [图层带宽修复](../../../patches/linux/7.3/0600-LOCAL-drm-msm-dpu-compute-plane-bandwidth-during-atomic-check.patch)
+刷新率切换还暴露了独立的带宽问题。仅回移上游对亮屏的修复后，驱动已能选对图层，但在计算本次提交的总带宽时仍读到旧值。90→144 Hz 后仍申请 3.193 GB/s，144→60 Hz 后仍申请 5.109 GB/s。项目补丁把每个取数矩形的带宽计算提前到图层检查。实机跟踪中，两次切换的第一笔请求分别为 **5.109 和 4.258 GB/s**，内存端的显示请求也随之更新。120 Hz 下单层全屏、加入宽图层、加入缩放图层、熄屏后启用宽图层，首帧翻页完成时与稳定后的请求分别为 4.258、6.786、5.921、6.786 GB/s。四种画面均未新增欠载或超时。这些数值表示驱动预留的读带宽，耗电差仍需独立测量。[上游亮屏修复](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=ca51da30cbbbf9a759415fb08bf69298d9ef0ba0) · [图层带宽修复](../../../patches/linux/7.3/0600-LOCAL-drm-msm-dpu-compute-plane-bandwidth-during-atomic-check.patch)
 
 当前显示修复进一步核对了原厂两种面板时序。50、48、30 Hz 使用 90 Hz 基础时序而非 120 Hz 基础时序；新设置使这四档使用 807067 kHz 像素时钟、417 MHz MDP、约 3.193 GB/s 平均带宽，120 Hz 对应 532 MHz 和 4.258 GB/s。普通 60 和 144 Hz 时序保持原来各自时序族。同一 BOE 面板的独立低档冷启动，120→90→50→48→30→120 的实际刷新率与两路图像 CRC 均符合预期，未见新使能欠载；旧关断尚有欠载。进一步修正了 DSI6G 映射基地址偏移导致的 VFP 双缓冲／FLUSH 寄存器误用，以及共享 CTL（控制单元）必须在两路物理 encoder 均停止后只清理一次。现有上游 slave-first 关断修复保留，独立 DSI bridge 停止视频引擎的位置改为 encoder 真正停扫后、面板关闭前。最后用同一 BOE 面板实际 120→90→120，并在 MDSS 自动挂起和保持开启两种设置下各完成一次 120 Hz 关屏／亮屏，四段均无欠载或超时，双 CRC、刷新率、FIFO、DB/FLUSH 和背光恢复正常。该四段没有重新跑完整低档路线；144、60 Hz 在这次短测只作了模式检查，同时保留此前的独立实测。尚未测出三项修复各自的整机节电量。[显示恢复](display-resume.md)
 
@@ -227,9 +227,13 @@ systemd-oomd 在 15 秒无电脑查询的窗口有 12 次 timerfd 唤醒。syste
 
 #### 触控清醒期
 
-另一项亮屏静置实测没有用户输入，10.010 秒内 NT36532 触屏驱动新增 1,238 次实际中断和 1,238 帧，未发生读帧或校验错误，原生输入设备没有产生事件。跟踪覆盖的 1,201 个实际中断平均间隔 8.334 ms，每帧依次提交 3 字节页选择和 5,450 字节帧读取两条 SPI 消息；线程实际为 FIFO，调度利用率下限为 1024，累计 CPU 执行约 0.249 秒。同期只取 CPU0 代表的共享频率策略，3,532.8 MHz 和 556.8 MHz 请求在 idle／触屏线程上下文分别出现 3,565／3,528 次，不等同于实际硬件频率驻留。此前两次熄屏清醒的 25 秒样本中，触屏 IRQ 和线程执行时间完全无增长，所以这项负担仅解释亮屏部分。原厂同样在 IRQ 中读取整帧，并提供独立的 active／idle 模式；还需取得原厂真实静止时的中断频率、模式选择和首触点恢复证据，不能直接下调触屏固件模式或频率策略。[原厂触控驱动](https://github.com/MiCode/vendor_xiaomi_proprietary_touch-driver/blob/6957f6b646d1c919e175e6f9000eb50c8635273c/p81/nt36532/nt36xxx.c#L3090-L3263)
+亮屏静置时，NT36532 触控控制器可以自行监测手指，只偶尔向主机上报一帧。关闭低功耗扫描时，Linux 每秒要处理约 120 次中断，每次通过 SPI 读取 5,449 字节。熄屏后触控中断已经停止，这项优化只影响亮屏期间。
 
-进一步从原厂 OS4.0.6.0.XPYCNXM 的 [OTA](https://cdnorg.d.miui.com/OS4.0.6.0.XPYCNXM/piano-ota_full-OS4.0.6.0.XPYCNXM-user-17.0-96dbee09b8.zip) 提取 CSOT 触控固件、配置和触控 HAL，核对 ZIP CRC、payload 元数据和所读取数据段的 SHA256。固件与 Linux 当前使用的文件逐字节一致。配置的正常触控报告速率为 120 Hz，普通 idle 定时器为 500 ms；反汇编确认定时器确实以毫秒启动。原厂算法在解码后的真实帧状态允许且互电容峰值为零时启动定时器，到期又检查挂起状态和峰值，再经 HAL 下发模式 1000、值 1，由原厂驱动请求固件 op_mode 2；恢复 active 时值 0 对应 op_mode 1。它不是仅凭最后一次 evdev 事件的时间切换固件模式。原厂还在 IRQ 中直接读取帧，Linux 每帧额外选择 SPI 页；独立的选页错误处理和安全缓存修复不改变固件的 active／idle 策略；仍须分别核对真实连续帧、显示切换和休眠恢复。原厂实际 idle 后的 IRQ 速率、首次手指及触笔输入恢复仍缺实机证据，不能以 500 ms 配置代替这些验证。
+同一台平板的原厂 Android OS3.0.304.0.WPYMIXM 与 [OS4.0.6.0.XPYCNXM 固件包](https://cdnorg.d.miui.com/OS4.0.6.0.XPYCNXM/piano-ota_full-OS4.0.6.0.XPYCNXM-user-17.0-96dbee09b8.zip)中的 CSOT 触控固件、配置、算法库和 HAL 校验值一致。Linux 使用同一份触控固件。原厂锁屏上两次轻点和一次滑动后，[原厂驱动](https://github.com/MiCode/vendor_xiaomi_proprietary_touch-driver/blob/6957f6b646d1c919e175e6f9000eb50c8635273c/p81/nt36532/nt36xxx.c#L4114-L4155)在抬手后 237–253 毫秒收到基线更新请求，486–504 毫秒收到低功耗扫描请求。静置 6.03 秒期间共收到 15 次中断。
+
+Linux [触控驱动](../linux/services.md)沿用原厂普通手指模式的 250 和 500 毫秒时限，用内核解码的互电容帧判断是否空闲。实测在 GDM 登录页断开 USB，保持 Wi-Fi 连接，背光读数保持在 628，每组亮屏静置 120 秒。触控中断从 14,402 次降至 79 次。中断次数反映主机读帧频率，无法推算芯片内部扫描频率。两次采样时登录页的自动调光策略不同，无法据此分离触控对整机功耗的影响。
+
+三次触摸都产生了按下和抬起事件。每次从低功耗模式恢复时，驱动都丢弃了一帧未通过帧头校验的数据，约 13–18 毫秒后收到有效的活跃帧。这段间隔没有包含手指接触到首次中断的时间。深睡唤醒后，触控也能从活跃上报回到低功耗扫描。
 
 #### 熄屏时的面板偏压
 
@@ -237,7 +241,7 @@ systemd-oomd 在 15 秒无电脑查询的窗口有 12 次 timerfd 唤醒。syste
 
 偏压修复前，在已登录的 GNOME 会话中，亮屏时两脚均为高，两路稳压器的使用计数均为 3。熄屏后背光读回 0，面板释放自己的供电引用，使用计数各降为 2，但两脚始终为高。设备树设置了 `regulator-always-on`，KTZ8866 背光驱动在绑定期间也持有两路引用。
 
-修复让面板独立开关两路偏压。三次亮灭屏均读到亮屏时两脚为高、使用计数各为 1，熄屏时两脚为低、使用计数各为 0。稳压器跟踪记录到上电先正后负，两次请求相隔 3.28–3.46 ms。关电先负后正，相隔 2.54–2.63 ms。Linux 面板 VDDIO 仍使用 1.8 V 固定节点，原厂使用 L12B。此处对照只改变两路偏压的供电管理。[面板和背光时序](display-resume.md#关闭和恢复显示)
+修复让面板独立开关两路偏压。三次亮灭屏均读到亮屏时两脚为高、使用计数各为 1，熄屏时两脚为低、使用计数各为 0。稳压器跟踪记录到上电先正后负，两次请求相隔 3.28–3.46 ms。关电先负后正，相隔 2.54–2.63 ms。这组对照只改变两路偏压的供电管理，当时的 Linux 用 1.8 V 固定节点描述 VDDIO。现行设备树已将 VDDIO 接到 L12B。[面板和背光时序](display-resume.md#关闭和恢复显示)
 
 偏压修复前后均保持同一台平板、同一套 GNOME 用户空间和同一 Wi-Fi。拔掉 USB，禁止系统挂起，熄屏稳定 2 分钟后测 10 分钟，只在起止读取两芯电量和电压。两轮中背光均为 0，挂起成功计数均未变化。
 
@@ -247,6 +251,83 @@ systemd-oomd 在 15 秒无电脑查询的窗口有 12 次 timerfd 唤醒。syste
 | 偏压修复后 | 低／低 | 10 + 10 mAh | 85% | 28.6→27.2 °C | 0.08533 Wh | 0.512 W |
 
 每轮两芯合计均减少 20 mAh。按各芯平均电压折算，两轮相差 **0.003 W**。在约 4.3 V、10 分钟的窗口内，单芯电量计的 1 mAh 步进就相当于约 0.026 W。偏压开关行为已与原厂一致，这组测量没有分辨出整机节电量。
+
+#### 外设供电与整机空闲功耗
+
+面板接入 L12B 后，亮屏时该路有一个启用引用，模式为 `normal`。熄屏后
+启用引用归零，模式为 `idle`。M31 的参考电源和 USB PHY 的负载请求在
+拔线后仍可见。稳压器的请求值用于选择运行模式，不能直接相加估算功耗。
+
+同一台平板在 GDM 登录页使用电池供电，Wi-Fi 在线，USB 断开。两次启动
+都在登录页和 SSH 可用后等 22 秒，关闭自动亮度和空闲调暗，亮屏背光
+读数为 685，熄屏读数为 0。每 3 秒读取两颗电量计，保留全部样本。
+下表给出按时间积分的均值，括号内为中位数。
+
+| 启动后 | 修改前 | 修改后 |
+| --- | ---: | ---: |
+| 亮屏 48 秒 | 1.713 W（1.656 W） | 1.546 W（1.458 W） |
+| 熄屏未挂起 54 秒 | 0.602 W（0.582 W） | 0.412 W（0.411 W） |
+
+运行一段时间后，另两段熄屏窗口分别为 90 秒和 54 秒，均值为 0.299 W 和
+0.290 W。背光相同的亮屏窗口为 75 秒和 48 秒，中位数为 1.190 W 和
+1.209 W。前一窗口有两次超过 4.9 W 的尖峰。启动负载、温度和电量均会
+影响短时读数，不能把不同阶段的差异归因于某一路稳压器。
+
+设置 35 秒 RTC 唤醒，修改前后 CX 关断时间为 34.83 秒和 34.21 秒，DDR
+深睡时间与 CX 相近。另一次从熄屏状态发起挂起，登录页电源服务持有
+延迟锁直至 5 秒超时，CX 关断 29.55 秒。对照时应分别检查进入挂起前
+的等待和硬件驻留时间。短时驻留不能用于推算整夜待机功耗。
+
+#### PMIC 测温、PCIe 供电和 USB 切换
+
+接入八路 PMIC 温度、调整 PCIe PHY 供电并恢复主线 USB 3 PHY 负载后，
+沿用上表的采样方法。两版均在拔线状态下启动，Wi-Fi 在线，背光固定为
+685。修改前使用同机历史数据。均值按采样间隔加权，括号内为中位数。
+
+| 电池启动后 | 修改前 | 修改后 |
+| --- | ---: | ---: |
+| 亮屏 48 秒 | 1.546 W（1.458 W） | 1.498 W（1.506 W） |
+| 熄屏未挂起 54 秒 | 0.412 W（0.411 W） | 0.426 W（0.416 W） |
+
+同一次电池启动中，设置 35 秒 RTC 唤醒，CX 和 DDR 均关断 33.90 秒。
+深睡前后各测 36 秒熄屏功耗，均值为 0.341 W 和 0.388 W。唤醒后的前四个
+采样点均高于 0.55 W。单看两段最后 24 秒，均值为 0.323 W 和 0.313 W。
+短测没有复现持续升高，无法据此判断整夜待机耗电。
+
+带线启动、传输数据再拔线后，深睡前后两段 54 秒熄屏均值分别为
+0.616 W 和 0.598 W。后一段 19 个采样点均高于 0.55 W，两颗电芯
+分别积分之和与整包结果相差不到 1 mW。旧版在拔线并唤醒后曾测到
+0.290 W，也曾在纯电池启动后测到 0.602 W。上述窗口只控制了内屏，
+没有记录键盘背光。后续[键盘背光对照](#磁吸键盘背光与熄屏功耗)
+在同一次启动内复现了相近的差距，无法据旧样本判定内核功耗回退。
+
+#### 磁吸键盘背光与熄屏功耗
+
+内屏关闭时，磁吸键盘仍能单独照明。同机 GDM 登录页，电池供电、
+Wi-Fi 在线、键盘已连接，USB 控制器保持默认设置。只改键盘背光，
+每档稳定后测 24 秒，每 3 秒采样一次。表中按时间顺序列出全部结果。
+
+| 键盘背光码（满档 100） | 整包均值 | 两芯分别积分之和 | 整包中位数 |
+| ---: | ---: | ---: | ---: |
+| 0 | 0.366 W | 0.366 W | 0.390 W |
+| 80 | 0.644 W | 0.644 W | 0.585 W |
+| 30 | 0.438 W | 0.437 W | 0.439 W |
+| 80 | 0.586 W | 0.586 W | 0.585 W |
+| 0 | 0.304 W | 0.304 W | 0.306 W |
+
+从 0 调到 80 增加 279 mW，从 80 调回 0 减少 282 mW。五段均未发生
+整机挂起，内屏背光读数为 0，L12B 和两路面板偏压的启用引用均为零。
+45 个采样点的 GPU、GMU 和 GPU SMMU 均已挂起，DDR 驻留增量均在
+1708 MHz。另一次[USB 对照](#usb-运行时挂起)全程关闭键盘背光，
+五段熄屏均值为 0.295–0.318 W。
+
+Piano 键盘驱动的初始亮度为 80，systemd 可恢复已保存的亮度。
+这台平板的 GDM 空闲调暗值为 30。[GNOME 电源管理器](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/51.0/plugins/power/gsd-power-manager.c#L1894-1923)
+在自动熄屏时单独通过 UPower 关闭键盘灯。实机重放旧采样方法，
+直接把 Mutter 的 `PowerSaveMode` 设为 3 后，内屏背光从 964 变为 0，
+键盘背光仍为 80。对照内核时应固定键盘连接状态，并逐点核对
+`/sys/class/leds/nanosic::kbd_backlight/brightness`，仅检查 DSI 的
+`dpms` 和内屏的 `actual_brightness` 会漏掉这项负载。
 
 ### 音频与传感器
 
@@ -320,7 +401,7 @@ UART 空闲修复前，蓝牙已开启且没有连接设备时，HCI QCA 的 IBS
 
 原厂 `msm_geni_serial` 会按蓝牙 IBS 的实际时钟票启停串行引擎，关闭前等待未完成的传输，RX 睡眠时切换到 GPIO27 的下降沿唤醒路径，恢复后接收真实 `0xfd` 唤醒字节。主线 HCI QCA 目前的串口时钟开关函数没有实现；GENI startup 和 serdev controller 仍各持有开启期间的运行时 PM 引用。直接设为 `auto` 或只添加唤醒 IRQ 都不能安全撤销这些引用。修复让 HCI QCA 在收、发两侧 IBS 均已睡眠且传输真正结束时，通过 serdev 和 GENI 的协商接口释放开启期间的引用；GPIO27 触发后恢复 UART，接收对端实际重发的唤醒字节。[原厂 GENI UART](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/tty/serial/msm_geni_serial.c) · [主线 GENI UART](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/tty/serial/qcom_geni_serial.c?id=d50d994bffa3c7c6db2d8bc4c5f0c55e3f46b0cd)
 
-独立启动包含这组修复的内核时，蓝牙保持开启。两次实际扫描均能从 UART 挂起状态恢复，扫描结束后 UART 运行时引用、S6 时钟以及两条互联请求均归零。平板在 UART 已挂起时保持临时 LE 广播，电脑发起实际连接；GPIO27 唤醒中断由 0 增至 1，平板收到 LE 连接和断开事件，之后 UART 再次挂起。电源关闭／开启和单次 serdev 解绑／重绑均恢复蓝牙，原配对列表未改变。拔线后 35 秒 RTC 深睡中，CXSD 和 DDR 分别驻留 34.389、34.391 秒；唤醒后 Wi-Fi 恢复、蓝牙再次扫描并回到 UART 挂起状态。无需关闭日常蓝牙即可释放这些资源。[GENI UART 空闲](../../../patches/linux/7.3/0628-LOCAL-serial-qcom-geni-negotiate-open-port-idle.patch) · [HCI QCA 协商](../../../patches/linux/7.3/0629-LOCAL-Bluetooth-hci_qca-negotiate-UART-idle.patch) · [实际设备树](../../../linux/dts/piano-bluetooth-uart.dtso)
+独立启动包含这组修复的内核时，蓝牙保持开启。两次实际扫描均能从 UART 挂起状态恢复，扫描结束后 UART 运行时引用、S6 时钟以及两条互联请求均归零。平板在 UART 已挂起时保持临时 LE 广播，电脑发起实际连接；GPIO27 唤醒中断由 0 增至 1，平板收到 LE 连接和断开事件，之后 UART 再次挂起。电源关闭／开启和单次 serdev 解绑／重绑均恢复蓝牙，原配对列表未改变。拔线后 35 秒 RTC 深睡中，CXSD 和 DDR 分别驻留 34.389、34.391 秒；唤醒后 Wi-Fi 恢复、蓝牙再次扫描并回到 UART 挂起状态。无需关闭日常蓝牙即可释放这些资源。[GENI UART 空闲](../../../patches/linux/7.3/0628-LOCAL-serial-qcom-geni-negotiate-open-port-idle.patch) · [HCI QCA 协商](../../../patches/linux/7.3/0629-LOCAL-Bluetooth-hci_qca-negotiate-UART-idle.patch) · [蓝牙 UART 配置](../../../patches/linux/7.3/0668-LOCAL-arm64-dts-qcom-sm8750-piano-describe-wcn7861-power-and-bluetooth.patch)
 
 将 UART 空闲与电量计读取修复用于完整系统后冷启动，两颗电量计的标准整包 `status`、`current_now` 各只需一次逐芯电流读取，未再额外读取 FLAGS。内置蓝牙、显示和无线服务正常；一次设定 35 秒的 RTC 挂起实际 CXSD、DDR 各驻留约 23.05 秒，同一次启动唤醒后重新扫描蓝牙并返回 UART 空闲，Wi-Fi 及调频请求恢复。未发现 AOSD 驻留。
 
@@ -338,9 +419,68 @@ GCC 中 Boot ROM AHB 和未启用调试串口的 S7 时钟没有设备树使用�
 
 USB 在线、GDM 自然熄屏的 20 秒窗口中，SensorProxy 四线程 CPU 时间及上下文切换均无增加；ADSP GLINK 中断增加 149 次，CDSP 无增长。电池供电、GDM 熄屏但未挂起的两次各 20 秒窗口，ADSP GLINK 中断增加 34、35 次，都对应 21 对 MCA 请求回复，没有其他传感器、音频或 FastRPC 数据包。因此不能把 ADSP 的通信计数全归给桌面传感器。
 
-两次测试中的键盘 WN8030 记录表明，仍有正常的 12 秒供电维持工作：熄屏时每次工作后 21.5 ms 内发生 3 次 MCU 和 10 次 SE6 I²C 中断，后一次测试中，熄屏的 20 秒与亮屏 28 秒均增加 6／20 次；后一窗软件连接状态 1、背光码 30、I²C 活动 629 ms。整机挂起时工作已停止。原厂配置另有亮屏 20 秒／熄屏 1 秒的空闲时限，使用 GPIO3 睡眠和 GPIO95 独立唤醒，并随显示切换发送 0x25 供电命令及保留熄屏输入帧。尚不能取消现有供电工作或直接复制原厂时限。
+#### 磁吸键盘与 WN8030 的空闲休眠
 
-独立键盘正确性修复已经核对 OS4.0.6.0.XPYCNXM 的原厂实际 `.ko`：0xA2 报文 bit0 为物理连接，bit1 为独立供电，所以 0x02 应报告拔出。修复前 Linux 要求两位都为零；恢复路径与 IRQ 拔出还有无锁检查／排工作的竞争。两项改动分别按 Piano bit0 处理断开（Sheng 原逻辑不变）和在原有连接锁下检查、排工作。1024 个源级组合及竞争测试通过，原版、第一项和联合 ARM64 模块、导入与 BTF 均验证。实机专项验证仍须区分真实物理插拔、实际供电工作和首次输入。[OTA](https://cdnorg.d.miui.com/OS4.0.6.0.XPYCNXM/piano-ota_full-OS4.0.6.0.XPYCNXM-user-17.0-96dbee09b8.zip)
+Piano 的[键盘驱动](../../../patches/linux/7.3/0747-LOCAL-hid-nanosic-let-the-piano-keyboard-and-bridge-sleep-between-transfers.patch)
+让键盘固件自行休眠，用运行时 PM 控制桥接芯片 WN8030。
+[设备树](../../../patches/linux/7.3/0748-LOCAL-arm64-dts-qcom-sm8750-piano-enable-keyboard-sleep-and-wake.patch)
+指定内屏、数据就绪引脚和唤醒能力。驱动跟随内屏开关发送 `0x25`，亮屏空闲
+20 秒后拉低 GPIO3。熄屏完成时就让控制器休眠，熄屏后的通信使用 1 秒空闲延时。
+控制器休眠期间，键盘和触控板仍保持注册。
+
+收发前，驱动拉高 GPIO3，等待 GPIO97 就绪。键盘报告已睡或内屏关闭时，
+背光、指示灯和触控板设置留到唤醒后再同步。GPIO97 的首帧直接交给 HID，
+无需等待键盘报告已醒。GPIO95 可请求系统唤醒，一次按键可产生多次脉冲，
+控制器重启也会触发它，因此驱动不把脉冲转换成按键。
+
+原厂对照使用同机 `OS3.0.304.0.WPYMIXM` 的 `miui-services.jar`、
+`nanosic_driver.ko`、运行中的设备树和中断跟踪。键盘和触控板分别报告
+`119` 和 `d01`，原厂 `/odm/firmware/MCU_Upgrade.bin` 与
+[项目固件](../../../vendor/firmware/piano-keyboard/manifest.json)的 SHA-256 相同。
+
+| 控制对象 | 原厂行为 |
+| --- | --- |
+| 临时保活 | `MiuiKeyboardManager.stayAwake()` 在接入、认证和固件检查期间每 12 秒发送 `0x25=1`。检查结束后 `stopAwake()` 取消定时消息并释放唤醒锁，另有 120 秒超时。 |
+| 键盘 | `0x28=0` 表示键盘已睡，`0x28=1` 表示已醒。键盘主动上报状态。睡眠期间系统保存目标背光亮度，醒后按需发送 `0x23`。 |
+| WN8030 | 正常读写前，`Nanosic_PM_try_wakeup()` 重置空闲计时器，拉高 GPIO3，等 GPIO97 为高再传输。亮屏时限为 20 秒，熄屏后为 1 秒，到期拉低 GPIO3。 |
+| 显示切换 | 开始熄屏时内核发送 `0x25=0`，熄屏完成就拉低 GPIO3。此后有通信才重新计时。开始亮屏时拉高 GPIO3，亮屏完成发送 `0x25=1`。 |
+
+实测认证和升级检查期间，两次供电请求相隔 12.002 秒，检查完成后停止。
+两次亮屏静置时，键盘都在最后一条写命令发出约 14.6 秒后报告已睡。
+从这条报告到 GPIO3 拉低，两次分别相隔 21.97 秒和 20.58 秒。
+同机另一次亮屏记录中，GPIO3 保持低电平约 561 秒，恢复通信后仍报告已连接、已供电。
+熄屏期间，控制器因一次状态更新醒来，通信结束 1.017 秒后 GPIO3 重新拉低。
+
+睡眠、供电和物理连接要分别判断。[原厂 OS4.0.6.0 驱动](https://cdnorg.d.miui.com/OS4.0.6.0.XPYCNXM/piano-ota_full-OS4.0.6.0.XPYCNXM-user-17.0-96dbee09b8.zip)
+用 `0xA2` 的 bit0 表示连接，bit1 表示供电。Piano 收到 `0x02` 应按
+[键盘拔出](../../../patches/linux/7.3/0659-LOCAL-HID-nanosic-distinguish-Piano-keyboard-disconnect.patch)处理。
+
+原厂亮屏和熄屏各轻按一次左 Shift，最早到达的都是 GPIO97 数据中断。
+驱动拉高 GPIO3 并读出输入帧，随后才收到 GPIO95 唤醒中断。从首次 GPIO97
+中断到输入设备报告 Shift 按下，亮屏时为 17.5 ms，熄屏时为 43.0 ms。
+亮屏时 Shift 按下比 `0x28=1` 早约 88 ms。如果只接收唤醒报告之后的输入，就会丢掉首键。
+熄屏时驱动先缓存输入，再通过 GPIO95 上报 `KEY_WAKEUP`。一次按键点亮屏幕，
+输入设备交付了完整的 Shift 按下和抬起。拔线后系统成功挂起 6 次，最后一次
+`s2idle` 退出比按键早约 2.4 秒，无法据此认定键盘唤醒了挂起中的系统。
+
+原厂有一次在自动熄屏、GPIO3 拉低 83 ms 后，仍为背光渐变发送 `0x23`。
+GPIO97 持续约 100 ms 未就绪，驱动复位控制器并重载固件，随后 GPIO95 中断
+又点亮了屏幕。Linux 亮屏静置时，控制器连续休眠 27 秒，SE6 I²C 总线活跃时间
+没有增加。在亮屏和熄屏两种状态下更改键盘背光目标再还原，控制器均保持休眠，
+WN8030 和 SE6 I²C 中断也没有增加。熄屏后轻按一次左 Shift 可点亮登录页，
+输入设备收到完整的按下与松开事件。另一次拔线进入 `deep` 后，轻按左 Shift
+唤醒整机，`pm_wakeup_irq` 指向 GPIO97，CX 和 DDR 各关断约 11.9 秒。
+
+在 Linux 7.3.8 同一次启动中先后加载两版驱动。平板使用电池供电，
+Wi-Fi 已连接，键盘保持展开。在登录页关闭内屏和[键盘背光](#磁吸键盘背光与熄屏功耗)，
+各静置 24 秒后采样 36 秒。中断数和总线活跃时间均为采样期间的增量。
+
+| 键盘策略 | WN8030 中断 | SE6 I²C 中断 | SE6 活跃时间 | 整机平均功耗 |
+| --- | ---: | ---: | ---: | ---: |
+| [每 12 秒保活](https://github.com/map220v/sm8550-mainline/commit/490cff4cdeb8c854db01a17f25fea91394a786c7) | 9 | 30 | 910 ms | 0.342 W |
+| 空闲休眠 | 0 | 0 | 0 ms | 0.301 W |
+
+新驱动消除了三轮周期通信。两次短测相差约 41 mW，包含其他硬件的功耗波动。
 
 ### 机身温度、电池与传感器查询
 
@@ -409,7 +549,7 @@ LLCC 单域 governor 的初次独立试验中，12 秒空闲窗口有 111 次错
 
 两簇 CPU 的带宽监测器最初均以原厂 `qcom,bwmon4` 节点枚举，但没有驱动绑定。熄屏时分别把一个内存复制进程绑在 CPU 0 和 CPU 6。每轮约 4.5 秒，在两个 32 MiB 缓冲之间分别复制了 39,040、38,880 MiB。对应 CPU 簇多数时间运行在 3.533、4.090 GHz，但两轮和前后空闲窗口的 DDR 都留在 1708 MHz。复制期间的互联快照也没有新增 CPU 到内存的请求。这些是应用复制的字节数。之前的亮屏对照曾短暂进入 4224 MHz，因此 1708 MHz 是这些负载下反复观察到的驻留档位，不能当成最高频率。原厂设备树让两个监测器先向系统缓存（LLCC）申请带宽，再按 `qcom,secondary-map` 对 DDR 发第二个请求，其中 350、533、600、806 MHz 的 LLCC 档分别对应 547、1555、2092、3187 MHz DDR。主线 SM8750 的两个监测器直接向内存请求带宽。 原厂主、次路径的宽度分别为 16、4 字节；对应最低普通峰值为 5,600,000、2,188,000 kB/s。按同机实际 command DB 与主线 BCM 编码，分别向 SH0、MC0 发 4666、1823，反而高于之前 Linux 的 SH0=1824。孤立提高 SH0 的实际对照也未改变当时的 SHUB／DDR 档位。故先保留现行单路径，不由此宣称双路径能够省电。[SM8750 带宽监测器](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8750.dtsi)
 
-项目设备树改用主线 SM8750 的两簇带宽监测器和对应的 11 档带宽表。验证此改动时保持原有 PCIe 请求，在 CPU0、CPU6 上分别连续 4 秒复制两个 48 MiB 缓冲。两个监测器各自在系统缓存和内存端申请到 19.0464 GB/s。CPU0 测量窗中，DDR 在 4224 MHz 驻留 2.446 秒；CPU6 测量窗中为 4.005 秒。CPU6 负载结束后，下个 4.040 秒窗口内 DDR 回到 1708 MHz 共 3.914 秒。两个客户端都降回过 0.800 GB/s。该对照验证了负载升降，不用它估算空闲瓦数。[CPU 带宽监测器设备树](../../../linux/dts/piano-cpu-bwmon.dtso)
+项目设备树改用主线 SM8750 的两簇带宽监测器和对应的 11 档带宽表。验证此改动时保持原有 PCIe 请求，在 CPU0、CPU6 上分别连续 4 秒复制两个 48 MiB 缓冲。两个监测器各自在系统缓存和内存端申请到 19.0464 GB/s。CPU0 测量窗中，DDR 在 4224 MHz 驻留 2.446 秒；CPU6 测量窗中为 4.005 秒。CPU6 负载结束后，下个 4.040 秒窗口内 DDR 回到 1708 MHz 共 3.914 秒。两个客户端都降回过 0.800 GB/s。该对照验证了负载升降，不用它估算空闲瓦数。[当时的 CPU 带宽监测器配置](https://github.com/slwyts/Project-SunUEFI/commit/b2199e20f91a995d85bb599fbd76d8cddba29396)
 
 修复中断处理之前，在一个清醒联网熄屏的 15.003 秒窗口内，Prime 请求从 2,188,000 降至 800,000 kB/s，Gold 的普通请求却保持 5,414,400 kB/s（MC0／SH0 4512）。只读硬件样本确认 Gold 全局及 zone1 局部待处理中断置位，4 ms 采样计数 5→179 已超过 16 次阈值，共享 IRQ 始终为 226；Prime 处于最低档只使能升档，不能把屏蔽下行状态当成漏事件。原厂和 Linux 都使用 GIC SPI581 高电平共享中断。另一个 12 秒跟踪中，6 个实际 IRQ 运行两 handler 12 次，Prime 更新六次，Gold 仅在同一个共享 IRQ 中降两次（6,835,200→5,414,400→2,188,000）。十次 GIC `irq_get_irqchip_state` 都返回 pending、active、masked=0，软件 disabled／masked／in-progress=0，而 Gold 仍有已使能局部及全局事件；排除了 GIC 被软件屏蔽、handler 永远看不到寄存器以及监测器停采样。普通两簇均自然在 800,000 的另一短窗，DDR 仍全 15 秒处于 1708 MHz，说明高 BWMON 票不是所有清醒高 DDR 的唯一原因。
 
@@ -426,6 +566,23 @@ Qualcomm 维护树已正式接受将两类 BWMON 的下行阈值计数由 16 改
 最低档独立上行仍未解决。两组独立 Gold 负载等待 508、217 ms 才借 Prime 的共享 IRQ 提档；另一最低档实验用每 CPU 可延迟定时器，在 Gold 真实局部升档 pending 后 59.4 ms 独立恢复到 19,046,400 kB/s，Prime 普通 IRQ 约 2.63 ms。但 5.1 秒有 330 次定时回调、64 次工作、七次最低档实际更新，最后静置 1 秒 Gold 从 800,000 又升至 2,188,000，未通过；触控和 CPU 频率活动亦不相同。因此不启用最低档定时器，也不改变 GIC 触发。独立负载开始前局部、全局状态均为零，区间计数 7 小于阈值，首次实际收到的 pending 是仅上区 0x80，不能把遗漏归于残留屏蔽下行。原厂普通采样期间保持中断两级使能，另有借现存 tick 触发的 50 ms 备用检查；当前没有证据仅改变门控即可恢复物理 IRQ，保留已验证的高档恢复与其最小检查范围。
 
 ### USB 运行时挂起
+
+同一台平板用电池启动，在 GDM 下接线传输数据再拔线。保持 Wi-Fi 在线、
+屏幕关闭、磁吸键盘连接且键盘背光为 0，禁止整机挂起。仅切换
+`a600000.usb/power/control`，按下表顺序各采 36 秒，每 3 秒读一次电量计。
+首段稳定 30 秒，切换后等 12 秒。两颗电芯分别积分之和与整包结果相差
+不到 1 mW。电量 99%，电池温度从 28.1°C 降至 27.8°C。
+
+| 控制器状态 | 各段整机均值 | 组内均值 | USB 平均／峰值带宽请求 |
+| --- | --- | ---: | ---: |
+| 保持活动，段 1、3、5 | 0.302、0.318、0.295 W | 0.305 W | 1,000,000／2,500,000 kB/s |
+| 允许挂起，段 2、4 | 0.302、0.298 W | 0.300 W | 0／0 kB/s |
+
+允许挂起的两段中，控制器全程处于运行时挂起，主电源域关闭。
+QMP 的模拟电源、PLL 和 M31 的参考电源启用引用均归零，但 USB PHY
+电源域仍开着。五段的 CX 性能状态都是 256，DDR 几乎全程在 1708 MHz。
+两组只差 5 mW，小于同配置各段的波动。USB 控制器保持活动时也能测到
+约 0.30 W。试验结束后已恢复默认的 `on`。
 
 早期一次独立对照允许控制器自动挂起：硬件断电、USB 内存请求归零，三个 40 秒电池窗口为 0.400／0.434／0.448 W，未得到可重复的整机节省。后续另一次熄屏联网对照，USB 仍挂起前后实际 DDR 全在 1708 MHz；HLOS 的普通峰值请求则从 2,500,000 降为无线根端口的 1,969,000 kB/s，MC0 从 `0x60340823` 降到 `0x60000668`，ACV 保持 `0x60000001`。
 
@@ -568,9 +725,17 @@ Linux 的固件也能通过 MHI 专用事件环 2 请求链速调整：启用前
 
 #### 已验证的普通门控和 PHY 时钟
 
-原厂 UFS 软件时钟门控延迟在节能档／性能档为 10／50 ms，Linux 为 150 ms，与硬件 Auto-Hibern8 延迟不是同一设置。在清醒熄屏状态下，30 秒本机采集及前 4 秒内七个完整时钟开启窗口只累计 0.529 秒，14 次开关均正常，31 个叶时钟样本中 30 次全部引用为零，UFS 互联最终撤票。另一组独立试验临时将 Auto-Hibern8 延迟 150→5→150 ms 的 36／72／36 秒三窗，DDR 始终 1708 MHz，电池为 0.443／0.543／0.386 W，系统盘写请求 67／48／24 次；没有量到缩短延迟使整机节电，也不证明 UFS 普通时钟一直开启。[原厂 UFS 软件策略](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.h#L66-L68) · [AOSD 与 UFS](aosd.md)
+Piano 沿用原厂的软件门控延迟，低频 10 ms，高频 50 ms。
+写入 `clkgate_delay_ms` 后，后续调频保留用户设置。硬件 Auto-Hibern8 计时器另行工作。
+单独把 Auto-Hibern8 从 150 ms 缩短到 5 ms 的对照中，DDR 始终为 1708 MHz，未观察到整机节电。[原厂 UFS 软件策略](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.h#L66-L68) · [AOSD 与 UFS](aosd.md)
 
-GCC 三路 UFS RX0／RX1／TX0 符号时钟原来缺少实际 PHY 父级，现已补齐；随后使用 CCF 的 PHY mux 操作在关钟时将硬件 mux 停泊于 XO，再单独按原厂适配 SM8750 TX pulldown，最后让 UFS 主控正确持有各自 PHY 初始化和供电引用。下表是各项隔离内存根、UFS 数据分区只读的验证，不能当成 PHY 电源域掉电试验。[板级时钟父级](../../../linux/dts/piano-gcc-clocks.dtso) · [时钟停泊修复](../../../patches/linux/7.3/0638-LOCAL-clk-qcom-gcc-sm8750-park-UFS-symbol-clock-muxes.patch) · [TX pulldown 修复](../../../patches/linux/7.3/0639-LOCAL-phy-qcom-qmp-ufs-control-SM8750-TX-pulldown.patch)
+熄屏、拔线、保持 Wi-Fi，每 100 ms 对项目 ESP 直接读取 4 KiB。每档采样 20 秒。
+150 ms 门控的前后两轮为 0.847 和 0.726 W，单次读取中位耗时约 0.42 ms。
+50 和 10 ms 分别为 0.571 和 0.468 W，中位耗时 2.21 和 2.13 ms。
+短间隔读取能更早关钟，代价是下一次读取需要唤醒链路。这个结果只适用于该读取间隔。
+
+GCC 的 RX0、RX1、TX0 以 PHY 的三路输出为父时钟。关钟时通过 CCF 将硬件多路选择器
+切到 XO，并在 SM8750 上启用 TX 下拉。下表列出各项独立内存系统的实测结果。
 
 | 修复 | 实际独立测试 |
 | --- | --- |
@@ -588,11 +753,17 @@ GCC 三路 UFS RX0／RX1／TX0 符号时钟原来缺少实际 PHY 父级，现�
 | 加入三路符号时钟停泊 | 11.94／11.94 s（提前唤醒） | 同次启动 UFS、GPU、Wi-Fi 恢复。 |
 | 加入 TX pulldown、PHY 引用及显示关断修复 | 29.500／29.502 s（APSS 30.061 s） | UFS 零新增错误、Adreno 绘制和 Wi-Fi 恢复。 |
 
-上述测试均没有启用 UFS PHY 自动掉电，AOSD 没有增加。
-
-项目内核还包含 UFS 主线运行时 PM／BSG／sysfs 等十二枚错误恢复修复。三枚 12 月 3 日 UFS 门控邮件修正 `REQ_CLKS_OFF` 提前退出、活动链路 Hibern8 判断及挂起前 Hibern8 顺序，保留 150 ms 门控。独立 ARM64 对象和实际源码错误路径验证通过，没有在真实系统盘故意制造 UFS 故障。[UFS 门控系列](https://lore.kernel.org/all/20261202235113.1632498-1-vladimir.zapolskiy@linaro.org/) · [主线运行时 PM 修复](../../../patches/linux/7.3/0075-UPSTREAM-scsi-ufs-core-introduce-ufshcd-rpm-resume-and-get-helper.patch)
+表中的早期对照使用 150 ms 软件门控，PHY 电源域保持开启，AOSD 没有增加。
+当前的[供电和时钟配置](#ufs-供电与时钟)允许 PHY 自动挂起。
 
 #### UFS 与通用电源错误修复
+
+[UFS 门控系列](https://lore.kernel.org/all/20261202235113.1632498-1-vladimir.zapolskiy@linaro.org/)
+修正了 `REQ_CLKS_OFF` 提前退出、活动链路判断和挂起前的 Hibern8 顺序。
+[主线运行时 PM 修复](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=cbab12e5b4a7f49d5add4301de275351269cd431)
+之外，Piano 还会[检查唤钟和复位的结果](../linux/kernel.md#ufs-多队列)。
+ARM64 KUnit 覆盖了多个请求同时等待唤钟、链路恢复失败、控制器停止超时和任务槽复用。
+这些故障在虚拟机中注入，实机使用正常的读写和挂起流程。
 
 现有 UFS 的独立正确性修复包括：devfreq getter 失败使用正常回退、UFS 起始和当前请求频率正确读回的三枚已接受补丁；四枚已接受的 UFS PM/EH 补丁，清除已恢复错误、避免重复 reset，并把 WLUN 休眠/poweroff/EH 的 host semaphore 使用与正常系统恢复串行。上述目标 ARM64 对象逐枚编译通过，不改变 100／403 MHz 频率表，也不直接宣称最初的 devfreq 读回等于物理时钟实际驻留。
 
@@ -600,25 +771,95 @@ GCC 三路 UFS RX0／RX1／TX0 符号时钟原来缺少实际 PHY 父级，现�
 
 通用 genpd 整机 noirq／syscore 路径原来忽略父域和本域上电错误并标记 ON；采用原邮件修复，失败前不进入对应设备 start/noirq 回调、逆序撤取得的父域引用、保持 suspended_count 平衡；无法保证整个 Linux 后续恢复阶段停止所有硬件访问。GDSC collapse 请求的错误同样应立即返回，不以之后轮询掩盖真实错误；独立两行恢复 2022 年 helper 转换前语义，不采用整套 required-power-domain RFC 或额外掉电。genpd 九项实际函数检查、GDSC 11/11（旧 6/11）以及两者 ARM64 内建对象编译均通过。没有证据说历史 PCIe/CESTA、UFS 失败一定命中这两个错误分支。
 
-#### UFS PHY 低功耗仍未解决
+#### UFS 供电与时钟
 
-在补齐三路符号时钟停泊的普通内核中，短时只读检查证实 UFS 自然调频正常：100 MHz、HS-G1 Rate B 双 lane，连续直接读取升 403 MHz、HS-G5 双 lane，停止后回到普通时钟门控；哈希与错误计数不变。原厂最终 DT 同为 100／403 MHz、最低 gear G1。主线 SM8750 OPP 表虽为相同频率，却将 100 MHz 映射 G2 并带 required-opps；当前 Piano 的 UFS GDSC 缺少能正确传递 CX/MX 性能态的关系，机械套入反而可能增加低档带宽／电压请求，故保持现有策略。[初始化顺序](https://lore.kernel.org/all/20260505100523.1922388-12-vladimir.oltean@nxp.com/) · [供电引用](https://lore.kernel.org/all/20260505100523.1922388-14-vladimir.oltean@nxp.com/)
+主线 SM8750 的 OPP 表以 100 和 403 MHz 驱动双通道链路。连续直接读取时，
+实机从 HS-G2 Rate B 升到 HS-G5，结束后回到 G2，再进入 Hibern8。
+早期采用 `freq-table-hz` 的内核和原厂驱动把低档设为 G1。
+当前 Qualcomm 驱动将 100 MHz 映射到 G2，Piano 沿用主线映射。
 
-普通 UFS 测试中的 `gcc_ufs_mem_phy_gdsc` 仍始终 on，PHY runtime PM 为 unsupported。一次独立内存根尝试换 PHY 模块并计划测试自动挂起没有留下早期只读校验或状态归档，需硬件重启恢复正常系统；不能认为已经执行过 PHY 掉电。普通门控、PHY 停泊和 TX pulldown 的实机成功也不是掉电成功。由于 `ufshcd_hold()` 仍为 void，实际 ungate、H8 退出和 EH 准备失败后的 I/O／DMA 拒绝尚未完整建立；仅让一个工作提前 return 还会造成无限等待。必须处理全部普通／reserved 命令及错误恢复路径后，才可改变 UFS PHY 或 S7I retention 策略。
+ICE 启用后，即使读取未加密的数据，ICE 核心时钟也会影响吞吐。
+[UFS 工作点](../../../patches/linux/7.3/0745-LOCAL-arm64-dts-qcom-sm8750-scale-the-ice-clock-with-ufs.patch)
+让 ICE 与 AXI 和 UniPro 同步调频。时钟名沿用主线 SM8150 的 `ice_core_clk`，
+两档频率来自 SM8750 GCC 频率表，与原厂 `core_clk_ice` 配置一致。
+
+在约 1.5 秒内反复直接读取项目 ESP 的前 64 MiB，关闭 ICE 时完成 27 次。
+启用 ICE 后，若 ICE 时钟停在 19.2 MHz，即使链路已升到 G5，也只完成 6 次。
+保持内核和模块不变，仅增加 ICE 时钟和两档频率后恢复到 27 次。
+三次测试的读回校验都通过。这个短测只用于比较相同的读取负载。
+
+主机在申请低有效 GPIO215 之前先开启 L2I，为复位脚和参考时钟引脚供电。
+控制器复位仍由 GCC 提供。VCC 接 L17B，VCCQ 接 L1D。关机时保留 VCCQ
+的活动负载，正常运行时挂起和休眠镜像写入不走这条路径。
+PHY 按 QREF、REFGEN、核心、PLL 顺序请求 L3I、L1F、L1J、L3G。
+HS-G5 Rate B 对 L1J 请求的最低电压为 912 mV。
+[原厂供电配置](https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L258-L310)
+
+主机和 ICE 共用 `gcc_ufs_phy_gdsc`。PHY 使用独立的 `gcc_ufs_mem_phy_gdsc`。
+检查前者关闭只能说明主机和 ICE 释放了请求。还需查看后者的状态，才能判断 PHY
+是否也已断电。PHY 在注册时启用运行时电源管理，传输期间由 PHY 框架和 GCC
+的 RX0、RX1、TX0 时钟引用保持供电。
+
+在独立内存系统中，先保持 PHY 电源域开启。反复关钟和恢复后，37 次对比 SERDES、
+PCS 以及两条通道的 TX 和 RX 寄存器，读数均一致。允许自动挂起后，PHY 域从
+`off-0` 切到 `on`，64 MiB 直接读取期间三路符号时钟各有一个引用，数据与关断前
+一致。空闲后 PHY 域回到 `off-0`，ICE 核心时钟引用归零。该次启动的 55 轮门控
+和 58 轮 Hibern8 进出均无 UFS 错误。
+
+在 UFS 上运行完整系统时，两次均拔线启动，停在登录页并保持 Wi-Fi 连接，
+磁吸键盘接入，内屏和键盘背光关闭。电量均为 98%，电池温度均为 29.6°C。
+每组采样 36 秒，旧配置从开机后第 29 秒开始，新配置从第 47 秒开始。
+
+| UFS 配置 | 整机平均功率 | 采样中位数 |
+| --- | ---: | ---: |
+| 固定供电描述，ICE 关闭，PHY 电源域常开 | 0.346 W | 0.349 W |
+| 实际供电，ICE 随主机调频，PHY 自动挂起 | 0.356 W | 0.349 W |
+
+新配置另外两次熄屏短测为 0.348 W 和 0.343 W，后一次在深睡恢复后采集。
+这些短测未显示稳定的功耗变化。对比[深睡前后](aosd.md)的 16 MiB 临时文件
+和项目 ESP 前 64 MiB，直接读回的哈希一致，13 项 UFS 统计均无新增事件。
 
 ### GPU 供电和带宽
 
-A830 的 GMU 由自己的带宽表控制内存请求。旧版驱动会在所有非零带宽档提交 ACV 性能请求，而该 GPU 的阈值实际为 10,687,500 kB/s；还分别用错误的 OPP 表、未量化的等级计算 MX 依赖和次电源轨请求。正式 stable 回移修正这三个计算。另两枚正式上游补丁按 GMU 的实际空闲状态关断，并在 GMU 接管调频后释放 AP 为启动而保留的初始带宽，不撤销 GMU 自己的活动请求。这五枚修复按 7.3.y 前置关系回移，ARM64 受影响对象及联合链接通过。同机原厂对照中，GPU 已运行时挂起时 AP 普通互联请求为零，因此不能用这些活动期修复直接解释持续熄屏的功耗差。[ACV 阈值](../../../patches/linux/7.3/0055-UPSTREAM-drm-msm-a6xx-honor-A8x-perfmode-BW-threshold.patch) · [MX 依赖](../../../patches/linux/7.3/0057-UPSTREAM-drm-msm-a6xx-fix-RPMH-dependency-votes.patch) · [初始带宽](../../../patches/linux/7.3/0059-UPSTREAM-drm-msm-a6xx-fix-stale-boot-up-BW-vote.patch)
+A830 的 GMU 由自己的带宽表控制内存请求。旧版驱动会在所有非零带宽档提交 ACV 性能请求，而该 GPU 的阈值实际为 10,687,500 kB/s；还分别用错误的 OPP 表、未量化的等级计算 MX 依赖和次电源轨请求。正式 stable 回移修正这三个计算。另两枚正式上游补丁按 GMU 的实际空闲状态关断，并在 GMU 接管调频后释放 AP 为启动而保留的初始带宽，不撤销 GMU 自己的活动请求。这五枚修复按 7.3.y 前置关系回移，ARM64 受影响对象及联合链接通过。同机原厂对照中，GPU 已运行时挂起时 AP 普通互联请求为零，因此不能用这些活动期修复直接解释持续熄屏的功耗差。[ACV 阈值](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=c2cc627a1a5646737ab217564cde47c28b2f449b) · [MX 依赖](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=b91648f74186c6db6226971b3e9f504466ec6ffb) · [初始带宽](../../../patches/linux/7.3/0059-UPSTREAM-drm-msm-a6xx-fix-stale-boot-up-BW-vote.patch)
 
-原厂和已回移的 SM8750 主线设备树都描述了 GPU 的 GX 电源域，但此前项目折叠设备树使用旧的厂商 GX 节点，GMU 实际只取得 CX。补齐主线 `qcom,sm8750-gxclkctl` 及其三个父电源域，并让 GMU 引用 CX、GX 两域。未改变寄存器地址、GPU 频率或电压；硬件通常仍由 GMU 管理 GX。保持相同内核，仅更换包含该拓扑的 DTB 时，实测驱动已绑定，`genpd:1:3d6c000.gmu` 确实出现，闲置时 GX 和 GPUCC CX 均为关闭。使用现有 Mesa 的 Adreno 830 离屏绘制实际通过像素校验；深睡 CXSD／DDR 分别驻留 29.479／29.480 秒，唤醒后再次绘制并回到运行时挂起。这补齐了此前缺失的正确硬件拓扑，没有测出独立瓦数或证明故障时的强制 GPU 复位已安全。[折叠 GX 设备树](../../../linux/dts/piano-gpu-gx-domain.dtso) · [主线 GPU 电源域](../../../patches/linux/7.3/0012-UPSTREAM-arm64-dts-qcom-sm8750-gpu-clocks-iommu.patch)
+原厂和已回移的 SM8750 主线设备树都描述了 GPU 的 GX 电源域，但此前项目折叠设备树使用旧的厂商 GX 节点，GMU 实际只取得 CX。补齐主线 `qcom,sm8750-gxclkctl` 及其三个父电源域，并让 GMU 引用 CX、GX 两域。未改变寄存器地址、GPU 频率或电压；硬件通常仍由 GMU 管理 GX。保持相同内核，仅更换包含该拓扑的 DTB 时，实测驱动已绑定，`genpd:1:3d6c000.gmu` 确实出现，闲置时 GX 和 GPUCC CX 均为关闭。使用现有 Mesa 的 Adreno 830 离屏绘制实际通过像素校验；深睡 CXSD／DDR 分别驻留 29.479／29.480 秒，唤醒后再次绘制并回到运行时挂起。这补齐了此前缺失的正确硬件拓扑，没有测出独立瓦数或证明故障时的强制 GPU 复位已安全。[Piano GPU 配置](../../../patches/linux/7.3/0672-LOCAL-arm64-dts-qcom-sm8750-piano-enable-adreno-graphics.patch) · [主线 GPU 电源域](../../../patches/linux/7.3/0012-UPSTREAM-arm64-dts-qcom-sm8750-gpu-clocks-iommu.patch)
 
 进一步使用含相应主线回移及折叠 GX 设备树的完整内核冷启动。Adreno 830 在固定 222、900 MHz 的两个频率档分别完成像素校验，随后恢复原 devfreq 频率范围并回到空闲。实际 QUP0／QUP1 互联读回为零，两路开启时遗留的 GCC 叶时钟已关闭；拔线后的 35 秒 RTC 深睡中 CXSD、DDR 分别驻留 29.32、29.32 秒。唤醒后 Wi-Fi、蓝牙主动扫描、DDR／LLCC 软件请求和 QUP 门控均恢复正常。此测试仍保留普通 PCIe 根端口高带宽，AOSD 未增加。
 
-另一次独立测试冷启动含正式上游 GMU component 驱动及其生命周期、错误处理适配的内核。GMU 自身实际绑定 platform driver，并与 GPU 完成 DRM component 绑定；GCC、GPUCC、GXCLKCTL 不再等待未绑定的 GMU，三者均完成供应者同步。深睡前后，现有 Mesa 的 Adreno 830 离屏绘制分别通过约 1.2 万和 0.9 万次像素读回。两次绘制停止后，GPU、GMU 均运行时挂起且引用为零，GPU 普通互联票归零，GX 实际关断读回和 CX GDSC 实际状态均为关闭。35 秒 RTC 深睡中 CXSD、DDR 分别实际驻留 33.476、33.478 秒，Wi-Fi 同一启动恢复，AOSD 未增加。GPUCC 在已完成供应者同步后仍有一个软件运行时引用；在 MSM 尚未加载时该引用就存在，来自 SMMU 的已准备时钟，不能当作实体 GPU 电源域仍开启。此独立修复不改变 GPU 频率策略，未单独量出瓦数。 主线明确让 arm-smmu 在运行时仅关闭时钟分支、整机休眠才释放可睡眠的 prepare 引用，因为 map/unmap 和 TLB 操作可能在原子上下文运行；原厂另为 atomic/fastmap 域持有运行时 PM 引用。不能仅依据 GPUCC 软件使用计数将其改成 runtime disable_unprepare，也不在当前路径补上会导致常驻 MX 票的父域请求。[上游 SMMU 时钟准备策略](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=afefe67e0893325d75eb7b816dd394eef2eac628)
+另一次独立测试冷启动含正式上游 GMU component 驱动及其生命周期、错误处理适配的内核。GMU 自身实际绑定 platform driver，并与 GPU 完成 DRM component 绑定；GCC、GPUCC、GXCLKCTL 不再等待未绑定的 GMU，三者均完成供应者同步。深睡前后，现有 Mesa 的 Adreno 830 离屏绘制分别通过约 1.2 万和 0.9 万次像素读回。两次绘制停止后，GPU、GMU 均运行时挂起且引用为零，GPU 普通互联票归零，GX 实际关断读回和 CX GDSC 实际状态均为关闭。35 秒 RTC 深睡中 CXSD、DDR 分别实际驻留 33.476、33.478 秒，Wi-Fi 同一启动恢复，AOSD 未增加。GPUCC 在已完成供应者同步后仍有一个软件运行时引用；在 MSM 尚未加载时该引用就存在，来自 SMMU 的已准备时钟，不能当作实体 GPU 电源域仍开启。此独立修复不改变 GPU 频率策略，未单独量出瓦数。主线明确让 arm-smmu 在运行时仅关闭时钟分支、整机休眠才释放可睡眠的 prepare 引用，因为 map/unmap 和 TLB 操作可能在原子上下文运行；原厂另为 atomic/fastmap 域持有运行时 PM 引用。不能仅依据 GPUCC 软件使用计数将其改成 runtime disable_unprepare。[上游 SMMU 时钟准备策略](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=afefe67e0893325d75eb7b816dd394eef2eac628)
 
 上述 GMU 绑定及正常电源回落修复已纳入项目补丁系列；包含这些改动的完整内核通过实际 Adreno 绘制及深睡恢复验收。另有已被主线接受的 RPMh GPU 启动修复，禁止在提供者 `sync_state()` 前把 GFX 和 GMXC 两条专用 GPU 供电请求夹到最高档，保留普通 CX/MX 及其他设备的启动保障。原上游包含 SM8750 验证；本项目对该缺陷的单项检查已完成目标 ARM64 `rpmhpd.o` 编译，没有在 Piano 复现某个旧校准频率故障，也不宣称额外瓦数。[上游 RPMh GPU 启动请求修复](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=89625a08484d9f671ad76c7ec7c345edad301885)
 
-主线 SM8750 GPUCC 还描述了 MX、CX 两个父域的 LOW_SVS（64）最低性能请求，折叠设备树没有保留这两项。在保持相同内核、仅更换独立 DTB 的对照中补齐后，两个虚拟电源域均实际绑定，GPU、GMU、SMMU 已运行时挂起且引用均为零，但 GPUCC 本身仍为 active、usage=1。真实 ARC 读回由 MX=0 变为 MX=64，CX=256 不变；两个 GPUCC 消费者均显示 active、pstate=64。原设备树没有正确表达依赖，直接补齐却会在这次空闲条件下常驻 MX 最低供电档。因此还需修复 GPU SMMU／时钟控制器的引用生命周期，不能单独把该设备树变更当作省电修复；未改变产品设备树。 旧实测显示 SMMU 时钟虽然 prepare=1，但实际 enable=0、硬件门已关闭；GPUCC 本身没有额外运行时门控回调。通用 IOMMU 的异步 TLB 失效及挂起撤销目前仍可能要求同步唤醒，直接移除 prepare 不能保证失效顺序。另修复了建立运行时 PM 设备链接失败时仍保留新流映射的问题，失败后在同一 PM 引用内撤销新映射；ARM64 编译及 11 项错误路径检查通过，没有改变正常时钟策略。
+如果建立运行时 PM 设备链接失败，SMMU 驱动会在释放同一个 PM 引用前撤销新建的流映射。
+该修复通过了 ARM64 编译和 11 项错误路径检查，正常路径的时钟策略保持不变。
+
+#### GPUCC 的最低性能请求
+
+Piano 从 `sm8750.dtsi` 继承 GPUCC 对 MX 和 CX 的 LOW_SVS（64）请求。
+SM8750 的 GPUCC 绑定要求同时提供 `power-domains` 和 `required-opps`。
+用于对照的 DTB 只删除了 GPUCC 的这两个属性，GCC 的配置保持一致。
+
+在同一台平板上使用 Linux 7.3.8 和相同的 initrd，按下表顺序分别启动。
+拔掉 USB，保持 Wi-Fi 连接，停在 GDM。每轮熄屏后先等 35 秒，再每 5 秒读取一次电量计，
+持续 150 秒。平均功耗按整块电池的电压和电流积分计算，包含采样期间的短时活动。
+MX 和 CX 取 GPU、GMU 和 SMMU 同时处于运行时挂起且引用为零时的 ARC 读数。
+
+| GPUCC 最低性能请求 | MX | CX | GPU 空闲采样点 | 熄屏平均功耗 |
+| --- | ---: | ---: | ---: | ---: |
+| 保留 | 64 | 64 | 30/31 | 0.604 W |
+| 移除 | 0 | 0 | 31/31 | 0.559 W |
+| 恢复 | 64 | 64 | 31/31 | 0.564 W |
+
+保留请求时，两次熄屏平均功耗分别比对照高 44 mW 和 5 mW。两次相同配置的结果相差
+39 mW，第一轮还记录到一次 GPU 活动。这组短测能确认最低档位升高，无法确定稳定的耗电增量。
+这三轮同样使用 Mutter 直接关屏，未记录[键盘背光](#磁吸键盘背光与熄屏功耗)。
+不能用它们的整机绝对功耗与键盘灯关闭时的读数推算 GPUCC 耗电。
+亮屏时 CX 在两种配置下均为 256，只有 MX 随 GPUCC 的请求在 0 和 64 之间变化。
+
+空闲时 GPUCC 的运行时引用计数均为 1，SMMU 时钟的 `prepare_count` 为 1、
+`enable_count` 为 0。即使时钟分支已关闭，GPUCC 仍能保持父域的最低性能请求。
+异步 TLB 失效和挂起撤销可能需要同步唤醒设备，直接释放时钟的 prepare 引用无法保证失效顺序。
 
 ### 视频播放
 
@@ -663,5 +904,5 @@ Android 在 5 分钟熄屏保持唤醒之后，从启动以来的累计驻留为
 ### 尚未分解的功耗
 
 - 当前清醒熄屏为 0.393 W，比原厂多约 0.103 W，桌面亮屏多约 0.235 W，固定灰阶多约 0.55–0.79 W，视频多约 1.75 W。后几项不能仅由熄屏空闲差值解释；不同条件的局部对照也不能相加得到整机功耗。
-- 清醒 DDR 高档已有普通 PCIe SN4 根请求和独立 BWMON 高档遗漏的真实证据，尚未解决最低档独立升档、CESTA 完整 cold restore、USB 全生命周期自动挂起及 UFS PHY/S7I 低功耗。普通策略保留可用性，不以设置值或寄存器读回代替固件驻留。
-- 网页视频仍存在浏览器／Mutter 双重 RGB 合成、高频小损坏提交，真实 HDR 和直接扫描条件未对齐；亮屏触控空闲模式及 UIDLE 亦需实际硬件支持。AOSD 与整夜待机要搭配真正挂起时长和唤醒来源，不把 RTC 连续挂起 20 分钟当成完整过夜结果。[待机统计方法](aosd.md)
+- 清醒 DDR 高档已有普通 PCIe SN4 根请求和独立 BWMON 高档遗漏的真实证据，尚未解决最低档独立升档、CESTA 完整 cold restore、USB 全生命周期自动挂起及 S7I 低功耗。普通策略保留可用性，不以设置值或寄存器读回代替固件驻留。
+- 网页视频仍存在浏览器／Mutter 双重 RGB 合成、高频小损坏提交，真实 HDR 和直接扫描条件未对齐；显示 UIDLE 的实际门控情况见[显示与触控](#显示与触控)。AOSD 与整夜待机要搭配真正挂起时长和唤醒来源，不把 RTC 连续挂起 20 分钟当成完整过夜结果。[待机统计方法](aosd.md)

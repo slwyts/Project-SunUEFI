@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] dt-bindings: phy: qcom: Describe SM8750 UFS reference
+ supplies
+
+SM8750 uses separately supplied reference clock and reference
+generator circuits. Permit their supplies alongside the existing
+PHY and PLL regulators. Check both the updated binding and the
+Piano device tree with dt-schema.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/MiCode/kernel_devicetree/blob/7333e86a6e64060ba1c9e93678fc75b5f591c3aa/qcom/sun-mtp.dtsi#L258-L310
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
+index 4efe40c0dc..cbc4843b64 100644
+--- a/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
++++ b/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
+@@ -86,6 +86,12 @@ properties:
+ 
+   vdda-pll-supply: true
+ 
++  vdda-qref-supply:
++    description: Analog supply for the shared reference clock buffer.
++
++  vdda-refgen-supply:
++    description: Analog supply for the shared reference generator.
++
+   "#clock-cells":
+     const: 1
+ 
+@@ -104,6 +110,17 @@ required:
+   - "#phy-cells"
+ 
+ allOf:
++  - if:
++      properties:
++        compatible:
++          not:
++            contains:
++              const: qcom,sm8750-qmp-ufs-phy
++    then:
++      properties:
++        vdda-qref-supply: false
++        vdda-refgen-supply: false
++
+   - if:
+       properties:
+         compatible:

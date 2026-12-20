@@ -1,0 +1,277 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 21:27:55 +0800
+Subject: [PATCH] nfc: Test NDEF framing and Type 2 storage with KUnit
+
+Check split and chunked records, short and extended lengths, a
+full data area, malformed layouts, protected bytes and read-only
+storage. Exercise recovery when the tag changes memory but reports
+failure or reads back different data.
+
+OpenAI Codex assisted with the tests. All six cases passed on an
+arm64 kernel running under QEMU.
+
+Link: https://docs.kernel.org/dev-tools/kunit/
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/nfc/ndef/Kconfig  |   9 ++
+ drivers/nfc/ndef/Makefile |   1 +
+ drivers/nfc/ndef/test.c   | 222 ++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 232 insertions(+)
+ create mode 100644 drivers/nfc/ndef/test.c
+
+diff --git a/drivers/nfc/ndef/Kconfig b/drivers/nfc/ndef/Kconfig
+index 16703e9462..e69551ecc1 100644
+--- a/drivers/nfc/ndef/Kconfig
++++ b/drivers/nfc/ndef/Kconfig
+@@ -1,3 +1,12 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ config NFC_NDEF
+ 	tristate
++
++config NDEF_KUNIT_TEST
++	bool "NDEF message and Type 2 Tag tests" if !KUNIT_ALL_TESTS
++	depends on KUNIT=y
++	select NFC_NDEF
++	default KUNIT_ALL_TESTS
++	help
++	  Exercise NDEF record boundaries, Type 2 layouts, capacity limits
++	  and recovery from failed EEPROM writes on a memory-backed tag.
+diff --git a/drivers/nfc/ndef/Makefile b/drivers/nfc/ndef/Makefile
+index bcb0414531..63c3b34732 100644
+--- a/drivers/nfc/ndef/Makefile
++++ b/drivers/nfc/ndef/Makefile
+@@ -1,3 +1,4 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ obj-$(CONFIG_NFC_NDEF) += ndef.o
+ ndef-y := core.o type2.o
++ndef-$(CONFIG_NDEF_KUNIT_TEST) += test.o
+diff --git a/drivers/nfc/ndef/test.c b/drivers/nfc/ndef/test.c
+new file mode 100644
+index 0000000000..a6bbbe961f
+--- /dev/null
++++ b/drivers/nfc/ndef/test.c
+@@ -0,0 +1,222 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <kunit/test.h>
++#include <linux/unaligned.h>
++
++#include "internal.h"
++
++static void ndef_records(struct kunit *test)
++{
++	/* URI with an ID and a four-byte payload length, then a short record. */
++	static const u8 msg[] = {
++		0x89, 1, 0, 0, 0, 2, 1, 'U', 'a', 0, 'b',
++		0x55, 0, 1, 0x40,
++	};
++	static const u8 chunks[] = { 0xb1, 1, 2, 'U', 0, 'a', 0x56, 0, 1, 'b' };
++	static const u8 large[] = { 0xc5, 0, 0xff, 0xff, 0xff, 0xff };
++	static const u8 bad[][6] = {
++		{ 0x50, 0, 0 },			/* No message begin */
++		{ 0x90, 0, 0, 0xd0, 0, 0 },	/* Two message begins */
++		{ 0xd0, 0, 0, 0xd0, 0, 0 },	/* Trailing record */
++		{ 0xd0, 0, 3, 1, 2, 3 },	/* Payload on an empty record */
++		{ 0xd6, 0, 3, 1, 2, 3 },	/* Continuation without a chunk */
++		{ 0xb5, 0, 0, 0x55, 0, 0 },	/* Changed TNF in a chunk */
++	};
++	size_t i;
++
++	for (i = 0; i < sizeof(msg); i++)
++		KUNIT_EXPECT_EQ_MSG(test, ndef_validate(msg, i, sizeof(msg)),
++				    -EAGAIN, "prefix %zu", i);
++	KUNIT_EXPECT_EQ(test, ndef_validate(msg, sizeof(msg), sizeof(msg)), 0);
++	KUNIT_EXPECT_EQ(test, ndef_validate(chunks, sizeof(chunks), 64), 0);
++	KUNIT_EXPECT_EQ(test, ndef_validate(large, sizeof(large), 64), -ENOSPC);
++	for (i = 0; i < ARRAY_SIZE(bad); i++)
++		KUNIT_EXPECT_EQ_MSG(test, ndef_validate(bad[i], sizeof(bad[i]), 64),
++				    -EBADMSG, "invalid record %zu", i);
++}
++
++#define DATA_START	16
++#define DATA_SIZE	408
++#define NDEF_TLV	(DATA_START + 5)
++
++struct test_tag {
++	struct ndef_type2 tag;
++	u8 bytes[DATA_START + DATA_SIZE];
++	u8 msg[DATA_SIZE];
++	u8 readback[DATA_SIZE];
++	unsigned int writes;
++	bool fail_once;
++	bool corrupt_once;
++};
++
++static int tag_read(void *priv, unsigned int off, void *buf, size_t len)
++{
++	struct test_tag *t = priv;
++
++	if (off >= sizeof(t->bytes) || len > sizeof(t->bytes) - off)
++		return -EINVAL;
++	memcpy(buf, t->bytes + off, len);
++	return 0;
++}
++
++static int tag_write(void *priv, unsigned int off, const void *buf, size_t len)
++{
++	struct test_tag *t = priv;
++
++	if (off < NDEF_TLV || off >= sizeof(t->bytes) || len > sizeof(t->bytes) - off)
++		return -EINVAL;
++	t->writes++;
++	if (off > NDEF_TLV + 1 && t->bytes[NDEF_TLV + 1])
++		return -EINVAL;
++	memcpy(t->bytes + off, buf, len);
++	/* The EEPROM may have changed even when a write reports an error. */
++	if (t->fail_once && off + len > NDEF_TLV + 2) {
++		t->fail_once = false;
++		return -EIO;
++	}
++	if (t->corrupt_once && off + len > NDEF_TLV + 2) {
++		t->corrupt_once = false;
++		t->bytes[off + len - 1] ^= 1;
++	}
++	return 0;
++}
++
++static int tag_init(struct kunit *test)
++{
++	static const u8 image[] = {
++		[12] = 0xe1, 0x10, DATA_SIZE / 8, 0,
++		0x01, 3, 0xd8, 6, 0x65,	/* Lock bits outside the data area */
++		0x03, 3, 0xd0, 0, 0, 0xfe,
++	};
++	struct test_tag *t;
++
++	t = kunit_kzalloc(test, sizeof(*t), GFP_KERNEL);
++	if (!t)
++		return -ENOMEM;
++	t->tag.priv = t;
++	t->tag.size = DATA_SIZE;
++	t->tag.read = tag_read;
++	t->tag.write = tag_write;
++	memcpy(t->bytes, image, sizeof(image));
++	test->priv = t;
++	return 0;
++}
++
++static int write_record(struct test_tag *t, size_t len)
++{
++	/* A single record of unknown type with a non-short length field. */
++	t->msg[0] = 0xc5;
++	t->msg[1] = 0;
++	put_unaligned_be32(len - 6, t->msg + 2);
++	memset(t->msg + 6, 0xa5, len - 6);
++	return ndef_type2_write(&t->tag, t->msg, len);
++}
++
++static void ndef_length_encoding(struct kunit *test)
++{
++	static const struct {
++		size_t len;
++		u8 header[4];
++		size_t size;
++	} cases[] = {
++		{ 254, { 3, 254 }, 2 },
++		{ 255, { 3, 0xff, 0, 255 }, 4 },
++		{ 399, { 3, 0xff, 1, 143 }, 4 },
++		{ 254, { 3, 254 }, 2 },
++	};
++	struct test_tag *t = test->priv;
++	size_t i, len, capacity;
++	bool readonly;
++
++	for (i = 0; i < ARRAY_SIZE(cases); i++) {
++		size_t end = NDEF_TLV + cases[i].size + cases[i].len;
++
++		KUNIT_ASSERT_EQ(test, write_record(t, cases[i].len), 0);
++		KUNIT_EXPECT_MEMEQ(test, t->bytes + NDEF_TLV, cases[i].header, cases[i].size);
++		if (end < sizeof(t->bytes))
++			KUNIT_EXPECT_EQ(test, t->bytes[end], 0xfe);
++		KUNIT_ASSERT_EQ(test, ndef_type2_read(&t->tag, t->readback, &len,
++						      &capacity, &readonly), 0);
++		KUNIT_EXPECT_FALSE(test, readonly);
++		KUNIT_EXPECT_EQ(test, capacity, 399);
++		KUNIT_ASSERT_EQ(test, len, cases[i].len);
++		KUNIT_EXPECT_MEMEQ(test, t->readback, t->msg, len);
++	}
++}
++
++static void ndef_reserved_area(struct kunit *test)
++{
++	/* Memory Control TLV reserves four bytes at absolute address 80. */
++	static const u8 control[] = { 2, 3, 0xa0, 4, 3 };
++	struct test_tag *t = test->priv;
++
++	memcpy(t->bytes + DATA_START, control, sizeof(control));
++	KUNIT_EXPECT_EQ(test, write_record(t, 57), -ENOSPC);
++	KUNIT_EXPECT_EQ(test, t->writes, 0);
++
++	/* The first reserved byte can look like the old terminator. */
++	t->bytes[NDEF_TLV + 1] = 57;
++	t->bytes[NDEF_TLV + 2] = 0xd5;
++	t->bytes[NDEF_TLV + 4] = 54;
++	t->bytes[80] = 0xfe;
++	KUNIT_ASSERT_EQ(test, write_record(t, 56), 0);
++	KUNIT_EXPECT_EQ(test, t->bytes[79], 0xfe);
++	KUNIT_EXPECT_EQ(test, t->bytes[80], 0xfe);
++}
++
++static void ndef_unknown_tail(struct kunit *test)
++{
++	struct test_tag *t = test->priv;
++
++	t->bytes[DATA_START + 272] = 0x72;
++	KUNIT_EXPECT_EQ(test, write_record(t, 263), -ENOSPC);
++	KUNIT_EXPECT_EQ(test, t->writes, 0);
++	KUNIT_ASSERT_EQ(test, write_record(t, 262), 0);
++	KUNIT_EXPECT_EQ(test, t->bytes[DATA_START + 272], 0x72);
++}
++
++static void ndef_reject_write(struct kunit *test)
++{
++	struct test_tag *t = test->priv;
++
++	t->bytes[15] = 0x0f;
++	KUNIT_EXPECT_EQ(test, write_record(t, 32), -EROFS);
++	t->bytes[15] = 0;
++	memset(t->bytes + NDEF_TLV + 1, 0xff, 3);
++	KUNIT_EXPECT_EQ(test, write_record(t, 32), -EBADMSG);
++	KUNIT_EXPECT_EQ(test, t->writes, 0);
++}
++
++static void ndef_rollback(struct kunit *test)
++{
++	struct test_tag *t = test->priv;
++	u8 before[sizeof(t->bytes)];
++
++	memcpy(before, t->bytes, sizeof(before));
++	t->fail_once = true;
++	KUNIT_EXPECT_EQ(test, write_record(t, 255), -EIO);
++	KUNIT_EXPECT_FALSE(test, t->fail_once);
++	KUNIT_EXPECT_MEMEQ(test, t->bytes, before, sizeof(before));
++
++	t->corrupt_once = true;
++	KUNIT_EXPECT_EQ(test, write_record(t, 255), -EIO);
++	KUNIT_EXPECT_FALSE(test, t->corrupt_once);
++	KUNIT_EXPECT_MEMEQ(test, t->bytes, before, sizeof(before));
++}
++
++static struct kunit_case ndef_cases[] = {
++	KUNIT_CASE(ndef_records),
++	KUNIT_CASE(ndef_length_encoding),
++	KUNIT_CASE(ndef_reserved_area),
++	KUNIT_CASE(ndef_unknown_tail),
++	KUNIT_CASE(ndef_reject_write),
++	KUNIT_CASE(ndef_rollback),
++	{}
++};
++
++static struct kunit_suite ndef_suite = {
++	.name = "ndef",
++	.init = tag_init,
++	.test_cases = ndef_cases,
++};
++
++kunit_test_suite(ndef_suite);

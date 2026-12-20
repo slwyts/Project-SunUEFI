@@ -141,18 +141,21 @@ PipeWire 回报 libcamera 实际配置的格式，并从同一条流取缓冲。
 
 libcamera 的[传感器要求](https://github.com/libcamera-org/libcamera/blob/v0.8.0/Documentation/sensor_driver_requirements.rst)还要求 RAW sensor 提供 HBLANK、VBLANK、PIXEL_RATE，并把曝光表示为图像行。当前 OV32D40 不满足这一模型，不能重新填入已证明错误的 blanking 值来通过初始化。上游也没有这两颗 sensor 的增益 helper 和实测控件延迟，默认延迟不能代替逐模式测量。
 
-OV32D40 的[设备树 binding](../../../patches/linux/7.3/0524-LOCAL-media-ov32d40-binding.patch)使用通用 video-device、CSI-2 endpoint schema，描述现有四 lane D-PHY、19.2 MHz MCLK、三路电源、低有效 reset 和单个可选 power domain。binding 的 YAML 与例子通过 `dt_binding_check`；修正遗留布尔属性和无效空 `reg` 后，完整折叠 DT 中的 OV32D40 节点通过定向校验。原生 Piano skeleton 不包含完整相机节点，不能代替该检查。
+OV32D40 的[设备树 binding](../../../patches/linux/7.3/0524-LOCAL-media-ov32d40-binding.patch)使用通用 video-device、CSI-2 endpoint schema，描述现有四 lane D-PHY、19.2 MHz MCLK、三路电源、低有效 reset 和单个可选 power domain。binding 的 YAML 与例子通过 `dt_binding_check`；原有设备树修正布尔属性和空 `reg` 后，OV32D40 节点通过定向校验。
 
-SM8750 v7 的 [CAMSS binding](../../../patches/linux/7.3/0525-LOCAL-media-camss-bayer-clock-binding.patch)为普通板保留 21 项时钟。Piano 的 PIX 路径另用 Bayer、Bayer fast AHB 和 Bayer CAMNOC 时钟，以及 CAMNOC NRT AXI，共 31 项。[CSI PHY overlay](../../../linux/dts/piano-camera-csi2-phys.dtso)按原厂接线为两颗独立 PHY 描述各自的时钟和供电。CAMSS 在读取 VFE 寄存器前启用共用的 CPAS AHB 时钟，休眠时释放。
+SM8750 v7 的 [CAMSS binding](../../../patches/linux/7.3/0525-LOCAL-media-camss-bayer-clock-binding.patch)为普通板保留 21 项时钟。Piano 的 PIX 路径另用 Bayer、Bayer fast AHB 和 Bayer CAMNOC 时钟，以及 CAMNOC NRT AXI，共 31 项。[相机设备树](../../../patches/linux/7.3/0688-LOCAL-arm64-dts-qcom-sm8750-piano-connect-both-cameras-to-camss.patch) 将后摄接到 CSI PHY1、前摄接到 CSI PHY4，复用 SoC 的时钟和 PHY 节点。CAMSS 在读取 VFE 寄存器前启用共用的 CPAS AHB 时钟，休眠时释放。
 
-[带宽 overlay](../../../linux/dts/piano-camera-interconnects.dtso)配置两条采集路径，分别从 APPSS 到 CAMERA_CFG，以及从 CAMNOC_HF 到 EBI。运行时恢复启用两条路径，挂起时清零。设备树需要声明两条路径，驱动才会向对应 interconnect provider 设置带宽。
+[SM8750 的 CAMSS 节点](../../../patches/linux/7.3/0230-MAILLIST-arm64-dts-qcom-sm8750-Add-CAMSS-and-CSIPHY-block-definitions.patch) 配置两条采集路径，分别从 APPSS 到 CAMERA_CFG，以及从 CAMNOC_HF 到 EBI。运行时恢复启用两条路径，挂起时清零。设备树需要声明两条路径，驱动才会向对应 interconnect provider 设置带宽。
 
 完整 TFE980 的处理和片上总线时钟按 D-PHY 链路频率、活动 lane 数和输入像素位宽选档；
 缺少链路信息时保留原像素率估算，其他 VFE 不变。它不要求传感器用 CSI 吞吐冒充
 阵列像素率。平板后摄 4K60 单开时读到总线选 400 MHz（旧驱动为 300 MHz），
 TFE 保持 360.28 MHz。前后摄并发采集也通过；这不等同于长时间有声录像验收。
 
-前后 sensor 的 `power-domains` 都指向 `CAM_CC_TITAN_TOP_GDSC`。公开相机 DTS 说明该引用用于保证 CAMBIST MCLK 分支工作，并非 sensor 本体位于片上电源域；I2C core 会在 probe 前附加该域，runtime PM 在 sensor 回调前后管理它。[sensor overlay](../../../linux/dts/piano-camera-sensors.dtso)也将 Titan 依赖描述在 MCLK 供应端：CAMBIST 在原有 MMCX、MX 之外附加 Titan，通用 clock runtime PM 按 prepare/unprepare 持有、释放这些域。对应 clock binding、例子和节点校验通过，但供应端独立工作仍需实机检查；验证 probe、停流和恢复前保留 sensor 引用。S5KJN1 schema 仍拒绝该旧引用，OV32D40 schema 允许它，不通过放宽前者掩盖迁移尚未完成。
+前后传感器的 `power-domains` 均指向 `CAM_CC_TITAN_TOP_GDSC`。
+CAMBIST 需要这个电源域才能提供传感器的输入时钟 MCLK。I²C 核心在探测设备前附加电源域，
+运行时电源管理负责在使用时钟期间保持供电。对应的绑定见
+[S5KJN1](../../../patches/linux/7.3/0687-LOCAL-dt-bindings-media-samsung-s5kjn1-describe-the-mclk-power-domain.patch) 和 [OV32D40](../../../patches/linux/7.3/0524-LOCAL-media-ov32d40-binding.patch)。
 
 ### TFE980 公开资料与 metadata
 
@@ -268,6 +271,10 @@ CSID 时间戳测得 59.98 fps；这不包含编码、录音或全幅静态照�
 2. 应用使用标准尺寸、帧间隔枚举和 `S_FMT` / `S_PARM`。驱动通过 `SOURCE_CHANGE` 通知服务，并等待生产者确认。
 3. 服务停止 CAMSS，停止 OUTPUT 队列并释放旧映射、缓冲，接受尺寸和帧率后重建 MMAP 队列，通过 `QBUF` 发布完整黑帧。驱动在尺寸、帧间隔和整帧都匹配后完成应用的协商；应用真正 `STREAMON` 后仍需等新传感器帧，不能读走协商用的黑帧。
 4. 原有应用使用计数事件仍负责实际开流和停流；原始传感器返回的尺寸贯穿 PHY、CSID 和 ISP 配置。
+
+部分旧版 Chromium 和 Electron 会跳过只公布步进范围的摄像头。相机服务登记模式后，[驱动](../../../patches/v4l2loopback/0.15.4/0004-discrete-camera-framesizes.patch)通过 `VIDIOC_ENUM_FRAMESIZES` 逐项公布固定尺寸，包括当前输出、服务的初始输出、传感器原生尺寸和常用缩放尺寸。每个尺寸只列一次，应用可用 `VIDIOC_ENUM_FRAMEINTERVALS` 查询该尺寸支持的帧率。
+
+应用可以自行选择宽高比。应用从 1920×1440 切换到 1920×1080 时，画面会居中裁切，初始的 1920×1440 仍留在列表中。直接使用 V4L2 的应用还可以通过 `TRY_FMT` 和 `S_FMT` 请求列表外的对齐尺寸。
 
 这是本项目对 loopback 的扩展，不是原始驱动已有的动态尺寸功能。未订阅的生产者保持原有行为。读取端仍有映射、正在推流，或其他读取端占有格式时会阻止切换。生产者自己的输出映射允许进入协商，但必须全部释放后才能真正重分配；停止失败时保留采集缓冲和进程，等待应用超时，不释放可能仍用于 DMA 的映射。没有增加虚拟摄像头、格式选择按钮或额外服务。
 

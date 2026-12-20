@@ -11,7 +11,7 @@
 #define PIANO_COLD_HANDOFF_BYTES 144U
 #define PIANO_COLD_OBJECT_MAX 24U
 #define PIANO_COLD_DTB_MAX 0x200000U
-#define PIANO_COLD_READ_MAX 256U
+#define PIANO_COLD_READ_MAX PIANO_MEMORY_LAYOUT_BLOCK_BYTES
 #define PIANO_COLD_TOTAL_MAX (2U*PIANO_COLD_DTB_MAX+0x10000U)
 // The shared window includes all guarded factory-tree passes and the SMEM
 // capture between them, before the MMU/data cache is enabled. Keep it finite;
@@ -28,10 +28,6 @@ typedef struct {
  UINT32 Crc32,Reserved;UINT64 EntryPc;
 } PIANO_COLD_BOOT_HANDOFF;
 typedef struct {UINT64 Pc,Sp,El,Sctlr,Vbar,Daif,SpSel,Ttbr0,Ttbr1,Counter,Frequency;} PIANO_COLD_CPU;
-typedef struct {
- UINT32 Valid,VmId;
- UINT8 Resources[16],Interrupts[24]; // exact big-endian firmware DT properties
-} PIANO_GUNYAH_BOOT_INFO;
 typedef struct {PIANO_SEC_READ_STATE Read;UINT64 Words;} PIANO_COLD_BATCH_STATE;
 UINTN EFIAPI PianoColdSecRead256(UINT64 Address,UINT32 *PrivateScratch,PIANO_COLD_BATCH_STATE *,UINTN Bytes);
 typedef enum {

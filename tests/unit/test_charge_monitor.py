@@ -83,7 +83,7 @@ class ChargeMonitorTests(unittest.TestCase):
             put(cp + 'charge_type', 'Standard')
             put('sys/class/power_supply/battery/current_now', -1000000)
             put('sys/class/power_supply/battery/voltage_now', 4000000)
-            put('sys/class/thermal/thermal_zone7/type', 'piano-skin')
+            put('sys/class/thermal/thermal_zone7/type', 'skin-thermal')
             put('sys/class/thermal/thermal_zone7/temp', 24500)
             put('sys/bus/iio/devices/iio:device3/name', 'board-adc')
             put('sys/bus/iio/devices/iio:device3/in_temp42_input', 21000)

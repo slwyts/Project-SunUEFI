@@ -1,0 +1,224 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] soc: qcom: ice: Release the shared UFS domain on SM8750
+
+The standalone SM8750 ICE node shares a power domain with UFS.
+Leaving runtime PM disabled on the ICE device can keep the domain
+active even after the host drops its last clock reference.
+
+Take a runtime PM reference before enabling the clocks, both for
+the initial capability check and while UFS is active. Release it
+on probe errors, suspend and consumer teardown. Allow only one
+consumer of this dedicated engine. Retain the existing path for
+other engines and legacy single-clock descriptions.
+
+Check GCC synchronization, the host and ICE runtime states, the
+clock counts and read integrity during repeated link wakeups.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/torvalds/linux/blob/v7.3/drivers/soc/qcom/ice.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/soc/qcom/ice.c | 115 +++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 111 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/soc/qcom/ice.c b/drivers/soc/qcom/ice.c
+index 8db5e8b843..2459cc55a3 100644
+--- a/drivers/soc/qcom/ice.c
++++ b/drivers/soc/qcom/ice.c
+@@ -16,6 +16,7 @@
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
+ #include <linux/xarray.h>
+ 
+ #include <linux/firmware/qcom/qcom_scm.h>
+@@ -110,6 +111,9 @@ struct qcom_ice {
+ 
+ 	struct clk *core_clk;
+ 	struct clk *iface_clk;
++	bool runtime_pm;
++	bool active;
++	bool claimed;
+ 	bool use_hwkm;
+ 	bool hwkm_init_complete;
+ 	u8 hwkm_version;
+@@ -303,6 +307,9 @@ static void qcom_ice_hwkm_init(struct qcom_ice *ice)
+ 
+ int qcom_ice_enable(struct qcom_ice *ice)
+ {
++	if (ice->runtime_pm && !ice->active)
++		return -EIO;
++
+ 	qcom_ice_low_power_mode_enable(ice);
+ 	qcom_ice_optimization_enable(ice);
+ 	qcom_ice_hwkm_init(ice);
+@@ -330,11 +337,35 @@ static int qcom_ice_enable_clocks(struct qcom_ice *ice)
+ 	return err;
+ }
+ 
+-int qcom_ice_resume(struct qcom_ice *ice)
++static int qcom_ice_power_on(struct qcom_ice *ice)
+ {
+ 	int err;
+ 
++	if (!ice->runtime_pm)
++		return qcom_ice_enable_clocks(ice);
++
++	if (ice->active)
++		return 0;
++
++	err = pm_runtime_resume_and_get(ice->dev);
++	if (err)
++		return err;
++
+ 	err = qcom_ice_enable_clocks(ice);
++	if (err) {
++		pm_runtime_put_sync(ice->dev);
++		return err;
++	}
++
++	ice->active = true;
++	return 0;
++}
++
++int qcom_ice_resume(struct qcom_ice *ice)
++{
++	int err;
++
++	err = qcom_ice_power_on(ice);
+ 	if (err)
+ 		return err;
+ 
+@@ -349,10 +380,18 @@ EXPORT_SYMBOL_GPL(qcom_ice_resume);
+ 
+ int qcom_ice_suspend(struct qcom_ice *ice)
+ {
++	if (ice->runtime_pm && !ice->active)
++		return 0;
++
+ 	clk_disable_unprepare(ice->iface_clk);
+ 	clk_disable_unprepare(ice->core_clk);
+ 	ice->hwkm_init_complete = false;
+ 
++	if (ice->runtime_pm) {
++		ice->active = false;
++		pm_runtime_put_sync(ice->dev);
++	}
++
+ 	return 0;
+ }
+ EXPORT_SYMBOL_GPL(qcom_ice_suspend);
+@@ -576,6 +615,40 @@ int qcom_ice_import_key(struct qcom_ice *ice,
+ }
+ EXPORT_SYMBOL_GPL(qcom_ice_import_key);
+ 
++static int qcom_ice_probe_ufs(struct qcom_ice *ice)
++{
++	struct device *dev = ice->dev;
++	int err;
++
++	/*
++	 * The SM8750 UFS host and its dedicated ICE share a power domain.
++	 * Balance the clock enables here as well as at run time, so ICE
++	 * can suspend even when the UFS driver never binds.
++	 */
++	ice->core_clk = devm_clk_get(dev, "core");
++	if (IS_ERR(ice->core_clk))
++		return PTR_ERR(ice->core_clk);
++
++	ice->iface_clk = devm_clk_get(dev, "iface");
++	if (IS_ERR(ice->iface_clk))
++		return PTR_ERR(ice->iface_clk);
++
++	err = devm_pm_runtime_set_active_enabled(dev);
++	if (err)
++		return err;
++
++	ice->runtime_pm = true;
++	err = qcom_ice_power_on(ice);
++	if (err)
++		return err;
++
++	if (!qcom_ice_check_supported(ice))
++		err = -EOPNOTSUPP;
++	qcom_ice_suspend(ice);
++
++	return err;
++}
++
+ static struct qcom_ice *qcom_ice_create(struct device *dev,
+ 					void __iomem *base)
+ {
+@@ -596,6 +669,17 @@ static struct qcom_ice *qcom_ice_create(struct device *dev,
+ 	engine->dev = dev;
+ 	engine->base = base;
+ 
++	/* Older DTs may provide just one unnamed clock and no power domain. */
++	if (IS_ENABLED(CONFIG_PM) && dev->pm_domain &&
++	    of_device_is_compatible(dev->of_node, "qcom,sm8750-inline-crypto-engine") &&
++	    of_property_match_string(dev->of_node, "clock-names", "iface") >= 0) {
++		int err = qcom_ice_probe_ufs(engine);
++
++		if (err)
++			return ERR_PTR(err);
++		return engine;
++	}
++
+ 	/*
+ 	 * Legacy DT binding uses different clk names for each consumer,
+ 	 * so lets try those first. If none of those are a match, it means
+@@ -691,22 +775,45 @@ static struct qcom_ice *of_qcom_ice_get(struct device *dev)
+ 			return ice;
+ 	}
+ 
+-	link = device_link_add(dev, &pdev->dev, DL_FLAG_AUTOREMOVE_SUPPLIER);
++	if (ice->runtime_pm && ice->claimed) {
++		platform_device_put(pdev);
++		return ERR_PTR(-EBUSY);
++	}
++
++	link = device_link_add(dev, &pdev->dev, ice->runtime_pm ?
++			       DL_FLAG_AUTOREMOVE_CONSUMER : DL_FLAG_AUTOREMOVE_SUPPLIER);
+ 	if (!link) {
+ 		dev_err(&pdev->dev,
+ 			"Failed to create device link to consumer %s\n",
+ 			dev_name(dev));
+ 		platform_device_put(pdev);
+-		ice = ERR_PTR(-EINVAL);
++		return ERR_PTR(-EINVAL);
++	}
++
++	if (ice->runtime_pm) {
++		int err = qcom_ice_power_on(ice);
++
++		if (err) {
++			platform_device_put(pdev);
++			return ERR_PTR(err);
++		}
++		ice->claimed = true;
+ 	}
+ 
+ 	return ice;
+ }
+ 
+-static void qcom_ice_put(const struct qcom_ice *ice)
++static void qcom_ice_put(struct qcom_ice *ice)
+ {
+ 	struct platform_device *pdev = to_platform_device(ice->dev);
+ 
++	if (ice->runtime_pm) {
++		guard(mutex)(&ice_mutex);
++
++		qcom_ice_suspend(ice);
++		ice->claimed = false;
++	}
++
+ 	if (!platform_get_resource_byname(pdev, IORESOURCE_MEM, "ice"))
+ 		platform_device_put(pdev);
+ }

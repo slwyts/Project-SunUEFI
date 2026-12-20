@@ -31,7 +31,7 @@ static EFI_FIRMWARE_VOLUME2_PROTOCOL fv;static EFI_LOADED_IMAGE_PROTOCOL loaded;
 static BOOLEAN image_live,keyboard_live=TRUE,loan,alive=TRUE;static UINT8 payload[4096];
 static EFI_LOADED_IMAGE_PROTOCOL replacement_loaded;
 static UINTN pumps,stops,starts,loads,unloads,acquires,validates,releases,key_reg,key_unreg,frees,pool_calls;
-static UINTN pogo_pumps,touch_pumps;
+static UINTN pogo_pumps,touch_pumps,usb_connects;
 static BOOLEAN bulk_active,download_active;
 static UINT32 bulk_events;
 static EFI_GUID *missing_setup_guid;static EFI_STATUS missing_setup_status;static UINTN fallback_logs;
@@ -213,7 +213,11 @@ static EFI_STATUS EFIAPI window_stall(UINTN Us){
   if(window_stalls==2){EFI_KEY_DATA Key={0};
     if(scenario==65){Key.Key.ScanCode=SCAN_F12;assert(key_callback(&Key)==EFI_SUCCESS);}
     if(scenario==131){Key.Key.ScanCode=SCAN_F12;assert(key_callback(&Key)==EFI_SUCCESS);}
-    if(scenario==132){Key.Key.ScanCode=SCAN_ESC;assert(escape_callback(&Key)==EFI_SUCCESS);}
+    if(scenario==132){
+      assert(runtime->OpenSimpleInit(runtime)==EFI_ACCESS_DENIED);
+      Key.Key.ScanCode=SCAN_ESC;assert(escape_callback(&Key)==EFI_SUCCESS);
+      assert(PianoBootPolicyDispatchPending()==EFI_ACCESS_DENIED && !usb_connects);
+    }
     if(scenario==66){Key.Key.ScanCode=SCAN_ESC;assert(escape_callback(&Key)==EFI_SUCCESS);}
     if(scenario==67)assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_RETURN_CORE)==EFI_SUCCESS);
     if(scenario==99){Key.Key.ScanCode=SCAN_F12;assert(key_callback(&Key)==EFI_SUCCESS);}
@@ -346,9 +350,23 @@ static EFI_STATUS EFIAPI start(EFI_HANDLE Handle,UINTN *Bytes,CHAR16 **Data){
   free(image_base);image_base=NULL;image_live=FALSE;return scenario==125?EFI_DEVICE_ERROR:scenario==33?EFI_WARN_UNKNOWN_GLYPH:scenario==39 || (scenario==58 && starts==1)?EFI_ABORTED:EFI_SUCCESS;
 }
 static EFI_STATUS EFIAPI unload(EFI_HANDLE Handle){assert(Handle==(VOID *)400 && image_live);++unloads;assert(!loaded.LoadOptions && !loaded.LoadOptionsSize);if(scenario==29)return EFI_WARN_UNKNOWN_GLYPH;if(scenario==30)return EFI_DEVICE_ERROR;free(image_base);image_base=NULL;image_live=FALSE;return EFI_SUCCESS;}
-EFI_STATUS PianoProductAcquireSimpleInit(PIANO_PRODUCT_PAYLOAD_VIEW *V,CONST VOID **Fdt){assert(!Fdt);++acquires;memset(V,0,sizeof(*V));if(scenario==2)return EFI_SECURITY_VIOLATION;assert(!loan);loan=TRUE;V->Image=payload;V->Bytes=sizeof(payload);V->Lease=(VOID *)123;return EFI_SUCCESS;}
+EFI_STATUS PianoProductAcquireSimpleInit(PIANO_PRODUCT_PAYLOAD_VIEW *V){++acquires;memset(V,0,sizeof(*V));if(scenario==2)return EFI_SECURITY_VIOLATION;assert(!loan);loan=TRUE;V->Image=payload;V->Bytes=sizeof(payload);V->Lease=(VOID *)123;return EFI_SUCCESS;}
 EFI_STATUS PianoProductValidateSimpleInit(CONST PIANO_PRODUCT_PAYLOAD_VIEW *V){++validates;assert(loan && V->Image==payload && V->Lease==(VOID *)123);return scenario==3?EFI_MEDIA_CHANGED:EFI_SUCCESS;}
 EFI_STATUS PianoProductReleaseSimpleInit(CONST PIANO_PRODUCT_PAYLOAD_VIEW *V){++releases;assert(loan && V->Lease==(VOID *)123 && !image_live);if(scenario==4)return EFI_DEVICE_ERROR;loan=FALSE;return EFI_SUCCESS;}
+EFI_STATUS PianoUsbControllerServiceConnect(VOID){
+  CONST PIANO_BOOT_POLICY_REPORT *R=PianoBootPolicyReport();
+  assert(tpl==TPL_APPLICATION && alive && !proof_checks && !image_live && !loan);
+  assert(R->Dispatching && !R->Pumping && (R->ActiveAction==PIANO_PRODUCT_ACTION_SIMPLEINIT ||
+    R->ActiveAction==PIANO_PRODUCT_ACTION_BOOT_PICKER || R->ActiveAction==PIANO_PRODUCT_ACTION_SETUP ||
+    R->ActiveAction==PIANO_PRODUCT_ACTION_SHELL));
+  ++usb_connects;
+  if(scenario==168)return EFI_NOT_FOUND;
+  if(scenario==169){
+    for(UINTN I=0;I<16;++I)if(events[I].Live&&events[I].Group)events[I].Notify(&events[I],events[I].Context);
+    alive=FALSE;assert(mprotect(gBS,4096,PROT_NONE)==0);
+  }
+  return EFI_SUCCESS;
+}
 EFI_STATUS PianoUsbControllerServicePumpApp(UINT32 Reason,UINTN Budget){assert(tpl==TPL_APPLICATION && alive && Budget==1000);++pumps;if(scenario==11)assert(runtime->Pump(runtime,Reason,Budget)==EFI_NOT_READY);return scenario==14?EFI_UNSUPPORTED:EFI_SUCCESS;}
 EFI_STATUS PianoUsbControllerServiceGetStatus(PIANO_DWC3_SERVICE_STATUS *S){
   *S=(PIANO_DWC3_SERVICE_STATUS){.Revision=scenario==47?2:1,.Started=scenario!=14,.Configured=TRUE,.Phase=PianoUsbServiceListening,.BulkActive=scenario==83};
@@ -370,7 +388,7 @@ EFI_STATUS PianoUsbControllerServiceGetStatus(PIANO_DWC3_SERVICE_STATUS *S){
 }
 EFI_STATUS PianoUsbControllerServiceStop(EFI_STATUS Reason,PIANO_USB_SERVICE_RETIRE_REPORT *Report){(void)Reason;(void)Report;++stops;assert(!"UI return must not stop shared USB");return EFI_DEVICE_ERROR;}
 int main(int argc,char **argv){
-  assert(argc==2);scenario=(UINT32)strtoul(argv[1],NULL,10);assert(scenario<=167);
+  assert(argc==2);scenario=(UINT32)strtoul(argv[1],NULL,10);assert(scenario<=169);
   gST=&system_table;if(scenario==151)gST->ConsoleInHandle=(VOID *)201;
   gBS=mmap(NULL,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);assert(gBS!=MAP_FAILED);
   *gBS=(EFI_BOOT_SERVICES){.RaiseTPL=raise,.RestoreTPL=restore,.CreateEventEx=create_ex,.CreateEvent=create,.CloseEvent=close_event,
@@ -386,6 +404,20 @@ int main(int argc,char **argv){
   if(scenario==13){assert(S==EFI_COMPROMISED_DATA && PianoBootPolicyReport()->Retained);goto Done;}
   if(scenario>=23 && scenario<=25){assert(S==EFI_COMPROMISED_DATA && PianoBootPolicyReport()->Retained && !starts);goto Done;}
   assert(S==EFI_SUCCESS && runtime && key_reg==1);
+  if(scenario==168 || scenario==169){
+    if(scenario==168){
+      // A missing USB resource must not look like a missing boot picker.
+      assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_BOOT_PICKER)==EFI_SUCCESS);
+      assert(PianoBootPolicyRun()==EFI_NOT_FOUND);
+      assert(PianoBootPolicyReport()->PendingAction==PIANO_PRODUCT_ACTION_NONE);
+      assert(!PianoBootPolicyReport()->Dispatching && PianoBootPolicyStop()==EFI_ACCESS_DENIED);
+    }else{
+      if(!setjmp(stop)){(VOID)runtime->OpenSimpleInit(runtime);assert(FALSE);}
+      assert(PianoBootPolicyReport()->ServicesLost);
+    }
+    assert(PianoBootPolicyReport()->Retained && usb_connects==1 && !loads && !starts && !acquires);
+    goto Done;
+  }
   if(scenario>=163){
     static PIANO_FV_APPLICATION Context;
     if(scenario==166){
@@ -420,6 +452,7 @@ int main(int argc,char **argv){
     if(scenario==156){
       assert(runtime->IsSimpleInitOption(runtime,(VOID *)123));
       assert(runtime->OpenSimpleInit(runtime)==EFI_SUCCESS&&simple_runs==1&&releases==1);
+      assert(usb_connects==1);
     }else{
       assert(PianoBootPolicySetStartupTarget(2)==EFI_SUCCESS);
       assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_BOOT_PICKER)==EFI_SUCCESS);
@@ -452,7 +485,8 @@ int main(int argc,char **argv){
       assert(PianoBootPolicyCancelStable()==EFI_SUCCESS);
     }else assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_SIMPLEINIT)==EFI_SUCCESS);
     UINT32 A;UINT64 Seq;assert(runtime->GetPendingAction(runtime,&A,&Seq)==EFI_SUCCESS&&A==PIANO_PRODUCT_ACTION_SIMPLEINIT);
-    assert(runtime->AckAction(runtime,Seq)==EFI_SUCCESS);
+    assert(!usb_connects);
+    assert(PianoBootPolicyDispatchPending()==EFI_SUCCESS && usb_connects==1 && simple_runs==1);
     assert(PianoBootPolicyStop()==EFI_SUCCESS&&!stops);goto Done;
   }
   if(scenario==147){
@@ -485,6 +519,16 @@ int main(int argc,char **argv){
     assert(A==Expected && PianoBootPolicyReport()->RequestedCoreAction==(Expected==PIANO_PRODUCT_ACTION_RETURN_CORE?PianoUsbServiceActionBoot:PianoUsbServiceActionNone));
     if(scenario==135 || scenario==141){assert(!pumps && proof_checks>3000);UINT64 Sample;BOOLEAN Active=TRUE;assert(idle->Read(idle,runtime,&Sample,&Active)==EFI_SUCCESS && Sample>0 && !Active);if(scenario==141)assert(PianoBootPolicyReport()->Usb.Action==PianoUsbServiceActionFault && PianoBootPolicyReport()->Usb.LastStatus==EFI_TIMEOUT);}
     else assert(pumps>0);
+    assert(!usb_connects);
+    if(scenario==131 || scenario==132){
+      assert(PianoBootPolicyDispatchPending()==EFI_SUCCESS && starts==1 && usb_connects==1);
+      assert(current_action==Expected);
+    }
+    if(scenario==141){
+      assert(PianoBootPolicyDispatchPending()==EFI_END_OF_FILE);
+      assert(PianoBootPolicyCancelExit()==EFI_SUCCESS);
+      assert(PianoBootPolicyDispatchPending()==EFI_SUCCESS && simple_runs==1 && !usb_connects && !pumps);
+    }
     assert(PianoBootPolicySetStartupTarget(1)==EFI_ACCESS_DENIED);
     assert(PianoBootPolicyStop()==EFI_SUCCESS);goto Done;
   }
@@ -627,8 +671,8 @@ int main(int argc,char **argv){
     if(scenario==58){assert(!Fatal && S==EFI_ABORTED && !stops && PianoBootPolicyReport()->Usb.Started);assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_APP,1000)==EFI_SUCCESS);S=PianoBootPolicyRun();}
     if(scenario==4 || scenario==5 || scenario==6 || scenario==7 || (scenario>=29 && scenario<=32)){assert(Fatal && (PianoBootPolicyReport()->Retained || scenario==7));if(scenario==29 || scenario==30)assert(loan && !releases && image_live);goto Done;}
     assert(!Fatal);
-    if(scenario==2){assert(S==EFI_SECURITY_VIOLATION && !loads && !releases);}
-    else if(scenario==3){assert(S==EFI_MEDIA_CHANGED && !loads && releases==1);}
+    if(scenario==2){assert(S==EFI_SECURITY_VIOLATION && PianoBootPolicyReport()->PayloadStatus==S && !loads && !releases);}
+    else if(scenario==3){assert(S==EFI_MEDIA_CHANGED && PianoBootPolicyReport()->PayloadStatus==S && !loads && releases==1);}
     else if(scenario==12){assert(S==EFI_SUCCESS && starts==2 && simple_runs==2 && missing_setup_status==EFI_NOT_FOUND && fallback_logs==1 && !stops && PianoBootPolicyReport()->Usb.Started);}
     else if(scenario>=19 && scenario<=21){assert(S==EFI_COMPROMISED_DATA && !starts && !loads && !loan);}
     else if(scenario==33){assert(S==EFI_DEVICE_ERROR && releases==1 && !loan && !image_live);}

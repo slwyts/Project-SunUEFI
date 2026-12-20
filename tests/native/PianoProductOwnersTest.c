@@ -10,6 +10,7 @@ EFI_GUID gEfiEventExitBootServicesGuid={0x27ABF055,0xB1B8,0x4C26,{0x80,0x48,0x74
 static PIANO_PRODUCT_OWNERS Owners;static PIANO_PRODUCT_OWNERS_CONFIG Config;
 static PIANO_BOOT_POLICY_REPORT Policy;static PIANO_DWC3_SERVICE_STATUS UsbState;
 static PIANO_USB_SERVICE_RETIRE_REPORT UsbReport;static PIANO_UFS_RESET_REPORT UfsReport;
+static PIANO_SMMU_USB_RETIRE_EVIDENCE Execution;
 static PIANO_PRODUCT_INPUT_RETIRE_REPORT InputReport;static PIANO_FB_STORAGE Storage;
 static PIANO_PRODUCT_DISPLAY_RETIRE_REPORT DisplayReport;
 static EFI_STATUS DisplayStatus;static BOOLEAN DisplayEbs,DisplayReentry,DisplayRaiseEbs,DisplayPostRaiseEbs,DisplayBadTpl,InputBadTpl;
@@ -45,7 +46,11 @@ EFI_STATUS PianoUsbControllerValidateStartupFailureProof(CONST VOID *Fdt,CONST P
 }
 EFI_STATUS PianoUsbControllerServiceStop(EFI_STATUS Reason,PIANO_USB_SERVICE_RETIRE_REPORT *Report){assert(Tpl==TPL_APPLICATION && !Policy.ProtocolInstalled && Reason==EFI_SUCCESS);record('U');*Report=UsbReport;return UsbStatus;}
 EFI_STATUS PianoDwc3ConsumeBootAction(PIANO_FB_BOOT_ACTION *Action){assert(Calls && Order[Calls-1]=='U');record('B');*Action=BootAction;return TakeStatus;}
-EFI_STATUS PianoUsbControllerMakeRetiredUsbProof(CONST VOID *Fdt,PIANO_SMMU_RETIRED_USB_PROOF *Proof){assert(Fdt==(VOID *)0x123 && Tpl==TPL_APPLICATION && UsbStatus==EFI_SUCCESS && UsbReport.Clean);record('R');Proof->Valid=ProofValid;return ProofStatus;}
+EFI_STATUS PianoUsbControllerMakeRetiredUsbProof(CONST VOID *Fdt,PIANO_SMMU_RETIRED_USB_PROOF *Proof){
+  assert(Fdt==(VOID *)0x123 && Tpl==TPL_APPLICATION && UsbStatus==EFI_SUCCESS && UsbReport.Clean);
+  record('R');Proof->Valid=ProofValid;Proof->Execution=Execution;
+  return ProofStatus;
+}
 static EFI_STATUS ready(VOID *Context){assert(Context==(VOID *)0x456 && BridgeLive && Tpl==TPL_APPLICATION);return EFI_SUCCESS;}
 static EFI_STATUS info(VOID *Context,CONST CHAR8 *Name,PIANO_FB_PARTITION_INFO *Result){(void)Context;(void)Name;(void)Result;assert(!"manager must not read partition metadata");return EFI_UNSUPPORTED;}
 static EFI_STATUS read_blocks(VOID *Context,CONST PIANO_FB_PARTITION_INFO *Info,UINT64 Lba,UINTN Bytes,VOID *Buffer){(void)Context;(void)Info;(void)Lba;(void)Bytes;(void)Buffer;assert(!"manager must not issue UFS I/O");return EFI_UNSUPPORTED;}
@@ -76,6 +81,7 @@ static EFI_STATUS stop_display(VOID *Context,PIANO_PRODUCT_DISPLAY_RETIRE_REPORT
   *Report=DisplayReport;if(DisplayEbs){PianoProductOwnersFenceExit(&Owners);gBS=(VOID *)1;}if(DisplayBadTpl)Tpl=TPL_CALLBACK;return DisplayStatus;
 }
 static VOID fresh(VOID) {
+  Execution=(PIANO_SMMU_USB_RETIRE_EVIDENCE){.Kind=PIANO_USB_RETIRE_RUNNING,.DmaBuffersFreed=9};
   memset(&Owners,0,sizeof(Owners));memset(&Config,0,sizeof(Config));memset(&Policy,0,sizeof(Policy));memset(&UsbState,0,sizeof(UsbState));memset(&UsbReport,0,sizeof(UsbReport));memset(&UfsReport,0,sizeof(UfsReport));memset(&InputReport,0,sizeof(InputReport));memset(&BootAction,0,sizeof(BootAction));
   Tpl=TPL_APPLICATION;Requests=Calls=0;Order[0]=0;BridgeLive=ProofValid=TRUE;ReportAbsent=FreshReplaced=CreateWarning=CreateNull=CreateEbs=InputEbs=FALSE;
   memset(&DisplayReport,0,sizeof(DisplayReport));DisplayStatus=EFI_SUCCESS;DisplayEbs=DisplayReentry=DisplayRaiseEbs=DisplayPostRaiseEbs=DisplayBadTpl=InputBadTpl=FALSE;
@@ -267,6 +273,32 @@ int main(void) {
   fresh();assert(PianoProductOwnersInitialize(&Owners,&Config)==EFI_SUCCESS);Policy.RequestedCoreAction=PianoUsbServiceActionBoot;
   assert(PianoProductOwnersRequestFileBoot(&Owners,(VOID *)0x701,(VOID *)0x702)==EFI_SUCCESS);PianoProductOwnersFenceExit(&Owners);
   assert(PianoProductOwnersResolveReturnedAction(&Owners)==EFI_ACCESS_DENIED&&!Calls);must_retain();Cases++;
+  // A deferred service still has a controller to retire before UFS.
+  for(UINTN I=0;I<6;++I){
+    fresh();with_display();
+    UsbState.Deferred=UsbReport.Deferred=TRUE;
+    UsbReport.DmaBuffersFreed=0;
+    Execution=(PIANO_SMMU_USB_RETIRE_EVIDENCE){.Kind=PIANO_USB_RETIRE_DEFERRED,.StartupStatus=EFI_NOT_STARTED};
+    assert(PianoProductOwnersInitialize(&Owners,&Config)==EFI_SUCCESS);
+    Policy.RequestedCoreAction=PianoUsbServiceActionBoot;
+    assert(PianoProductOwnersRequestFileBoot(&Owners,(VOID *)0x701,(VOID *)0x702)==EFI_SUCCESS);
+    assert(PianoProductOwnersResolveReturnedAction(&Owners)==EFI_SUCCESS);
+    switch(I){
+      case 1:UsbReport.HostSessions=1;break;
+      case 2:UsbReport.DmaBuffersFreed=9;break;
+      case 3:Execution.Kind=PIANO_USB_RETIRE_RUNNING;break;
+      case 4:Execution.StartupStatus=EFI_SUCCESS;break;
+      case 5:Execution.DmaBuffersAllocated=1;break;
+    }
+    if(!I){
+      assert(PianoProductOwnersRetire(&Owners)==EFI_SUCCESS && PianoProductOwnersUsbRetired(&Owners));
+      assert(!strcmp(Order,"PURXApsIDM") && !Owners.Report.BootActionConsumed);
+    }else{
+      must_retain();
+      assert(!strchr(Order,'A') && !Owners.Report.UfsStopped);
+    }
+    Cases++;
+  }
   // Startup absence is admitted only through the producer's exact proof. No
   // service status, Stop, host action, or ACK is substituted for this branch.
   for(UINTN I=0;I<3;++I){fresh();without_usb();with_display();

@@ -80,14 +80,14 @@ Android 与 Linux 使用的量产 `aop`、`aop_config` 哈希相同。固件在�
 
 | 调查项 | 已证实的行为及边界 |
 | --- | --- |
-| RPMh 电源域同步 | 早期设备树占位节点会延迟供应者同步，产品设备树已停用。单独促使同步能将 AP CX ACTIVE 请求降至 0，但没有 CXSD／DDR；隔离 GPU/GMU 后仍缺 AOSD。给整个 GCC 加 CX 父域反而使 CXSD 归零。 |
+| RPMh 电源域同步 | 早期设备树的占位节点会延迟电源域同步，板级 DTS 已省去这些节点。单独促使同步能将 AP CX ACTIVE 请求降至 0，但没有 CXSD／DDR；隔离 GPU/GMU 后仍缺 AOSD。给整个 GCC 加 CX 父域反而使 CXSD 归零。 |
 | QUP、XO/RF、LPASS | QUP2 常驻票修复使最后 ACTIVE 命令从 `0x60004001` 降至原厂 `0x40000000`，有效 RTC 中 AOSD 仍零。入口 XO/RF ACTIVE 0 ACK，休眠／唤醒缓存零。撤 VA 保底票使 600 s 窗口从没有 CXSD/DDR 变为约 599 s，扬声器和麦克风可恢复；AOSD 无增长。[VA 资源释放](../../../patches/linux/7.3/0433-LOCAL-asoc-va-release-managed-resources.patch) |
 | DDR/LLCC | 对齐 MC4、SH5、SH1 的静态 sleep/wake 命令后仍无 AOSD；SH0 与 SH1 的 COMMIT 组合、动态 FAST PATH 与处理器间聚合未完全对齐。原厂三窗的 64 个 LLC SCID 字段不变，MC/SHUB 的两条历史可在恢复后 57–83 ms 即被覆盖。 |
 | CN0/SN0 | CN0 44 个节点与 mask=1 均匹配原厂，旧 Linux keepalive 同时置 X/Y，原厂只置 Y。Piano 修复已在 RTC 读到 WAKE `0x60000001`（原为 `0x60004001`），SLEEP `0x40000000`；SN0 同窗编码相同，Wi-Fi、UFS 恢复且无 AOSD。[主线 BCM voter](https://raw.githubusercontent.com/torvalds/linux/master/drivers/interconnect/qcom/bcm-voter.c) · [Piano CN0 修复](../../../patches/linux/7.3/0595-LOCAL-interconnect-qcom-sm8750-match-piano-cn0-keepalive.patch) |
 | ALC/ACV | 早期清醒期观测中 ALC 为零；合批 AP 未见写票。固件 DDRPC 采样 MC0、SN0、MM0、CN0、CN1、IP0、CO0、MC4，不覆盖 ALC/ACV（索引 22/26）。不能用该日志断定它们的聚合。 |
 | VideoCC、Iris | Iris 配置互联、处理时带宽及停止后撤票已有实现。修正 VideoCC 输入后，在有效 RTC 前后读回 32 kHz sleep、19.2 MHz active-only XO 的父级与速率，UFS 校验通过，AOSD 仍零。[Iris 配置互联](../../../patches/linux/7.3/0565-LOCAL-media-iris-restore-configuration-interconnect-vote.patch) |
 
-VideoCC 修正使用[折叠板的时钟修正](../../../linux/dts/piano-videocc-clocks.dtso)及 Qualcomm 的[共享绑定](../../../patches/linux/7.3/0246-MAILLIST-dt-bindings-clock-qcom-videocc-describe-three-oscillators.patch)、[Glymur DTS](../../../patches/linux/7.3/0247-MAILLIST-arm64-dts-qcom-glymur-add-videocc-sleep-clock.patch)和[SM8750 DTS](../../../patches/linux/7.3/0248-MAILLIST-arm64-dts-qcom-sm8750-fix-videocc-clock-inputs.patch)。单属性对照 DTB SHA-256 为 `aa395b2e0ba953f8ba5b8f5464d63bb2f664390391b7538e0b0424e816818274`。驱动探测时会开启内部睡眠分支，因此父时钟正确只确认拓扑，不是节电测量。[Qualcomm SM8750 DTS 修正](https://lists.openwall.net/linux-kernel/2026/10/17/283) · [配套时钟绑定](https://lists.openwall.net/linux-kernel/2026/10/17/281)
+[早期 VideoCC 对照](https://github.com/slwyts/Project-SunUEFI/commit/f07b6264d70a3a95597ef55f9bd9ddef72123230)只修改时钟输入。内核采用 Qualcomm 的[共享绑定](../../../patches/linux/7.3/0246-MAILLIST-dt-bindings-clock-qcom-videocc-describe-three-oscillators.patch)、[Glymur DTS](../../../patches/linux/7.3/0247-MAILLIST-arm64-dts-qcom-glymur-add-videocc-sleep-clock.patch)和[SM8750 DTS](../../../patches/linux/7.3/0248-MAILLIST-arm64-dts-qcom-sm8750-fix-videocc-clock-inputs.patch)。单属性对照 DTB SHA-256 为 `aa395b2e0ba953f8ba5b8f5464d63bb2f664390391b7538e0b0424e816818274`。驱动探测时会开启内部睡眠分支，因此父时钟正确只确认拓扑，不是节电测量。[Qualcomm SM8750 DTS 修正](https://lists.openwall.net/linux-kernel/2026/10/17/283) · [配套时钟绑定](https://lists.openwall.net/linux-kernel/2026/10/17/281)
 
 GDSC 折叠位写入错误被旧驱动忽略、通用 genpd 恢复失败仍标记 ON，都是独立的 PM 错误处理缺陷。两项修复分别通过源级错误路径及 ARM64 对象检查，但并非已证实的 AOSD 根因；PM core 的 noirq 恢复错误仍可能只记录后继续其他阶段。最近的 PCIe 冷关断失败发生在 GDSC 操作之前。[GDSC 折叠位检查 RFC](https://lore.kernel.org/r/20261014-topic-qc_clk_dvfs-v1-12-3041b788e9f7@oss.qualcomm.com) · [genpd 恢复错误处理邮件](https://lore.kernel.org/all/20261203-fix-genpd-resume-power-on-v1-1-0ef791a73783@qq.com/)
 
@@ -105,11 +105,11 @@ MX 单变量保留档实验在入口前约 3.961 s 得到 ACTIVE 索引 1 应答
 
 内部闪存 UFS 的普通挂起顺序已经在设备上确认：WLUN 设备先进入 SLEEP，链路进入 Hibern8，然后主控挂起；主控恢复返回时两者仍为 SLEEP/Hibern8，约 2.97 ms 后 WLUN 恢复完成。正常内核的复核包括项目 ESP 的 4 MiB 直接读取哈希，恢复前后的错误计数不增。已收录的 [UFS lane clock 修复](../../../patches/linux/7.3/0050-UPSTREAM-scsi-ufs-qcom-enable-only-lane-clocks.patch) 使 AP 最后晶振请求归零，CXSD 进出重新对齐原厂的 586 tick 周期；仍未进入 AOSD。[上游 UFS lane clock 修复](https://kernel.googlesource.com/pub/scm/linux/kernel/git/next/linux-next/+/f07317a8d57f382ec505597816271dd72ffa20c7)
 
-S7I 是原厂与 Linux 的真实模式差异：
+S7I 同时给 UFS 和无线电供电。两边都能让 UFS 进入 SLEEP，但对 S7I 的请求不同。
 
 | 条件 | 原厂 | Linux |
 | --- | --- | --- |
-| UFS 上游负载 | 210 mA；S7I DRMS 阈值 200 mA | folded DT 的 UFS VCC/VCCQ、PHY 仍引用固件已开启的固定 `ufs-rails-ml`；保留 210 mA 数值但没有独立 `qcom,vccq-parent-supply`。 |
+| UFS 上游负载 | UFS 请求 210 mA，S7I 的模式切换阈值为 200 mA | [板级供电](power-measurements.md#ufs-供电与时钟)中 L1D、L2I 和 L3G 的上游都是 S7I。L1D 的负载不会自动计入 S7I 的直接负载。 |
 | 挂起入口 | MODE 3（retention），由 `ufs_qcom_suspend`、`regulator_disable`、`drms_uA_update` 在 PSCI 前约 7.3–8.6 ms 触发 | 合批只读探针在 suspend_late 读回 `0x80000007`，低三位为 7（PWM）。 |
 | 恢复边界 | 退出后约 27.8–29.1 ms，UFS 重新申请负载时 MODE 7 得到应答 | resume_early 同样读回 `0x80000007`，检测时 UFS 仍为 SLEEP/Hibern8。 |
 | AOSD | 允许与阻止对照均有 MODE 3/7 转换，恢复 standby 的快照既有前窗 197 次，也有零次 AOSD 的结果 | RTC 有效阴性。正常内核一次 35 s RTC 窗口的跟踪共 625 条 ACTIVE、23 条 SLEEP、23 条 WAKE 命令，8 核无丢失，未见 S7I 电压／使能／模式地址 `0x40600/0x40604/0x40608` 的 AP 请求和应答；实际 TCS 也无该资源。 |
@@ -122,11 +122,20 @@ S7I 是原厂与 Linux 的真实模式差异：
 
 RAM 根安全基线使用无挂载、无交换空间、只读 UFS。补齐 UFS、显示、WLAN 与 RPMh/GCC/GPUCC 供应者依赖后，取得 55.79 s CXSD/DDR，S7I 保持 PWM、UFS 读回一致。最初缺依赖的 RAM 根只有 APSS 驻留，不能作为切档基线。RTC 的固件 NVMEM 偏移、ADSP 固件、共享 GPIO、DisplayPort 热插拔桥、背光、LPG 以及 `qrtr_mhi` 是成功启动和同步所需依赖；详见[RTC 时间偏移注入](../../../uefi/components/rtc/PianoRtcOffset.c)和[共享 GPIO 代理](https://github.com/torvalds/linux/blob/master/drivers/gpio/gpiolib-shared.c)。另一次 USB 在线的挂起对照因 [Piano MCA 挂起策略](../../../patches/linux/7.3/0484-LOCAL-power-mca-direct-charge-session-pm.patch) 返回 `-EBUSY`，未执行 UFS PM。
 
-S7I 低档仍未实现为产品功能。共享无线电的 RFA1P2 直接由 S7I 供电，当前 Linux 对其负载票为零；普通 regulator 汇总只包含已启用的直接请求，不能判断无线是否能够安全地进入 retention。已有 UFS 时钟错误回滚、任务管理错误传播和持钟范围修复均经过源级测试及目标对象编译；这些修复不能替代以下条件：
+Piano 保留 S7I 的 PWM 模式。无线电的 RFA1P2 直接由 S7I 供电，
+Wi-Fi 工作时也可以报告零负载。UFS 唤钟失败会阻止新的 I/O 和管理命令，
+但这不能约束无线电自主唤醒。
+
+接入实际 UFS 供电后，35 秒 RTC 测试中 CXSD 和 DDR 各驻留 26.93 秒。
+Wi-Fi 的 PCIe 设备开始 `resume_noirq` 时，距 UFS 主机恢复完成还有约 585 ms。
+主机返回时链路仍处于 Hibern8，约 2.7 ms 后 WLUN 恢复到 ACTIVE。
+这次跟踪没有记录到 AP 对 S7I 的电压、使能或模式请求。若只在 UFS 恢复时
+切回 PWM，就无法保证无线电在更早的唤醒阶段已经获得所需供电。
+
+切到低档前还需满足两个条件。
 
 - UFS 设备、链路确为 SLEEP/Hibern8，BKOPS 和待刷写关闭，且共享无线供电允许低档。
 - 在主控恢复开启 lane clocks、UFS 错误恢复和任何无线唤醒之前，必须先收到 PWM 的同步应答并读回实际模式；仅使用缓存不够。PM core 的父级恢复失败仍可能继续调用子设备，必须保证后续 I/O 不能越过恢复失败。
-- 现有 `ufshcd_hold()` 为 void，错误恢复及 reserved 命令还有独立访问路径。不能因局部修复或试验中 MODE 7 读回正常而开启 retention。对共享无线的电源时序器，已准备区分批量关断失败与引用已释放后单纯清理约束失败的修复；程序错误路径和 ARM64 对象已验证。这只保证按实际供电引用处理软件状态，不证明电源轨物理关闭。
 
 相关实现：[主线稳压器框架](https://github.com/torvalds/linux/blob/master/drivers/regulator/core.c) · [RPMh regulator](https://github.com/torvalds/linux/blob/master/drivers/regulator/qcom-rpmh-regulator.c) · [UFS PM](https://github.com/torvalds/linux/blob/master/drivers/ufs/core/ufshcd.c) · [Qualcomm UFS 时钟](https://github.com/torvalds/linux/blob/master/drivers/ufs/host/ufs-qcom.c) · [Piano PCIe 电源时序](../../../patches/linux/7.3/0350-EXTERNAL-pcie-qcom-piano-reset-and-clock-order.patch) · [挂起阶段测试](https://docs.kernel.org/power/basic-pm-debugging.html) · [设备链接](https://docs.kernel.org/driver-api/device_link.html) · [挂起中断](https://docs.kernel.org/power/suspend-and-interrupts.html)
 
@@ -153,7 +162,7 @@ S7I 低档仍未实现为产品功能。共享无线电的 RFA1P2 直接由 S7I 
 
 GPIO104 是板载 WLAN 低有效 WAKE#，经 TLMM/PDC132 上报；原厂保链观察到 WAKE MSI 与 `BPF_ALLOW (39)`，GPIO104 计数未变。Linux 开 WoWLAN 时曾在 GPIO104 于 PERST# 拉低约 105 µs 后触发，并见固件 `PAGE_FAULT (58)`；另一次没有该 GPIO 触发也见 58。产品将 GPIO104 交给无线端点并默认关闭 WoWLAN。自主降宽、深睡重启的早期对照亦指出单独补高票不足以解决恢复。[WLAN GPIO](../../../patches/linux/7.3/0568-LOCAL-arm64-dts-qcom-piano-assign-wake-gpio-to-wlan.patch) · [WoWLAN 配置](../../../patches/linux/7.3/0583-LOCAL-wifi-ath12k-configure-wowlan-capability-registration.patch)
 
-原厂 GPIO18／19 为 `wcn_sw_ctrl`／`wcn_sw`。引脚复用修正前两脚均为 func0、无所有者；现场切换两脚至 func1 后 Wi-Fi 双向可达、蓝牙保持存在，三轮 45 s RTC 按原配置／原厂配置／恢复原配置均可回连，不过当时仍有旧 PCIe L2 告警、CXSD/DDR/AOSD 都零。项目的[WLAN PDC 引脚覆盖层](../../../linux/dts/piano-wlan-pdc-pins.dtso) 在 PMU 默认状态追加两组原厂复用（折叠 DTB SHA-256 `58c1b60c8522e770b2769164d2b2c43ac7c22e07224581c598b67c4ae91799cd`）。该对照只确认引脚与恢复，未确认 AOSS 决定入睡时的 RF PDC 参与位。[主线 SM8750 pinctrl](https://github.com/torvalds/linux/blob/master/drivers/pinctrl/qcom/pinctrl-sm8750.c) · [Linux pinctrl 调试接口](https://docs.kernel.org/driver-api/pin-control.html#debugfs-files)
+原厂 GPIO18／19 为 `wcn_sw_ctrl`／`wcn_sw`。引脚复用修正前两脚均为 func0、无所有者；现场切换两脚至 func1 后 Wi-Fi 双向可达、蓝牙保持存在，三轮 45 s RTC 按原配置／原厂配置／恢复原配置均可回连，不过当时仍有旧 PCIe L2 告警、CXSD/DDR/AOSD 都零。[WCN7861 板级配置](../../../patches/linux/7.3/0668-LOCAL-arm64-dts-qcom-sm8750-piano-describe-wcn7861-power-and-bluetooth.patch) 在 PMU 默认状态使用这两组引脚复用。[当时的对照](https://github.com/slwyts/Project-SunUEFI/commit/f07b6264d70a3a95597ef55f9bd9ddef72123230)使用折叠设备树（DTB SHA-256 `58c1b60c8522e770b2769164d2b2c43ac7c22e07224581c598b67c4ae91799cd`）。该对照只确认引脚与恢复，未确认 AOSS 决定入睡时的 RF PDC 参与位。[主线 SM8750 pinctrl](https://github.com/torvalds/linux/blob/master/drivers/pinctrl/qcom/pinctrl-sm8750.c) · [Linux pinctrl 调试接口](https://docs.kernel.org/driver-api/pin-control.html#debugfs-files)
 
 应用处理器中断 PDC 与 AOP 睡眠序列使用不同寄存器窗口。Linux 实测 PDC 版本 0x30800，六段映射仅 PDC1/SPI746（PMIC 仲裁器上游中断）启用，电平触发配置和 SPI 位与原厂一致。双方沿用固件直通模式，主线 X1E 的模式切换不适用于 Piano。[小米 PDC 驱动](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/irqchip/qcom-pdc.c) · [主线 PDC 驱动](https://github.com/torvalds/linux/blob/master/drivers/irqchip/qcom-pdc.c) · [PDC 模式说明](https://lists.openwall.net/linux-kernel/2026/07/07/1037)
 

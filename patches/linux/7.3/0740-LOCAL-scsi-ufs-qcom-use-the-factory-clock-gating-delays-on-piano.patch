@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] scsi: ufs: qcom: Use the factory clock gating delays on Piano
+
+Use 10 ms at the low operating point and 50 ms for high-speed
+bursts. Keep an explicit clkgate_delay_ms setting across further
+frequency changes. Leave Auto-Hibern8 and the upstream HS-G2 and
+HS-G5 mappings unchanged.
+
+With 4 KiB reads every 100 ms on Piano, 150 ms kept clocks enabled
+for 200 of 201 samples. At 10 ms all 201 samples started gated.
+Battery power fell from 0.73-0.85 W to 0.47 W at the cost of about
+1.7 ms of additional median read latency in this workload.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.h#L66-L68
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ufs/host/ufs-qcom.c#L4326-L4368
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd.c   |  5 +++--
+ drivers/ufs/host/ufs-qcom.c | 19 ++++++++++++++++++-
+ include/ufs/ufshcd.h        |  2 ++
+ 3 files changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index 174c3b899d..b1e190b064 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -2236,7 +2236,7 @@ static ssize_t ufshcd_clkgate_delay_show(struct device *dev,
+ {
+ 	struct ufs_hba *hba = dev_get_drvdata(dev);
+ 
+-	return sysfs_emit(buf, "%lu\n", hba->clk_gating.delay_ms);
++	return sysfs_emit(buf, "%lu\n", READ_ONCE(hba->clk_gating.delay_ms));
+ }
+ 
+ void ufshcd_clkgate_delay_set(struct device *dev, unsigned long value)
+@@ -2244,7 +2244,8 @@ void ufshcd_clkgate_delay_set(struct device *dev, unsigned long value)
+ 	struct ufs_hba *hba = dev_get_drvdata(dev);
+ 
+ 	guard(spinlock_irqsave)(&hba->clk_gating.lock);
+-	hba->clk_gating.delay_ms = value;
++	hba->clk_gating.delay_override = true;
++	WRITE_ONCE(hba->clk_gating.delay_ms, value);
+ }
+ EXPORT_SYMBOL_GPL(ufshcd_clkgate_delay_set);
+ 
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 28f057e396..fb9030e012 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -1329,10 +1329,24 @@ static void ufs_qcom_fixup_tx_adapt_l0l1l2l3(struct ufs_hba *hba)
+ 		ufs_qcom_limit_max_gear(hba, UFS_HS_G5);
+ }
+ 
++static void ufs_qcom_set_gating_delay(struct ufs_hba *hba, bool high_speed)
++{
++	struct ufs_clk_gating *cg = &hba->clk_gating;
++
++	if (!of_machine_is_compatible("xiaomi,piano") || !cg->is_initialized)
++		return;
++
++	/* Keep burst traffic clocked longer at the highest OPP. */
++	guard(spinlock_irqsave)(&cg->lock);
++	if (!cg->delay_override)
++		WRITE_ONCE(cg->delay_ms, high_speed ? 50 : 10);
++}
++
+ static int ufs_qcom_apply_dev_quirks(struct ufs_hba *hba)
+ {
+ 	int err = 0;
+ 
++	ufs_qcom_set_gating_delay(hba, true);
+ 	ufs_qcom_fixup_tx_adapt_l0l1l2l3(hba);
+ 
+ 	if (hba->dev_quirks & UFS_DEVICE_QUIRK_HOST_PA_SAVECONFIGTIME)
+@@ -2073,7 +2087,10 @@ static int ufs_qcom_clk_scale_notify(struct ufs_hba *hba, bool scale_up,
+ 		}
+ 
+ 		ufs_qcom_icc_update_bw(host);
+-		ufshcd_uic_hibern8_exit(hba);
++		err = ufshcd_uic_hibern8_exit(hba);
++		if (err)
++			return err;
++		ufs_qcom_set_gating_delay(hba, scale_up);
+ 	}
+ 
+ 	return 0;
+diff --git a/include/ufs/ufshcd.h b/include/ufs/ufshcd.h
+index 8c9f97a609..77fecf8564 100644
+--- a/include/ufs/ufshcd.h
++++ b/include/ufs/ufshcd.h
+@@ -505,6 +505,7 @@ enum clk_gating_state {
+  * @error: persistent error if the clock transition could not be completed
+  * @hibern8_failures: identify waiters affected by a failed link transition
+  * @delay_ms: gating delay in ms
++ * @delay_override: keep an explicitly requested delay across clock scaling
+  * @is_suspended: clk gating is suspended when set to 1 which can be used
+  * during suspend/resume
+  * @delay_attr: sysfs attribute to control delay_attr
+@@ -525,6 +526,7 @@ struct ufs_clk_gating {
+ 	int error;
+ 	unsigned int hibern8_failures;
+ 	unsigned long delay_ms;
++	bool delay_override;
+ 	bool is_suspended;
+ 	struct device_attribute delay_attr;
+ 	struct device_attribute enable_attr;

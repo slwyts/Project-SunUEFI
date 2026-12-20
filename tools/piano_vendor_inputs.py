@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 import struct
 import uuid
 
-from compose_piano_dtb import read_fdt
+from fdt import read_fdt
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = 'vendor/piano'

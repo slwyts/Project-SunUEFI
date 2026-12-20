@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] dt-bindings: phy: qcom,m31-eusb2-phy: Describe the reference
+ supply
+
+The M31 PHY can share an analog reference generator with other PHYs.
+Its supply is separate from the digital core and PLL supplies.
+
+OpenAI Codex helped write this change, checked the schema and validated
+the Piano DTB.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ Documentation/devicetree/bindings/phy/qcom,m31-eusb2-phy.yaml | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/phy/qcom,m31-eusb2-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,m31-eusb2-phy.yaml
+index c0e7e2963c..fd5c9caa66 100644
+--- a/Documentation/devicetree/bindings/phy/qcom,m31-eusb2-phy.yaml
++++ b/Documentation/devicetree/bindings/phy/qcom,m31-eusb2-phy.yaml
+@@ -54,6 +54,9 @@ properties:
+     description:
+       Phandle to 1.2V regulator supply to PHY refclk pll block.
+ 
++  refgen-supply:
++    description: Supply for the shared analog reference generator.
++
+ required:
+   - compatible
+   - reg

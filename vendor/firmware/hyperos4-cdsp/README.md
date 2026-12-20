@@ -6,7 +6,7 @@
 记录在 `manifest.json`。
 
 Linux 使用标准 Qualcomm remoteproc、RPMh 电源域和 FastRPC 接口。
-配套的 `piano-dsp-resources.dtso` 提供 SM8750 要求的 CX、MXC、NSP
+内核的 `sm8750.dtsi` 提供 SM8750 要求的 CX、MXC、NSP
 电源域，并将 ADSP／CDSP 的 XO 时钟接到主线 RPMh 时钟提供者。
 固件加载到 Linux 使用的保留内存，不写入 Android 固件分区。
 

@@ -36,6 +36,54 @@ Linux 基线为上游稳定版 `v7.3.8`。Piano 的公开硬件适配来自
 屏幕停留在固件交接页不等于内核没有运行，定位需结合 pstore、initramfs
 日志、USB 状态与后续显示接管，而不是直接归因于固件死循环。
 
+### 板级设备树
+
+运行 `./build.sh linux` 时，Kbuild 随内核和模块一起编译 `qcom/sm8750-xiaomi-piano.dtb`。
+构建工具将它原样复制到 `artifacts/kernels/release/board.dtb`。初装启动镜像和
+`linux-piano-dtb-<release>` 软件包使用同一份文件，打包时不再修改设备树。
+
+在应用[补丁系列](../../../patches/linux/7.3/series.json)后的内核源码中，
+从 `arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts` 查看板级接线。
+它引用 `sm8750.dtsi` 中的 SoC 控制器，以及同目录的
+[`sm8750-xiaomi-piano-audio.dtsi`](../../../patches/linux/7.3/0675-LOCAL-arm64-dts-qcom-sm8750-piano-route-audioreach-to-four-fs19xx-amplifiers.patch)、
+[`sm8750-xiaomi-piano-battery.dtsi`](../../../patches/linux/7.3/0683-LOCAL-arm64-dts-qcom-sm8750-piano-wire-both-cell-gauges-and-thermal-inputs.patch) 和
+[`sm8750-xiaomi-piano-camera.dtsi`](../../../patches/linux/7.3/0688-LOCAL-arm64-dts-qcom-sm8750-piano-connect-both-cameras-to-camss.patch)。
+修改硬件描述时，更新对应的内核补丁，重新构建内核和 DTB。
+
+[板级 DTS](../../../patches/linux/7.3/0665-LOCAL-arm64-dts-qcom-sm8750-piano-match-firmware-memory-reservations.patch) 描述固件预留区、启动帧缓冲和连续内存池。
+内核按设备树中的顺序分配动态预留区。板级 DTS 在引入 `sm8750.dtsi` 前声明
+`linux,cma`，让内核先在 4 GiB 以下分配 256 MiB 连续内存。若先分配 ADSP 的
+12 MiB FastRPC 堆，剩余空间就容不下这块连续内存，实机上 CMA 会回退到 32 MiB。
+
+UEFI 根据本次启动的原厂信息更新内存布局和 Gunyah 资源，选择[面板](../hardware/panel-selection.md)，
+并向内核提供[蓝牙地址](../hardware/bluetooth.md)和实时时钟偏移。原厂设备树用于固件启动，
+Linux 使用随内核安装的 DTB。验证硬件改动时，保留原启动项，检查磁盘读写、显示、
+触控、无线、音频、充电和相机，再对照[功耗记录](../hardware/power-measurements.md)
+检查休眠与唤醒。
+
+板级参数优先沿用主线对同一硬件、同一用途的设置。主线缺少的项再查
+Piano 原厂设备树、驱动和实机读数。核对时按控制器地址、通道和信号用途
+匹配，区分启动值与工作范围。例如，PCIe PHY 的核心和 PLL 分别使用
+[SM8750 MTP](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/arch/arm64/boot/dts/qcom/sm8750-mtp.dts?id=e457975f8ddb92f7d22a13d6539e5eb6400216d9)
+的 L1F 和 L3G。L3G 的上游 S7I 最低为 1.224 V，原厂的 1.256 V 是启动电压。
+
+[PMIC 温区](../../../patches/linux/7.3/0718-LOCAL-arm64-dts-qcom-sm8750-piano-wire-up-pmic-die-sensors-and-alarms.patch)
+通过 IIO 读取七颗芯片的结温。每颗芯片的主传感器使用通道 `0x03`。
+PMIH0108 还有一路独立的 Lite 告警，外设地址为 `0xc00`，ADC 通道为
+`0x718`。缺少 ADC 时，驱动在第一次告警前返回初值 37°C。
+主温区沿用 95°C 和 115°C 两档。六个 PM8550 系列温区按原厂补上 145°C
+临界点，PMIH0108 主温区已有这一档。Lite 使用原厂的 125°C、135°C 和
+145°C，硬件只设置第一档和第三档。
+
+PM8550 和 PMIH0108 各有三路电池电流限制中断。两颗 PMIC 分别通过
+PM QoS 把 GPU 最高频率下调一至三档，实际频率上限取两路请求和其他
+散热限制中的最低值。告警期间每 50 ms 复查一次，读取失败时保留上次限制，
+告警解除后撤销该路的请求。
+
+PMIH0108 原厂两档放电电流为 13.5 A 和 15 A。驱动初始化和恢复时核对硬件
+版本、量程和第一档编码。匹配后，第二档若高于原厂上限，才将其降到
+`0x5f` 并读回核对。已有的更低门限、两颗芯片的电压门限均保持原值。
+
 ### UFS 调频与磁盘停顿
 
 产品内核回移了 [Linux 7.3.4 的 UFS 锁顺序修复](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=c378d4fdb6c7244c3458af886e2bab61f8f56d13)。
@@ -53,8 +101,9 @@ Linux 基线为上游稳定版 `v7.3.8`。Piano 的公开硬件适配来自
 
 SM8750 内核使用两簇 CPU 带宽监测器，以及独立的 DDR／LLCC RPMh 快速频率请求。
 LLCC 的 `qcom_memlat` governor 已提供独立的内存延迟调节接口，默认仍使用
-`userspace` 策略；不给普通 PCIe 根端口设置已经证实会破坏恢复的低带宽请求，
-也不强制关闭 USB 和 UFS PHY 的运行时电源域。
+`userspace` 策略。普通 PCIe 根端口保留能正常恢复的带宽请求。USB 沿用驱动
+的电源策略。[UFS PHY](../hardware/power-measurements.md#ufs-供电与时钟)
+在主机和符号时钟都释放引用后自动挂起。
 
 各设备不再使用的时钟、互联和供电应由其驱动释放，并保留标准内核接口。
 已修复的路径、实机对照和未解决的限制见[同机功耗对照](../hardware/power-measurements.md)；
@@ -125,60 +174,58 @@ SVE／SME，也不通过编译选项调整频率或温控。
 不会替换原厂 Hypervisor，也不等于直接提供 KVM。
 驱动编进内核，以保留借出内存时取消内核直接映射的处理。
 
-原厂设备树中的资源句柄只对测试启动有效。UEFI 在早期保留这些数据，
+原厂设备树中的资源句柄只在当次启动有效。UEFI 在早期保留这些数据，
 在 raw 和 EFI 两条 Linux 启动交接路径中更新目标设备树。没有取得有效数据
 时只禁用 Gunyah 资源管理器，Linux 仍可正常启动。
 源码位于 `uefi/handoff/early-memory/PianoColdBootObjects.c` 和
-`uefi/core/PianoProductBootObjects.c`。
+`uefi/core/product/PianoProductBootObjects.c`。
 
-GNOME 的“关于”页面对高通主系统域省略通用的 `vm-other` 行，
-底层 systemd 检测与 Gunyah 接口保留。桌面补丁与打包状态见
+GNOME 的“关于”页面在设备树同时提供高通 Gunyah 标识和主系统域编号 3 时，
+隐藏通用的 `vm-other` 行。底层 systemd 检测与 Gunyah 接口保留。桌面补丁与打包状态见
 [系统信息适配](../../../linux/desktops/gnome/patches/control-center/README.md)。
 Gunyah 虚拟机运行仍需实机验证，不能以设备节点出现代替。
 
 
 ## Piano 启动配置
 
-打包时由 `tools/package_release.py` 将折叠后的原厂 DT 转成主线使用的最终设备树。
-旧 SDE／CPAS／VIDC／SPF 节点由主线显示、CAMSS、Iris 和音频节点接管；旧 ICC
-参数和被误识别为 GPIO 的厂商标志不再作为标准绑定传给内核。ADSP 的固件、
-内存和电源资源保留，只删除主线 PAS 驱动不使用的旧 ICC 属性。
+[板级 DTS](#板级设备树) 使用 `sm8750.dtsi` 中的显示、相机、视频、音频和 USB 控制器。
+[电源配置](../../../patches/linux/7.3/0691-LOCAL-arm64-dts-qcom-sm8750-piano-limit-rpmh-votes-to-wired-supplies.patch) 只向 RPMh 请求板上外设使用的电源轨，
+保留固件对存储供电的控制。`piano-platform.config` 排除 NXP 的 SCMI 扩展，
+保留 Qualcomm 使用的标准协议。
 
-显示和相机的旧 GPIO 稳压器、CCI、调试 UART，以及没有消费者的旧触控供电
-和 USB 空 PHY 节点也不参与探测。显示、相机和蓝牙使用各自的主线节点，
-不再等待 Android 的 `pinctrl@f000000`。主线替代节点必须存在且启用，才停用
-对应的旧显示／相机节点。Demura 的零地址、零长度占位项禁用，有效的内存
-预留保持不变。
+SM8750 的全局时钟控制器（GCC）依赖 RPMh CX 电源域。
+[设备树](../../../patches/linux/7.3/0112-UPSTREAM-arm64-dts-qcom-sm8750-add-gcc-cx-power-domain.patch)
+声明这一关系后，PCIe、UFS 和 USB 的六个子域可以向 CX 传递性能请求。
+[GCC 驱动](../../../patches/linux/7.3/0111-UPSTREAM-clk-qcom-gcc-sm8750-tie-the-cx-power-domain-to-controller.patch)
+同时启用运行时电源管理。仅熄屏时，PCIe 和 USB 仍可能要求 CX 保持在较高档位。
 
-折叠树中 `bias-disable = <0>` 转成标准空标志，保留 pinconf 的零参数语义。
-无兼容串的旧 `cnss_pci0` 占位节点去掉空 `reg`，保留内存和 IOMMU 引用；
-有效 PCI 地址不变。这两类格式错误会阻断 schema 解码，不能靠验证器退出码
-判断通过；还需检查诊断输出中的绑定错误。
+系统挂起时，Wi-Fi 的 PCIe 链路会断开。MHI 控制器默认启用系统唤醒，
+会让内核在断链后仍为 PCIe 控制器供电，连带阻止 CX 关断。
+未编入无线网络唤醒（WoWLAN）时，[ath12k](../../../patches/linux/7.3/0592-LOCAL-wifi-ath12k-suspend-piano-wlan-with-mhi-m3-before-pme.patch)
+在 Piano 上默认关闭 MHI 控制器的系统唤醒。保留链路时，PCIe 驱动仍会保持供电。
 
-原厂 `sdam@7000/sm1510_present@5d` 在一字节内声明了偏移 5、长度 5 的
-无效位范围。主线没有该厂商标志的消费者，因此保留完整原始字节，去掉无效的
-位切片，不猜测其正确位宽。这样 SDAM 提供者及同区的 OCP 记录可以正常注册。
+Piano [停用未绑定驱动的 QCE](../../../patches/linux/7.3/0692-LOCAL-arm64-dts-qcom-sm8750-piano-disable-qce-to-release-boot-bandwidth-votes.patch)。
+Linux 7.3.8 的 QCE 驱动受 `BROKEN` 或 `COMPILE_TEST` 限制。启用这个节点会让
+两个互连控制器一直等待驱动，显示和触控路径的初始带宽请求也无法撤销。
+实机在触控持续读帧时出现闪屏。重新启用 QCE 前，需确认互连控制器都已完成
+`sync_state()`，并检查手指滑动和熄屏唤醒后的显示。
 
-原厂在本板同样无法探测的四个可选 PMIC，以及不属于 AP 的两个硬件投票 RSC
-节点，在最终树中禁用；AP 的 `rsc@16500000` 和外设供电保持启用。
-`piano-platform.config` 排除 NXP 的 SCMI 扩展，保留 Qualcomm 使用的标准协议。
-USB PHY 通过的 USB-C 连接器拓扑接入标准方向和模式切换接口。
+UFS 内联加密引擎（ICE）位于 `0x1d88000`，由 `qcom_ice` 驱动管理。
+`CONFIG_SCSI_UFS_CRYPTO=y` 让 `ufs_qcom` 在探测时取得 ICE，启动镜像
+需包含这两个模块。缺少 ICE 驱动时，GCC 会一直等待 `1d88000.crypto`
+完成探测。读 `/sys/bus/platform/devices/100000.clock-controller/state_synced`
+得到 `1` 表示 GCC 已完成同步。这个状态和上面 QCE 影响的互连同步要分开检查。
+启用驱动只提供块层内联加密能力，已有文件系统的加密设置保持不变。
 
-这套配置已从正常启动的内核日志核对：上述引用、SPMI、SCMI、DRM 桥及 RSC
-报错消失，ADSP、音频、键盘、蓝牙和 USB 调试连接保持工作。
-
-SoC 温区使用锁定内核 `sm8750.dtsi` 中的完整 `thermal-zones` 定义。打包时
-提取为 include，由 `piano-tsens.dtso` 合入根节点，保留 47 个传感器映射、
-温度阈值及八个 GPU 降温映射；GPU 引用连接到板级主线节点 `gpu_ml`，并补齐
-`#cooling-cells`。不将 Android 的 `/soc/thermal-zones` 厂商策略当作主线温区，
-CPU 降频补齐原厂九个温区到 `cpu0`／`cpu6` 的 cooling map：
-从同机 Android 的 sysfs 核对为 95°C passive、8°C 回差，分别对应
-policy0 的 CPU 0–5 和 policy6 的 CPU 6–7。其余七个单核温区在原厂使用
-高温停核保护，不属于 95°C 降频策略；四个 `cpuss` 温区原厂没有冷却映射。
-Linux 保留 SoC 原有的 hot／critical 阈值，没有复制厂商停核策略。
-已有 `piano-skin` 充电温区保留。内核 thermal 和 hwmon
-接口直接提供读数，不需要用户空间采集服务；SoC 温度与电池 JEITA 温度分别处理。
-实机启动和深度挂起恢复后，47 路 SoC 温度均可读取，八路 GPU 温区均绑定
+SoC 温区和 GPU 降温映射来自 `sm8750.dtsi` 的 `thermal-zones`。
+[CPU 降频配置](../../../patches/linux/7.3/0684-LOCAL-arm64-dts-qcom-sm8750-piano-add-the-cluster-cooling-trips.patch) 把九个温区分别关联到 `cpu0` 和 `cpu6` 的调频策略。
+两组策略分别覆盖 CPU 0–5 和 CPU 6–7。被动降频阈值为 95°C，回差为 8°C，
+触发后按 4 ms 间隔复查，均与同机 Android 配置一致。其余七个单核温区在
+原厂由调度器在 118°C 暂停单核。Linux 对这些温区只使用主线的 120°C
+高温告警和 125°C 临界保护。TSENS 的可编程范围覆盖该临界点。
+四个 `cpuss` 温区在原厂没有冷却映射。
+内核通过 thermal 和 hwmon 接口提供温度读数。SoC 温度与电池 JEITA 温度分别处理。
+原设备树的实机记录显示，启动和深度挂起恢复后均可读取 47 路 SoC 温度，八路 GPU 温区均绑定
 `devfreq-3d00000.gpu` 降温设备。
 
 ### 游戏手柄
@@ -201,11 +248,16 @@ USB Xbox／XInput 设备使用 `xpad`；蓝牙 HID 通过 BlueZ、UHID／HIDP �
 
 ## USB Type-C
 
-[`piano-usb-typec.dtso`](../../../linux/dts/piano-usb-typec.dtso) 连接 PMIC GLINK、
+[USB-C 和 DisplayPort 配置](../../../patches/linux/7.3/0674-LOCAL-arm64-dts-qcom-sm8750-piano-connect-displayport-over-usb-c.patch) 连接 PMIC GLINK、
 QMP PHY 和 DWC3 的标准端点，参照高通上游的
 [`sm8750-qrd.dts`](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8750-qrd.dts)。
-同机 HyperOS 4 的配置和引脚状态确认，GPIO61 是插头方向输入；
-UCSI 读取该信号，通过 Type-C switch 控制 QMP，而不是在设备树中固定方向。
+同机 HyperOS 4 的配置和引脚状态确认，[GPIO61](../../../patches/linux/7.3/0681-LOCAL-arm64-dts-qcom-sm8750-piano-describe-usb-orientation-and-otg-power.patch) 是插头方向输入。
+UCSI 读取该信号，通过 Type-C switch 控制 QMP 和 DIO4485。QMP 负责
+高速数据通道，I²C3 上地址为 `0x42` 的 DIO4485 负责把 DisplayPort AUX
+接到 SBU 引脚。驱动先核对芯片 ID，再按插头方向和当前模式切换。
+带线启动和热插拔时，如果对端同时声明 USB 和替代模式，UCSI 仍会设置
+数据角色，通道切换交给替代模式驱动，避免切断已经接通的 AUX。
+USB 3 PHY 沿用主线的 21.8 mA 和 36 mA 负载请求，分别用于模拟电源和 PLL。
 原厂 DWC3 的速率上限为 SuperSpeed，也就是 5 Gbit/s。
 
 DWC3 使用双角色模式并注册 USB role switch，默认仍为设备模式，
@@ -350,6 +402,9 @@ PMIC 的 472 mA。低 FV 温区的暂时终止不会报告为普通满充。
 循环限额上再减 200 mA，最高 8 A。失去原装适配器认证后，先停泵再按
 第三方限值重建，不能沿用原有高电流请求。SC8541 总线过压阈值为原厂
 13 V，报警阈值保留 10.5 V，软件电压窗口继续限制实际请求。
+VAC1 输入侧另有 14 V 过压保护。每次启动电荷泵前，驱动先核对固件设置，
+读不到或阈值不符就拒绝启动。GPIO68 中断用于通知输入接入，过压状态
+仍由保护逻辑检查。
 
 原厂 `support_mode=3` 允许 1:1 和 2:1。初始能力选择比较各 APDO 的
 `min(div_max_curr, 适配器电流 × 倍率)`，取电池侧能力最高的模式；能力相同
@@ -417,6 +472,11 @@ FFC 需要原装适配器通过 MiPPS 认证、两颗电量计通过电池认证
 | 4.300 V | 10.65 A | 9.04 A |
 | 4.475 V | 9.04 A | 7.23 A |
 | 4.540 V | 7.23 A | 18–<35°C 为 2.350 A，35–<48°C 为 3.164 A |
+
+FFC 直充期间还要分别检查两颗电量计的瞬时电流。主电芯超过 9 A 或副电芯
+超过 7 A 时，整组电流预算收紧到对应上限，同时超限取 7 A。需要降低
+启动电流时先停泵，再按较低预算重启。如果已经按该预算运行仍然超限，
+或读不到单芯电流，就停止直充。正常检查间隔为 5 秒，限流期间为 2 秒。
 
 第一段按原厂 stage mask 跳过 CV。电芯 FV 为 4.550 V，按循环次数分别减
 0、20、40、50 mV（≤100、≤300、<1000、≥1000 次）；200–800 次且
@@ -504,7 +564,7 @@ charger1、Wi-Fi、CPU 四路板温。原有电量计 `TEMP` 的 `0x06` 用途�
 单位。板级补偿保留公开原厂内核的默认 `0`，不引入 Android 用户空间的
 运行时覆盖；没有把未采集的原机覆盖值声称为零。
 
-`piano-skin` 是该模型的计算温区，不是新增的表面测温探头。传感器缺失、
+`skin-thermal` 温区报告该模型估算的机身表面温度。传感器缺失、
 读错或原温越界时停止给电池充电，保留输入、FV 和各档回差；有效读数恢复
 后再按条件恢复。温区拒绝报告超过四秒的旧样本。板级 ADC 使用原有热敏
 输入状态，PMIH010x GPIO 匹配同机原厂的标准 18 引脚布局；不改写充电
@@ -780,7 +840,7 @@ USB 仍接电可能启动 Android，拔线后可保持关机。原厂引导器�
 
 ### 电池组与状态通知
 
-两组并联电芯各有一颗 BQ27Z561。`piano-battery.dtso` 将它们标为
+两组并联电芯各有一颗 BQ27Z561。[电池设备树](../../../patches/linux/7.3/0683-LOCAL-arm64-dts-qcom-sm8750-piano-wire-both-cell-gauges-and-thermal-inputs.patch) 将它们标为
 `ti,cell-monitor`，保留原始电流、电压和温度供充电策略读取，由
 `piano_battery` 提供唯一的系统电池。电池组的电流和电量求和，电压取均值，
 SOC 按各组满充容量加权；充放电状态由合计净电流和满充标志决定。
@@ -893,28 +953,37 @@ ath12k 优先使用固件提供的有效地址，其次读取标准固件节点�
 
 ## UFS 多队列
 
-[`piano-ufs-mcq.dtso`](../../../linux/dts/piano-ufs-mcq.dtso) 补齐同机原厂使用的
+[UFS 板级配置](../../../patches/linux/7.3/0670-LOCAL-arm64-dts-qcom-sm8750-piano-describe-ufs-multi-queue-resources.patch) 补齐同机原厂使用的
 MCQ 寄存器窗口及 ITS 中断连接。普通控制器位于 `0x1d84000`，
 MCQ 配置、厂商状态和队列门铃分别从 `0x1da0000`、`0x1da4000`、
 `0x1da5000` 开始；主线驱动使用一个 28 KiB 的 `mcq` 窗口访问它们。
 ITS 的 UFS 设备编号沿用原厂的 `0x60`，DMA 仍使用既有 SMMU 路由。
 
-2026-10-22 正常重启后，驱动启用 8 个 I/O 队列、1 个轮询队列，
-队列深度为 64；8 路 ESI 中断均有完成记录，SteamOS 从内部存储启动。
-这解决了之前缺少 MCQ 资源而退回普通队列的问题。启动时写
-`wExceptionEventControl` 仍被设备拒绝，属于另一项待处理的属性兼容问题。
+实机启用了 8 个 I/O 队列和 1 个轮询队列，队列深度为 64。
+关钟或复位前要同时停用主中断和 8 路 ESI 完成中断，防止回调访问已停钟的队列。
+控制器没有确认停止时，驱动会保留仍可能被 DMA 使用的描述符。
+如果只是 Hibern8 退出失败且时钟仍可用，UFS 错误恢复线程可以复位控制器。
+若供电或时钟恢复失败，继续访问控制器可能使系统卡死。驱动会停止提交请求，
+这时可能需要重启。
+
+检查 `/sys/kernel/debug/ufshcd/1d84000.ufs/stats` 时，比较同一次启动中
+读写或挂起前后的增量。`Logical Unit Resets` 也统计 `ufshcd_init()` 调用的
+设备复位。接管 GPIO215 后，正常启动就会记一次。
+
+Samsung KLUGG8NHHB-F0G1 的 1500 固件拒绝启用健康告警。
+[设备兼容处理](../../../patches/linux/7.3/0557-LOCAL-ufs-samsung-health-critical.patch)
+仅对这组型号和固件跳过该告警，保留紧急后台操作通知。
 
 ## CDSP
 
-[`piano-dsp-resources.dtso`](../../../linux/dts/piano-dsp-resources.dtso) 使用主线
-NSP NoC 绑定、两单元 interconnect 参数和 AP 的 BCM voter，将 CDSP 到内存的
-带宽路径交给 `qcom_q6v5`。驱动在启动签名固件前申请带宽，启动交接完成后释放；
-不再依赖 Android 留下的总线状态。打包器保留这条已转换的路径。
+[板级 DTS](../../../patches/linux/7.3/0675-LOCAL-arm64-dts-qcom-sm8750-piano-route-audioreach-to-four-fs19xx-amplifiers.patch) 启用 `remoteproc_cdsp`，指定固件
+`cdsp.mdt` 和 `cdsp_dtb.mdt`。CDSP 到内存的带宽路径来自 `sm8750.dtsi` 的
+NSP NoC。驱动在启动签名固件前申请带宽，交给固件后释放。
 
-[`piano-cdsp-fastrpc.dtso`](../../../linux/dts/piano-cdsp-fastrpc.dtso) 将原厂的
-11 个非安全计算会话连接到 Linux 管理的 apps SMMU，保留每个会话的
-stream ID 和 mask。原厂安全会话 9 不作为普通 Linux 计算会话使用。
-正常 DMA 映射由内核完成，没有在用户空间写 SMMU 寄存器。
+`sm8750.dtsi` 还为 11 个非安全 FastRPC 计算会话指定 apps SMMU 的
+stream ID 和 mask。按 `reg` 对照两棵树，12 号精确匹配 `0xc2c`，
+13 号包含 `0xc2e`，14 号匹配 `0xc0e` 和 `0xc4e`。这三组不能互相覆盖。
+原厂安全会话 9 不作为普通 Linux 计算会话使用。DMA 映射由内核管理。
 
 2026-10-22 正常重启后，CDSP 收到 ready／handover 中断并进入 running，
 11 个计算会话均使用 DMA domain。`cdsprpcd` 已打开 DSP 端的

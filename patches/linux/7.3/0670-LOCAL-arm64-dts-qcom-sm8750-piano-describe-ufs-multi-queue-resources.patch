@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:54:55 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: describe UFS multi-queue
+ resources
+
+The boot disk needs both the standard registers and the MCQ window.
+Use the ITS ID and resources in the factory FDT. Follow the booted
+Linux configuration for power and reset. The firmware keeps the
+supplies on and Linux leaves GPIO 215 alone across the handoff.
+
+Based on the Piano UFS MCQ overlay and bluseliu50's UFS wiring.
+
+Based on the Piano Linux overlay by slwyts.
+Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-rootfs.dts
+Link: https://github.com/slwyts/Project-SunUEFI/blob/0ff7bde8de0d9da359df3dd4cdfd0d41574d4e3c/linux/dts/piano-ufs-mcq.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 21 +++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index b67a394339..5143370d66 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -340,6 +340,14 @@ splash@fc800000 {
+ 		};
+ 	};
+ 
++	/* Firmware maintains both the UFS controller and PHY supplies. */
++	ufs_rails: regulator-ufs {
++		compatible = "regulator-fixed";
++		regulator-name = "ufs-bootloader-rails";
++		regulator-boot-on;
++		regulator-always-on;
++	};
++
+ 	vph_pwr: vph-pwr-regulator {
+ 		compatible = "regulator-fixed";
+ 
+@@ -1602,18 +1610,19 @@ &pcie_noc SLAVE_ANOC_PCIE_GEM_NOC QCOM_ICC_TAG_ALWAYS>,
+ };
+ 
+ &ufs_mem_phy {
+-	vdda-phy-supply = <&vreg_l1j_0p91>;		/* (M) */
+-	vdda-pll-supply = <&vreg_l3g_1p2>;		/* (M) */
+-
++	vdda-phy-supply = <&ufs_rails>;
++	vdda-pll-supply = <&ufs_rails>;
+ 	status = "okay";
+ };
+ 
+ &ufs_mem_hc {
+-	reset-gpios = <&tlmm 215 GPIO_ACTIVE_LOW>;	/* (M) */
++	reg = <0 0x01d84000 0 0x3000>, <0 0x01da0000 0 0x7000>;
++	reg-names = "std", "mcq";
++	msi-parent = <&gic_its 0x60>;
+ 
+-	vcc-supply = <&vreg_l17b_2p5>;			/* (M) */
++	vcc-supply = <&ufs_rails>;
+ 	vcc-max-microamp = <1300000>;
+-	vccq-supply = <&vreg_l1d_1p2>;			/* (M) */
++	vccq-supply = <&ufs_rails>;
+ 	vccq-max-microamp = <1200000>;
+ 
+ 	status = "okay";

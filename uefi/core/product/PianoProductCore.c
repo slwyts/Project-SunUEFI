@@ -57,6 +57,7 @@ STATIC EFI_STATUS mEfiImageStatus=EFI_NOT_STARTED;
 STATIC EFI_STATUS mFailureStatus=EFI_NOT_STARTED;
 STATIC BOOLEAN mFailureDiagnostics;
 STATIC BOOLEAN mUfsAttempted,mUfsStarted,mInputStarted;
+STATIC PIANO_PRODUCT_INPUT_STOP mEarlyPogoStop;
 STATIC EFI_STATUS mUfsStatus=EFI_NOT_STARTED;
 STATIC UINT64 mCounterFrequency,mCounterStart,mCounterEnd;
 STATIC PIANO_RAM_PARTITION_REPORT mRamInventory;
@@ -86,7 +87,9 @@ STATIC VOID BootLogStage(CONST CHAR8 *Name,EFI_STATUS Status) {
   if(!mBootLogEnabled || !BootLogAlive())return;
   UINT64 Counter=GetPerformanceCounter();
   UINT64 Delta=mBootLogCounterDown?mBootLogStart-Counter:Counter-mBootLogStart;
-  EFI_STATUS Paint=PianoProductBootLogStage(Name,Status,GetTimeInNanoSecond(Delta)/1000000);
+  UINT64 ElapsedMs=GetTimeInNanoSecond(Delta)/1000000;
+  DEBUG((DEBUG_WARN,"PIANO_PRODUCT_STAGE name=%a status=%r elapsed_ms=%lu\n",Name,Status,ElapsedMs));
+  EFI_STATUS Paint=PianoProductBootLogStage(Name,Status,ElapsedMs);
   if(!BootLogAlive())CpuDeadLoop();
   if(Paint!=EFI_SUCCESS) {
     mBootLogEnabled=FALSE;
@@ -301,6 +304,14 @@ STATIC VOID FailStop(EFI_STATUS Status) {
   if(!PianoProductDisplayRetained() && !PianoDisplaySmmuRetained() &&
      !PianoFrameBufferMappingRetained() && !PianoDisplayClockRetained() &&
      !PianoProductDisplayOwnerRetained()){
+    // Before registration only the core can unwind the keyboard power-up.
+    if(mEarlyPogoStop && BootLogAlive()){
+      PIANO_PRODUCT_INPUT_STOP Stop=mEarlyPogoStop;
+      mEarlyPogoStop=NULL;
+      mOwners.Report.PogoStatus=Stop(NULL,&mOwners.Report.Pogo);
+      if(mOwners.Report.PogoStatus!=EFI_SUCCESS || !mOwners.Report.Pogo.Clean)
+        mOwners.Report.Retained=TRUE;
+    }
     BootLogStage(mBootLogStage,Status);
     CONST CHAR16 *Detail=mHandoffFailure?mHandoffFailure:L"启动菜单退出失败";
     if(PianoUsbControllerHostFailed())Detail=L"USB 设备仍在使用，未能安全断开";
@@ -577,6 +588,7 @@ STATIC EFI_STATUS StartInstalledLinux(EFI_HANDLE Image){
   mEfiImageStage="not-started";mEfiImageStatus=EFI_NOT_STARTED;
   CONST PIANO_BOOT_POLICY_REPORT *Policy=PianoBootPolicyReport();
   PIANO_BOOT_DISPATCH Dispatch={.Selection=Policy->BootSelection,.Number=Policy->BootOptionNumber,
+    .SkipMenuInOrder=mStartupTarget==2,
     .PrepareSystem=PrepareInstalledSystem,.FinishSystem=PianoUsbControllerServiceFinishBoot,
     .CanTryNextSystem=CanTryNextInstalledSystem,.WatchdogExpired=InstalledSystemWatchdogExpired};
   EFI_STATUS Status;
@@ -619,10 +631,8 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   if(Image==NULL || SystemTable==NULL)return EFI_INVALID_PARAMETER;
   BootLogStart();
   // Use the device tree from the validated BootShim handoff.
-  PIANO_PRODUCT_PAYLOAD_VIEW Source={0};CONST VOID *Fdt=NULL;
-  EFI_STATUS Status=PianoProductAcquireSimpleInit(&Source,&Fdt);
-  if(Status==EFI_SUCCESS)mStartupTarget=PianoProductPayloadBootTarget();
-  if(Source.Lease!=NULL){EFI_STATUS Release=PianoProductReleaseSimpleInit(&Source);if(Release!=EFI_SUCCESS)FailStop(Release);}
+  CONST VOID *Fdt=NULL;
+  EFI_STATUS Status=PianoProductReadBootHandoff(&Fdt,&mStartupTarget);
   if(Status==EFI_SUCCESS && Fdt==NULL)Status=EFI_COMPROMISED_DATA;
   BootLogStage("PAYLOAD",Status);
   if(Status!=EFI_SUCCESS){BootLogReturned();return Status;}
@@ -642,6 +652,14 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   mDisplayStartup=(PIANO_PRODUCT_DISPLAY_STARTUP_REPORT){.Revision=1,.KnownNoSideEffects=TRUE,.Status=EFI_NOT_STARTED};
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_DISPLAY_START status=%r inherited_gop=1 display_owner_refs=0 unused_cesta_media_startup_deferred=1 dcd_startup_dependencies_deferred=1 runtime_clock_api_preserved=1\n",mDisplayStartup.Status));
   ObserveDisplay("after-display-lease");
+  // ClockDxe and RPMh are available after the foundation probe. Start the
+  // keyboard boot ROM while discovering memory and storage, before USB.
+  EFI_STATUS PogoStart=PianoPogoStart(Fdt);BOOLEAN PogoStarted=PogoStart==EFI_SUCCESS;
+  DEBUG((DEBUG_WARN,"PIANO_PRODUCT_POGO_START status=%r owner=%u\n",PogoStart,PogoStarted));
+  if(PogoStarted){
+    mEarlyPogoStop=PianoPogoStop;
+    PianoPogoAdvancePower();
+  }
   // SEC already captured SMEM before enabling translation. Keep that report
   // for diagnostics; a second DXE read neither authorizes RAM nor gates boot.
   (VOID)PianoProductCaptureEarlySmem();
@@ -672,6 +690,7 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   // UFS connects its partitions as soon as it publishes the disk handles.
   Status=PianoExt4Register(Image,SystemTable);
   DEBUG((DEBUG_WARN,"PIANO_EXT4_DRIVER_BINDING status=%r\n",Status));
+  PianoPogoAdvancePower();
   // The actual probe owns the clock/GDSC bring-up before the persistent UFS
   // action. Product never relies on an inherited ABL clock being sufficient.
   BootLogStage("UFS",EFI_NOT_STARTED);
@@ -680,6 +699,7 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   if(mStartupTarget==1)(VOID)PianoProductDisplayCheckpoint("AFTER UFS",3);
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_UFS_START attempted=%u status=%r started=%u original_media_readonly=1\n",mUfsAttempted,mUfsStatus,mUfsStarted));
   if(!mUfsAttempted || !mUfsStarted){mBootLogStage=PianoUfsStartupStage();FailStop(mUfsStatus);}
+  PianoPogoAdvancePower();
   PIANO_UFS_WINDOW_IO ProductStorageIo={0};
   mBootLogStage="UFS VOLUME";
   Status=PianoUfsProductTransportIo(&mProductVolume,&ProductStorageIo);
@@ -696,6 +716,7 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   mBootLogStage="UFS";
   Status=PianoNvFileStart();
   DEBUG((DEBUG_WARN,"PIANO_NV_FILE_BACKEND status=%r\n",Status));
+  PianoPogoAdvancePower();
   (VOID)PianoBluetoothAddressInitialize();
   (VOID)PianoRtcOffsetInitialize();
   Status=PianoFastbootBlockReadInit();if(Status!=EFI_SUCCESS)FailStop(Status);
@@ -704,12 +725,12 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   mCounterFrequency=GetPerformanceCounterProperties(&mCounterStart,&mCounterEnd);
   if(!mCounterFrequency || mCounterStart==mCounterEnd)FailStop(EFI_UNSUPPORTED);
   PIANO_DWC3_SERVICE_CONFIG UsbConfig={.Context=NULL,.NowUs=NowUs,.Storage=Storage,
-    .BeforeRamlog=ProductDebugReplay,.ReportStatus=ProductReportStatus};
+    .BeforeRamlog=ProductDebugReplay,.ReportStatus=ProductReportStatus,.DeferConnect=mStartupTarget==2};
   BootLogStage("USB",EFI_NOT_STARTED);
   Status=PianoRawLinuxRegister(Image,SystemTable);if(Status!=EFI_SUCCESS)FailStop(Status);
   Status=PianoUsbControllerServiceStart(Fdt,&UsbConfig);BootLogStage("USB",Status);
   BOOLEAN UsbStarted=Status==EFI_SUCCESS;
-  DEBUG((DEBUG_WARN,"PIANO_PRODUCT_USB_START status=%r resident_service=%u foreground_loop=0\n",Status,UsbStarted));
+  DEBUG((DEBUG_WARN,"PIANO_PRODUCT_USB_START status=%r controller_started=%u foreground_loop=0\n",Status,UsbStarted));
   if(!UsbStarted){
     EFI_STATUS Proof=Status==EFI_TIMEOUT?PianoUsbControllerGetStartupFailureProof(Fdt,&mStartupUsbProof):EFI_NOT_READY;
     if(Proof!=EFI_SUCCESS || !mStartupUsbProof.Valid)FailStop(Status);
@@ -730,10 +751,8 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   EFI_GUID Guid=PIANO_PRODUCT_RUNTIME_PROTOCOL_GUID;PIANO_PRODUCT_RUNTIME_PROTOCOL *Runtime=NULL;
   Status=gBS->LocateProtocol(&Guid,NULL,(VOID **)&Runtime);
   if(Status!=EFI_SUCCESS || Runtime==NULL || Runtime->Revision!=PIANO_PRODUCT_RUNTIME_REVISION)FailStop(EFI_NOT_READY);
-  // Keyboard and touchscreen are only armed here; their first hardware access
-  // happens in the shared pump after the owner ledger below registers them
-  EFI_STATUS PogoStart=PianoPogoStart(Fdt);BOOLEAN PogoStarted=PogoStart==EFI_SUCCESS;
-  DEBUG((DEBUG_WARN,"PIANO_PRODUCT_POGO_START status=%r owner=%u\n",PogoStart,PogoStarted));
+  // Touch and keyboard transfers begin in the shared pump after registration.
+  PianoPogoAdvancePower();
   EFI_STATUS TouchStart=PianoTouchStart(Fdt);BOOLEAN TouchStarted=TouchStart==EFI_SUCCESS;
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_TOUCH_START status=%r owner=%u\n",TouchStart,TouchStarted));
   // Touch owns the GPI channels and closes their domain before USB and UFS.
@@ -741,9 +760,10 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
     .StartedOwnerMask=(PIANO_OWNER_CORE_MASK&~(UsbStarted?0:PIANO_OWNER_USB))|(mDisplayStartup.Held?PIANO_OWNER_DISPLAY:0)|(PogoStarted?PIANO_OWNER_POGO:0)|(TouchStarted?(PIANO_OWNER_TOUCH|PIANO_OWNER_GPI):0),
     .AbsentOwnerMask=PIANO_OWNER_USB_HOST|(PogoStarted?0:PIANO_OWNER_POGO)|(TouchStarted?0:(PIANO_OWNER_TOUCH|PIANO_OWNER_GPI))|(UsbStarted?0:PIANO_OWNER_USB)|(mDisplayStartup.Held?0:PIANO_OWNER_DISPLAY),
     .StartupUsbProof=UsbStarted?NULL:&mStartupUsbProof,
-    .Runtime=Runtime,.InputContext=NULL,.StopInput=StopInput,.PogoContext=NULL,.StopPogo=PianoPogoStop,.TouchContext=NULL,.StopTouch=PianoTouchStop,
+    .Runtime=Runtime,.InputContext=NULL,.StopInput=StopInput,.PogoContext=NULL,.StopPogo=mEarlyPogoStop,.TouchContext=NULL,.StopTouch=PianoTouchStop,
     .DisplayContext=mDisplayStartup.LeaseContext,.StopDisplay=PianoProductDisplayStop,.DisplayStartup=mDisplayStartup};
   Status=PianoProductOwnersInitialize(&mOwners,&Config);if(Status!=EFI_SUCCESS)FailStop(Status);
+  mEarlyPogoStop=NULL;
   PIANO_LATE_HANDOFF_ENV Late={.Context=Image,.Services=gBS,.SystemTable=SystemTable,
     .ParentImage=Image,.Owners=&mOwners,.BootServicesAlive=LateServicesAlive,
     .CheckMemory=PianoProductMemoryCheck,.ValidateMemory=PianoProductMemoryValidate,.FailStop=LateFailStop,
@@ -753,12 +773,15 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_LATE_EXIT provider_bound=1 phase=unarmed standard_efi=1\n"));
   CONST UINTN StartupKeysMs=1000;
   (VOID)PianoProductBootLogMessage(L"正在准备启动",L"Esc：启动选项  F12：固件设置",EFI_SUCCESS,FALSE);
+  UINT64 WindowStart=NowUs(NULL);
   Status=PianoBootPolicyStartupWindow(StartupKeysMs);
   if(Status!=EFI_SUCCESS)FailStop(Status);
-  DEBUG((DEBUG_WARN,"PIANO_PRODUCT_BOOT_WINDOW status=%r budget_ms=%u f12_setup=1 esc_boot_menu=1 volume_boot_menu=1 usb_pumped=%u entry_hint=%u default_action=%u target=%u\n",Status,
-    (UINT32)StartupKeysMs,UsbStarted,(UINT32)PianoBootPolicyReport()->Entry,PianoBootPolicyReport()->StartupDefaultAction,mStartupTarget));
+  BOOLEAN UsbActive=UsbStarted && !PianoBootPolicyReport()->Usb.Deferred;
+  DEBUG((DEBUG_WARN,"PIANO_PRODUCT_BOOT_WINDOW status=%r budget_ms=%u f12_setup=1 esc_boot_menu=1 volume_boot_menu=1 usb_pumped=%u entry_hint=%u default_action=%u target=%u elapsed_ms=%lu\n",Status,
+    (UINT32)StartupKeysMs,UsbActive,(UINT32)PianoBootPolicyReport()->Entry,PianoBootPolicyReport()->StartupDefaultAction,mStartupTarget,
+    (NowUs(NULL)-WindowStart)/1000));
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_CORE_READY one_shared_core=1 auto_simpleinit=%u auto_stable=%u f12_setup=1 usb_background=%u\n",
-    (UINT32)(PianoBootPolicyReport()->StartupDefaultAction==PIANO_PRODUCT_ACTION_SIMPLEINIT),(UINT32)(PianoBootPolicyReport()->StartupDefaultAction==PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE),UsbStarted));
+    (UINT32)(PianoBootPolicyReport()->StartupDefaultAction==PIANO_PRODUCT_ACTION_SIMPLEINIT),(UINT32)(PianoBootPolicyReport()->StartupDefaultAction==PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE),UsbActive));
   BootLogStage("MENU",EFI_SUCCESS);
   if(mStartupTarget==1)(VOID)PianoProductDisplayCheckpoint("BEFORE SIMPLEINIT",4);
   for(;;) {

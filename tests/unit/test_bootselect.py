@@ -13,18 +13,18 @@ from core_source import core_source
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'uefi/handoff/bootselect'
 TOOLS = ROOT / 'build/host-tools/usr/bin'
+SPLASH = (0xFC800000, 0x2B00000)
 
 
 def tool(name):
     return shutil.which(name) or (str(TOOLS / name) if (TOOLS / name).is_file() else None)
 
 
-def dtb(args=b'sunuefi.boot=uefi\0', duplicate=False, initrd=None, splash=None):
-    strings = b'bootargs\0linux,initrd-start\0linux,initrd-end\0reg\0'
-    offsets = {key: strings.index(key + b'\0') for key in (b'bootargs', b'linux,initrd-start', b'linux,initrd-end', b'reg')}
+def dtb(args=b'sunuefi.boot=uefi\0', duplicate=False, initrd=None, splash=None, spmi_ee=None):
+    strings = b'bootargs\0linux,initrd-start\0linux,initrd-end\0reg\0qcom,ee\0qcom,bus-id\0'
     pad = lambda data: data + b'\0' * (-len(data) % 4)
     node = lambda name: struct.pack('>I', 1) + pad(name + b'\0')
-    prop = lambda name, data: struct.pack('>III', 3, len(data), offsets[name]) + pad(data)
+    prop = lambda name, data: struct.pack('>III', 3, len(data), strings.index(name + b'\0')) + pad(data)
     body = node(b'') + node(b'chosen') + prop(b'bootargs', args)
     if duplicate:
         body += prop(b'bootargs', args)
@@ -34,6 +34,12 @@ def dtb(args=b'sunuefi.boot=uefi\0', duplicate=False, initrd=None, splash=None):
     body += struct.pack('>I', 2)
     if splash is not None:
         body += node(b'reserved-memory') + node(b'splash_region') + prop(b'reg', struct.pack('>QQ', *splash)) + struct.pack('>II', 2, 2)
+    if spmi_ee is not None:
+        body += node(b'soc') + node(b'qcom,spmi@c42d000')
+        body += prop(b'reg', struct.pack('>10I', 0xc42d000, 0x4000, 0xc400000, 0x3000, 0xc500000,
+                                        0x400000, 0xc440000, 0x80000, 0xc4c0000, 0x10000))
+        body += prop(b'qcom,ee', struct.pack('>I', spmi_ee)) + prop(b'qcom,bus-id', bytes(4))
+        body += struct.pack('>II', 2, 2)
     body += struct.pack('>II', 2, 9)
     return struct.pack('>10I', 0xd00dfeed, 56 + len(body) + len(strings), 56, 56 + len(body), 40, 17, 16, 0, len(strings), len(body)) + b'\0' * 16 + body + strings
 
@@ -57,15 +63,24 @@ class BootSelectTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory(prefix='bootselect-tests-')
         cls.base = Path(cls.temp.name)
-        stub=cls.base/'trace-stub.c'
-        stub.write_text('#include <stdint.h>\nvoid PianoBootSelectTrace(unsigned S,uint64_t B,uint64_t D){(void)S;(void)B;(void)D;}\n')
+        stub = cls.base / 'entry-stub.c'
+        stub.write_text('''
+#include "BootSelect.h"
+void PianoBootSelectTrace(unsigned S,uint64_t B,uint64_t D){(void)S;(void)B;(void)D;}
+unsigned Picker[3];
+unsigned PianoEarlyChoose(unsigned Target, int KeysAllowed) {
+    ++Picker[0];
+    Picker[1] = Target;
+    Picker[2] = KeysAllowed;
+    return Target;
+}
+''')
         # EL1-only register reads under __aarch64__ would trap in this host process
         subprocess.run([tool('cc'), '-U__aarch64__', '-shared', '-fPIC', '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                        SOURCE / 'BootSelect.c', SOURCE / 'BootRequest.c', stub, '-o', cls.base / 'parser.so'], check=True)
+                        '-I', SOURCE, SOURCE / 'BootSelect.c', SOURCE / 'BootRequest.c', stub, '-o', cls.base / 'parser.so'], check=True)
         cls.lib = ctypes.CDLL(str(cls.base / 'parser.so'))
         cls.lib.PianoBootSelectParseFdt.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
-        cls.lib.PianoEarlySplashAllowed.argtypes = [ctypes.c_void_p]
-        cls.lib.PianoBootSelectSplashFromFdt.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        cls.picker = (ctypes.c_uint * 3).in_dll(cls.lib, 'Picker')
         cls.lib.PianoBootSelectMetadataValid.argtypes = [ctypes.POINTER(Meta), ctypes.c_uint64]
         cls.lib.PianoBootSelectRecoveryLayout.argtypes = [ctypes.POINTER(Meta)] + [ctypes.c_uint64] * 6
         cls.lib.PianoBootSelectEntry.argtypes = [ctypes.POINTER(Meta), ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint64]
@@ -125,38 +140,57 @@ class BootSelectTests(unittest.TestCase):
                                               sequence, target, 0, bytes(m.sha)[:16], bytes(8)))
                 struct.pack_into('<I', record, 36, zlib.crc32(record))
                 return bytes(record)
+
+            def check_entry(data, target, keys=None):
+                ctypes.memmove(tree, data, len(data))
+                self.picker[0] = 0
+                self.assertEqual(self.lib.PianoBootSelectEntry(ctypes.byref(m), tree, base, 0x4000), target)
+                self.assertEqual(ctypes.string_at(tree, len(data)), data)
+                if keys is None:
+                    self.assertEqual(self.picker[0], 0)
+                else:
+                    self.assertEqual(self.picker[:], [1, target, keys])
+
             ctypes.memmove(base+0x2000, page(0, 0), 64);ctypes.memmove(base+0x3000, page(0, 0), 64)
             for stock_mode in ('normal', 'recovery'):
-                data = dtb(('bootmonitor.bootmode='+stock_mode+'\0').encode())
-                ctypes.memmove(tree, data, len(data))
-                self.assertEqual(self.lib.PianoBootSelectEntry(ctypes.byref(m), tree, base, 0x4000), 0)
+                check_entry(dtb(('bootmonitor.bootmode='+stock_mode+'\0').encode()), 0)
             # Normal mode still follows the highest valid persistent request.
             data = dtb(b'bootmonitor.bootmode=normal\0')
-            ctypes.memmove(tree, data, len(data))
             ctypes.memmove(base+0x3000, page(1, 3), 64)
-            self.assertEqual(self.lib.PianoBootSelectEntry(ctypes.byref(m), tree, base, 0x4000), 3)
+            check_entry(data, 3)
             ctypes.memmove(base+0x3000, page(1, 2), 64)
-            self.assertEqual(self.lib.PianoBootSelectEntry(ctypes.byref(m), tree, base, 0x4000), 2)
+            check_entry(data, 2)
+            for region in (None, (0xFC800000, 0x2A00000), (0xFC900000, 0x2B00000)):
+                with self.subTest(splash=region):
+                    check_entry(dtb(splash=region, spmi_ee=0), 2)
+            for ee in (None, 1, 0):
+                with self.subTest(spmi_ee=ee):
+                    check_entry(dtb(splash=SPLASH, spmi_ee=ee), 2, keys=int(ee == 0))
+
+            # Seeing both devices is insufficient if the tree lacks FDT_END
+            # or the initrd overlaps the container.
+            incomplete = bytearray(dtb(splash=SPLASH, spmi_ee=0))
+            struct.pack_into('>I', incomplete, 36, struct.unpack_from('>I', incomplete, 36)[0] - 4)
+            check_entry(bytes(incomplete), 0)
+            check_entry(dtb(splash=SPLASH, spmi_ee=0, initrd=(base, base+0x1000)), 0)
+            check_entry(dtb(splash=SPLASH, spmi_ee=0, initrd=(0xB7FFF000, 0xB8001000)), 0)
+
             # Stock Recovery wins over that same valid NEXT2, without changing it.
             saved = ctypes.string_at(base+0x2000, 0x2000)
-            data = dtb(b'bootmonitor.bootmode=recovery sunuefi.boot=uefi\0')
-            ctypes.memmove(tree, data, len(data))
-            self.assertEqual(self.lib.PianoBootSelectEntry(ctypes.byref(m), tree, base, 0x4000), 0)
+            data = dtb(b'bootmonitor.bootmode=recovery sunuefi.boot=uefi\0', splash=SPLASH, spmi_ee=0)
+            check_entry(data, 0, keys=1)
             self.assertEqual(ctypes.string_at(base+0x2000, 0x2000), saved)
 
             # Charger boot goes straight to the stock entry even when a valid
             # saved target and a persistent UEFI bootarg both request SunUEFI.
             # Neither NEXT nor the ABL device tree is consumed or rewritten.
             for target in (1, 2, 3):
-                data = dtb(b'bootmonitor.bootmode=poweroff_cg sunuefi.boot=uefi\0')
-                ctypes.memmove(tree, data, len(data))
+                data = dtb(b'bootmonitor.bootmode=poweroff_cg sunuefi.boot=uefi\0', splash=SPLASH, spmi_ee=0)
                 ctypes.memmove(base+0x3000, page(2, target), 64)
                 before_pages = ctypes.string_at(base+0x2000, 0x2000)
-                before_tree = ctypes.string_at(tree, len(data))
                 with self.subTest(charging_target=target):
-                    self.assertEqual(self.lib.PianoBootSelectEntry(ctypes.byref(m), tree, base, 0x4000), 0)
+                    check_entry(data, 0)
                     self.assertEqual(ctypes.string_at(base+0x2000, 0x2000), before_pages)
-                    self.assertEqual(ctypes.string_at(tree, len(data)), before_tree)
 
             # Invalid/ambiguous charging arguments do not suppress the saved
             # target. This also distinguishes malformed-string fallback from
@@ -166,15 +200,12 @@ class BootSelectTests(unittest.TestCase):
                          dtb(b'bootmonitor.bootmode=poweroff_cg\0hidden\0'),
                          dtb(b'bootmonitor.bootmode=poweroff_cg'),
                          dtb(b'bootmonitor.bootmode=poweroff_cg\0', duplicate=True)):
-                ctypes.memmove(tree, data, len(data))
                 with self.subTest(charging_arguments=data):
-                    self.assertEqual(self.lib.PianoBootSelectEntry(ctypes.byref(m), tree, base, 0x4000), 3)
+                    check_entry(data, 3)
             ctypes.memmove(base+0x2000, saved, len(saved))
 
-            data = dtb(b'bootmonitor.bootmode=normal\0')
-            ctypes.memmove(tree, data, len(data))
             ctypes.memmove(base+0x2000, page(2, 0), 64)
-            self.assertEqual(self.lib.PianoBootSelectEntry(ctypes.byref(m), tree, base, 0x4000), 0)
+            check_entry(dtb(b'bootmonitor.bootmode=normal\0'), 0)
         finally:
             libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
             libc.munmap(first, 0x10000);libc.munmap(second, 0x1000)
@@ -182,6 +213,10 @@ class BootSelectTests(unittest.TestCase):
     def test_invalid_fdt_bounds_and_structure_fall_back_without_mutation(self):
         good = dtb()
         variants = [good[:39], good[:-1]]
+        # Property names still need a terminator in nodes the picker skips.
+        ignored = dtb(spmi_ee=0).replace(b'qcom,spmi@', b'xcom,spmi@')
+        self.assertEqual(self.parse(ignored), 1)
+        variants.append(ignored[:-1] + b'x')
         for offset, value in ((0, 0), (4, 0x200001), (8, 0xfffffff0), (12, 0xfffffff0), (16, 41), (36, 0xffffffff)):
             bad = bytearray(good)
             struct.pack_into('>I', bad, offset, value)
@@ -193,14 +228,6 @@ class BootSelectTests(unittest.TestCase):
             self.assertEqual(bytes(buffer), before)
         self.assertEqual(self.parse(good, len(good) - 1), 0)
         self.assertEqual(self.parse(dtb(initrd=(0xB1000000, 0xB0000000))), 0)
-
-    def test_splash_requires_exact_valid_reserved_region(self):
-        for value, expected in (((0xFC800000, 0x2B00000), 1), ((0xFC800000, 0x2A00000), 0), ((0xFC900000, 0x2B00000), 0)):
-            data = dtb(splash=value)
-            buffer = ctypes.create_string_buffer(data)
-            self.assertEqual(self.lib.PianoBootSelectSplashFromFdt(buffer, len(data)), expected)
-            self.assertEqual(self.lib.PianoEarlySplashAllowed(buffer), 0)
-        self.assertEqual(self.lib.PianoEarlySplashAllowed(ctypes.create_string_buffer(dtb())), 0)
 
     def test_metadata_and_nonoverlap_admission(self):
         m = meta()
@@ -305,14 +332,19 @@ class BootSelectTests(unittest.TestCase):
             args = b'sunuefi.boot=uefi    \0' if mode.startswith('recovery') else b'bootmonitor.bootmode=normal    \0'
             if mode == 'charging':
                 args = b'bootmonitor.bootmode=poweroff_cg sunuefi.boot=uefi\0'
-            data = dtb(args, initrd=(0xB6000000, 0xB6010000))
+            # Exercise the real countdown and both handoff frames.
+            # The virt machine has RAM starting at 1 GiB and no Piano SPMI.
+            draw = build_name == 'production' and mode in ('normal', 'recovery')
+            splash = SPLASH if draw or mode == 'charging' else None
+            data = dtb(args, initrd=(0xB6000000, 0xB6010000), splash=splash)
             if data.index(struct.pack('>Q', 0xB6000000)) % 8 != 4:
                 args = args[:-1] + b'    \0'
-                data = dtb(args, initrd=(0xB6000000, 0xB6010000))
+                data = dtb(args, initrd=(0xB6000000, 0xB6010000), splash=splash)
             self.assertEqual(data.index(struct.pack('>Q', 0xB6000000)) % 8, 4)
             tree = out / 'tree.bin'; tree.write_bytes(data)
             source = out / 'harness.S'
             harness = HARNESS.replace('@FRONT@', str(blob)).replace('@DTB@', str(tree))
+            harness = harness.replace('@DRAW@', str(int(draw)))
             if mode.endswith('-nop'):
                 harness = harness.replace('0xfa405a4d', '0xD503201F')
             source.write_text(harness)
@@ -321,7 +353,7 @@ class BootSelectTests(unittest.TestCase):
             obj, elf = out / 'harness.o', out / 'harness.elf'
             subprocess.run([tool('clang'), '--target=aarch64-linux-gnu', '-c', source, '-o', obj], check=True)
             subprocess.run([tool('aarch64-linux-gnu-ld'), '-T', script, obj, '-o', elf], check=True)
-            result = subprocess.run([qemu, '-machine', 'virt', '-cpu', 'cortex-a57', '-m', '2G', '-nographic',
+            result = subprocess.run([qemu, '-machine', 'virt', '-cpu', 'cortex-a57', '-m', '3G' if draw else '2G', '-nographic',
                                      '-nodefaults', '-serial', 'none', '-monitor', 'none',
                                      '-semihosting-config', 'enable=on,target=native', '-kernel', elf], capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -351,6 +383,13 @@ harness_start:
 1: stp x10,x10,[x9],#16
   subs x11,x11,#1
   b.ne 1b
+  .if @DRAW@
+  // Paired stores must stop at the visible framebuffer boundaries.
+  ldr x9, =0xfc800000 - 8
+  str x10, [x9]
+  ldr x9, =0xfc800000 + 3200 * 2136 * 4
+  str x10, [x9]
+  .endif
   ldr x4, =kernel_base
   br x4
 verify_common:
@@ -370,6 +409,17 @@ verify_common:
   mrs x8,daif
   cmp x8,#0x240
   b.ne fail
+  .if @DRAW@
+  ldr x9, =0xfc800000 - 8
+  ldr x10, =0x1122334455667788
+  ldr x8, [x9]
+  cmp x8,x10
+  b.ne fail
+  ldr x9, =0xfc800000 + 3200 * 2136 * 4
+  ldr x8, [x9]
+  cmp x8,x10
+  b.ne fail
+  .endif
   ret
 normal_marker:
   bl verify_common
@@ -397,6 +447,21 @@ normal_marker:
   b.ne fail
   subs x11,x11,#1
   b.ne 2b
+  .if @DRAW@
+  // Android keeps the selected button. Check its interior and both edges.
+  ldr x9, =0xfc800000 + (1174 * 3200 + 700) * 4
+  ldr w10, =0x004273e2
+  ldr w8, [x9]
+  cmp w8,w10
+  b.ne fail
+  ldr w8, [x9, #(1800 - 1) * 4]
+  cmp w8,w10
+  b.ne fail
+  ldr w8, [x9, #16]
+  ldr w10, =0x00eef4ff
+  cmp w8,w10
+  b.ne fail
+  .endif
   adr x1,normal_message
   b passed
 rec_marker:
@@ -434,6 +499,17 @@ rec_marker:
   ldr x8,[x9,#56]
   cmp x8,#1
   b.ne fail
+  .if @DRAW@
+  // No button, label or countdown pixels may remain at UEFI handoff.
+  ldr x9, =0xfc800000 + 1050 * 3200 * 4
+  ldr x11, =(1813 - 1050) * 3200
+  ldr w10, =0x00ffffff
+3: ldr w8, [x9], #4
+  cmp w8, w10
+  b.ne fail
+  subs x11,x11,#1
+  b.ne 3b
+  .endif
   adr x1,rec_message
 passed:
   mov x0,#4

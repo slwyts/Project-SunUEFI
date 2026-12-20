@@ -75,7 +75,8 @@ CONST VOID *EFIAPI FdtGetProp(CONST VOID *Fdt,INT32 Node,CONST CHAR8 *Name,INT32
   assert(Fdt==(VOID *)123 && Node==1);if(!strcmp(Name,"reg")){*Bytes=16;return Reg;}assert(!strcmp(Name,"iommus"));*Bytes=12;return Iommu;
 }
 VOID PianoProbeUsbPower(CONST VOID *Fdt){assert(Fdt==(VOID *)123);}
-EFI_STATUS PianoUsbPhyStart(EFI_CLOCK_PROTOCOL *Clock){assert(Clock==&clock);return EFI_SUCCESS;}
+static UINTN phy_starts;
+EFI_STATUS PianoUsbPhyStart(EFI_CLOCK_PROTOCOL *Clock){assert(Clock==&clock);++phy_starts;return EFI_SUCCESS;}
 EFI_STATUS PianoUsbPhyStop(VOID){return EFI_SUCCESS;}
 static EFI_STATUS EFIAPI locate_clock(EFI_GUID *Guid,VOID *Registration,VOID **Interface){*Interface=&clock;return EFI_SUCCESS;}
 static EFI_STATUS EFIAPI clock_id(EFI_CLOCK_PROTOCOL *C,CONST CHAR8 *Name,UINTN *Id){assert(C==&clock);*Id=!strcmp(Name,"gcc_usb30_prim_gdsc")?100:!strcmp(Name,"gcc_usb3_phy_gdsc")?101:next_clock++;return EFI_SUCCESS;}
@@ -587,6 +588,51 @@ static VOID run_status(STATUS_CASE Test) {
   free_cold_model();
 }
 
+static VOID run_deferred(UINTN Test){
+  setup_model();stall_hook=NULL;
+  bs.RaiseTPL=raise_tpl;bs.RestoreTPL=restore_tpl;
+  bs.CreateEvent=create_event;bs.CreateEventEx=create_event_ex;
+  bs.SetTimer=set_timer;bs.CloseEvent=close_event;
+  clock.DisableClock=clock.DisableClockPowerDomain=persistent_disable;
+  regs[0xC110/4]=0x00102004;
+  if(Test==4)regs[0xC408/4]=4096;
+  PIANO_DWC3_SERVICE_CONFIG C={.Context=(VOID*)0x55,.NowUs=now_us,.Storage=&backend,.DeferConnect=TRUE};
+  assert(PianoUsbControllerServiceStart((VOID*)123,&C)==EFI_SUCCESS);
+  PIANO_DWC3_SERVICE_STATUS S;
+  assert(PianoUsbControllerServiceGetStatus(&S)==EFI_SUCCESS && S.Started);
+  if(Test!=4){
+    assert(S.Deferred && !S.Configured && !S.BulkActive && !S.HostActive);
+    assert(PianoUsbControllerServicePumpApp(PIANO_PRODUCT_PUMP_WAIT_EVENT,1000)==EFI_SUCCESS);
+    assert(!timer_notify && !phy_starts && !mExperimentRunning && allocations==1);
+    assert(mUsbContext.Attached && !mPersistent.ProbeBuffer.Signature && ServiceBuffersEmpty());
+    current_tpl=TPL_CALLBACK;
+    assert(PianoUsbControllerServiceConnect()==EFI_UNSUPPORTED && !phy_starts);
+    current_tpl=TPL_APPLICATION;
+  }
+  if(Test==1){
+    assert(PianoUsbControllerServiceConnect()==EFI_SUCCESS);
+    assert(PianoUsbControllerServiceConnect()==EFI_SUCCESS);
+    service_enumerate();
+    service_out("getvar:version");service_ack();
+  }else if(Test==2){
+    assert(PianoUsbControllerRestrictToDiagnostics(FALSE)==EFI_SUCCESS);
+    assert(mFastboot.DiagnosticsOnly);
+  }else if(Test==3){
+    regs[0xC708/4]=1;
+  }
+  PIANO_USB_SERVICE_RETIRE_REPORT R;
+  EFI_STATUS Result=PianoUsbControllerServiceStop(EFI_SUCCESS,&R);
+  if(Test==3){
+    assert(Result==EFI_DEVICE_ERROR && R.Retained && !R.Clean && !mControllerRetireValid);
+    assert(mUsbContext.Attached && held && domain);
+  }else{
+    assert(Result==EFI_SUCCESS && R.Clean && R.DeviceHalted && R.DmaFreed && !mUsbContext.Attached);
+    assert(R.Deferred==(Test==0) && phy_starts==(Test!=0));
+    assert(R.DmaBuffersFreed==(Test==0?0:9));
+    assert(mControllerRetireValid && mControllerRetire.Kind==(Test==0?PIANO_USB_RETIRE_DEFERRED:PIANO_USB_RETIRE_RUNNING));
+  }
+  free_cold_model();
+}
 static VOID run_idle_activity(VOID){
   setup_model();stall_hook=NULL;current_tpl=TPL_APPLICATION;scenario=0;fake_now=0;bs_calls=event_creates=event_closes=clock_calls=proof_calls=0;
   timer_notify=exit_notify=NULL;bs.RaiseTPL=raise_tpl;bs.RestoreTPL=restore_tpl;bs.CreateEvent=create_event;bs.CreateEventEx=create_event_ex;bs.SetTimer=set_timer;bs.CloseEvent=close_event;
@@ -1339,6 +1385,11 @@ static VOID run_diagnostics(UINTN Test) {
 #endif
 int USB_SERVICE_TEST_MAIN(void) {
 #if PIANO_USB_SERVICE
+  for(UINTN I=0;I<5;++I){
+    pid_t P=fork();assert(P>=0);if(!P){run_deferred(I);_exit(0);}
+    int S;assert(waitpid(P,&S,0)==P);
+    if(!WIFEXITED(S)||WEXITSTATUS(S)){fprintf(stderr,"USB deferred case %u failed\n",(unsigned)I);return 1;}
+  }
   for(UINTN I=0;I<15;++I){pid_t P=fork();assert(P>=0);if(!P){run_reset(I);_exit(0);}int S;assert(waitpid(P,&S,0)==P);if(!WIFEXITED(S)||WEXITSTATUS(S))return 1;}
   {pid_t P=fork();assert(P>=0);if(!P){run_idle_activity();_exit(0);}int S;assert(waitpid(P,&S,0)==P);if(!WIFEXITED(S)||WEXITSTATUS(S))return 1;}
   {pid_t P=fork();assert(P>=0);if(!P){run_stale_completion();_exit(0);}int S;assert(waitpid(P,&S,0)==P);if(!WIFEXITED(S)||WEXITSTATUS(S))return 1;}

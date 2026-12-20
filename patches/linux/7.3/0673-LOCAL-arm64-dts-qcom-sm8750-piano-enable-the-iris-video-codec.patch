@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sat, 19 Dec 2026 22:54:58 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: enable the Iris video codec
+
+Use the Piano VPU image on the SM8750 Iris node. The name matches
+the firmware installed for this tablet and bluseliu50's video
+configuration in debian-piano.
+Link: https://github.com/blu-sharky/debian-piano/blob/a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45/boot/dtbo-piano-video.dts
+Link: https://github.com/slwyts/Project-SunUEFI/blob/fa0e653eca7ef3541e1666138833a9b69fc6b882/linux/dts/piano-video-interconnects.dtso
+
+OpenAI Codex adapted the board description and built the Piano
+DTB with arm64 Kbuild and the release configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 17d9cfb82d..d6ecdaa9a6 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -1137,6 +1137,11 @@ &i2c_master_hub_0 {
+ 	status = "okay";
+ };
+ 
++&iris {
++	firmware-name = "qcom/sm8750/xiaomi/piano/vpu35_4v.mbn";
++	status = "okay";
++};
++
+ /*
+  * ADSP (audio + sensors + battery services via pmic-glink) and CDSP.
+  * Firmware from the stock NON-HLOS image, staged by the test-image

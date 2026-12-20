@@ -100,8 +100,10 @@ class KernelContextTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='context-sysfs-') as directory:
             sysfs = Path(directory);device, name, mode, pairs = context.SCOPES['video']
             node = sysfs / ('firmware/devicetree/base' + name);node.mkdir(parents=True)
-            provider = sysfs / 'firmware/devicetree/base/soc/iommu@15000000';provider.mkdir()
-            handle = bytes.fromhex('000008f7');(provider/'phandle').write_bytes(handle)
+            provider = sysfs / 'firmware/devicetree/base/soc@0/iommu@15000000'
+            provider.mkdir()
+            handle = (1).to_bytes(4, 'big')
+            (provider / 'phandle').write_bytes(handle)
             (provider/'#iommu-cells').write_bytes(b'\0\0\0\2')
             raw = b''.join(handle+sid.to_bytes(4,'big')+mask.to_bytes(4,'big') for sid,mask in pairs)
             (node/'iommus').write_bytes(raw)

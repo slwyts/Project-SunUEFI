@@ -24,9 +24,9 @@ AOSD 的实机对照、已排查方向及测试前要求见[Piano 的 AOSD 与�
 
 ## 板级省电
 
-APPS RSC 由 PSCI SS3 电源域管理。打包设备树停用未使用的原厂消费者，
-使 RPMh 和互联供应者可以同步并撤销启动时的投票。LPASS 时钟由音频驱动
-按需申请和释放。
+`sm8750.dtsi` 将 APPS RSC 接到使用 PSCI SS3 的系统电源域。
+[板级 DTS](../../../patches/linux/7.3/0691-LOCAL-arm64-dts-qcom-sm8750-piano-limit-rpmh-votes-to-wired-supplies.patch) 只请求外设使用的电源轨。
+LPASS 时钟由音频驱动按需申请和释放。
 
 板载 WLAN 默认关闭 WoWLAN。GPIO104 是 WLAN 的低有效 WAKE#，随端点
 的唤醒策略配置。普通挂起等待 WLAN 固件应答和 MHI M3，再让 PCI 核心

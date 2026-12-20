@@ -1,13 +1,16 @@
 # UEFI Fastboot
 
-UEFI Fastboot 是 SunUEFI 运行期间在后台提供的 USB Fastboot 服务，用来读日志、截图、读写分区和请求启动。屏幕白屏、没有菜单时也能用。固件把控制权交给 Linux 时，它随之退出。
+UEFI Fastboot 可以通过 USB 读日志、截图、读写分区和请求启动。
+直接启动 Linux 时，电脑通常看不到 `SunUEFI-piano`。要使用 Fastboot，可以在“正在准备启动”
+画面按磁吸键盘的 Esc 打开启动选项，也可以在 Android 引导助手的**启动**页选择 **UEFI → 启动菜单**，
+保存并重启。固件把控制权交给 Linux 时，服务随之退出。
 
 ## 和另外两个 Fastboot 的区别
 
 | 名称 | 设备序列号 | 什么时候出现 | 刷写 |
 | --- | --- | --- | --- |
 | 原厂 Bootloader Fastboot | 平板真实序列号 | `adb reboot bootloader` | 可以 |
-| UEFI Fastboot | `SunUEFI-piano` | SunUEFI 运行期间 | 可以，按精确分区名操作 |
+| UEFI Fastboot | `SunUEFI-piano` | 固件菜单、启动选项、设置或 Shell | 可以，按精确分区名操作 |
 | Linux 的 USB 网络 / SSH | 无 | Linux 启动之后 | 不适用 |
 
 下面所有命令都带 `-s SunUEFI-piano`，确保操作的是 UEFI 服务，而不是原厂 Bootloader。服务在 UEFI 菜单、固件设置和 Shell 里一直保持连接，切换页面不会退出。

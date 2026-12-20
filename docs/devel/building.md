@@ -81,7 +81,7 @@ docker run --rm -v "$PWD:/workspace" -w /workspace sunuefi-builder bash -euc '
 
 [发布配置](../../config/release.json)选择内核版本和[补丁系列](../../patches/linux/README.md)，
 其中包含硬件适配、Gunyah 和 CachyOS BORE 调度补丁。实际使用的提交记录在
-`build/release/source-manifest.json`，内核和模块输出到 `artifacts/kernels/release/`。
+`build/release/source-manifest.json`，内核、模块和设备树输出到 `artifacts/kernels/release/`。
 具体改动见[内核与调度配置](linux/kernel.md)。
 
 重建内核时，旧的产物清单先作废，编译完成后才原子发布新的，避免旧 Image 配新模块。
@@ -158,7 +158,7 @@ KDE 镜像明确安装 `plasma-desktop` 和 `upower`。最小化安装不拉取�
 覆盖包。不依赖跨轮缓存保留这些输入；下载后继续核对原构建清单和归档摘要。
 成功后删除本轮中间归档，下载区只留产品和日志；失败的归档保留七天供重跑。
 
-完成缓存只在构建、源码和输出校验成功后发布。缓存键包含构建器、绑定源码、补丁、配置、架构、工作区路径及实际容器镜像 ID。内核恢复保留 Image、完整模块集及外部模块构建需要的配置、符号表和头文件；原生内核入口仍核对 SOURCE、编译器、配置、模块 hash 和 vermagic。root job 检查不匹配时停止，不自行重新编译或混用旧产物。UEFI 缓存保留原有构建标记、同核心模块身份与完整文件摘要，不把未完成的构建标为完成。
+完成缓存只在构建、源码和输出校验成功后发布。缓存键包含构建器、绑定源码、补丁、配置、架构、工作区路径及实际容器镜像 ID。内核恢复保留 Image、board.dtb、完整模块集及外部模块构建需要的配置、符号表和头文件；原生内核入口仍核对 SOURCE、编译器、配置、模块 hash 和 vermagic。root job 检查不匹配时停止，不自行重新编译或混用旧产物。UEFI 缓存保留原有构建标记、同核心模块身份与完整文件摘要，不把未完成的构建标为完成。
 
 内核只绑定 `config/release.json` 的 `kernel` 子对象，按规范化 JSON 记录内容与 SHA256；修改 sensors、Mesa、登录或其他根系统配置不使内核缓存失效，内核配置、源码与工具链变化仍会失效。旧内核清单只保存整份配置文件摘要，无法还原当时的子对象，需要正常构建一次生成新记录；不会改写旧清单来跳过构建。
 
@@ -316,7 +316,7 @@ Debian 用 `apt install ./路径.deb`，Arch 和 SteamOS 用
 不访问传感器；日常指纹功能不需要这个包。新版设备配置包会清理由旧镜像
 复制且未被修改的旧工具，保留管理员自己的副本和已有的指纹登记。
 
-CPU 型号由 `linux/dts/piano-cpu-model.dtso` 给八个 CPU 节点加标准 `model` 属性，内核补丁把它输出为 `/proc/cpuinfo` 的 `model name`，让 GNOME 显示 Snapdragon 8 Elite。MIDR、核心拓扑、时钟和板型号保持原值。
+[板级 DTS](../../patches/linux/7.3/0690-LOCAL-arm64-dts-qcom-sm8750-piano-expose-the-snapdragon-8-elite-model.patch) 为八个 CPU 节点设置 `model` 属性，内核补丁把它输出为 `/proc/cpuinfo` 的 `model name`，让 GNOME 显示 Snapdragon 8 Elite。MIDR、核心拓扑、时钟和板型号保持原值。
 
 `./build.sh gsd --sysroot 已完成的基础根目录` 在独立副本里编译带 Piano 自动亮度策略的 gnome-settings-daemon，使用原厂 lux 阈值和延迟，不修改传感器读数，由 APT 安装。默认的 `release-rootfs` 会自动完成这一步，策略只匹配 `xiaomi,piano` 板级标识。
 
@@ -333,7 +333,7 @@ CPU 型号由 `linux/dts/piano-cpu-model.dtso` 给八个 CPU 节点加标准 `mo
 | 内容 | 现有安装方式 | 标准化方向 |
 | --- | --- | --- |
 | Linux 内核与模块 | Debian 的 `bindeb-pkg` 和 Arch 的 `pacman-pkg` 原生包 | 随包安装并维护匹配的模块，由元包选择最新版本 |
-| 设备树 | 组合板级 DTB、overlay 和绑定转换，按内核版本打包 | 生成启动文件时选取同版文件，逐步收敛到内核源码中的板级设备树 |
+| 设备树 | Kbuild 编译[板级 DTS](linux/kernel.md#板级设备树)，启动镜像和发行版内核包都使用 `artifacts/kernels/release/board.dtb` | 生成启动文件时选取与内核版本匹配的 DTB |
 | Linux 设备固件 | 键盘套、显示校准、触屏和指纹通过[原生包](../../linux/bsp/README.md#设备固件包)安装，其他固件仍由组装脚本安装 | 发行版提供通用固件，设备包补齐板级固件 |
 | ALSA UCM、udev、笔校准及音频拓扑 | 成品安装 `piano-device-config` 和 `piano-audio-topology` | 开源拓扑随独立包更新，剩余硬件运行文件继续按组件打包 |
 | Mesa、FFmpeg | 已有 Debian 和 pacman 原生包 | 保留目标发行版完整配方、功能和 ABI，按软件源正常更新 |
@@ -388,7 +388,7 @@ headers 包校验 `Module.symvers`、生成头文件和构建工具架构；只�
 比当前有效值大的 Unix 时间，并将 `package_epoch` 推进到不早于它的值。
 `linux-piano-dtb-<release>` 随同发布完整板级 DTB；`piano-boot-config`
 连接 Debian 内核钩子或 pacman 事务钩子、发行版 initramfs 工具和 `kernel-install`。
-只更新板级 DTB、元包或引导配置时，只推进 `package_epoch`。软件包版本按
+只更新元包或引导配置时，只推进 `package_epoch`。软件包版本按
 `abi_epoch`、`package_epoch` 的顺序比较，不改变现有内核 ABI；升级已安装
 内核的设备树时，包管理器也会刷新启动文件。
 只修改 Debian 内核打包规则时，递增 Debian 包修订号，保持内核 ABI 不变。
@@ -396,8 +396,7 @@ headers 包校验 `Module.symvers`、生成头文件和构建工具架构；只�
 在独立安装的发行版中装包时，由 `kernel-install` 选择该系统的标识。
 
 DTB 与内核一同构建和按版本安装，避免旧内核使用被覆盖的新设备树。
-长期把板级描述收敛到内核的 `arch/arm64/boot/dts/qcom/`，减少外部转换；
-同次启动的动态内存和固件资源仍由 UEFI 通过标准设备树修正协议提供。
+本次启动的内存布局和固件资源由 UEFI 通过标准设备树修正协议提供。
 
 ### 从装包到启动项
 
@@ -523,7 +522,7 @@ pacman 数据库和分离签名是不同对象，发布期间可能短暂验签�
 | --- | --- |
 | `artifacts/product/` | `PianoUEFI-product.img` 和 `manifest.json` |
 | `artifacts/android/` | 引导助手模块 `SunUEFI-Piano-版本.zip`、`manifest.json`、`SHA256SUMS` |
-| `artifacts/kernels/release/` | 内核 Image、模块和 `manifest.json` |
+| `artifacts/kernels/release/` | 内核 `Image`、模块、设备树 `board.dtb` 和 `manifest.json` |
 | `artifacts/release/` | `package` 的输出：`esp.img`、`root.ext4.img` 和 `manifest.json` |
 | `artifacts/fastboot-sparse/` | 稀疏版 `esp.img`、`root.ext4.img`，以及 `manifest.json` 和 `SHA256SUMS` |
 | `artifacts/installer/` | `installer` 的默认输出目录 |

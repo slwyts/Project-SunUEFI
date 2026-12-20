@@ -1,0 +1,571 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 23:49:12 +0800
+Subject: [PATCH] HID: nanosic: Let the Piano keyboard and bridge sleep between
+ transfers
+
+Keeping the cover awake every 12 seconds prevents it from reporting
+sleep and leaves the WN8030 awake even with the display off. On a
+Piano running OS3.0.304.0.WPYMIXM, MiuiKeyboardManager only keeps
+the cover awake temporarily during authentication and update checks.
+The cover reports sleep with 0x28 and can send input before reporting
+that it is awake again.
+
+Follow the internal panel, send the screen state with 0x25 and defer
+light and touchpad changes until the cover wakes. Use the original
+nanosic_driver.ko idle delays of 20 seconds with the panel on and
+one second after activity while blanked. Sample the data interrupt
+line before I2C transfers and recover a stalled controller through
+the existing RAM firmware loader.
+
+Use the separate wake line for system wake, but deliver the first
+input report directly through HID. The wake line can pulse multiple
+times for one key and on a firmware restart. The I2C core manages
+wake on the primary IRQ. Keep the existing behaviour for Sheng and
+device trees without the ready GPIO.
+
+Build with W=1 and check idle GPIO levels, I2C activity, keyboard and
+touchpad input, display blanking and system sleep on Piano.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/blu-sharky/linux-piano/commit/f8afe7ff7127f46f5339fdaf5c24ecbffbfbb92b
+Link: https://github.com/map220v/sm8550-mainline/commit/490cff4cdeb8c854db01a17f25fea91394a786c7
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/hid/Kconfig              |   1 +
+ drivers/hid/hid-nanosic-wn8030.c | 345 ++++++++++++++++++++++++++++++-
+ 2 files changed, 335 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/hid/Kconfig b/drivers/hid/Kconfig
+index 69cb1ae74c..6caef5d642 100644
+--- a/drivers/hid/Kconfig
++++ b/drivers/hid/Kconfig
+@@ -868,6 +868,7 @@ config HID_MULTITOUCH
+ 
+ config HID_NANOSIC_WN8030
+ 	tristate "Nanosic WN8030 keyboard MCU"
++	depends on DRM || !DRM
+ 	depends on OF && PM && HIDRAW && I2C && GPIOLIB && LEDS_CLASS
+ 	help
+ 	  Say Y here if you want to enable support for the Nanosic WN8030 MCU
+diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
+index 7dd48ddebb..d4b5324b51 100644
+--- a/drivers/hid/hid-nanosic-wn8030.c
++++ b/drivers/hid/hid-nanosic-wn8030.c
+@@ -11,16 +11,19 @@
+ #include <linux/i2c.h>
+ #include <linux/input.h>
+ #include <linux/interrupt.h>
++#include <linux/iopoll.h>
+ #include <linux/kernel.h>
+ #include <linux/leds.h>
+ #include <linux/miscdevice.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
++#include <linux/pm_runtime.h>
+ #include <linux/poll.h>
+ #include <linux/regmap.h>
+ #include <linux/slab.h>
+ #include <linux/uaccess.h>
+ #include <linux/workqueue.h>
++#include <drm/drm_panel.h>
+ #include <uapi/linux/nanosic_hinge.h>
+ 
+ #define WN8030_FIRMWARE_NAME "nanosic/MCU_Upgrade.bin"
+@@ -30,6 +33,10 @@
+ #define XM_WN8030_I2C_READ (68)
+ #define XM_WN8030_I2C_WRITE (66)
+ 
++/* Idle intervals used by the Piano MCU while the panel is on and off. */
++#define WN8030_IDLE_MS		20000
++#define WN8030_BLANK_IDLE_MS	1000
++
+ /* Register byte of the bootloader commands */
+ #define WN8030_BL_REG 0x5c
+ 
+@@ -89,6 +96,15 @@ struct nanosic_wn8030 {
+ 	struct hid_device *hid_touchpad;
+ 	struct input_dev *mode_input;
+ 
++	struct gpio_desc *ready_gpio;
++	struct drm_panel_follower follower;
++	struct completion power_low;
++	/* Serialize runtime transfers, MCU recovery and output gating. */
++	struct mutex io_mutex;
++	int wake_irq;
++	bool wake_armed;
++	bool panel_off;
++	bool keyboard_asleep;
+ 	struct gpio_desc *status_gpio;
+ 	struct gpio_desc *sleep_gpio;
+ 	struct gpio_desc *reset_gpio;
+@@ -676,10 +692,85 @@ static inline u8 nanosic_wn8030_checksum8(const u8 *data, int size)
+ 	return checksum;
+ }
+ 
++static int nanosic_wn8030_load_fw(struct nanosic_wn8030 *nanosic);
++
++static int nanosic_wn8030_runtime_suspend(struct device *dev)
++{
++	struct nanosic_wn8030 *nanosic = dev_get_drvdata(dev);
++
++	gpiod_set_value_cansleep(nanosic->sleep_gpio, 1);
++	return 0;
++}
++
++static int nanosic_wn8030_runtime_resume(struct device *dev)
++{
++	struct nanosic_wn8030 *nanosic = dev_get_drvdata(dev);
++
++	gpiod_set_value_cansleep(nanosic->sleep_gpio, 0);
++	return 0;
++}
++
++/* GPIO97 doubles as data-ready and the acknowledgment of a host wake.
++ * GPIO95 is a separate wake request and may pulse after the first key.
++ */
++static int nanosic_wn8030_wait_ready(struct nanosic_wn8030 *nanosic)
++{
++	int ready, ret;
++
++	ret = read_poll_timeout(gpiod_get_value_cansleep, ready, ready != 0,
++				1000, 100000, false, nanosic->ready_gpio);
++	if (!ret)
++		return ready < 0 ? ready : 0;
++
++	/* The bootloader transfers bypass the runtime command path. */
++	dev_warn_ratelimited(nanosic->dev, "MCU wake timed out, reloading firmware\n");
++	gpiod_set_value_cansleep(nanosic->reset_gpio, 1);
++	msleep(nanosic->variant->reset_ms);
++	gpiod_set_value_cansleep(nanosic->reset_gpio, 0);
++	msleep(nanosic->variant->boot_ms);
++	return nanosic_wn8030_load_fw(nanosic);
++}
++
++static int nanosic_wn8030_transfer(struct nanosic_wn8030 *nanosic,
++				   const u8 *cmd, u8 *report)
++{
++	int ret;
++
++	guard(mutex)(&nanosic->io_mutex);
++	if (nanosic->ready_gpio) {
++		if (cmd && nanosic->suspended && cmd[6] != 0x25)
++			return -EHOSTDOWN;
++
++		/* State changes are replayed on wake. Do not wake a sleeping
++		 * keyboard for a late LED or touchpad update.
++		 */
++		if (cmd && (cmd[6] == 0x23 || cmd[6] == 0x2e || cmd[6] == 0x21) &&
++		    (nanosic->panel_off || nanosic->keyboard_asleep))
++			return 0;
++
++		ret = pm_runtime_resume_and_get(nanosic->dev);
++		if (ret < 0)
++			return ret;
++		ret = nanosic_wn8030_wait_ready(nanosic);
++		if (ret)
++			goto put;
++	}
++
++	if (cmd)
++		ret = regmap_bulk_write(nanosic->regmap, nanosic->variant->cmd_reg,
++					cmd, XM_WN8030_I2C_WRITE);
++	else
++		ret = regmap_bulk_read(nanosic->regmap, 0x4c, report,
++				       XM_WN8030_I2C_READ);
++put:
++	if (nanosic->ready_gpio)
++		pm_runtime_put_autosuspend(nanosic->dev);
++	return ret;
++}
++
+ static int nanosic_wn8030_cmd(struct nanosic_wn8030 *nanosic, const u8 *buf)
+ {
+-	return regmap_bulk_write(nanosic->regmap, nanosic->variant->cmd_reg,
+-				 buf, XM_WN8030_I2C_WRITE);
++	return nanosic_wn8030_transfer(nanosic, buf, NULL);
+ }
+ 
+ static int nanosic_wn8030_set_indicator_led(struct nanosic_wn8030 *nanosic, u8 state)
+@@ -1092,6 +1183,20 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+ 	if (len < 12 || p[2] != 0x38 || p[3] != 0x80)
+ 		return;
+ 
++	if (nanosic->ready_gpio && p[4] == 0x25 && p[5] == 1 && !p[6]) {
++		complete(&nanosic->power_low);
++		return;
++	}
++
++	/* A key can arrive before the awake report. Only defer outputs. */
++	if (nanosic->ready_gpio && p[4] == 0x28 && p[5] == 1 && p[6] <= 1) {
++		guard(mutex)(&nanosic->io_mutex);
++		if (nanosic->keyboard_asleep && p[6])
++			schedule_work(&nanosic->input_state_work);
++		nanosic->keyboard_asleep = !p[6];
++		return;
++	}
++
+ 	/* WN8012(KB) -> HOST, keyboard accelerometer. */
+ 	if (p[4] == 0x64 &&
+ 	    p[5] == 0x06) {
+@@ -1111,6 +1216,10 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+ 		if (((p[9] & 0x3) == 0x3) && !nanosic->keyboard_attached) {
+ 			bool input_enabled = READ_ONCE(nanosic->input_enabled);
+ 
++			if (nanosic->ready_gpio) {
++				guard(mutex)(&nanosic->io_mutex);
++				nanosic->keyboard_asleep = false;
++			}
+ 			/* Caps LED state saved between reconnects by WN8030 */
+ 			nanosic_wn8030_set_caps_led(nanosic, false);
+ 			nanosic_wn8030_set_touchpad(nanosic, input_enabled);
+@@ -1127,7 +1236,9 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+ 				nanosic_wn8030_set_indicator_led(nanosic, 0xF3);
+ 			}
+ 			nanosic_wn8030_sync_kbd_backlight(nanosic);
+-			schedule_delayed_work(&nanosic->wake_worker, msecs_to_jiffies(12000));
++			if (!nanosic->ready_gpio)
++				schedule_delayed_work(&nanosic->wake_worker,
++						      msecs_to_jiffies(12000));
+ 			notify_plugin = true;
+ 			plugin_attached = true;
+ 		} else if (!(p[9] & nanosic->variant->disconnect_mask) &&
+@@ -1314,21 +1425,21 @@ static irqreturn_t nanosic_wn8030_handler(int irq, void *data)
+ 	/* Sheng reports wake-up separately. Piano may already have a report
+ 	 * queued: read it so the data-ready line can fall before the next IRQ.
+ 	 */
+-	if (READ_ONCE(nanosic->suspended)) {
++	if (!nanosic->ready_gpio && READ_ONCE(nanosic->suspended)) {
+ 		WRITE_ONCE(nanosic->suspended, false);
+ 		schedule_work(&nanosic->input_state_work);
+ 		if (!nanosic->variant->packed_reports)
+ 			return IRQ_HANDLED;
+ 	}
+ 
+-	ret = regmap_bulk_read(nanosic->regmap, 0x4c, buf, sizeof(buf));
++	ret = nanosic_wn8030_transfer(nanosic, NULL, buf);
+ 	if (ret) {
+ 		dev_warn(nanosic->dev, "failed to read data on irq %d\n", ret);
+ 		return IRQ_HANDLED;
+ 	}
+ 
+ 	/* Bad data */
+-	if (buf[0] != 0x57 || buf[2] == 0x0)
++	if ((buf[0] & (nanosic->ready_gpio ? 0x7f : 0xff)) != 0x57 || !buf[2])
+ 		return IRQ_HANDLED;
+ 
+ 	off = 3;
+@@ -1626,7 +1737,6 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
+ 		      !READ_ONCE(nanosic->lid_closed) &&
+ 		      !READ_ONCE(nanosic->tablet_mode);
+ 	u8 caps_led;
+-	u8 micmute_led;
+ 	int ret;
+ 
+ 	ret = nanosic_wn8030_update_led_devices(nanosic);
+@@ -1635,7 +1745,6 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
+ 
+ 	mutex_lock(&nanosic->conn_mutex);
+ 	caps_led = READ_ONCE(nanosic->capslock_enabled) ? 0xFD : 0xFC;
+-	micmute_led = READ_ONCE(nanosic->micmute_brightness) ? 0xF7 : 0xF3;
+ 	if (enable != READ_ONCE(nanosic->input_enabled)) {
+ 		WRITE_ONCE(nanosic->input_enabled, enable);
+ 		if (!enable)
+@@ -1648,7 +1757,7 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
+ 	nanosic_wn8030_set_touchpad(nanosic, enable);
+ 	if (enable) {
+ 		nanosic_wn8030_set_indicator_led(nanosic, caps_led);
+-		nanosic_wn8030_set_indicator_led(nanosic, micmute_led);
++		nanosic_wn8030_sync_micmute_led(nanosic, nanosic->micmute_brightness);
+ 	} else {
+ 		nanosic_wn8030_set_indicator_led(nanosic, 0xFC);
+ 		nanosic_wn8030_set_indicator_led(nanosic, 0xF3);
+@@ -1934,6 +2043,144 @@ static const struct file_operations nanosic_auth_fops = {
+ 	.write = nanosic_auth_write,
+ };
+ 
++static irqreturn_t nanosic_wn8030_wake_irq(int irq, void *data)
++{
++	struct nanosic_wn8030 *nanosic = data;
++
++	/* A single key produces several pulses, as does MCU startup.
++	 * Let the actual HID report, not a synthetic key, wake the display.
++	 */
++	if (device_may_wakeup(nanosic->dev) && READ_ONCE(nanosic->input_enabled))
++		pm_wakeup_event(nanosic->dev, 0);
++
++	return IRQ_HANDLED;
++}
++
++static int nanosic_wn8030_panel_prepared(struct drm_panel_follower *follower)
++{
++	struct nanosic_wn8030 *nanosic = container_of(follower, struct nanosic_wn8030,
++						      follower);
++	struct device *dev = nanosic->dev;
++	int ret;
++
++	pm_runtime_set_autosuspend_delay(dev, WN8030_IDLE_MS);
++	if (READ_ONCE(nanosic->suspended))
++		return 0;
++
++	ret = pm_runtime_resume_and_get(dev);
++	if (ret < 0)
++		return ret;
++	pm_runtime_put_autosuspend(dev);
++	return 0;
++}
++
++static int nanosic_wn8030_panel_enabled(struct drm_panel_follower *follower)
++{
++	struct nanosic_wn8030 *nanosic = container_of(follower, struct nanosic_wn8030,
++						      follower);
++	int ret = 0;
++
++	if (!READ_ONCE(nanosic->suspended))
++		ret = nanosic_wn8030_set_kb_power(nanosic, true);
++
++	scoped_guard(mutex, &nanosic->io_mutex)
++		nanosic->panel_off = false;
++	schedule_work(&nanosic->input_state_work);
++	return ret;
++}
++
++static int nanosic_wn8030_panel_disabling(struct drm_panel_follower *follower)
++{
++	struct nanosic_wn8030 *nanosic = container_of(follower, struct nanosic_wn8030,
++						      follower);
++
++	scoped_guard(mutex, &nanosic->io_mutex)
++		nanosic->panel_off = true;
++	pm_runtime_set_autosuspend_delay(nanosic->dev, WN8030_BLANK_IDLE_MS);
++	if (READ_ONCE(nanosic->suspended))
++		return 0;
++
++	return nanosic_wn8030_set_kb_power(nanosic, false);
++}
++
++static int nanosic_wn8030_panel_unpreparing(struct drm_panel_follower *follower)
++{
++	struct nanosic_wn8030 *nanosic = container_of(follower, struct nanosic_wn8030,
++						      follower);
++
++	/* If a transfer is still active, its final put will arm autosuspend. */
++	if (!READ_ONCE(nanosic->suspended))
++		pm_runtime_suspend(nanosic->dev);
++	return 0;
++}
++
++static const struct drm_panel_follower_funcs nanosic_wn8030_panel_ops = {
++	.panel_prepared = nanosic_wn8030_panel_prepared,
++	.panel_enabled = nanosic_wn8030_panel_enabled,
++	.panel_disabling = nanosic_wn8030_panel_disabling,
++	.panel_unpreparing = nanosic_wn8030_panel_unpreparing,
++};
++
++static void nanosic_wn8030_pm_stop(struct nanosic_wn8030 *nanosic)
++{
++	struct device *dev = nanosic->dev;
++
++	if (!nanosic->ready_gpio)
++		return;
++
++	if (nanosic->follower.panel)
++		drm_panel_remove_follower(&nanosic->follower);
++	devm_free_irq(dev, nanosic->wake_irq, nanosic);
++	pm_runtime_disable(dev);
++	pm_runtime_dont_use_autosuspend(dev);
++	pm_suspend_ignore_children(dev, false);
++	pm_runtime_set_suspended(dev);
++}
++
++static int nanosic_wn8030_pm_start(struct nanosic_wn8030 *nanosic)
++{
++	struct device *dev = nanosic->dev;
++	int ret;
++
++	if (!nanosic->ready_gpio)
++		return 0;
++
++	nanosic->wake_irq = gpiod_to_irq(nanosic->status_gpio);
++	if (nanosic->wake_irq < 0)
++		return nanosic->wake_irq;
++
++	ret = devm_request_threaded_irq(dev, nanosic->wake_irq, NULL,
++					nanosic_wn8030_wake_irq,
++					IRQF_ONESHOT | IRQF_TRIGGER_RISING,
++					"nanosic_wn8030_wake", nanosic);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to request wake IRQ\n");
++
++	ret = pm_runtime_set_active(dev);
++	if (ret)
++		return ret;
++
++	/* The virtual HID and LED children can stay open while the MCU sleeps. */
++	pm_suspend_ignore_children(dev, true);
++	nanosic->panel_off = drm_is_panel_follower(dev);
++	pm_runtime_set_autosuspend_delay(dev, nanosic->panel_off ?
++					 WN8030_BLANK_IDLE_MS : WN8030_IDLE_MS);
++	pm_runtime_use_autosuspend(dev);
++	pm_runtime_enable(dev);
++
++	if (nanosic->panel_off) {
++		nanosic->follower.funcs = &nanosic_wn8030_panel_ops;
++		ret = drm_panel_add_follower(dev, &nanosic->follower);
++		if (ret) {
++			nanosic_wn8030_pm_stop(nanosic);
++			return dev_err_probe(dev, ret, "failed to follow display panel\n");
++		}
++	}
++
++	pm_runtime_autosuspend(dev);
++	return 0;
++}
++
+ static int nanosic_wn8030_probe(struct i2c_client *client)
+ {
+ 	struct nanosic_wn8030 *nanosic;
+@@ -1962,6 +2209,13 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+ 		return dev_err_probe(nanosic->dev, PTR_ERR(nanosic->status_gpio),
+ 				     "failed to get status gpio\n");
+ 
++	nanosic->ready_gpio = devm_gpiod_get_optional(nanosic->dev, "irq", GPIOD_IN);
++	if (IS_ERR(nanosic->ready_gpio))
++		return dev_err_probe(nanosic->dev, PTR_ERR(nanosic->ready_gpio),
++				     "failed to get data-ready GPIO\n");
++	if (nanosic->ready_gpio && gpiod_to_irq(nanosic->ready_gpio) != client->irq)
++		return dev_err_probe(nanosic->dev, -EINVAL, "data-ready IRQ mismatch\n");
++
+ 	nanosic->sleep_gpio = devm_gpiod_get(nanosic->dev, "sleep",
+ 					     nanosic->variant->reset_ms ?
+ 					     GPIOD_OUT_HIGH : GPIOD_OUT_LOW);
+@@ -1987,6 +2241,8 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+ 		goto err;
+ 	}
+ 
++	init_completion(&nanosic->power_low);
++	mutex_init(&nanosic->io_mutex);
+ 	mutex_init(&nanosic->conn_mutex);
+ 
+ 	dev_set_drvdata(nanosic->dev, nanosic);
+@@ -2075,11 +2331,16 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+ 		goto err_misc;
+ 	}
+ 
++	ret = nanosic_wn8030_pm_start(nanosic);
++	if (ret)
++		goto err_input;
++
+ 	ret = devm_request_threaded_irq(&client->dev, client->irq,
+ 					NULL, nanosic_wn8030_handler,
+ 					IRQF_ONESHOT | IRQF_TRIGGER_RISING,
+ 					"nanosic_wn8030_irq", nanosic);
+ 	if (ret) {
++		nanosic_wn8030_pm_stop(nanosic);
+ 		ret = dev_err_probe(nanosic->dev, ret, "failed to request irq %d\n", client->irq);
+ 		goto err_input;
+ 	}
+@@ -2105,6 +2366,9 @@ static void nanosic_wn8030_remove(struct i2c_client *client)
+ 	struct nanosic_wn8030 *nanosic = i2c_get_clientdata(client);
+ 
+ 	disable_irq(nanosic->client->irq);
++	scoped_guard(mutex, &nanosic->io_mutex)
++		WRITE_ONCE(nanosic->suspended, true);
++	nanosic_wn8030_pm_stop(nanosic);
+ 	input_unregister_handler(&nanosic->hall_handler);
+ 	disable_delayed_work_sync(&nanosic->wake_worker);
+ 	disable_work_sync(&nanosic->input_state_work);
+@@ -2125,6 +2389,23 @@ static int nanosic_wn8030_resume(struct device *dev)
+ 	struct nanosic_wn8030 *nanosic = dev_get_drvdata(dev);
+ 	int ret;
+ 
++	if (nanosic->ready_gpio) {
++		ret = pm_runtime_force_resume(dev);
++		if (nanosic->wake_armed) {
++			disable_irq_wake(nanosic->wake_irq);
++			nanosic->wake_armed = false;
++		}
++		WRITE_ONCE(nanosic->suspended, false);
++		enable_irq(nanosic->wake_irq);
++		enable_irq(nanosic->client->irq);
++		if (ret)
++			return ret;
++		if (!nanosic->panel_off)
++			ret = nanosic_wn8030_set_kb_power(nanosic, true);
++		schedule_work(&nanosic->input_state_work);
++		return ret;
++	}
++
+ 	enable_irq(nanosic->client->irq);
+ 
+ 	gpiod_set_value_cansleep(nanosic->sleep_gpio, 0);
+@@ -2157,6 +2438,45 @@ static int nanosic_wn8030_resume(struct device *dev)
+ static int nanosic_wn8030_suspend(struct device *dev)
+ {
+ 	struct nanosic_wn8030 *nanosic = dev_get_drvdata(dev);
++	int ret;
++
++	if (nanosic->ready_gpio) {
++		if (device_may_wakeup(dev)) {
++			ret = enable_irq_wake(nanosic->wake_irq);
++			if (ret)
++				return ret;
++			nanosic->wake_armed = true;
++		}
++
++		scoped_guard(mutex, &nanosic->io_mutex)
++			WRITE_ONCE(nanosic->suspended, true);
++
++		/* System suspend can precede the display's disable callback.
++		 * Drain the low-power reply before the IRQ becomes a wake source.
++		 */
++		if (!nanosic->panel_off && READ_ONCE(nanosic->keyboard_attached)) {
++			unsigned long timeout = msecs_to_jiffies(WN8030_BLANK_IDLE_MS);
++
++			reinit_completion(&nanosic->power_low);
++			ret = nanosic_wn8030_set_kb_power(nanosic, false);
++			if (ret || !wait_for_completion_timeout(&nanosic->power_low, timeout))
++				dev_warn(dev, "no keyboard low-power acknowledgment\n");
++		}
++		disable_irq(nanosic->wake_irq);
++		disable_irq(nanosic->client->irq);
++		flush_work(&nanosic->input_state_work);
++		ret = pm_runtime_force_suspend(dev);
++		if (ret) {
++			WRITE_ONCE(nanosic->suspended, false);
++			enable_irq(nanosic->client->irq);
++			enable_irq(nanosic->wake_irq);
++			if (nanosic->wake_armed) {
++				disable_irq_wake(nanosic->wake_irq);
++				nanosic->wake_armed = false;
++			}
++		}
++		return ret;
++	}
+ 
+ 	WRITE_ONCE(nanosic->suspended, true);
+ 	disable_irq(nanosic->client->irq);
+@@ -2169,7 +2489,10 @@ static int nanosic_wn8030_suspend(struct device *dev)
+ 	return 0;
+ }
+ 
+-static DEFINE_SIMPLE_DEV_PM_OPS(nanosic_wn8030_pm_ops, nanosic_wn8030_suspend, nanosic_wn8030_resume);
++static const struct dev_pm_ops nanosic_wn8030_pm_ops = {
++	SYSTEM_SLEEP_PM_OPS(nanosic_wn8030_suspend, nanosic_wn8030_resume)
++	RUNTIME_PM_OPS(nanosic_wn8030_runtime_suspend, nanosic_wn8030_runtime_resume, NULL)
++};
+ 
+ static const struct nanosic_wn8030_variant nanosic_wn8030_sheng = {
+ 	.kbd_rdesc = hid_keyboard_descriptor,
+@@ -2219,7 +2542,7 @@ static struct i2c_driver nanosic_wn8030_driver = {
+ 	.driver	= {
+ 		.name = "nanosic_wn8030",
+ 		.of_match_table = of_match_ptr(nanosic_wn8030_of_match),
+-		.pm = pm_sleep_ptr(&nanosic_wn8030_pm_ops),
++		.pm = pm_ptr(&nanosic_wn8030_pm_ops),
+ 	},
+ 	.probe = nanosic_wn8030_probe,
+ 	.remove = nanosic_wn8030_remove,

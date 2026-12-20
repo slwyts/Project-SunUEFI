@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] phy: qcom: eusb2-repeater: Drop supplies on init timeout
+
+A failed ready poll leaves both regulators enabled. The PHY core does
+not call exit after a failed init, so each retry can leak another pair
+of enables.
+
+Share the exit path with the error case. Remember a failed bulk disable
+to avoid taking a second reference on the next init.
+
+OpenAI Codex helped write this change, checked the driver paths and
+built the affected arm64 objects with W=1.
+
+Fixes: 56d77c9a10d9 ("phy: qcom: Add QCOM SNPS eUSB2 repeater driver")
+Link: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c?h=v7.3.8
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../phy/qualcomm/phy-qcom-eusb2-repeater.c    | 39 +++++++++++++------
+ 1 file changed, 27 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c b/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c
+index efeec4709a..698889d2e4 100644
+--- a/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c
++++ b/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c
+@@ -68,6 +68,7 @@ struct eusb2_repeater {
+ 	const struct eusb2_repeater_cfg *cfg;
+ 	u32 base;
+ 	enum phy_mode mode;
++	bool supplies_enabled;
+ };
+ 
+ static const char * const pm8550b_vreg_l[] = {
+@@ -138,6 +139,21 @@ static int eusb2_repeater_init_vregs(struct eusb2_repeater *rptr)
+ 	return devm_regulator_bulk_get(dev, num, rptr->vregs);
+ }
+ 
++static int eusb2_repeater_exit(struct phy *phy)
++{
++	struct eusb2_repeater *rptr = phy_get_drvdata(phy);
++	int ret;
++
++	if (!rptr->supplies_enabled)
++		return 0;
++
++	ret = regulator_bulk_disable(rptr->cfg->num_vregs, rptr->vregs);
++	if (!ret)
++		rptr->supplies_enabled = false;
++
++	return ret;
++}
++
+ static int eusb2_repeater_init(struct phy *phy)
+ {
+ 	struct eusb2_repeater *rptr = phy_get_drvdata(phy);
+@@ -150,9 +166,13 @@ static int eusb2_repeater_init(struct phy *phy)
+ 	int i;
+ 	u8 val;
+ 
+-	ret = regulator_bulk_enable(rptr->cfg->num_vregs, rptr->vregs);
+-	if (ret)
+-		return ret;
++	/* A failed rollback may have left the previous enable in place. */
++	if (!rptr->supplies_enabled) {
++		ret = regulator_bulk_enable(rptr->cfg->num_vregs, rptr->vregs);
++		if (ret)
++			return ret;
++		rptr->supplies_enabled = true;
++	}
+ 
+ 	regmap_write(regmap, base + EUSB2_EN_CTL1, EUSB2_RPTR_EN);
+ 
+@@ -186,8 +206,10 @@ static int eusb2_repeater_init(struct phy *phy)
+ 	/* Wait for status OK */
+ 	ret = regmap_read_poll_timeout(regmap, base + EUSB2_RPTR_STATUS, poll_val,
+ 				       poll_val & RPTR_OK, 10, 5);
+-	if (ret)
+-		dev_err(rptr->dev, "initialization timed-out\n");
++	if (ret) {
++		dev_err(rptr->dev, "failed to wait for repeater: %d\n", ret);
++		eusb2_repeater_exit(phy);
++	}
+ 
+ 	return ret;
+ }
+@@ -226,13 +248,6 @@ static int eusb2_repeater_set_mode(struct phy *phy,
+ 	return 0;
+ }
+ 
+-static int eusb2_repeater_exit(struct phy *phy)
+-{
+-	struct eusb2_repeater *rptr = phy_get_drvdata(phy);
+-
+-	return regulator_bulk_disable(rptr->cfg->num_vregs, rptr->vregs);
+-}
+-
+ static const struct phy_ops eusb2_repeater_ops = {
+ 	.init		= eusb2_repeater_init,
+ 	.exit		= eusb2_repeater_exit,

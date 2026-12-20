@@ -1,0 +1,227 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 22:34:10 +0800
+Subject: [PATCH] scsi: ufs: Check HCE callbacks before using the controller
+
+An error in the variant PRE_CHANGE hook can leave the controller
+held in reset with its IRQ masked. In this case do not touch HCI or
+retry a device reset. Propagate errors from both hooks for the HCE
+and DME initialization paths.
+
+On Qualcomm, report timeout even if TX_FSM_STATE reads zero and
+stop before configuring the ICE allocator if ICE enable fails.
+Use KUnit to check a failed PRE_CHANGE with the IRQ masked.
+
+The injected HCE error is propagated by the ARM64 KUnit test.
+
+OpenAI Codex assisted with the implementation, source comparisons,
+commit message and ARM64 validation.
+
+Link: https://github.com/torvalds/linux/blob/v7.3/drivers/ufs/core/ufshcd.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/ufs/core/ufshcd-gating-test.c | 24 ++++++++++++++++++
+ drivers/ufs/core/ufshcd.c             | 36 +++++++++++++++++++++------
+ drivers/ufs/host/ufs-qcom.c           | 24 +++++++++++-------
+ 3 files changed, 68 insertions(+), 16 deletions(-)
+
+diff --git a/drivers/ufs/core/ufshcd-gating-test.c b/drivers/ufs/core/ufshcd-gating-test.c
+index a13e2b7807..5f8a1ed391 100644
+--- a/drivers/ufs/core/ufshcd-gating-test.c
++++ b/drivers/ufs/core/ufshcd-gating-test.c
+@@ -245,7 +245,31 @@ static void ufs_gating_tm_slot(struct kunit *test)
+ 	KUNIT_EXPECT_FALSE(test, try_wait_for_completion(&done));
+ }
+ 
++static int ufs_gating_fail_hce(struct ufs_hba *hba, enum ufs_notify_change_status status)
++{
++	return -ETIMEDOUT;
++}
++
++static void ufs_gating_hce_failure(struct kunit *test)
++{
++	static const struct ufs_hba_variant_ops ops = {
++		.hce_enable_notify = ufs_gating_fail_hce,
++	};
++	struct ufs_gating_test *ctx = test->priv;
++	struct ufs_hba *hba = &ctx->hba;
++
++	/* The DME path calls PRE_CHANGE before the first register access. */
++	hba->quirks |= UFSHCI_QUIRK_BROKEN_HCE;
++	hba->vops = &ops;
++	KUNIT_EXPECT_EQ(test, ufshcd_hba_enable(hba), -ETIMEDOUT);
++	KUNIT_EXPECT_EQ(test, hba->ufshcd_state, UFSHCD_STATE_ERROR);
++	KUNIT_EXPECT_EQ(test, __ufshcd_hold(hba, true), -ETIMEDOUT);
++	KUNIT_EXPECT_EQ(test, ufshcd_hba_stop(hba), -ETIMEDOUT);
++	KUNIT_EXPECT_EQ(test, hba->clk_gating.active_reqs, 0);
++}
++
+ static struct kunit_case ufs_gating_test_cases[] = {
++	KUNIT_CASE(ufs_gating_hce_failure),
+ 	KUNIT_CASE(ufs_gating_tm_slot),
+ 	KUNIT_CASE(ufs_gating_reset_failure),
+ 	KUNIT_CASE(ufs_gating_two_waiters),
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index f446b1fb0c..59f14554fb 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -5351,6 +5351,9 @@ int ufshcd_hba_stop(struct ufs_hba *hba)
+ 	int err;
+ 
+ 	KUNIT_STATIC_STUB_REDIRECT(ufshcd_hba_stop, hba);
++	err = READ_ONCE(hba->clk_gating.error);
++	if (err)
++		return err;
+ 	ufshcd_disable_irq(hba);
+ 	ufshcd_writel(hba, CONTROLLER_DISABLE,  REG_CONTROLLER_ENABLE);
+ 	err = ufshcd_wait_for_register(hba, REG_CONTROLLER_ENABLE,
+@@ -5363,6 +5366,16 @@ int ufshcd_hba_stop(struct ufs_hba *hba)
+ }
+ EXPORT_SYMBOL_GPL(ufshcd_hba_stop);
+ 
++static int ufshcd_notify_hce(struct ufs_hba *hba, enum ufs_notify_change_status status)
++{
++	int ret = ufshcd_vops_hce_enable_notify(hba, status);
++
++	/* A failed reset can leave the controller in reset with its IRQ masked. */
++	if (ret && !hba->is_irq_enabled)
++		ufshcd_controller_unavailable(hba, ret);
++	return ret > 0 ? -EIO : ret;
++}
++
+ /**
+  * ufshcd_hba_execute_hce - initialize the controller
+  * @hba: per adapter instance
+@@ -5387,7 +5400,9 @@ static int ufshcd_hba_execute_hce(struct ufs_hba *hba)
+ 		/* UniPro link is disabled at this point */
+ 		ufshcd_set_link_off(hba);
+ 
+-		ufshcd_vops_hce_enable_notify(hba, PRE_CHANGE);
++		err = ufshcd_notify_hce(hba, PRE_CHANGE);
++		if (err)
++			return err;
+ 
+ 		/* start controller initialization sequence */
+ 		ufshcd_hba_start(hba);
+@@ -5418,18 +5433,21 @@ static int ufshcd_hba_execute_hce(struct ufs_hba *hba)
+ 	/* enable UIC related interrupts */
+ 	ufshcd_enable_intr(hba, UFSHCD_UIC_MASK);
+ 
+-	ufshcd_vops_hce_enable_notify(hba, POST_CHANGE);
+-
+-	return 0;
++	return ufshcd_notify_hce(hba, POST_CHANGE);
+ }
+ 
+ int ufshcd_hba_enable(struct ufs_hba *hba)
+ {
+-	int ret;
++	int ret = READ_ONCE(hba->clk_gating.error);
++
++	if (ret)
++		return ret;
+ 
+ 	if (hba->quirks & UFSHCI_QUIRK_BROKEN_HCE) {
+ 		ufshcd_set_link_off(hba);
+-		ufshcd_vops_hce_enable_notify(hba, PRE_CHANGE);
++		ret = ufshcd_notify_hce(hba, PRE_CHANGE);
++		if (ret)
++			return ret;
+ 
+ 		/* enable UIC related interrupts */
+ 		ufshcd_enable_intr(hba, UFSHCD_UIC_MASK);
+@@ -5445,7 +5463,7 @@ int ufshcd_hba_enable(struct ufs_hba *hba)
+ 			return ret;
+ 		}
+ 
+-		ufshcd_vops_hce_enable_notify(hba, POST_CHANGE);
++		ret = ufshcd_notify_hce(hba, POST_CHANGE);
+ 	} else {
+ 		ret = ufshcd_hba_execute_hce(hba);
+ 	}
+@@ -8611,6 +8629,8 @@ static int ufshcd_reset_and_restore(struct ufs_hba *hba)
+ 		err = ufshcd_host_reset_and_restore(hba);
+ 
+ 		spin_lock_irqsave(hba->host->host_lock, flags);
++		if (READ_ONCE(hba->clk_gating.error))
++			break;
+ 		if (err)
+ 			continue;
+ 		/* Do not exit unless operational or dead */
+@@ -10932,6 +10952,8 @@ static int __ufshcd_wl_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+ set_old_link_state:
+ 	ufshcd_link_state_transition(hba, old_link_state, 0);
+ vendor_suspend:
++	if (READ_ONCE(hba->clk_gating.error))
++		goto out;
+ 	ufshcd_vops_suspend(hba, pm_op, PRE_CHANGE);
+ 	ufshcd_vops_suspend(hba, pm_op, POST_CHANGE);
+ out:
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 55ab52f21e..0d37e594b4 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -157,10 +157,12 @@ static void ufs_qcom_config_ice_allocator(struct ufs_qcom_host *host)
+ 	ufshcd_writel(hba, config, REG_UFS_MEM_ICE_NUM_CORE);
+ }
+ 
+-static inline void ufs_qcom_ice_enable(struct ufs_qcom_host *host)
++static inline int ufs_qcom_ice_enable(struct ufs_qcom_host *host)
+ {
+ 	if (host->hba->caps & UFSHCD_CAP_CRYPTO)
+-		qcom_ice_enable(host->ice);
++		return qcom_ice_enable(host->ice);
++
++	return 0;
+ }
+ 
+ static const struct blk_crypto_ll_ops ufs_qcom_crypto_ops; /* forward decl */
+@@ -323,8 +325,9 @@ static const struct blk_crypto_ll_ops ufs_qcom_crypto_ops = {
+ 
+ #else
+ 
+-static inline void ufs_qcom_ice_enable(struct ufs_qcom_host *host)
++static inline int ufs_qcom_ice_enable(struct ufs_qcom_host *host)
+ {
++	return 0;
+ }
+ 
+ static int ufs_qcom_ice_init(struct ufs_qcom_host *host)
+@@ -451,9 +454,9 @@ static int ufs_qcom_check_hibern8(struct ufs_hba *hba)
+ 		dev_err(hba->dev, "%s: unable to get TX_FSM_STATE, err %d\n",
+ 				__func__, err);
+ 	} else if (tx_fsm_val != TX_FSM_HIBERN8) {
+-		err = tx_fsm_val;
+-		dev_err(hba->dev, "%s: invalid TX_FSM_STATE = %d\n",
+-				__func__, err);
++		err = -ETIMEDOUT;
++		dev_err(hba->dev, "%s: invalid TX_FSM_STATE = %u\n",
++			__func__, tx_fsm_val);
+ 	}
+ 
+ 	return err;
+@@ -666,8 +669,12 @@ static int ufs_qcom_hce_enable_notify(struct ufs_hba *hba,
+ 	case POST_CHANGE:
+ 		/* check if UFS PHY moved from DISABLED to HIBERN8 */
+ 		err = ufs_qcom_check_hibern8(hba);
++		if (err)
++			return err;
+ 		ufs_qcom_enable_hw_clk_gating(hba);
+-		ufs_qcom_ice_enable(host);
++		err = ufs_qcom_ice_enable(host);
++		if (err)
++			return err;
+ 		ufs_qcom_config_ice_allocator(host);
+ 		break;
+ 	default:
+@@ -689,8 +696,7 @@ static int ufs_qcom_fw_managed_hce_enable_notify(struct ufs_hba *hba,
+ 		break;
+ 	case POST_CHANGE:
+ 		ufs_qcom_enable_hw_clk_gating(hba);
+-		ufs_qcom_ice_enable(host);
+-		break;
++		return ufs_qcom_ice_enable(host);
+ 	default:
+ 		dev_err(hba->dev, "Invalid status %d\n", status);
+ 		return -EINVAL;

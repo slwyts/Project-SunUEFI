@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: Wire up the charge pump
+ interrupt
+
+The charge pump asserts TLMM 68 on input events. Use the factory pin
+configuration and the falling edge from the shipping SC8541 module.
+
+OpenAI Codex helped write this change, compared the factory FDT and
+checked the arm64 DTB against the bindings.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi  | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
+index e6c3b01477..bb30848449 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
+@@ -34,6 +34,9 @@ piano_battery_cell0: fuel-gauge@55 {
+ 	charger@6a {
+ 		compatible = "southchip,sc8541";
+ 		reg = <0x6a>;
++		interrupts-extended = <&tlmm 68 IRQ_TYPE_EDGE_FALLING>;
++		pinctrl-0 = <&cp_int_default>;
++		pinctrl-names = "default";
+ 	};
+ };
+ 
+@@ -154,3 +157,13 @@ channel@74d {
+ 		qcom,adc5-gen4;
+ 	};
+ };
++
++&tlmm {
++	cp_int_default: cp-int-state {
++		pins = "gpio68";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++		output-disable;
++	};
++};

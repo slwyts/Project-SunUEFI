@@ -98,7 +98,7 @@ class SharedProductsTests(unittest.TestCase):
         (self.root / 'config').mkdir()
         (self.root / 'tools').mkdir()
         (self.root / 'config/release.json').write_bytes((ROOT / 'config/release.json').read_bytes())
-        helpers = ('tools/compose_piano_dtb.py', 'tools/prepare_boot_files.py',
+        helpers = ('tools/fdt.py',
                    'tools/package/85-piano-boot-space.install', 'tools/package/boot.py',
                    'tools/package/95-piano-boot-history.install',
                    'tools/package/kernel.py', 'tools/package/v4l2loopback.py',

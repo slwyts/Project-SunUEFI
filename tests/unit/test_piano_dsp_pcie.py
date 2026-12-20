@@ -1,21 +1,14 @@
-"""Actual DSP/PCI fold, shared parser and service wiring; no device/module access."""
+"""Check Linux DMA context verification for DSP and PCI devices."""
 import errno
-import copy
 from pathlib import Path
-import subprocess
-import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest import mock
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
-import apply_piano_dsp_pcie_masters as patch
 import check_piano_kernel_contexts as contexts
-import stage_piano_ram_hardware as stage
 import test_piano_ram_hardware as base
-from compose_piano_dtb import read_fdt
 
 
 class DspPcieTests(unittest.TestCase):
@@ -38,7 +31,7 @@ class DspPcieTests(unittest.TestCase):
         self.assertEqual(len(result['contexts']), 6)
         self.assertEqual(sum(len(part['routes']) for part in result['contexts']), 13)
         self.assertEqual(len(contexts.read_scope('audio', self.sysfs)['routes']), 2)
-        self.assertEqual(contexts.read_scope('fastrpc-5', self.sysfs)['consumer'], 'created-child-fastrpc-5')
+        self.assertEqual(contexts.read_scope('fastrpc-7', self.sysfs)['consumer'], 'created-child-fastrpc-7')
         duplicate = self.sysfs / 'bus/platform/devices/duplicate-audio'
         duplicate.mkdir()
         (duplicate / 'of_node').symlink_to(self.directory('audio') / 'of_node')
@@ -102,14 +95,14 @@ class DspPcieTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'WCN7861'):
             contexts.read_scope('radio', self.sysfs)
         vendor.write_text('0x17cb\n')
-        mapping = self.sysfs / 'firmware/devicetree/base/soc/pcie@1c00000/iommu-map'
+        mapping = self.sysfs / 'firmware/devicetree/base/soc@0/pcie@1c00000/iommu-map'
         original = mapping.read_bytes()
         mapping.write_bytes(original[:12] + (0x7f).to_bytes(4, 'big') + original[16:])
         with self.assertRaisesRegex(ValueError, 'RID/SID'):
             contexts.read_scope('radio', self.sysfs)
 
-    def test_all_fifteen_pairs_required_and_legacy_provider_rejected(self):
-        cb = self.directory('fastrpc-5') / 'piano_dma_context'
+    def test_all_fifteen_pairs_required_and_wrong_provider_rejected(self):
+        cb = self.directory('fastrpc-7') / 'piano_dma_context'
         text = cb.read_text()
         cb.write_text('\n'.join(text.splitlines()[:-1]) + '\n')
         with self.assertRaises(ValueError):
@@ -117,7 +110,8 @@ class DspPcieTests(unittest.TestCase):
         cb.write_text(text)
         node = self.sysfs / ('firmware/devicetree/base' + contexts.SCOPES['audio'][1]) / 'iommus'
         raw = node.read_bytes()
-        node.write_bytes((0x7c).to_bytes(4, 'big') + raw[4:])
+        gpu_smmu = self.fixture.tree['/soc@0/iommu@3da0000']['phandle']
+        node.write_bytes(gpu_smmu + raw[4:])
         with self.assertRaisesRegex(ValueError, 'real IOMMU provider'):
             contexts.read_scope('audio', self.sysfs)
 
@@ -158,70 +152,6 @@ class DspPcieTests(unittest.TestCase):
         self.assertEqual(caught.exception.errno, errno.EAGAIN)
         self.assertEqual(clock[0], 3)
         self.assertEqual(len(calls), 4)
-
-    def test_actual_cpp_dtc_fold_and_exact_boot_geometry_and_usb_chain(self):
-        with tempfile.TemporaryDirectory(dir=ROOT / 'private/analysis', prefix='dsp-pcie-fold-test-') as temporary:
-            base_path = ROOT / 'private/analysis/piano-linux-managed-clocks-v1/Piano-full-linux-managed-clocks.dtb'
-            args = SimpleNamespace(base=base_path, base_sha256=patch.sha(base_path.read_bytes()),
-                kernel_tree=ROOT / 'build/kernel-worktrees/piano-smmu-context',
-                rom=ROOT / 'private/analysis/android-memory-2026-10-05/live.dtb', output_dir=Path(temporary) / 'out',
-                dtc=ROOT / 'build/kernel-topics/piano-panel/scripts/dtc/dtc',
-                fdtoverlay=ROOT / 'build/kernel-topics/piano-panel/scripts/dtc/fdtoverlay',
-                libfdt=ROOT / 'upstream/dtc/libfdt/libfdt.so.1.8.1')
-            report = patch.fold(args)
-            self.assertEqual(len(report['changes']), 22)
-            self.assertEqual(set(report['new_nodes']), patch.USB_RAIL_NODES)
-            self.assertFalse(report['domain_forced'])
-            self.assertFalse(report['hardware_dma_verified'])
-            result = read_fdt((args.output_dir / 'Piano-full-linux-managed-dsp-pcie.dtb').read_bytes())
-            before = read_fdt(base_path.read_bytes())
-            self.assertEqual(before['reservations'], result['reservations'])
-            self.assertTrue(before['phandles'].items() <= result['phandles'].items())
-            self.assertEqual(set(result['tree']) - set(before['tree']), patch.USB_RAIL_NODES)
-            self.assertEqual(len(result['tree'][patch.PCI]['iommu-map']), 40)
-            self.assertEqual(result['tree'][patch.RAMOOPS]['reg'], before['tree'][patch.RAMOOPS]['reg'])
-            self.assertEqual(result['tree'][patch.RAMOOPS]['console-size'], patch.encode(0x200000))
-            self.assertEqual(result['tree'][patch.RAMOOPS]['pmsg-size'], patch.encode(0x200000))
-            self.assertNotIn('record-size', result['tree'][patch.RAMOOPS])
-            self.assertEqual(result['tree'][patch.SRAM]['reg'], patch.encode(0x17b4e000, 0x400))
-            self.assertEqual(result['tree'][patch.USB]['phys'],
-                             before['tree'][patch.HS]['phandle'] + before['tree'][patch.SS]['phandle'] + patch.encode(0))
-            self.assertEqual(result['tree'][patch.USB]['phy-names'], b'usb2-phy\0usb3-phy\0')
-            self.assertNotIn('maximum-speed', result['tree'][patch.USB])
-            self.assertEqual(result['tree'][patch.HS]['phys'], before['tree'][patch.REPEATER]['phandle'])
-            self.assertEqual(result['tree'][patch.REPEATER]['#phy-cells'], patch.encode(0))
-            self.assertTrue(report['usb_supplies_converted'])
-            self.assertFalse(report['usb_vendor_tuning_converted'])
-            self.assertFalse(report['usb_hardware_verified'])
-            for path in (patch.USB, patch.HS, patch.SS, patch.REPEATER):
-                for key, value in before['tree'][path].items():
-                    if key == 'status' or key.endswith('-supply') or 'override-seq' in key:
-                        if (path, key) not in patch.USB_SUPPLY_FIX_FIELDS:
-                            self.assertEqual(result['tree'][path][key], value)
-            broken = copy.deepcopy(result)
-            broken['tree'][patch.USB]['phys'] = before['tree'][patch.HS]['phandle']
-            with self.assertRaisesRegex(ValueError, 'USB PHY chain repair differs'):
-                patch.validate_usb_fix_delta(before, broken)
-            broken = copy.deepcopy(result)
-            broken['tree'][patch.SS]['vdda-pll-supply'] = result['tree']['/soc/rsc@16500000/regulators-6/ldo2']['phandle']
-            with self.assertRaisesRegex(ValueError, 'USB supply reference differs'):
-                patch.validate_usb_supply_delta(before, broken)
-            args.base_sha256 = '0' * 64
-            with self.assertRaises(ValueError): patch.fold(args)
-
-    def test_boot_geometry_rejects_changed_region_or_parent(self):
-        parsed = read_fdt((ROOT / 'private/analysis/piano-linux-managed-clocks-v1/Piano-full-linux-managed-clocks.dtb').read_bytes())
-        for path, key, value in (
-                ('/soc', '#address-cells', patch.encode(2)),
-                ('/reserved-memory', '#size-cells', patch.encode(1)),
-                (patch.SRAM, 'reg', patch.encode(0, 0x17b4e000, 0, 0x800)),
-                (patch.RAMOOPS, 'reg', patch.encode(0, 0xa3500000, 0, 0x800000)),
-                (patch.RAMOOPS, 'console-size', patch.encode(0x100000)),
-                (patch.RAMOOPS, 'ecc-size', patch.encode(16))):
-            with self.subTest(path=path, key=key):
-                changed = copy.deepcopy(parsed)
-                changed['tree'][path][key] = value
-                with self.assertRaises(ValueError): patch.repair_boot_geometry(changed)
 
 
 if __name__ == '__main__':

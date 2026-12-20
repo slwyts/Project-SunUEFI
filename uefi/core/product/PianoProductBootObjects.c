@@ -44,6 +44,15 @@ EFI_STATUS PianoProductBootObjectsApplyGunyah(VOID *Tree,UINTN Capacity){
     FdtSetProp(Tree,Rm,"interrupts",G->Interrupts,sizeof(G->Interrupts))||
     FdtSetProp(Tree,Rm,"status","okay",5))return EFI_COMPROMISED_DATA;
  INT32 Vm=FdtNodeOffsetByCompatible(Tree,-1,"qcom,gunyah-vm-id");
+ // The upstream Gunyah binding leaves the running domain's ID to firmware.
+ if(Vm==-FDT_ERR_NOTFOUND&&FdtNodeOffsetByCompatible(Tree,-1,"xiaomi,piano")==0){
+  INT32 Hypervisor=FdtPathOffset(Tree,"/hypervisor");
+  if(Hypervisor>=0){
+   Vm=FdtAddSubnode(Tree,Hypervisor,"qcom,gunyah-vm");
+   if(Vm<0||FdtSetProp(Tree,Vm,"compatible","qcom,gunyah-vm-id",sizeof("qcom,gunyah-vm-id")))
+    return EFI_COMPROMISED_DATA;
+  }
+ }
  UINT32 VmId=SwapBytes32(G->VmId);
  if(Vm>=0&&FdtSetProp(Tree,Vm,"qcom,vmid",&VmId,sizeof(VmId)))return EFI_COMPROMISED_DATA;
  DEBUG((DEBUG_WARN,"PIANO_GUNYAH_DTB current_boot_resources=applied vmid=%u\n",G->VmId));

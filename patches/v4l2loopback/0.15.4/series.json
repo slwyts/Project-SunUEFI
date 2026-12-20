@@ -33,6 +33,15 @@
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "The selected loopback must report the negotiated virtual NV12 image through read-only CROP/CROP_DEFAULT/CROP_BOUNDS queries and retain current dimensions when TRY_FMT omits them. Verify standard clients choose the current frame rather than the minimum scaling size, without advertising physical RAW bounds or changing ordinary producers. Remove with the camera-facing loopback device when a working native libcamera path supplies these client capabilities instead."
       }
+    },
+    {
+      "file": "0004-discrete-camera-framesizes.patch",
+      "sha256": "7636dc6504d0d58443d5c5a0ee3a57e8e3cbdeace7669e63197936bd9a9ee143",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/issues/34",
+        "drop_when": "Drop when the camera backend exposes discrete NV12 sizes to direct V4L2 and PipeWire clients, including the initial output after a reader changes size. Verify that explicit scaled sizes still negotiate and ordinary loopback producers are unaffected."
+      }
     }
   ]
 }

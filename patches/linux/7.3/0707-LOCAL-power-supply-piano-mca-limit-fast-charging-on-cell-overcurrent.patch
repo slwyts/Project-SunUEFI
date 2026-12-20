@@ -1,0 +1,285 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 15:40:16 +0800
+Subject: [PATCH] power: supply: piano-mca: Limit fast charging on cell
+ overcurrent
+
+Pack current alone can hide a heavily loaded cell. Both the stock
+mca_ibat_ocp_mon and quick charge policy use 9 A and 7 A for the two
+gauges. Follow their 5 s normal and 2 s limited sampling intervals
+during fast charging.
+
+Match the gauges by temperature provider, independent of probe order.
+Apply the tighter budget and pause the pump before lowering the startup
+current. A failed measurement cannot authorize removing the limit.
+
+OpenAI Codex helped write this change, checked the factory modules and
+ran the arm64 MCA KUnit suite including three new current protection
+cases.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/piano_mca.c      | 75 ++++++++++++++++++++++++
+ drivers/power/supply/piano_mca_test.c | 84 ++++++++++++++++++++++++++-
+ 2 files changed, 158 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
+index 227c6d4206..42e4621f50 100644
+--- a/drivers/power/supply/piano_mca.c
++++ b/drivers/power/supply/piano_mca.c
+@@ -36,6 +36,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/hex.h>
+ #include <linux/iio/consumer.h>
++#include <linux/iio/iio.h>
+ #include <linux/module.h>
+ #include <linux/math64.h>
+ #include <linux/mutex.h>
+@@ -336,6 +337,8 @@ MODULE_PARM_DESC(mipps_auth,
+ #define MCA_CP_VBAT_MAX_MV	4500
+ #define MCA_CP_IBAT_MAX_MA	8000
+ #define MCA_FFC_IBAT_MAX_MA	12400
++#define MCA_FFC_MASTER_OCP_UA	9000000
++#define MCA_FFC_SLAVE_OCP_UA	7000000
+ #define MCA_FFC_FV_MV		4550
+ #define MCA_FFC_SOC_MAX		95
+ /*
+@@ -715,6 +718,8 @@ struct piano_mca {
+ 	bool pmic_pause_pending;
+ 	bool battery_authentic;
+ 	bool battery_alert;
++	u32 cell_limit_ma;
++	unsigned long cell_check_at;
+ 	int battery_soc;
+ 	int battery_cycles;
+ 	u32 battery_fcc_derate_ma;
+@@ -2626,6 +2631,8 @@ static int piano_mca_set_ffc(struct piano_mca *mca, bool fast)
+ 		return ret;
+ 	}
+ 	if (mca->ffc != fast) {
++		mca->cell_limit_ma = 0;
++		mca->cell_check_at = 0;
+ 		mca->cp_profile = 0;
+ 		mca->buck_cv_steps = 0;
+ 		dev_info(mca->dev, "%s battery charging mode\n", fast ? "FFC" : "standard");
+@@ -2800,6 +2807,8 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
+ 		ma -= min(ma, mca->battery_fcc_derate_ma);
+ 	else
+ 		ma = min(ma, 2000U);
++	if (mca->ffc && mca->cell_limit_ma)
++		ma = min(ma, mca->cell_limit_ma);
+ 	limits->ma = min(ma, piano_mca_charge_limit(mca));
+ 	limits->last = stage + 1 == profile->count;
+ 	limits->cv_mv = voltage->mv - (limits->last ? MCA_CP_TAPER_DELTA_MV : 0);
+@@ -3634,6 +3643,8 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+ 	mca->cp_low = 0;
+ 	mca->cp_ibus_hot = mca->cp_ibus_ma;
+ 	mca->cp_start_ibat_ma = limits.ma;
++	if (!mca->cell_limit_ma)
++		mca->cell_check_at = 0;
+ 	mca->cp_ibat_trip = 0;
+ 	mca->cp_taper_at = 0;
+ 	mca->cp_buck_par = false;
+@@ -3769,6 +3780,53 @@ static int piano_mca_qc_step(struct piano_mca *mca,
+ 	return 0;
+ }
+ 
++/*
++ * The signed instantaneous currents can cancel in the pack average. Match
++ * each gauge to the named battery temperature provider on the same I2C
++ * device, as bq27xxx assigns power supply numbers in probe order.
++ */
++static int piano_mca_sample_cell_current(struct piano_mca *mca)
++{
++	struct iio_channel *master = mca->skin_channels[0];
++	struct iio_channel *slave = mca->skin_channels[1];
++	union power_supply_propval value;
++	struct power_supply *psy;
++	int i, ret, master_ua = 0, slave_ua = 0;
++	unsigned int seen = 0;
++
++	if (!master || !slave || !master->indio_dev || !slave->indio_dev)
++		return -ENODEV;
++
++	for (i = 0; i < ARRAY_SIZE(piano_mca_supplied_to); i++) {
++		psy = power_supply_get_by_name(piano_mca_supplied_to[i]);
++		if (!psy)
++			return -ENODEV;
++		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CURRENT_NOW, &value);
++		if (!ret && psy->dev.parent == master->indio_dev->dev.parent) {
++			master_ua = value.intval;
++			seen |= BIT(0);
++		} else if (!ret && psy->dev.parent == slave->indio_dev->dev.parent) {
++			slave_ua = value.intval;
++			seen |= BIT(1);
++		}
++		power_supply_put(psy);
++		if (ret)
++			return ret;
++	}
++	if (seen != (BIT(0) | BIT(1)))
++		return -ENODEV;
++
++	/* Factory pack limits in mA. The lower limit wins if both trip. */
++	if (abs(slave_ua) > MCA_FFC_SLAVE_OCP_UA)
++		mca->cell_limit_ma = MCA_FFC_SLAVE_OCP_UA / 1000;
++	else if (abs(master_ua) > MCA_FFC_MASTER_OCP_UA)
++		mca->cell_limit_ma = MCA_FFC_MASTER_OCP_UA / 1000;
++	else
++		mca->cell_limit_ma = 0;
++	mca->cell_check_at = jiffies + msecs_to_jiffies(mca->cell_limit_ma ? 2000 : 5000);
++	return 0;
++}
++
+ /* One step of direct charging, every MCA_CP_POLL_MS */
+ static void piano_mca_cp_step(struct piano_mca *mca)
+ {
+@@ -3816,6 +3874,21 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+ 		piano_mca_cp_pause(mca, "FFC conditions changed");
+ 		return;
+ 	}
++	if (mca->cp_ffc && mca->cp == MCA_CP_ON &&
++	    (!mca->cell_check_at || time_after_eq(jiffies, mca->cell_check_at))) {
++		if (piano_mca_sample_cell_current(mca)) {
++			piano_mca_cp_stop_io(mca, "cell current unavailable");
++			return;
++		}
++		if (mca->cell_limit_ma) {
++			/* Re-arm bus protection before using a tighter budget. */
++			if (mca->cell_limit_ma < mca->cp_start_ibat_ma)
++				piano_mca_cp_pause(mca, "cell current limit");
++			else
++				piano_mca_cp_stop(mca, "cell current still too high");
++			return;
++		}
++	}
+ 	if (piano_mca_cp_normal_limits(mca, vbat, ibat, tcool, twarm, &limits)) {
+ 		if (!piano_mca_cp_pause(mca, "battery temperature")) {
+ 			piano_mca_normal_pause(mca, mca->cp_generation,
+@@ -4156,6 +4229,8 @@ static int piano_mca_sync_connection(struct piano_mca *mca)
+ 	mca->cp_profile = 0;
+ 	mca->cp_retry = false;
+ 	mca->cp_errors = 0;
++	mca->cell_limit_ma = 0;
++	mca->cell_check_at = 0;
+ 	mca->normal_full = false;
+ 	mca->normal_term_count = 0;
+ 	mca->ffc_done = false;
+diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
+index d94d4a1824..bb70e3c7af 100644
+--- a/drivers/power/supply/piano_mca_test.c
++++ b/drivers/power/supply/piano_mca_test.c
+@@ -56,6 +56,7 @@ struct piano_mca_test_gauge {
+ 	int health, health_error;
+ 	unsigned int mode_writes, mode_failures;
+ 	int current_now_ua;
++	int current_now_error;
+ };
+ 
+ struct piano_mca_test_iio {
+@@ -710,7 +711,7 @@ static int piano_mca_test_gauge_get(struct power_supply *psy,
+ 		return 0;
+ 	case POWER_SUPPLY_PROP_CURRENT_NOW:
+ 		value->intval = gauge->current_now_ua;
+-		return 0;
++		return gauge->current_now_error;
+ 	case POWER_SUPPLY_PROP_CURRENT_AVG:
+ 		value->intval = gauge->current_ua;
+ 		return 0;
+@@ -3747,6 +3748,84 @@ static void piano_mca_ffc_temperature_and_thermal_budget_test(struct kunit *test
+ 	KUNIT_EXPECT_FALSE(test, f->mca.ffc);
+ }
+ 
++static void piano_mca_ffc_cells_prepare(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	int i;
++
++	piano_mca_ffc_prepare(test);
++	KUNIT_ASSERT_EQ(test, piano_mca_update_ffc(&f->mca, 25, 25), 0);
++	KUNIT_ASSERT_TRUE(test, f->mca.ffc);
++	/* Probe the slave first. Only the IIO channels identify the cells. */
++	for (i = 0; i < ARRAY_SIZE(f->gauge); i++) {
++		struct device *gauge = f->mca.gauge_devices[1 - i];
++
++		KUNIT_ASSERT_NOT_NULL(test, gauge);
++		f->skin_channels[i].indio_dev = devm_iio_device_alloc(gauge, 0);
++		KUNIT_ASSERT_NOT_NULL(test, f->skin_channels[i].indio_dev);
++	}
++}
++
++static void piano_mca_ffc_cell_limits_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	struct piano_mca_cp_limits limits;
++	static const struct {
++		int master_ua, slave_ua;
++		u32 limit_ma;
++	} cases[] = {
++		{ 9000000, -7000000, 12400 },
++		{ 9001000, 1000000, 9000 },
++		{ 1000000, -7001000, 7000 },
++		{ -9001000, 7001000, 7000 },
++		{ 5000000, 5000000, 12400 },
++	};
++	int i;
++
++	piano_mca_ffc_cells_prepare(test);
++	for (i = 0; i < ARRAY_SIZE(cases); i++) {
++		f->gauge[1].current_now_ua = cases[i].master_ua;
++		f->gauge[0].current_now_ua = cases[i].slave_ua;
++		KUNIT_ASSERT_EQ(test, piano_mca_sample_cell_current(&f->mca), 0);
++		KUNIT_ASSERT_EQ(test, piano_mca_cp_normal_limits(&f->mca, 3800, 2000,
++								25, 25, &limits), 0);
++		KUNIT_EXPECT_EQ(test, limits.ma, cases[i].limit_ma);
++	}
++}
++
++static void piano_mca_ffc_cell_stop_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++
++	piano_mca_ffc_cells_prepare(test);
++	KUNIT_ASSERT_EQ(test, piano_mca_test_start_cp(test), 0);
++	f->mca.cp_ffc = true;
++	f->mca.cp_start_ibat_ma = 12400;
++	f->gauge[0].current_now_ua = 7100000;
++	piano_mca_cp_step(&f->mca);
++	KUNIT_EXPECT_FALSE(test, f->cp_enabled);
++	KUNIT_EXPECT_FALSE(test, f->pmic_enabled);
++	KUNIT_EXPECT_TRUE(test, f->mca.cp_retry);
++	KUNIT_EXPECT_EQ(test, f->mca.cell_limit_ma, 7000U);
++}
++
++static void piano_mca_ffc_cell_read_error_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++
++	piano_mca_ffc_cells_prepare(test);
++	KUNIT_ASSERT_EQ(test, piano_mca_test_start_cp(test), 0);
++	f->mca.cp_ffc = true;
++	f->mca.cp_start_ibat_ma = 7000;
++	f->mca.cell_limit_ma = 7000;
++	f->gauge[1].current_now_error = -EIO;
++	piano_mca_cp_step(&f->mca);
++	KUNIT_EXPECT_FALSE(test, f->cp_enabled);
++	KUNIT_EXPECT_FALSE(test, f->pmic_enabled);
++	KUNIT_EXPECT_FALSE(test, f->mca.cp_retry);
++	KUNIT_EXPECT_EQ(test, f->mca.cell_limit_ma, 7000U);
++}
++
+ static void piano_mca_ffc_partial_mode_write_rolls_back_test(struct kunit *test)
+ {
+ 	struct piano_mca_test *f = test->priv;
+@@ -5094,6 +5173,9 @@ static struct kunit_case piano_mca_test_cases[] = {
+ 	KUNIT_CASE(piano_mca_cp_entry_gate_test),
+ 	KUNIT_CASE(piano_mca_ffc_requires_both_gauges_test),
+ 	KUNIT_CASE(piano_mca_ffc_temperature_and_thermal_budget_test),
++	KUNIT_CASE(piano_mca_ffc_cell_limits_test),
++	KUNIT_CASE(piano_mca_ffc_cell_stop_test),
++	KUNIT_CASE(piano_mca_ffc_cell_read_error_test),
+ 	KUNIT_CASE(piano_mca_ffc_partial_mode_write_rolls_back_test),
+ 	KUNIT_CASE(piano_mca_ffc_inhibition_and_full_survive_test),
+ 	KUNIT_CASE(piano_mca_ffc_voltage_cutoff_keeps_buck_off_test),

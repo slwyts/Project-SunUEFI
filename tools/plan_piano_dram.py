@@ -14,7 +14,7 @@ import re
 import struct
 from pathlib import Path
 
-from compose_piano_dtb import read_fdt
+from fdt import read_fdt
 
 ROOT = Path(__file__).resolve().parents[1]
 DTB_SHA = "a4b55dd3b77e69be451aaf2263c76f5496c93325767e49f748ee49570611e8d7"

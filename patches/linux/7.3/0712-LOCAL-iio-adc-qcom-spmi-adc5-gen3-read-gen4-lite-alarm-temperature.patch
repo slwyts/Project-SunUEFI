@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 17:32:02 +0800
+Subject: [PATCH] iio: adc: qcom-spmi-adc5-gen3: Read Gen4 Lite alarm
+ temperature
+
+The second PMIH0108 temperature alarm has its own sensor on channel
+0x18. The binding already defines the channel but the Gen4 table has no
+conversion for it. Use the PM7 die temperature scale for both sensors
+as in the shipping driver.
+
+OpenAI Codex helped write this change, checked the driver paths and
+built the affected arm64 objects with W=1.
+
+Link: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/iio/adc/qcom-spmi-adc5-gen3.c#L1587-L1590
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/iio/adc/qcom-spmi-adc5-gen3.c         | 1 +
+ include/linux/iio/adc/qcom-adc5-gen3-common.h | 1 +
+ 2 files changed, 2 insertions(+)
+
+diff --git a/drivers/iio/adc/qcom-spmi-adc5-gen3.c b/drivers/iio/adc/qcom-spmi-adc5-gen3.c
+index ff3f289b7a..d782007cfe 100644
+--- a/drivers/iio/adc/qcom-spmi-adc5-gen3.c
++++ b/drivers/iio/adc/qcom-spmi-adc5-gen3.c
+@@ -444,6 +444,7 @@ static const struct adc5_channels adc5_gen4_chans_pmic[ADC5_MAX_CHANNEL] = {
+ 	[ADC5_GEN4_VPH_PWR]		= ADC5_CHAN_VOLT(1, SCALE_HW_CALIB_DEFAULT)
+ 	[ADC5_GEN4_VBAT_SNS_QBG]	= ADC5_CHAN_VOLT(1, SCALE_HW_CALIB_DEFAULT)
+ 	[ADC5_GEN4_DIE_TEMP]		= ADC5_CHAN_TEMP(0, SCALE_HW_CALIB_PMIC_THERM_PM7)
++	[ADC5_GEN4_TEMP_ALARM_LITE]	= ADC5_CHAN_TEMP(0, SCALE_HW_CALIB_PMIC_THERM_PM7)
+ 	[ADC5_GEN4_AMUX1_THM_100K_PU]	= ADC5_CHAN_TEMP(0, SCALE_HW_CALIB_THERM_100K_PU_GEN4)
+ 	[ADC5_GEN4_AMUX2_THM_100K_PU]	= ADC5_CHAN_TEMP(0, SCALE_HW_CALIB_THERM_100K_PU_GEN4)
+ 	[ADC5_GEN4_AMUX3_THM_100K_PU]	= ADC5_CHAN_TEMP(0, SCALE_HW_CALIB_THERM_100K_PU_GEN4)
+diff --git a/include/linux/iio/adc/qcom-adc5-gen3-common.h b/include/linux/iio/adc/qcom-adc5-gen3-common.h
+index 562180e8b8..22c2218eb7 100644
+--- a/include/linux/iio/adc/qcom-adc5-gen3-common.h
++++ b/include/linux/iio/adc/qcom-adc5-gen3-common.h
+@@ -113,6 +113,7 @@
+ #define ADC5_GEN4_DIE_TEMP			0x03
+ #define ADC5_GEN4_USB_SNS_DIV20			0x11
+ #define ADC5_GEN4_VIN_DIV20_MUX			0x12
++#define ADC5_GEN4_TEMP_ALARM_LITE		0x18
+ #define ADC5_GEN4_VPH_PWR			0x8e
+ #define ADC5_GEN4_VBAT_SNS_QBG			0x8f
+ /* 100k pull-up channels */
