@@ -105,10 +105,10 @@ index 7c6f2aba8..7f0507733 100644
  	return pci_bridge_wait_for_secondary_bus(dev, "bus reset");
  }
 diff --git a/include/linux/pci.h b/include/linux/pci.h
-index 97a1096d5..a7ade8166 100644
+index 678f7c2eb..71b8c8479 100644
 --- a/include/linux/pci.h
 +++ b/include/linux/pci.h
-@@ -1490,7 +1490,7 @@ int pci_probe_reset_slot(struct pci_slot *slot);
+@@ -1492,7 +1492,7 @@ int pci_probe_reset_slot(struct pci_slot *slot);
  int pci_probe_reset_bus(struct pci_bus *bus);
  int pci_reset_bus(struct pci_dev *dev);
  void pci_reset_secondary_bus(struct pci_dev *dev);
@@ -119,4 +119,3 @@ index 97a1096d5..a7ade8166 100644
  int pci_release_resource(struct pci_dev *dev, int resno);
 -- 
 2.56.1
-

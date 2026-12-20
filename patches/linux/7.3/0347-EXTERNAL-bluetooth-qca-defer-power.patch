@@ -11,10 +11,10 @@ Link: https://github.com/Cryolitia/xiaomi-piano-nixos/commit/b06301d14f50ee09e99
  1 file changed, 3 insertions(+)
 
 diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
-index 7f2c2deb0..ced9d8d86 100644
+index c0ba5de78..94aac8baf 100644
 --- a/drivers/bluetooth/hci_qca.c
 +++ b/drivers/bluetooth/hci_qca.c
-@@ -2747,6 +2747,9 @@ static int qca_serdev_probe(struct serdev_device *serdev)
+@@ -2768,6 +2768,9 @@ static int qca_serdev_probe(struct serdev_device *serdev)
  			 * through the power sequence. In such cases, fall through
  			 * to follow the legacy flow.
  			 */
@@ -26,4 +26,3 @@ index 7f2c2deb0..ced9d8d86 100644
  			else
 -- 
 2.56.1
-

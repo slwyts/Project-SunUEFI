@@ -22,7 +22,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 63 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/iommu/arm,smmu.yaml b/Documentation/devicetree/bindings/iommu/arm,smmu.yaml
-index ffa33b7f4a..ccb79a5e6d 100644
+index ffa33b7f4..ccb79a5e6 100644
 --- a/Documentation/devicetree/bindings/iommu/arm,smmu.yaml
 +++ b/Documentation/devicetree/bindings/iommu/arm,smmu.yaml
 @@ -261,6 +261,46 @@ properties:
@@ -102,3 +102,5 @@ index ffa33b7f4a..ccb79a5e6d 100644
    - if:
        properties:
          compatible:
+-- 
+2.56.1

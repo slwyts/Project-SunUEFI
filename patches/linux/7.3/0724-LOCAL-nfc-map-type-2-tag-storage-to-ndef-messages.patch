@@ -27,7 +27,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  create mode 100644 drivers/nfc/ndef/type2.c
 
 diff --git a/drivers/nfc/ndef/Makefile b/drivers/nfc/ndef/Makefile
-index 5969f12b4d..bcb0414531 100644
+index 5969f12b4..bcb041453 100644
 --- a/drivers/nfc/ndef/Makefile
 +++ b/drivers/nfc/ndef/Makefile
 @@ -1,3 +1,3 @@
@@ -37,7 +37,7 @@ index 5969f12b4d..bcb0414531 100644
 +ndef-y := core.o type2.o
 diff --git a/drivers/nfc/ndef/type2.c b/drivers/nfc/ndef/type2.c
 new file mode 100644
-index 0000000000..8c2b056ad6
+index 000000000..8c2b056ad
 --- /dev/null
 +++ b/drivers/nfc/ndef/type2.c
 @@ -0,0 +1,269 @@
@@ -311,7 +311,7 @@ index 0000000000..8c2b056ad6
 +}
 +EXPORT_SYMBOL_GPL(ndef_type2_write);
 diff --git a/include/linux/ndef.h b/include/linux/ndef.h
-index 88c9e1c2d3..9377f86067 100644
+index 88c9e1c2d..9377f8606 100644
 --- a/include/linux/ndef.h
 +++ b/include/linux/ndef.h
 @@ -25,4 +25,25 @@ struct ndef_ops {
@@ -340,3 +340,5 @@ index 88c9e1c2d3..9377f86067 100644
 +		    size_t *capacity, bool *readonly);
 +int ndef_type2_write(const struct ndef_type2 *tag, const u8 *buf, size_t len);
  #endif
+-- 
+2.56.1

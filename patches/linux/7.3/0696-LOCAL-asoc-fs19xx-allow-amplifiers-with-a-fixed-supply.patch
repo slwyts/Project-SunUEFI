@@ -22,7 +22,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 7 insertions(+), 14 deletions(-)
 
 diff --git a/sound/soc/codecs/fs19xx.c b/sound/soc/codecs/fs19xx.c
-index f45fe2305b..0f7fdb24d4 100644
+index f45fe2305..0f7fdb24d 100644
 --- a/sound/soc/codecs/fs19xx.c
 +++ b/sound/soc/codecs/fs19xx.c
 @@ -128,7 +128,6 @@ struct fs19xx_priv {
@@ -74,3 +74,5 @@ index f45fe2305b..0f7fdb24d4 100644
  	if (ret)
  		return ret;
  
+-- 
+2.56.1

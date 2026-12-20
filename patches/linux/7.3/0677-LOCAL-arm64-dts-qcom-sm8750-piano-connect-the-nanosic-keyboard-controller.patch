@@ -21,10 +21,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 49 insertions(+), 15 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index b2d5d02f54..24980962e8 100644
+index 1b0298ca8..500aa77a0 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -400,7 +400,6 @@ regulators-0 {
+@@ -392,7 +392,6 @@ regulators-0 {
  		vdd-l5-l16-supply = <&vreg_bob1>;
  		vdd-l6-l7-supply = <&vreg_bob1>;
  		vdd-l8-l9-supply = <&vreg_bob1>;
@@ -32,7 +32,7 @@ index b2d5d02f54..24980962e8 100644
  		vdd-l15-supply = <&vreg_s3g_1p8>;
  		vdd-l17-supply = <&vreg_bob2>;
  
-@@ -510,14 +509,13 @@ vreg_l10b_1p8: ldo10 {
+@@ -502,14 +501,13 @@ vreg_l10b_1p8: ldo10 {
  						   RPMH_REGULATOR_MODE_HPM>;
  		};
  
@@ -53,7 +53,7 @@ index b2d5d02f54..24980962e8 100644
  		};
  
  		/*
-@@ -543,14 +541,11 @@ vreg_l13b_3p0: ldo13 {
+@@ -535,14 +533,11 @@ vreg_l13b_3p0: ldo13 {
  						   RPMH_REGULATOR_MODE_HPM>;
  		};
  
@@ -72,7 +72,7 @@ index b2d5d02f54..24980962e8 100644
  		};
  
  		vreg_l15b_1p8: ldo15 {
-@@ -946,6 +941,24 @@ &gpu_zap_shader {
+@@ -938,6 +933,24 @@ &gpu_zap_shader {
  	firmware-name = "qcom/sm8750/xiaomi/piano/gen80000_zap.mbn";
  };
  
@@ -97,7 +97,7 @@ index b2d5d02f54..24980962e8 100644
  &i2c8 {
  	clock-frequency = <400000>;
  	status = "okay";
-@@ -1114,6 +1127,22 @@ &pmih0108_eusb2_repeater {
+@@ -1106,6 +1119,22 @@ &pmih0108_eusb2_repeater {
  };
  
  &tlmm {
@@ -120,7 +120,7 @@ index b2d5d02f54..24980962e8 100644
  	disp0_reset_n_active: disp0-reset-n-active-state {
  		pins = "gpio98";
  		function = "gpio";
-@@ -1138,6 +1167,11 @@ &pon_resin {
+@@ -1130,6 +1159,11 @@ &pon_resin {
  	status = "okay";
  };
  
@@ -132,3 +132,5 @@ index b2d5d02f54..24980962e8 100644
  &qupv3_1 {
  	status = "okay";
  };
+-- 
+2.56.1

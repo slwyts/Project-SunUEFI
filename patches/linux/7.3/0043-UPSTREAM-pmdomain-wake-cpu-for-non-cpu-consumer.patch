@@ -38,7 +38,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 75 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/pmdomain/core.c b/drivers/pmdomain/core.c
-index 6abe8b198..c593a3479 100644
+index f678b28df..7025a0fc6 100644
 --- a/drivers/pmdomain/core.c
 +++ b/drivers/pmdomain/core.c
 @@ -10,6 +10,7 @@
@@ -181,7 +181,7 @@ index 6abe8b198..c593a3479 100644
  	genpd_unlock(genpd);
  
  	if (ret)
-@@ -3410,7 +3480,7 @@ static int __genpd_dev_pm_attach(struct device *dev, struct device *base_dev,
+@@ -3416,7 +3486,7 @@ static int __genpd_dev_pm_attach(struct device *dev, struct device *base_dev,
  
  	if (power_on) {
  		genpd_lock(pd);
@@ -192,4 +192,3 @@ index 6abe8b198..c593a3479 100644
  
 -- 
 2.56.1
-

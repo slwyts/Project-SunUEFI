@@ -33,10 +33,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  3 files changed, 14 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-index d1bab3c9b..53a7e23e0 100644
+index 27d4359b8..ff2877506 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-@@ -2310,6 +2310,8 @@ static void a6xx_destroy(struct msm_gpu *gpu)
+@@ -2312,6 +2312,8 @@ static void a6xx_destroy(struct msm_gpu *gpu)
  	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
  	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
  
@@ -45,7 +45,7 @@ index d1bab3c9b..53a7e23e0 100644
  	if (a6xx_gpu->sqe_bo) {
  		msm_gem_unpin_iova(a6xx_gpu->sqe_bo, gpu->vm);
  		drm_gem_object_put(a6xx_gpu->sqe_bo);
-@@ -2748,6 +2750,8 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+@@ -2750,6 +2752,8 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
  	    (info->quirks & ADRENO_QUIRK_PREEMPTION)))
  		nr_rings = 4;
  
@@ -55,7 +55,7 @@ index d1bab3c9b..53a7e23e0 100644
  	if (ret) {
  		a6xx_destroy(&(a6xx_gpu->base.base));
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.h b/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
-index cb53de26a..87d531b6b 100644
+index eaf575776..54bb0b8c3 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
 @@ -281,6 +281,7 @@ void a6xx_gmu_clear_oob(struct a6xx_gmu *gmu, enum a6xx_gmu_oob_state state);
@@ -67,10 +67,10 @@ index cb53de26a..87d531b6b 100644
  void a6xx_preempt_trigger(struct msm_gpu *gpu);
  void a6xx_preempt_irq(struct msm_gpu *gpu);
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_preempt.c b/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
-index 1e599d4dd..e0318e104 100644
+index df8d4f3e8..f382d70e7 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
-@@ -353,6 +353,15 @@ void a6xx_preempt_fini(struct msm_gpu *gpu)
+@@ -358,6 +358,15 @@ void a6xx_preempt_fini(struct msm_gpu *gpu)
  		msm_gem_kernel_put(a6xx_gpu->preempt_bo[i], gpu->vm);
  }
  
@@ -86,7 +86,7 @@ index 1e599d4dd..e0318e104 100644
  void a6xx_preempt_init(struct msm_gpu *gpu)
  {
  	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
-@@ -384,8 +393,6 @@ void a6xx_preempt_init(struct msm_gpu *gpu)
+@@ -389,8 +398,6 @@ void a6xx_preempt_init(struct msm_gpu *gpu)
  
  	preempt_prepare_postamble(a6xx_gpu);
  
@@ -97,4 +97,3 @@ index 1e599d4dd..e0318e104 100644
  	/*
 -- 
 2.56.1
-

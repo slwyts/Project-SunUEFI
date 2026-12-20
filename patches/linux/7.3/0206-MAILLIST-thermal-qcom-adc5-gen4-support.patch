@@ -132,4 +132,3 @@ index 4be682083..55efad27e 100644
  int qcom_adc5_hw_settle_time_from_dt(u32 value, const unsigned int *hw_settle);
 -- 
 2.56.1
-

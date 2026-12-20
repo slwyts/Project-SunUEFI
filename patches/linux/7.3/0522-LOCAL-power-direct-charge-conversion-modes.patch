@@ -1088,4 +1088,3 @@ index 000000000..eb49459fb
 +kunit_test_suite(sc8541_test_suite);
 -- 
 2.56.1
-

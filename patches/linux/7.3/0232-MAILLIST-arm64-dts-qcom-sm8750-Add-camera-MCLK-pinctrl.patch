@@ -14,10 +14,10 @@ Signed-off-by: Wenmeng Liu <wenmeng.liu@oss.qualcomm.com>
  1 file changed, 56 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index e784260db..8f7e8ca51 100644
+index 398cb8902..542c7c4c2 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-@@ -4385,6 +4385,62 @@ tlmm: pinctrl@f100000 {
+@@ -4387,6 +4387,62 @@ tlmm: pinctrl@f100000 {
  			gpio-ranges = <&tlmm 0 0 216>;
  			wakeup-parent = <&pdc>;
  
@@ -82,4 +82,3 @@ index e784260db..8f7e8ca51 100644
  					pins = "gpio113";
 -- 
 2.56.1
-

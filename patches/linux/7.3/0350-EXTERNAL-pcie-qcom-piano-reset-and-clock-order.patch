@@ -32,7 +32,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 219 insertions(+), 121 deletions(-)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
-index 38fc29fb0c..02d5bb4231 100644
+index 38fc29fb0..02d5bb423 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
 @@ -512,13 +512,13 @@ static void qcom_pcie_phy_exit(struct qcom_pcie *pcie)
@@ -447,7 +447,7 @@ index 38fc29fb0c..02d5bb4231 100644
  
  	ret = dw_pcie_host_init(pp);
 diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c b/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
-index bec5678b24..e75c6f7323 100644
+index bec5678b2..e75c6f732 100644
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
 @@ -5672,6 +5672,12 @@ static void qmp_pcie_init_registers(struct qmp_pcie *qmp, const struct qmp_phy_c
@@ -670,3 +670,5 @@ index bec5678b24..e75c6f7323 100644
  }
  
  static int qmp_pcie_set_mode(struct phy *phy, enum phy_mode mode, int submode)
+-- 
+2.56.1

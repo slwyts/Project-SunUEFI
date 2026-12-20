@@ -109,4 +109,3 @@ index c5ced8794..a7df7df1c 100644
  MODULE_DEVICE_TABLE(of, pwrseq_pwrctrl_of_match);
 -- 
 2.56.1
-

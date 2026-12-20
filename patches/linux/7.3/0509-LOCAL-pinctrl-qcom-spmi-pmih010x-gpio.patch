@@ -13,10 +13,10 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/097c92ce69e530138a2afacb2
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/pinctrl/qcom/pinctrl-spmi-gpio.c b/drivers/pinctrl/qcom/pinctrl-spmi-gpio.c
-index c6f93fb1d..530d7eb7f 100644
+index 37c25bb00..8e5ee95f3 100644
 --- a/drivers/pinctrl/qcom/pinctrl-spmi-gpio.c
 +++ b/drivers/pinctrl/qcom/pinctrl-spmi-gpio.c
-@@ -1292,6 +1292,7 @@ static const struct of_device_id pmic_gpio_of_match[] = {
+@@ -1297,6 +1297,7 @@ static const struct of_device_id pmic_gpio_of_match[] = {
  	{ .compatible = "qcom,pmi8994-gpio", .data = (void *) 10 },
  	{ .compatible = "qcom,pmi8998-gpio", .data = (void *) 14 },
  	{ .compatible = "qcom,pmih0108-gpio", .data = (void *) 18 },
@@ -26,4 +26,3 @@ index c6f93fb1d..530d7eb7f 100644
  	{ .compatible = "qcom,pmk8550-gpio", .data = (void *) 6 },
 -- 
 2.56.1
-

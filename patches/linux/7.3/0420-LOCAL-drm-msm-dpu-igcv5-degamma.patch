@@ -593,4 +593,3 @@ index fbd94229c..8eaa32092 100644
  			u32 dspp_mask, const struct dpu_hw_gc_lut *lut);
 -- 
 2.56.1
-

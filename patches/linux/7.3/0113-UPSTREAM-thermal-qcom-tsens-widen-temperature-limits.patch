@@ -42,7 +42,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/thermal/qcom/tsens-v2.c b/drivers/thermal/qcom/tsens-v2.c
-index 2ee117aa91..843dd29fad 100644
+index 2ee117aa9..843dd29fa 100644
 --- a/drivers/thermal/qcom/tsens-v2.c
 +++ b/drivers/thermal/qcom/tsens-v2.c
 @@ -54,8 +54,8 @@ static struct tsens_features tsens_v2_feat = {
@@ -56,3 +56,5 @@ index 2ee117aa91..843dd29fad 100644
  };
  
  static struct tsens_features ipq8074_feat = {
+-- 
+2.56.1

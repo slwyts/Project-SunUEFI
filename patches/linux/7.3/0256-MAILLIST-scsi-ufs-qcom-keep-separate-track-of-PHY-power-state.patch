@@ -56,7 +56,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 59 insertions(+), 22 deletions(-)
 
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index 1cbdb84a0..2ddd5fb91 100644
+index 74c7a32ee..0d1a5acf1 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
 @@ -516,6 +516,43 @@ static u32 ufs_qcom_get_hs_gear(struct ufs_hba *hba)
@@ -196,10 +196,10 @@ index 1cbdb84a0..2ddd5fb91 100644
  
  static int ufs_qcom_fw_managed_init(struct ufs_hba *hba)
 diff --git a/drivers/ufs/host/ufs-qcom.h b/drivers/ufs/host/ufs-qcom.h
-index 944b2e532..625582506 100644
+index d2647695a..828a7a615 100644
 --- a/drivers/ufs/host/ufs-qcom.h
 +++ b/drivers/ufs/host/ufs-qcom.h
-@@ -334,6 +334,8 @@ struct ufs_qcom_host {
+@@ -335,6 +335,8 @@ struct ufs_qcom_host {
  	struct clk *rx_lane0_sync_clk;
  	struct clk *rx_lane1_sync_clk;
  	bool is_lane_clks_enabled;
@@ -210,4 +210,3 @@ index 944b2e532..625582506 100644
  	struct icc_path *icc_cpu;
 -- 
 2.56.1
-

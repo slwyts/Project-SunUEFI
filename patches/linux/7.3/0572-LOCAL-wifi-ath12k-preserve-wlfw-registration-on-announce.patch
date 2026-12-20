@@ -81,4 +81,3 @@ index 2e5284993..c3d457c76 100644
  	ath12k_qmi_set_event_block(qmi, true);
 -- 
 2.56.1
-

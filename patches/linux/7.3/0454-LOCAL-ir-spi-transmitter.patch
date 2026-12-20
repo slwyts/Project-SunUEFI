@@ -303,4 +303,3 @@ index 31eb58b06..4e92e9dd1 100644
  MODULE_DEVICE_TABLE(spi, ir_spi_ids);
 -- 
 2.56.1
-

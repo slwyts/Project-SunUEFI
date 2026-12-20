@@ -44,4 +44,3 @@ index 377d535b3..13f5478c8 100644
  	ktz->enable_gpio = devm_gpiod_get_optional(&client->dev, "enable", GPIOD_OUT_HIGH);
 -- 
 2.56.1
-

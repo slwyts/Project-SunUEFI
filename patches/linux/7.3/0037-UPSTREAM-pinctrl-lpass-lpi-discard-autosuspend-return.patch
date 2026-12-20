@@ -85,4 +85,3 @@ index 5fd4a4eba..b93f661c3 100644
  static const struct pinconf_ops lpi_gpio_pinconf_ops = {
 -- 
 2.56.1
-

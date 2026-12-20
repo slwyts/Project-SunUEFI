@@ -43,7 +43,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 
 diff --git a/Documentation/ABI/testing/dev-ndef b/Documentation/ABI/testing/dev-ndef
 new file mode 100644
-index 0000000000..20895745da
+index 000000000..20895745d
 --- /dev/null
 +++ b/Documentation/ABI/testing/dev-ndef
 @@ -0,0 +1,51 @@
@@ -99,7 +99,7 @@ index 0000000000..20895745da
 +		Read-only. 1 if host message writes are disabled, otherwise 0.
 +		This does not report RF write permissions.
 diff --git a/drivers/Kconfig b/drivers/Kconfig
-index f2bed2ddeb..14473fcc2f 100644
+index f2bed2dde..14473fcc2 100644
 --- a/drivers/Kconfig
 +++ b/drivers/Kconfig
 @@ -223,6 +223,8 @@ source "drivers/dax/Kconfig"
@@ -112,7 +112,7 @@ index f2bed2ddeb..14473fcc2f 100644
  
  source "drivers/fpga/Kconfig"
 diff --git a/drivers/nfc/Makefile b/drivers/nfc/Makefile
-index 7b1bfde1d9..43d37e6c66 100644
+index 7b1bfde1d..43d37e6c6 100644
 --- a/drivers/nfc/Makefile
 +++ b/drivers/nfc/Makefile
 @@ -18,3 +18,4 @@ obj-$(CONFIG_NFC_NXP_NCI)	+= nxp-nci/
@@ -122,7 +122,7 @@ index 7b1bfde1d9..43d37e6c66 100644
 +obj-$(CONFIG_NFC_NDEF)		+= ndef/
 diff --git a/drivers/nfc/ndef/Kconfig b/drivers/nfc/ndef/Kconfig
 new file mode 100644
-index 0000000000..16703e9462
+index 000000000..16703e946
 --- /dev/null
 +++ b/drivers/nfc/ndef/Kconfig
 @@ -0,0 +1,3 @@
@@ -131,7 +131,7 @@ index 0000000000..16703e9462
 +	tristate
 diff --git a/drivers/nfc/ndef/Makefile b/drivers/nfc/ndef/Makefile
 new file mode 100644
-index 0000000000..5969f12b4d
+index 000000000..5969f12b4
 --- /dev/null
 +++ b/drivers/nfc/ndef/Makefile
 @@ -0,0 +1,3 @@
@@ -140,7 +140,7 @@ index 0000000000..5969f12b4d
 +ndef-y := core.o
 diff --git a/drivers/nfc/ndef/core.c b/drivers/nfc/ndef/core.c
 new file mode 100644
-index 0000000000..3f69d327a6
+index 000000000..3f69d327a
 --- /dev/null
 +++ b/drivers/nfc/ndef/core.c
 @@ -0,0 +1,411 @@
@@ -557,7 +557,7 @@ index 0000000000..3f69d327a6
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/nfc/ndef/internal.h b/drivers/nfc/ndef/internal.h
 new file mode 100644
-index 0000000000..c6ffae937c
+index 000000000..c6ffae937
 --- /dev/null
 +++ b/drivers/nfc/ndef/internal.h
 @@ -0,0 +1,6 @@
@@ -569,7 +569,7 @@ index 0000000000..c6ffae937c
 +#endif
 diff --git a/include/linux/ndef.h b/include/linux/ndef.h
 new file mode 100644
-index 0000000000..88c9e1c2d3
+index 000000000..88c9e1c2d
 --- /dev/null
 +++ b/include/linux/ndef.h
 @@ -0,0 +1,28 @@
@@ -601,3 +601,5 @@ index 0000000000..88c9e1c2d3
 +		       void *priv, size_t size);
 +
 +#endif
+-- 
+2.56.1

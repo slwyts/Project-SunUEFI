@@ -18,7 +18,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 1 insertion(+)
 
 diff --git a/arch/arm64/configs/piano_defconfig b/arch/arm64/configs/piano_defconfig
-index dce10939d2..de6cc2ba3c 100644
+index dce10939d..de6cc2ba3 100644
 --- a/arch/arm64/configs/piano_defconfig
 +++ b/arch/arm64/configs/piano_defconfig
 @@ -1811,6 +1811,7 @@ CONFIG_MESON_DDR_PMU=m
@@ -29,3 +29,5 @@ index dce10939d2..de6cc2ba3c 100644
  CONFIG_NVMEM_IMX_OCOTP=y
  CONFIG_NVMEM_IMX_OCOTP_ELE=m
  CONFIG_NVMEM_IMX_OCOTP_SCU=y
+-- 
+2.56.1

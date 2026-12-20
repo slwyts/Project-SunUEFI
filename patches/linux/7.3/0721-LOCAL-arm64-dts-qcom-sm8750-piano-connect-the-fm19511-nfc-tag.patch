@@ -24,7 +24,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 31 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index cff8b1e807..fad89569c2 100644
+index cff8b1e80..fad89569c 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -861,6 +861,21 @@ backlight_secondary: backlight@11 {
@@ -72,3 +72,5 @@ index cff8b1e807..fad89569c2 100644
  	typec_orientation: typec-orientation-state {
  		pins = "gpio61";
  		function = "gpio";
+-- 
+2.56.1

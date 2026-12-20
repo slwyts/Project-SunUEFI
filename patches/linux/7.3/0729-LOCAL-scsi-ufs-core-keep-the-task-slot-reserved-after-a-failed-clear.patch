@@ -29,7 +29,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 76 insertions(+), 20 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd-gating-test.c b/drivers/ufs/core/ufshcd-gating-test.c
-index 859142a5f9..a13e2b7807 100644
+index 859142a5f..a13e2b780 100644
 --- a/drivers/ufs/core/ufshcd-gating-test.c
 +++ b/drivers/ufs/core/ufshcd-gating-test.c
 @@ -220,7 +220,33 @@ static void ufs_gating_reset_failure(struct kunit *test)
@@ -67,7 +67,7 @@ index 859142a5f9..a13e2b7807 100644
  	KUNIT_CASE(ufs_gating_two_waiters),
  	KUNIT_CASE(ufs_gating_post_failure),
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 4114c98f6b..f446b1fb0c 100644
+index f7ed9b052..9f428eae0 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -7671,6 +7671,32 @@ static irqreturn_t ufshcd_check_errors(struct ufs_hba *hba, u32 intr_status)
@@ -206,3 +206,5 @@ index 4114c98f6b..f446b1fb0c 100644
  	ufshcd_release(hba);
  out_free:
  	blk_mq_free_request(req);
+-- 
+2.56.1

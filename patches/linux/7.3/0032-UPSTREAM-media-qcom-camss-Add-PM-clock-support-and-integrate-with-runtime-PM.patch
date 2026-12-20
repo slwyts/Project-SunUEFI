@@ -138,4 +138,3 @@ index 93d691c8a..fe5fe25d5 100644
  	const struct camss_subdev_resources *csid_res;
 -- 
 2.56.1
-

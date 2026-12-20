@@ -22,7 +22,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 13 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu.c b/drivers/iommu/arm/arm-smmu/arm-smmu.c
-index e66bbb263e..423a2965d2 100644
+index e66bbb263..423a2965d 100644
 --- a/drivers/iommu/arm/arm-smmu/arm-smmu.c
 +++ b/drivers/iommu/arm/arm-smmu/arm-smmu.c
 @@ -1744,7 +1744,7 @@ static ssize_t piano_dma_identity_read(struct device *dev, char *buf,
@@ -81,3 +81,5 @@ index e66bbb263e..423a2965d2 100644
  	fresh.cba2r = expected.cba2r;
  	fresh.sctlr = expected.sctlr;
  	piano_context_hardware(smmu, cb, &second);
+-- 
+2.56.1

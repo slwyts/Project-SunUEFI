@@ -107,4 +107,3 @@ index b67909ef3..8e68d64a9 100644
  static void pool_op_destroy_pool(struct tee_shm_pool *pool)
 -- 
 2.56.1
-

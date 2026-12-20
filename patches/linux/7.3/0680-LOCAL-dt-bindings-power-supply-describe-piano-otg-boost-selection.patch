@@ -22,7 +22,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 
 diff --git a/Documentation/devicetree/bindings/power/supply/mca,qcom-subpmic.yaml b/Documentation/devicetree/bindings/power/supply/mca,qcom-subpmic.yaml
 new file mode 100644
-index 0000000000..8c0a60fe3b
+index 000000000..8c0a60fe3
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/power/supply/mca,qcom-subpmic.yaml
 @@ -0,0 +1,36 @@
@@ -62,3 +62,5 @@ index 0000000000..8c0a60fe3b
 +  - gpio_chip_type
 +
 +additionalProperties: false
+-- 
+2.56.1

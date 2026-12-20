@@ -13,7 +13,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 58 insertions(+), 6 deletions(-)
 
 diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
-index e09526c23..aeb393c41 100644
+index 17cb7a73e..967db916e 100644
 --- a/sound/soc/qcom/qdsp6/audioreach.c
 +++ b/sound/soc/qcom/qdsp6/audioreach.c
 @@ -4,6 +4,7 @@
@@ -126,4 +126,3 @@ index 26d93fac4..c34639a47 100644
  #define MODULE_ID_AUDIO_IF_SOURCE	0x0700117D
 -- 
 2.56.1
-

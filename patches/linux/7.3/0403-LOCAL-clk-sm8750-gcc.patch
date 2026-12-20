@@ -12,7 +12,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 2 insertions(+)
 
 diff --git a/drivers/clk/qcom/gcc-sm8750.c b/drivers/clk/qcom/gcc-sm8750.c
-index 6cfe90122..7a52d55ad 100644
+index f25926a9b..40801565e 100644
 --- a/drivers/clk/qcom/gcc-sm8750.c
 +++ b/drivers/clk/qcom/gcc-sm8750.c
 @@ -2889,6 +2889,7 @@ static struct gdsc gcc_pcie_0_gdsc = {
@@ -33,4 +33,3 @@ index 6cfe90122..7a52d55ad 100644
  	.flags = POLL_CFG_GDSCR | RETAIN_FF_ENABLE | VOTABLE,
 -- 
 2.56.1
-

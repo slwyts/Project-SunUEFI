@@ -18,7 +18,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/usb/fcs,fsa4480.yaml b/Documentation/devicetree/bindings/usb/fcs,fsa4480.yaml
-index 89b1fb90ae..e41cd98243 100644
+index 89b1fb90a..e41cd9824 100644
 --- a/Documentation/devicetree/bindings/usb/fcs,fsa4480.yaml
 +++ b/Documentation/devicetree/bindings/usb/fcs,fsa4480.yaml
 @@ -4,7 +4,7 @@
@@ -41,3 +41,5 @@ index 89b1fb90ae..e41cd98243 100644
        - items:
            - enum:
                - ocs,ocp96011
+-- 
+2.56.1

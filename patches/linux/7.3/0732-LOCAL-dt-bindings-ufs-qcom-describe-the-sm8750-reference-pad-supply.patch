@@ -21,7 +21,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 12 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml b/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml
-index d032958066..8e885bdf56 100644
+index d03295806..8e885bdf5 100644
 --- a/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml
 +++ b/Documentation/devicetree/bindings/ufs/qcom,sm8650-ufshc.yaml
 @@ -68,12 +68,24 @@ properties:
@@ -49,3 +49,5 @@ index d032958066..8e885bdf56 100644
    - if:
        properties:
          compatible:
+-- 
+2.56.1

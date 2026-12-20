@@ -110,4 +110,3 @@ index aee569f15..739be210f 100644
  	for (i = 0; i < qcom->num_ports; i++) {
 -- 
 2.56.1
-

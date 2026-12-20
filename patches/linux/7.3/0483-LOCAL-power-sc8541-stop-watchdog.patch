@@ -148,4 +148,3 @@ index 9c9862406..52c1d4961 100644
  static DEFINE_SIMPLE_DEV_PM_OPS(sc8541_pm_ops, sc8541_suspend, NULL);
 -- 
 2.56.1
-

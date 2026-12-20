@@ -32,4 +32,3 @@ index 55c00a49e..dc16bafe8 100644
  	__v4l2_ctrl_modify_range(s5kjn1->hblank, hblank, hblank, 1, hblank);
 -- 
 2.56.1
-

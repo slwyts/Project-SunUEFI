@@ -294,4 +294,3 @@ index c90094cd9..bfbe9169f 100644
  static void qmp_combo_typec_switch_unregister(void *data)
 -- 
 2.56.1
-

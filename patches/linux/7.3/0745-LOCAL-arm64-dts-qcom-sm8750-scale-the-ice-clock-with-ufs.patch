@@ -31,7 +31,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 8 insertions(+), 4 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index 11724843f4..893013e089 100644
+index 065b681e4..d0c2acf35 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
 @@ -6661,7 +6661,8 @@ ufs_mem_hc: ufs@1d84000 {
@@ -74,3 +74,5 @@ index 11724843f4..893013e089 100644
  					required-opps = <&rpmhpd_opp_nom>;
  				};
  			};
+-- 
+2.56.1

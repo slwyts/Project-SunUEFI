@@ -34,12 +34,12 @@ Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
  drivers/bluetooth/hci_qca.c    | 205 ++++++++++++++++++++++++++++++++-
- drivers/bluetooth/hci_serdev.c | 133 ++++++++++++++++++---
+ drivers/bluetooth/hci_serdev.c |  84 ++++++++++++--
  drivers/bluetooth/hci_uart.h   |   5 +
- 3 files changed, 325 insertions(+), 18 deletions(-)
+ 3 files changed, 280 insertions(+), 14 deletions(-)
 
 diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
-index 38672a7a3..3800d60cd 100644
+index 362b08bbb..b09736a5d 100644
 --- a/drivers/bluetooth/hci_qca.c
 +++ b/drivers/bluetooth/hci_qca.c
 @@ -158,6 +158,13 @@ struct qca_data {
@@ -279,7 +279,7 @@ index 38672a7a3..3800d60cd 100644
  }
  
  static struct sk_buff *qca_dequeue(struct hci_uart *hu)
-@@ -2095,6 +2258,10 @@ static int qca_setup(struct hci_uart *hu)
+@@ -2116,6 +2279,10 @@ static int qca_setup(struct hci_uart *hu)
  	clear_bit(QCA_ROM_FW, &qca->flags);
  	/* Patch downloading has to be done without IBS mode */
  	set_bit(QCA_IBS_DISABLED, &qca->flags);
@@ -290,7 +290,7 @@ index 38672a7a3..3800d60cd 100644
  
  	/* Enable controller to do both LE scan and BR/EDR inquiry
  	 * simultaneously.
-@@ -2292,6 +2459,9 @@ static int qca_setup(struct hci_uart *hu)
+@@ -2313,6 +2480,9 @@ static int qca_setup(struct hci_uart *hu)
  	}
  	if (!ret) {
  		clear_bit(QCA_IBS_DISABLED, &qca->flags);
@@ -300,7 +300,7 @@ index 38672a7a3..3800d60cd 100644
  		qca_debugfs_init(hdev);
  		hu->hdev->hw_error = qca_hw_error;
  		hu->hdev->reset = qca_reset;
-@@ -2361,6 +2531,8 @@ static const struct hci_uart_proto qca_proto = {
+@@ -2382,6 +2552,8 @@ static const struct hci_uart_proto qca_proto = {
  	.recv		= qca_recv,
  	.enqueue	= qca_enqueue,
  	.dequeue	= qca_dequeue,
@@ -309,7 +309,7 @@ index 38672a7a3..3800d60cd 100644
  };
  
  static const struct qca_device_data qca_soc_data_qca2066 __maybe_unused = {
-@@ -2511,6 +2683,10 @@ static void qca_power_off(struct hci_uart *hu)
+@@ -2532,6 +2704,10 @@ static void qca_power_off(struct hci_uart *hu)
  	qca_flush(hu);
  	spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
  
@@ -320,7 +320,7 @@ index 38672a7a3..3800d60cd 100644
  	/* Non-serdev device usually is powered by external power
  	 * and don't need additional action in driver for power down
  	 */
-@@ -2579,6 +2755,10 @@ static int qca_hci_shutdown(struct hci_dev *hdev)
+@@ -2600,6 +2776,10 @@ static int qca_hci_shutdown(struct hci_dev *hdev)
  	hu->hdev->hw_error = NULL;
  	hu->hdev->reset = NULL;
  
@@ -331,7 +331,7 @@ index 38672a7a3..3800d60cd 100644
  	timer_delete_sync(&qca->wake_retrans_timer);
  	timer_delete_sync(&qca->tx_idle_timer);
  
-@@ -2866,6 +3046,11 @@ static void qca_serdev_remove(struct serdev_device *serdev)
+@@ -2887,6 +3067,11 @@ static void qca_serdev_remove(struct serdev_device *serdev)
  {
  	struct qca_serdev *qcadev = serdev_device_get_drvdata(serdev);
  	struct qca_power *power = qcadev->bt_power;
@@ -343,7 +343,7 @@ index 38672a7a3..3800d60cd 100644
  
  	switch (qcadev->btsoc_type) {
  	case QCA_WCN3988:
-@@ -2895,6 +3080,11 @@ static void qca_serdev_shutdown(struct serdev_device *serdev)
+@@ -2916,6 +3101,11 @@ static void qca_serdev_shutdown(struct serdev_device *serdev)
  	struct hci_dev *hdev = hu->hdev;
  	const u8 ibs_wake_cmd[] = { 0xFD };
  	const u8 edl_reset_soc_cmd[] = { 0x01, 0x00, 0xFC, 0x01, 0x05 };
@@ -355,7 +355,7 @@ index 38672a7a3..3800d60cd 100644
  
  	if (qcadev->btsoc_type == QCA_QCA6390) {
  		/* The purpose of sending the VSC is to reset SOC into a initial
-@@ -2950,6 +3140,11 @@ static int __maybe_unused qca_suspend(struct device *dev)
+@@ -2971,6 +3161,11 @@ static int __maybe_unused qca_suspend(struct device *dev)
  
  	set_bit(QCA_SUSPENDING, &qca->flags);
  
@@ -367,7 +367,7 @@ index 38672a7a3..3800d60cd 100644
  	/* if BT SoC is running with default firmware then it does not
  	 * support in-band sleep
  	 */
-@@ -3046,6 +3241,7 @@ static int __maybe_unused qca_suspend(struct device *dev)
+@@ -3067,6 +3262,7 @@ static int __maybe_unused qca_suspend(struct device *dev)
  
  error:
  	clear_bit(QCA_SUSPENDING, &qca->flags);
@@ -375,7 +375,7 @@ index 38672a7a3..3800d60cd 100644
  
  	return ret;
  }
-@@ -3058,6 +3254,7 @@ static int __maybe_unused qca_resume(struct device *dev)
+@@ -3079,6 +3275,7 @@ static int __maybe_unused qca_resume(struct device *dev)
  	struct qca_data *qca = hu->priv;
  
  	clear_bit(QCA_SUSPENDING, &qca->flags);
@@ -384,7 +384,7 @@ index 38672a7a3..3800d60cd 100644
  	return 0;
  }
 diff --git a/drivers/bluetooth/hci_serdev.c b/drivers/bluetooth/hci_serdev.c
-index d2eaf2f12..f8ff2f471 100644
+index 9f038ab65..034474595 100644
 --- a/drivers/bluetooth/hci_serdev.c
 +++ b/drivers/bluetooth/hci_serdev.c
 @@ -54,12 +54,12 @@ static inline struct sk_buff *hci_uart_dequeue(struct hci_uart *hu)
@@ -419,25 +419,19 @@ index d2eaf2f12..f8ff2f471 100644
  			len = serdev_device_write_buf(serdev,
  						      skb->data, skb->len);
  			hdev->stat.byte_tx += len;
-@@ -88,36 +98,64 @@ static void hci_uart_write_work(struct work_struct *work)
+@@ -88,6 +98,25 @@ static void hci_uart_write_work(struct work_struct *work)
  	} while (test_bit(HCI_UART_TX_WAKEUP, &hu->tx_state));
  }
  
--/* ------- Interface to HCI layer ------ */
--
--/* Reset device */
--static int hci_uart_flush(struct hci_dev *hdev)
 +static void hci_uart_write_work(struct work_struct *work)
- {
--	struct hci_uart *hu  = hci_get_drvdata(hdev);
++{
 +	struct hci_uart *hu = container_of(work, struct hci_uart, write_work);
- 
--	BT_DBG("hdev %p serdev %p", hdev, hu->serdev);
++
 +	if (!hu->serdev_pm) {
 +		hci_uart_write_queued(hu);
 +		return;
 +	}
- 
++
 +	guard(mutex)(&hu->serdev_tx_lock);
 +	if (!test_bit(HCI_UART_PROTO_READY, &hu->flags)) {
 +		clear_bit(HCI_UART_TX_WAKEUP, &hu->tx_state);
@@ -448,39 +442,35 @@ index d2eaf2f12..f8ff2f471 100644
 +	hci_uart_write_queued(hu);
 +}
 +
-+/* ------- Interface to HCI layer ------ */
+ /* ------- Interface to HCI layer ------ */
+ 
+ /* Reset device */
+@@ -101,17 +130,23 @@ static void __hci_uart_flush(struct hci_dev *hdev, bool resume_tx)
+ 	disable_work_sync(&hu->write_work);
+ 	set_bit(HCI_UART_SENDING, &hu->tx_state);
+ 
++	/* The lock is always taken so the flush body has one locking state. */
++	mutex_lock(&hu->serdev_tx_lock);
 +
-+static void hci_uart_flush_port(struct hci_uart *hu)
-+{
  	if (hu->tx_skb) {
  		kfree_skb(hu->tx_skb); hu->tx_skb = NULL;
  	}
  
- 	/* Flush any pending characters in the driver and discipline. */
--	serdev_device_write_flush(hu->serdev);
-+	if (!hu->serdev_pm ||
-+	    (test_bit(HCI_UART_PROTO_READY, &hu->flags) &&
-+	     !hu->proto->prepare_tx(hu)))
-+		serdev_device_write_flush(hu->serdev);
+ 	if (test_bit(HCI_UART_PROTO_READY, &hu->flags)) {
+ 		/* Flush any pending characters in the driver and discipline. */
+-		serdev_device_write_flush(hu->serdev);
++		if (!hu->serdev_pm || !hu->proto->prepare_tx(hu))
++			serdev_device_write_flush(hu->serdev);
  
- 	if (test_bit(HCI_UART_PROTO_READY, &hu->flags))
  		hu->proto->flush(hu);
-+}
-+
-+/* Reset device */
-+static int hci_uart_flush(struct hci_dev *hdev)
-+{
-+	struct hci_uart *hu = hci_get_drvdata(hdev);
-+
-+	BT_DBG("hdev %p serdev %p", hdev, hu->serdev);
-+
-+	if (hu->serdev_pm) {
-+		guard(mutex)(&hu->serdev_tx_lock);
-+		hci_uart_flush_port(hu);
-+	} else {
-+		hci_uart_flush_port(hu);
-+	}
+ 	}
  
++	mutex_unlock(&hu->serdev_tx_lock);
++
+ 	if (!resume_tx)
+ 		return;
+ 
+@@ -129,14 +164,10 @@ static int hci_uart_flush(struct hci_dev *hdev)
  	return 0;
  }
  
@@ -496,7 +486,7 @@ index d2eaf2f12..f8ff2f471 100644
  	/* When Quirk HCI_QUIRK_NON_PERSISTENT_SETUP is set by
  	 * driver, BT SoC is completely turned OFF during
  	 * BT OFF. Upon next BT ON UART port should be opened.
-@@ -129,6 +167,26 @@ static int hci_uart_open(struct hci_dev *hdev)
+@@ -148,6 +179,26 @@ static int hci_uart_open(struct hci_dev *hdev)
  		set_bit(HCI_UART_PROTO_READY, &hu->flags);
  	}
  
@@ -523,81 +513,44 @@ index d2eaf2f12..f8ff2f471 100644
  	/* Undo clearing this from hci_uart_close() */
  	hdev->flush = hci_uart_flush;
  
-@@ -136,6 +194,19 @@ static int hci_uart_open(struct hci_dev *hdev)
+@@ -155,6 +206,19 @@ static int hci_uart_open(struct hci_dev *hdev)
  }
  
  /* Close device */
-+static bool hci_uart_stop_serdev_tx(struct hci_uart *hu)
++static void hci_uart_close_port(struct hci_uart *hu)
 +{
-+	bool ready;
++	if (!hu->serdev_pm) {
++		serdev_device_close(hu->serdev);
++		return;
++	}
 +
-+	lockdep_assert_held(&hu->serdev_tx_lock);
-+
-+	percpu_down_write(&hu->proto_lock);
-+	ready = test_and_clear_bit(HCI_UART_PROTO_READY, &hu->flags);
-+	percpu_up_write(&hu->proto_lock);
-+
-+	return ready;
++	mutex_lock(&hu->serdev_tx_lock);
++	serdev_device_close(hu->serdev);
++	hu->proto->port_closed(hu);
++	mutex_unlock(&hu->serdev_tx_lock);
 +}
 +
  static int hci_uart_close(struct hci_dev *hdev)
  {
  	struct hci_uart *hu = hci_get_drvdata(hdev);
-@@ -145,6 +216,19 @@ static int hci_uart_close(struct hci_dev *hdev)
- 	if (!test_bit(HCI_UART_PROTO_READY, &hu->flags))
- 		return 0;
+@@ -181,7 +245,7 @@ static int hci_uart_close(struct hci_dev *hdev)
+ 		clear_bit(HCI_UART_PROTO_READY, &hu->flags);
+ 		percpu_up_write(&hu->proto_lock);
  
-+	if (hu->serdev_pm) {
-+		guard(mutex)(&hu->serdev_tx_lock);
-+		hci_uart_flush_port(hu);
-+		hdev->flush = NULL;
-+		if (hci_test_quirk(hdev, HCI_QUIRK_NON_PERSISTENT_SETUP)) {
-+			hci_uart_stop_serdev_tx(hu);
-+			serdev_device_close(hu->serdev);
-+			hu->proto->port_closed(hu);
-+		}
-+
-+		return 0;
-+	}
-+
- 	hci_uart_flush(hdev);
- 	hdev->flush = NULL;
+-		serdev_device_close(hu->serdev);
++		hci_uart_close_port(hu);
  
-@@ -309,6 +393,7 @@ int hci_uart_register_device_priv(struct hci_uart *hu,
+ 		clear_bit(HCI_UART_TX_WAKEUP, &hu->tx_state);
+ 		enable_work(&hu->write_work);
+@@ -470,7 +534,7 @@ void hci_uart_unregister_device(struct hci_uart *hu)
+ 	hu->proto->close(hu);
  
- 	BT_DBG("");
+ 	if (proto_ready)
+-		serdev_device_close(hu->serdev);
++		hci_uart_close_port(hu);
  
-+	mutex_init(&hu->serdev_tx_lock);
- 	serdev_device_set_client_ops(hu->serdev, &hci_serdev_client_ops);
- 
- 	if (percpu_init_rwsem(&hu->proto_lock))
-@@ -399,6 +484,26 @@ void hci_uart_unregister_device(struct hci_uart *hu)
- 	cancel_work_sync(&hu->init_ready);
- 	if (test_bit(HCI_UART_REGISTERED, &hu->flags))
- 		hci_unregister_dev(hdev);
-+
-+	if (hu->serdev_pm) {
-+		bool ready;
-+
-+		mutex_lock(&hu->serdev_tx_lock);
-+		ready = hci_uart_stop_serdev_tx(hu);
-+		mutex_unlock(&hu->serdev_tx_lock);
-+		cancel_work_sync(&hu->write_work);
-+		if (ready) {
-+			mutex_lock(&hu->serdev_tx_lock);
-+			serdev_device_close(hu->serdev);
-+			hu->proto->port_closed(hu);
-+			mutex_unlock(&hu->serdev_tx_lock);
-+		}
-+		hu->proto->close(hu);
-+		hci_free_dev(hdev);
-+		percpu_free_rwsem(&hu->proto_lock);
-+		return;
-+	}
-+
  	hci_free_dev(hdev);
  
- 	cancel_work_sync(&hu->write_work);
 diff --git a/drivers/bluetooth/hci_uart.h b/drivers/bluetooth/hci_uart.h
 index 7fbe8dffa..b07457b97 100644
 --- a/drivers/bluetooth/hci_uart.h
@@ -623,4 +576,3 @@ index 7fbe8dffa..b07457b97 100644
  	struct percpu_rw_semaphore proto_lock;	/* Stop work for proto close */
 -- 
 2.56.1
-

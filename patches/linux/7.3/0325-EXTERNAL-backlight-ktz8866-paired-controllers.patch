@@ -167,4 +167,3 @@ index 53c1301db..b1b9ecdbf 100644
  static const struct i2c_device_id ktz8866_ids[] = {
 -- 
 2.56.1
-

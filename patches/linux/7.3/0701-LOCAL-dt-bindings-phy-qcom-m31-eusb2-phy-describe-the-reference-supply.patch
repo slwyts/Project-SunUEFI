@@ -18,7 +18,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 3 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/phy/qcom,m31-eusb2-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,m31-eusb2-phy.yaml
-index c0e7e2963c..fd5c9caa66 100644
+index c0e7e2963..fd5c9caa6 100644
 --- a/Documentation/devicetree/bindings/phy/qcom,m31-eusb2-phy.yaml
 +++ b/Documentation/devicetree/bindings/phy/qcom,m31-eusb2-phy.yaml
 @@ -54,6 +54,9 @@ properties:
@@ -31,3 +31,5 @@ index c0e7e2963c..fd5c9caa66 100644
  required:
    - compatible
    - reg
+-- 
+2.56.1

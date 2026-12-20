@@ -155,4 +155,3 @@ index dbc5795b9..e4e3df324 100644
  	{ .compatible = "qcom,sc7280-lpass-va-macro", .data = &sc7280_va_data },
 -- 
 2.56.1
-

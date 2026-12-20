@@ -30,7 +30,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 8 insertions(+)
 
 diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index a6dcf8c357..c49176faf0 100644
+index a6dcf8c35..c49176faf 100644
 --- a/drivers/usb/typec/ucsi/ucsi.c
 +++ b/drivers/usb/typec/ucsi/ucsi.c
 @@ -1941,6 +1941,14 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
@@ -48,3 +48,5 @@ index a6dcf8c357..c49176faf0 100644
  	if (ucsi->ops->connector_status)
  		ucsi->ops->connector_status(con);
  
+-- 
+2.56.1

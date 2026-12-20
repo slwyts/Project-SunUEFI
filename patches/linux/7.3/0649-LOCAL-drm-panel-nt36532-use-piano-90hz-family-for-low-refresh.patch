@@ -22,7 +22,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 53 insertions(+), 49 deletions(-)
 
 diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36532.c b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
-index 805e02360..05ba93b72 100644
+index 3e1384fb7..d98f6e539 100644
 --- a/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 +++ b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 @@ -619,53 +619,53 @@ static const struct drm_dsc_config csot_dsc_cfg = {
@@ -163,4 +163,3 @@ index 805e02360..05ba93b72 100644
  	 */
 -- 
 2.56.1
-

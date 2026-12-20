@@ -15,7 +15,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 29 insertions(+)
 
 diff --git a/drivers/pinctrl/qcom/pinctrl-spmi-gpio.c b/drivers/pinctrl/qcom/pinctrl-spmi-gpio.c
-index 530d7eb7f..5d7a51e1c 100644
+index 8e5ee95f3..b08e5d3c6 100644
 --- a/drivers/pinctrl/qcom/pinctrl-spmi-gpio.c
 +++ b/drivers/pinctrl/qcom/pinctrl-spmi-gpio.c
 @@ -476,6 +476,31 @@ static int pmic_gpio_config_get(struct pinctrl_dev *pctldev,
@@ -50,9 +50,9 @@ index 530d7eb7f..5d7a51e1c 100644
  static int pmic_gpio_config_set(struct pinctrl_dev *pctldev, unsigned int pin,
  				unsigned long *configs, unsigned nconfs)
  {
-@@ -487,6 +512,10 @@ static int pmic_gpio_config_set(struct pinctrl_dev *pctldev, unsigned int pin,
- 
- 	pad = pctldev->desc->pins[pin].drv_data;
+@@ -489,6 +514,10 @@ static int pmic_gpio_config_set(struct pinctrl_dev *pctldev, unsigned int pin,
+ 	cpy = *old;
+ 	pad = &cpy;
  
 +	if (nconfs == 1 &&
 +	    pinconf_to_config_param(configs[0]) == PIN_CONFIG_BIAS_HIGH_IMPEDANCE)
@@ -63,4 +63,3 @@ index 530d7eb7f..5d7a51e1c 100644
  		param = pinconf_to_config_param(configs[i]);
 -- 
 2.56.1
-

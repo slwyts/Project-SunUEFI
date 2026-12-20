@@ -39,7 +39,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 14 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/pmdomain/core.c b/drivers/pmdomain/core.c
-index c593a3479..e8473f533 100644
+index 7025a0fc6..23f244de8 100644
 --- a/drivers/pmdomain/core.c
 +++ b/drivers/pmdomain/core.c
 @@ -189,6 +189,7 @@ static const struct genpd_lock_ops genpd_raw_spin_ops = {
@@ -50,7 +50,7 @@ index c593a3479..e8473f533 100644
  
  static inline bool irq_safe_dev_in_sleep_domain(struct device *dev,
  		const struct generic_pm_domain *genpd)
-@@ -2445,7 +2446,10 @@ static void genpd_lock_init(struct generic_pm_domain *genpd)
+@@ -2451,7 +2452,10 @@ static void genpd_lock_init(struct generic_pm_domain *genpd)
  #ifdef CONFIG_PM_GENERIC_DOMAINS_OF
  static void genpd_set_stay_on(struct generic_pm_domain *genpd, bool is_off)
  {
@@ -91,4 +91,3 @@ index f925614ae..14e0e346c 100644
  	GENPD_STATE_ON = 0,	/* PM domain is on */
 -- 
 2.56.1
-

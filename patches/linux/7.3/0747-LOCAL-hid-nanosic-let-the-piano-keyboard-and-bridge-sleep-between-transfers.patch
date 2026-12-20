@@ -40,7 +40,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 335 insertions(+), 11 deletions(-)
 
 diff --git a/drivers/hid/Kconfig b/drivers/hid/Kconfig
-index 69cb1ae74c..6caef5d642 100644
+index 69cb1ae74..6caef5d64 100644
 --- a/drivers/hid/Kconfig
 +++ b/drivers/hid/Kconfig
 @@ -868,6 +868,7 @@ config HID_MULTITOUCH
@@ -52,7 +52,7 @@ index 69cb1ae74c..6caef5d642 100644
  	help
  	  Say Y here if you want to enable support for the Nanosic WN8030 MCU
 diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
-index 7dd48ddebb..d4b5324b51 100644
+index 7dd48ddeb..d4b5324b5 100644
 --- a/drivers/hid/hid-nanosic-wn8030.c
 +++ b/drivers/hid/hid-nanosic-wn8030.c
 @@ -11,16 +11,19 @@
@@ -569,3 +569,5 @@ index 7dd48ddebb..d4b5324b51 100644
  	},
  	.probe = nanosic_wn8030_probe,
  	.remove = nanosic_wn8030_remove,
+-- 
+2.56.1

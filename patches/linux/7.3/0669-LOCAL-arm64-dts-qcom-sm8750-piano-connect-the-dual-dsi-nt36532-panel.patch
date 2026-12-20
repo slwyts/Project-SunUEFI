@@ -35,7 +35,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 106 insertions(+), 43 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 8701f3d4af..51db8935f9 100644
+index d6a8d0963..b67a39433 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -1,4 +1,4 @@
@@ -44,7 +44,7 @@ index 8701f3d4af..51db8935f9 100644
  /*
   * Copyright (c) 2026, Xiaomi Pad 8 Pro (piano) mainline contributors
   *
-@@ -359,15 +359,14 @@ vph_pwr: vph-pwr-regulator {
+@@ -351,15 +351,14 @@ vph_pwr: vph-pwr-regulator {
  		regulator-boot-on;
  	};
  
@@ -68,7 +68,7 @@ index 8701f3d4af..51db8935f9 100644
  	display_panel_vsp: regulator-vsp {
  		compatible = "regulator-fixed";
  
-@@ -378,8 +377,8 @@ display_panel_vsp: regulator-vsp {
+@@ -370,8 +369,8 @@ display_panel_vsp: regulator-vsp {
  		gpios = <&tlmm 117 GPIO_ACTIVE_HIGH>;	/* (R) */
  		enable-active-high;
  
@@ -78,7 +78,7 @@ index 8701f3d4af..51db8935f9 100644
  	};
  
  	display_panel_vsn: regulator-vsn {
-@@ -392,8 +391,8 @@ display_panel_vsn: regulator-vsn {
+@@ -384,8 +383,8 @@ display_panel_vsn: regulator-vsn {
  		gpios = <&tlmm 118 GPIO_ACTIVE_HIGH>;	/* (R) */
  		enable-active-high;
  
@@ -88,7 +88,7 @@ index 8701f3d4af..51db8935f9 100644
  	};
  
  	wcn7861-pmu {
-@@ -518,7 +517,6 @@ regulators-0 {
+@@ -510,7 +509,6 @@ regulators-0 {
  		vdd-l6-l7-supply = <&vreg_bob1>;
  		vdd-l8-l9-supply = <&vreg_bob1>;
  		vdd-l11-supply = <&vreg_s7i_1p2>;
@@ -96,7 +96,7 @@ index 8701f3d4af..51db8935f9 100644
  		vdd-l15-supply = <&vreg_s3g_1p8>;
  		vdd-l17-supply = <&vreg_bob2>;
  
-@@ -638,14 +636,17 @@ vreg_l11b_1p0: ldo11 {
+@@ -630,14 +628,17 @@ vreg_l11b_1p0: ldo11 {
  						   RPMH_REGULATOR_MODE_HPM>;
  		};
  
@@ -118,7 +118,7 @@ index 8701f3d4af..51db8935f9 100644
  		};
  
  		vreg_l13b_3p0: ldo13 {
-@@ -1045,6 +1046,10 @@ vreg_l7m_2p96: ldo7 {
+@@ -1037,6 +1038,10 @@ vreg_l7m_2p96: ldo7 {
  	/* No regulators-7 (pmic-id "n"): piano omits the second PM8010 die. (R) */
  };
  
@@ -129,7 +129,7 @@ index 8701f3d4af..51db8935f9 100644
  &i2c3 {
  	status = "okay";
  
-@@ -1085,6 +1090,34 @@ wcd_usbss_headset_out: endpoint {
+@@ -1077,6 +1082,34 @@ wcd_usbss_headset_out: endpoint {
  	};
  };
  
@@ -164,7 +164,7 @@ index 8701f3d4af..51db8935f9 100644
  /*
   * ADSP (audio + sensors + battery services via pmic-glink) and CDSP.
   * Firmware from the stock NON-HLOS image, staged by the test-image
-@@ -1194,45 +1227,82 @@ &mdss {
+@@ -1186,45 +1219,82 @@ &mdss {
  };
  
  &mdss_dsi0 {
@@ -265,7 +265,7 @@ index 8701f3d4af..51db8935f9 100644
  	status = "okay";
  };
  
-@@ -1354,14 +1424,7 @@ touchscreen@0 {
+@@ -1346,14 +1416,7 @@ touchscreen@0 {
  		firmware-name = "novatek/novatek_nt36532_piano_fw_csot.bin",
  				"novatek/novatek_nt36532_piano_fw_boe.bin";
  
@@ -281,3 +281,5 @@ index 8701f3d4af..51db8935f9 100644
  		panel = <&display_panel>;
  	};
  };
+-- 
+2.56.1

@@ -32,17 +32,16 @@ Link: https://lore.kernel.org/r/20261022023531.465-2-jianping.li@oss.qualcomm.co
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
-index adc6f850e..30215d799 100644
+index 439bd7e26..ef1e7dbcf 100644
 --- a/drivers/misc/fastrpc.c
 +++ b/drivers/misc/fastrpc.c
-@@ -2663,6 +2663,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
+@@ -2683,6 +2683,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
  	spin_lock(&user->lock);
  	list_for_each_entry(ctx, &user->pending, node) {
  		ctx->retval = -EPIPE;
 +		ctx->is_work_done = true;
  		complete(&ctx->work);
- 	}
- 	spin_unlock(&user->lock);
+ 		/*
+ 		 * fastrpc_invoke_send() took a second reference for the
 -- 
 2.56.1
-

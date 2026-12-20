@@ -102,4 +102,3 @@ index edec139b6..e35113343 100644
  	device_unregister(&sw->dev);
 -- 
 2.56.1
-

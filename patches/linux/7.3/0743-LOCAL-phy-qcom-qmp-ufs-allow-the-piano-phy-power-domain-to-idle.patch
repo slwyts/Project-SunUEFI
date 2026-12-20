@@ -25,7 +25,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 8 insertions(+)
 
 diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
-index a72afe95b3..2638c6dccc 100644
+index a72afe95b..2638c6dcc 100644
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
 @@ -15,6 +15,7 @@
@@ -50,3 +50,5 @@ index a72afe95b3..2638c6dccc 100644
  	ret = qmp_ufs_register_clocks(qmp, np);
  	if (ret)
  		goto err_node_put;
+-- 
+2.56.1
