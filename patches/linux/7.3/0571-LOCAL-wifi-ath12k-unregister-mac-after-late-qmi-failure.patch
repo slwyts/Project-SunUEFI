@@ -151,4 +151,3 @@ index 772396de9..449a662f3 100644
  	ath12k_mhi_unregister(ab_pci);
 -- 
 2.56.1
-

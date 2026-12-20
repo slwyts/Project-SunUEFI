@@ -89,4 +89,3 @@ index 4c60afdb7..4150b04c8 100644
  		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
 -- 
 2.56.1
-

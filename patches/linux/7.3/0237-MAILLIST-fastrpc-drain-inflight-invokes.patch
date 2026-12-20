@@ -60,10 +60,10 @@ Link: https://lore.kernel.org/r/20261022023531.465-3-jianping.li@oss.qualcomm.co
  1 file changed, 56 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
-index 30215d799..bd9847213 100644
+index ef1e7dbcf..19533be11 100644
 --- a/drivers/misc/fastrpc.c
 +++ b/drivers/misc/fastrpc.c
-@@ -328,6 +328,15 @@ struct fastrpc_channel_ctx {
+@@ -332,6 +332,15 @@ struct fastrpc_channel_ctx {
  	atomic_t ctx_seq;
  	u64 dma_mask;
  	const struct fastrpc_soc_data *soc_data;
@@ -79,7 +79,7 @@ index 30215d799..bd9847213 100644
  };
  
  struct fastrpc_device {
-@@ -1350,12 +1359,23 @@ static int fastrpc_wait_for_completion(struct fastrpc_invoke_ctx *ctx,
+@@ -1370,12 +1379,23 @@ static int fastrpc_wait_for_completion(struct fastrpc_invoke_ctx *ctx,
  	return fastrpc_wait_for_response(ctx, kernel);
  }
  
@@ -103,7 +103,7 @@ index 30215d799..bd9847213 100644
  
  	int err = 0;
  
-@@ -1365,14 +1385,25 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
+@@ -1385,14 +1405,25 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
  	if (!fl->cctx->rpdev)
  		return -EPIPE;
  
@@ -132,7 +132,7 @@ index 30215d799..bd9847213 100644
  
  	err = fastrpc_get_args(kernel, ctx);
  	if (err)
-@@ -1428,6 +1459,10 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
+@@ -1448,6 +1479,10 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
  
  	if (err)
  		dev_dbg(fl->sctx->dev, "Error: Invoke Failed %d\n", err);
@@ -143,7 +143,7 @@ index 30215d799..bd9847213 100644
  
  	return err;
  }
-@@ -2635,6 +2670,9 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+@@ -2655,6 +2690,9 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
  	INIT_LIST_HEAD(&data->invoke_interrupted_mmaps);
  	spin_lock_init(&data->lock);
  	idr_init(&data->ctx_idr);
@@ -153,7 +153,7 @@ index 30215d799..bd9847213 100644
  	data->domain_id = domain_id;
  	data->rpdev = rpdev;
  	dev_set_drvdata(&rpdev->dev, data);
-@@ -2678,11 +2716,25 @@ static void fastrpc_rpmsg_remove(struct rpmsg_device *rpdev)
+@@ -2711,11 +2749,25 @@ static void fastrpc_rpmsg_remove(struct rpmsg_device *rpdev)
  
  	/* No invocations past this point */
  	spin_lock_irqsave(&cctx->lock, flags);
@@ -177,9 +177,8 @@ index 30215d799..bd9847213 100644
 +	cctx->rpdev = NULL;
 +	spin_unlock_irqrestore(&cctx->lock, flags);
 +
- 	if (cctx->fdevice)
- 		misc_deregister(&cctx->fdevice->miscdev);
+ 	list_for_each_entry_safe(buf, b, &cctx->invoke_interrupted_mmaps, node)
+ 		list_del(&buf->node);
  
 -- 
 2.56.1
-

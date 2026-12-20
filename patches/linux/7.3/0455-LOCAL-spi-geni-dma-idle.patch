@@ -23,10 +23,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 95 insertions(+), 21 deletions(-)
 
 diff --git a/drivers/spi/spi-geni-qcom.c b/drivers/spi/spi-geni-qcom.c
-index c65c17883..1d56bccbe 100644
+index 1687dded9..d8cfd1065 100644
 --- a/drivers/spi/spi-geni-qcom.c
 +++ b/drivers/spi/spi-geni-qcom.c
-@@ -7,14 +7,17 @@
+@@ -7,13 +7,16 @@
  #include <trace/events/qcom_geni_spi.h>
  
  #include <linux/clk.h>
@@ -37,14 +37,13 @@ index c65c17883..1d56bccbe 100644
  #include <linux/interrupt.h>
  #include <linux/io.h>
 +#include <linux/iopoll.h>
- #include <linux/log2.h>
  #include <linux/module.h>
  #include <linux/platform_device.h>
 +#include <linux/pinctrl/consumer.h>
  #include <linux/pm_opp.h>
  #include <linux/pm_runtime.h>
  #include <linux/property.h>
-@@ -111,6 +114,7 @@ struct spi_geni_master {
+@@ -110,6 +113,7 @@ struct spi_geni_master {
  	int irq;
  	bool cs_flag;
  	bool abort_failed;
@@ -52,7 +51,7 @@ index c65c17883..1d56bccbe 100644
  	struct dma_chan *tx;
  	struct dma_chan *rx;
  	int cur_xfer_mode;
-@@ -242,9 +246,67 @@ static void handle_se_timeout(struct spi_controller *spi)
+@@ -241,9 +245,67 @@ static void handle_se_timeout(struct spi_controller *spi)
  static void handle_gpi_timeout(struct spi_controller *spi)
  {
  	struct spi_geni_master *mas = spi_controller_get_devdata(spi);
@@ -122,7 +121,7 @@ index c65c17883..1d56bccbe 100644
  }
  
  static void spi_geni_handle_err(struct spi_controller *spi, struct spi_message *msg)
-@@ -258,6 +320,7 @@ static void spi_geni_handle_err(struct spi_controller *spi, struct spi_message *
+@@ -257,6 +319,7 @@ static void spi_geni_handle_err(struct spi_controller *spi, struct spi_message *
  		break;
  	case GENI_GPI_DMA:
  		handle_gpi_timeout(spi);
@@ -130,7 +129,7 @@ index c65c17883..1d56bccbe 100644
  		break;
  	default:
  		dev_err(mas->dev, "Abort on Mode:%d not supported", mas->cur_xfer_mode);
-@@ -426,6 +489,7 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
+@@ -429,6 +492,7 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
  	struct dma_slave_config config = {};
  	struct gpi_spi_config peripheral = {};
  	struct dma_async_tx_descriptor *tx_desc, *rx_desc;
@@ -138,7 +137,7 @@ index c65c17883..1d56bccbe 100644
  	int ret;
  
  	config.peripheral_config = &peripheral;
-@@ -478,8 +542,15 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
+@@ -475,8 +539,15 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
  	peripheral.fragmentation = list_is_last(&xfer->transfer_list, &spi->cur_msg->transfers) ?
  				   xfer->cs_change : !xfer->cs_change;
  
@@ -155,7 +154,7 @@ index c65c17883..1d56bccbe 100644
  		rx_desc = dmaengine_prep_slave_sg(mas->rx, xfer->rx_sg.sgl, xfer->rx_sg.nents,
  						  DMA_DEV_TO_MEM, flags);
  		if (!rx_desc) {
-@@ -492,7 +563,6 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
+@@ -489,7 +560,6 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
  	 * Prepare the TX always, even for RX or tx_buf being null, we would
  	 * need TX to be prepared per GSI spec
  	 */
@@ -163,7 +162,7 @@ index c65c17883..1d56bccbe 100644
  	tx_desc = dmaengine_prep_slave_sg(mas->tx, xfer->tx_sg.sgl, xfer->tx_sg.nents,
  					  DMA_MEM_TO_DEV, flags);
  	if (!tx_desc) {
-@@ -503,9 +573,16 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
+@@ -500,9 +570,16 @@ static int setup_gsi_xfer(struct spi_transfer *xfer, struct spi_geni_master *mas
  	tx_desc->callback_result = spi_gsi_callback_result;
  	tx_desc->callback_param = spi;
  
@@ -183,7 +182,7 @@ index c65c17883..1d56bccbe 100644
  
  	if (peripheral.cmd & SPI_RX)
  		dma_async_issue_pending(mas->rx);
-@@ -682,20 +759,13 @@ static int spi_geni_init(struct spi_geni_master *mas)
+@@ -671,20 +748,13 @@ static int spi_geni_init(struct spi_geni_master *mas)
  	switch (fifo_disable) {
  	case 1:
  		ret = spi_geni_grab_gpi_chan(mas);
@@ -211,7 +210,7 @@ index c65c17883..1d56bccbe 100644
  
  	case 0:
  		mas->cur_xfer_mode = GENI_SE_FIFO;
-@@ -1124,6 +1194,10 @@ static int spi_geni_probe(struct platform_device *pdev)
+@@ -1111,6 +1181,10 @@ static int spi_geni_probe(struct platform_device *pdev)
  	spi->max_speed_hz = 50000000;
  	spi->max_dma_len = 0xffff0; /* 24 bits for tx/rx dma length */
  	spi->prepare_message = spi_geni_prepare_message;
@@ -224,4 +223,3 @@ index c65c17883..1d56bccbe 100644
  	spi->dma_map_dev = dev->parent;
 -- 
 2.56.1
-

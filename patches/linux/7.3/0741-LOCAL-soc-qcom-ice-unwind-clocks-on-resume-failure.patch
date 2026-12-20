@@ -21,7 +21,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 19 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/soc/qcom/ice.c b/drivers/soc/qcom/ice.c
-index e256595b98..8db5e8b843 100644
+index e256595b9..8db5e8b84 100644
 --- a/drivers/soc/qcom/ice.c
 +++ b/drivers/soc/qcom/ice.c
 @@ -310,7 +310,7 @@ int qcom_ice_enable(struct qcom_ice *ice)
@@ -62,3 +62,5 @@ index e256595b98..8db5e8b843 100644
  }
  EXPORT_SYMBOL_GPL(qcom_ice_resume);
  
+-- 
+2.56.1

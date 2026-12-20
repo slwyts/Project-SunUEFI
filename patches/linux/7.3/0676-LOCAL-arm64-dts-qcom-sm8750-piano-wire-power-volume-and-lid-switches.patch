@@ -20,7 +20,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 40 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 9d684ce065..989dc8190b 100644
+index 666e3c5bd..1b0298ca8 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -107,6 +107,27 @@ bi_tcxo_ao_div2: bi-tcxo-ao-div2-clk {
@@ -51,7 +51,7 @@ index 9d684ce065..989dc8190b 100644
  	pmic-glink {
  		compatible = "qcom,sm8750-pmic-glink",
  			     "qcom,sm8550-pmic-glink",
-@@ -1059,6 +1080,16 @@ &mdss_dsi1_phy {
+@@ -1052,6 +1073,16 @@ &mdss_dsi1_phy {
  	status = "okay";
  };
  
@@ -68,7 +68,7 @@ index 9d684ce065..989dc8190b 100644
  &pm8550ve_f_gpios {
  	bt_en: bt-en-state {
  		pins = "gpio3";
-@@ -1097,6 +1128,15 @@ disp0_reset_n_suspend: disp0-reset-n-suspend-state {
+@@ -1090,6 +1121,15 @@ disp0_reset_n_suspend: disp0-reset-n-suspend-state {
  	};
  };
  
@@ -84,3 +84,5 @@ index 9d684ce065..989dc8190b 100644
  &qupv3_1 {
  	status = "okay";
  };
+-- 
+2.56.1

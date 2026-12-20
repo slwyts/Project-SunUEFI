@@ -240,4 +240,3 @@ index 224261fcb..575b6a81f 100644
  module_platform_driver(va_macro_driver);
 -- 
 2.56.1
-

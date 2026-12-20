@@ -101,4 +101,3 @@ index e4740ff55..9832b0321 100644
  static void _dpu_plane_atomic_disable(struct drm_plane *plane)
 -- 
 2.56.1
-

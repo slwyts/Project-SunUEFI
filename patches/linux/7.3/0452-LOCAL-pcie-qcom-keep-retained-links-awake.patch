@@ -16,7 +16,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  2 files changed, 22 insertions(+)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
-index 7f4e3ba95..bf908b4e6 100644
+index af4800113..d14bfec0a 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
 @@ -28,6 +28,7 @@
@@ -27,7 +27,7 @@ index 7f4e3ba95..bf908b4e6 100644
  #include <linux/platform_device.h>
  #include <linux/phy/pcie.h>
  #include <linux/phy/phy.h>
-@@ -2678,6 +2679,9 @@ static int qcom_pcie_suspend_noirq(struct device *dev)
+@@ -2670,6 +2671,9 @@ static int qcom_pcie_suspend_noirq(struct device *dev)
  		if (pcie->use_pm_opp)
  			dev_pm_opp_set_opp(pcie->pci->dev, NULL);
  	} else {
@@ -87,4 +87,3 @@ index e75c6f732..39179e3e0 100644
  
 -- 
 2.56.1
-

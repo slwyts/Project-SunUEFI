@@ -20,7 +20,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 10 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/arm/cpus.yaml b/Documentation/devicetree/bindings/arm/cpus.yaml
-index 5be89c5840..e0b0c0c765 100644
+index 5be89c584..e0b0c0c76 100644
 --- a/Documentation/devicetree/bindings/arm/cpus.yaml
 +++ b/Documentation/devicetree/bindings/arm/cpus.yaml
 @@ -445,6 +445,16 @@ properties:
@@ -40,3 +40,5 @@ index 5be89c5840..e0b0c0c765 100644
    - if:
        not:
          properties:
+-- 
+2.56.1

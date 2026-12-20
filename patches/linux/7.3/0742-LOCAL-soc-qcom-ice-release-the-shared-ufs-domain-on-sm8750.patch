@@ -27,7 +27,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 111 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/soc/qcom/ice.c b/drivers/soc/qcom/ice.c
-index 8db5e8b843..2459cc55a3 100644
+index 8db5e8b84..2459cc55a 100644
 --- a/drivers/soc/qcom/ice.c
 +++ b/drivers/soc/qcom/ice.c
 @@ -16,6 +16,7 @@
@@ -222,3 +222,5 @@ index 8db5e8b843..2459cc55a3 100644
  	if (!platform_get_resource_byname(pdev, IORESOURCE_MEM, "ice"))
  		platform_device_put(pdev);
  }
+-- 
+2.56.1

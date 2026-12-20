@@ -23,7 +23,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 174 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36532.c b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
-index d98f6e5390..c06ff07ee2 100644
+index d98f6e539..c06ff07ee 100644
 --- a/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 +++ b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 @@ -9,7 +9,9 @@
@@ -248,3 +248,5 @@ index d98f6e5390..c06ff07ee2 100644
  	ret = devm_drm_panel_add(dev, &ctx->panel);
  	if (ret < 0)
  		return dev_err_probe(dev, ret, "failed to add panel\n");
+-- 
+2.56.1

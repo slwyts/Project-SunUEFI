@@ -27,10 +27,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 8 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/spi/spi-geni-qcom.c b/drivers/spi/spi-geni-qcom.c
-index a5f99338c..6f947d120 100644
+index b8933a29d..0e6805f02 100644
 --- a/drivers/spi/spi-geni-qcom.c
 +++ b/drivers/spi/spi-geni-qcom.c
-@@ -463,20 +463,16 @@ spi_gsi_callback_result(void *cb, const struct dmaengine_result *result)
+@@ -466,20 +466,16 @@ spi_gsi_callback_result(void *cb, const struct dmaengine_result *result)
  	struct spi_controller *spi = cb;
  	struct spi_geni_master *mas = spi_controller_get_devdata(spi);
  
@@ -61,4 +61,3 @@ index a5f99338c..6f947d120 100644
  	spi_finalize_current_transfer(spi);
 -- 
 2.56.1
-

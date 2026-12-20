@@ -19,7 +19,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 27 insertions(+)
 
 diff --git a/drivers/power/supply/sc8541_charger.c b/drivers/power/supply/sc8541_charger.c
-index b020f8764b..8b568a3314 100644
+index b020f8764..8b568a331 100644
 --- a/drivers/power/supply/sc8541_charger.c
 +++ b/drivers/power/supply/sc8541_charger.c
 @@ -30,6 +30,7 @@
@@ -77,3 +77,5 @@ index b020f8764b..8b568a3314 100644
  	sc->dbg = debugfs_create_dir(dev_name(dev), NULL);
  	debugfs_create_file("regs", 0400, sc->dbg, sc, &sc8541_dbg_regs_fops);
  	debugfs_create_file("adc", 0600, sc->dbg, sc, &sc8541_dbg_adc_fops);
+-- 
+2.56.1

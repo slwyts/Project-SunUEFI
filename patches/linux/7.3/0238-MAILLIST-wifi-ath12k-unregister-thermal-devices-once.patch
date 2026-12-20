@@ -47,4 +47,3 @@ index 97fc49c40..7707ae4eb 100644
  	hwmon_device_unregister(ar->thermal.hwmon_dev);
 -- 
 2.56.1
-

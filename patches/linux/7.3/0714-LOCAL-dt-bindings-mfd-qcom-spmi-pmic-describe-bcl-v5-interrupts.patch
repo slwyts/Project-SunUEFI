@@ -19,7 +19,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 44 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml b/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml
-index 5e0ed30a9a..dfba748799 100644
+index 5e0ed30a9..dfba74879 100644
 --- a/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml
 +++ b/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml
 @@ -154,6 +154,50 @@ patternProperties:
@@ -73,3 +73,5 @@ index 5e0ed30a9a..dfba748799 100644
    "^charger@[0-9a-f]+$":
      type: object
      oneOf:
+-- 
+2.56.1

@@ -16,7 +16,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 157 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36532.c b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
-index bdb788572..805e02360 100644
+index 38b637f04..3e1384fb7 100644
 --- a/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 +++ b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 @@ -13,6 +13,7 @@
@@ -244,4 +244,3 @@ index bdb788572..805e02360 100644
  	{ .compatible = "csot,ppc100hb1-1", .data = &csot_panel_info },
 -- 
 2.56.1
-

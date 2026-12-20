@@ -31,4 +31,3 @@ index 84fd0c82c..20d62e14b 100644
  MODULE_DEVICE_TABLE(of, pmic_glink_of_match);
 -- 
 2.56.1
-

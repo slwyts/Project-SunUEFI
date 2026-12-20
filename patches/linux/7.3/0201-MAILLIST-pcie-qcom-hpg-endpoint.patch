@@ -108,4 +108,3 @@ index 28949386b..53126d4d9 100644
  static int qcom_pcie_perst_deassert(struct dw_pcie *pci)
 -- 
 2.56.1
-

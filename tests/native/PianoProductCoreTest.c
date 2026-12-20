@@ -298,6 +298,16 @@ STATIC VOID PrepareErrorDiagnostics(VOID){
   mOwners.Report.Initialized=TRUE;mOwners.Report.Phase=PianoProductOwnersRunning;
   mOwners.Config.StartedOwnerMask=PIANO_OWNER_USB|PIANO_OWNER_UFS;
 }
+EFI_STATUS PianoTouchStop(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){
+  (VOID)Context;
+  if(Report){Report->Started=Report->Returned=FALSE;Report->Clean=TRUE;Report->Retained=FALSE;Report->Status=EFI_NOT_STARTED;}
+  return EFI_NOT_STARTED;
+}
+EFI_STATUS PianoPogoStop(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){
+  (VOID)Context;
+  if(Report){Report->Started=Report->Returned=FALSE;Report->Clean=TRUE;Report->Retained=FALSE;Report->Status=EFI_NOT_STARTED;}
+  return EFI_NOT_STARTED;
+}
 STATIC UINTN EarlyStops;
 STATIC EFI_STATUS StopEarlyPogo(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){
   assert(!Context && !mOwners.Report.Initialized && !Restricts && !mEarlyPogoStop);

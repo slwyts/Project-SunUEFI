@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "versions": [
+    "51.0",
+    "51.1"
+  ],
+  "targets": [
+    "debian-gnome"
+  ],
+  "patches": [
+    {
+      "file": "0001-shell-dbus-lock-reply-when-shown.patch",
+      "sha256": "5f30af618502039f001aa83a6b9d3bdfe03ffd0f5d0761c6b8033b5f3bf4ae3b",
+      "upstream": {
+        "status": "merged",
+        "url": "https://gitlab.gnome.org/GNOME/gnome-shell/-/merge_requests/4511",
+        "drop_when": "The selected GNOME Shell source replies to Lock at once when the lock screen is already shown (upstream 51.2); verify a lid close after locking returns without waiting for the D-Bus timeout."
+      }
+    },
+    {
+      "file": "../0002-screenshield-lock-before-sleep.patch",
+      "sha256": "6ef23230799b4e5fd32dc0ad1f57d97ea7fde4ac6b3ec6547dba5fd020734f4c",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/main/ubuntu/gnome-shell/screenshield-lock-before-sleep.patch",
+        "drop_when": "The selected GNOME Shell source finishes an interrupted lock without animation when preparing for sleep; verify locking and closing the cover right after suspends without waiting for the inhibitor timeout."
+      }
+    }
+  ]
+}

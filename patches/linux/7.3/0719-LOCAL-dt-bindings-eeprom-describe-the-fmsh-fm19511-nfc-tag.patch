@@ -29,7 +29,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 
 diff --git a/Documentation/devicetree/bindings/eeprom/fmsh,fm19511.yaml b/Documentation/devicetree/bindings/eeprom/fmsh,fm19511.yaml
 new file mode 100644
-index 0000000000..69d5c4534b
+index 000000000..69d5c4534
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/eeprom/fmsh,fm19511.yaml
 @@ -0,0 +1,62 @@
@@ -96,7 +96,7 @@ index 0000000000..69d5c4534b
 +    };
 +...
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index 4b517260a7..a1521e3cce 100644
+index 4b517260a..a1521e3cc 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
 @@ -618,6 +618,8 @@ patternProperties:
@@ -108,3 +108,5 @@ index 4b517260a7..a1521e3cce 100644
    "^focaltech,.*":
      description: FocalTech Systems Co.,Ltd
    "^focuslcds,.*":
+-- 
+2.56.1

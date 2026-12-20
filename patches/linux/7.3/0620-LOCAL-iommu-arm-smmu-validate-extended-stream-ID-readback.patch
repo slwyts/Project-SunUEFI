@@ -185,4 +185,3 @@ index 0d0456291..e7aded3b0 100644
  		if (!qcom_smmu_handoff_route_equal(smr, wanted_smr, s2cr, wanted_s2cr,
 -- 
 2.56.1
-

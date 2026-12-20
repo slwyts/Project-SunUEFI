@@ -59,4 +59,3 @@ index 6f47e046a..d5dd8640b 100644
  		value->intval = POWER_SUPPLY_STATUS_CHARGING;
 -- 
 2.56.1
-

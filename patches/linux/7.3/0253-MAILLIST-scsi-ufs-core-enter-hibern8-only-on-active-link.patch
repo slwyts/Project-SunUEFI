@@ -28,7 +28,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 0a6378f28..f2b8adfc3 100644
+index 7031c54a2..e45357065 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -2101,7 +2101,8 @@ static void ufshcd_gate_work(struct work_struct *work)
@@ -43,4 +43,3 @@ index 0a6378f28..f2b8adfc3 100644
  			hba->clk_gating.state = CLKS_ON;
 -- 
 2.56.1
-

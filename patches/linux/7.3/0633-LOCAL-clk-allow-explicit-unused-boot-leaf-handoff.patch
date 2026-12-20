@@ -137,4 +137,3 @@ index 58902e8df..6c539e068 100644
  int __clk_mux_determine_rate(struct clk_hw *hw,
 -- 
 2.56.1
-

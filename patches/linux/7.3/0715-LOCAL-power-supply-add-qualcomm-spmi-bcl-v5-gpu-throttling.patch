@@ -35,7 +35,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  create mode 100644 drivers/power/supply/qcom_spmi_bcl.c
 
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index a080578f51..c9e41cf9cc 100644
+index a080578f5..c9e41cf9c 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -230,6 +230,15 @@ config BATTERY_PIANO_MCA_KUNIT_TEST
@@ -55,7 +55,7 @@ index a080578f51..c9e41cf9cc 100644
  	tristate "Qualcomm PMIC GLINK battery manager support"
  	depends on QCOM_PMIC_GLINK
 diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
-index 158b781f54..2c4d8ad715 100644
+index 158b781f5..2c4d8ad71 100644
 --- a/drivers/power/supply/Makefile
 +++ b/drivers/power/supply/Makefile
 @@ -37,6 +37,7 @@ obj-$(CONFIG_BATTERY_HUAWEI_GAOKUN)	+= huawei-gaokun-battery.o
@@ -68,7 +68,7 @@ index 158b781f54..2c4d8ad715 100644
  obj-$(CONFIG_BATTERY_PIANO_MCA_KUNIT_TEST) += piano_mca_test.o
 diff --git a/drivers/power/supply/qcom_spmi_bcl.c b/drivers/power/supply/qcom_spmi_bcl.c
 new file mode 100644
-index 0000000000..e5fbf08757
+index 000000000..e5fbf0875
 --- /dev/null
 +++ b/drivers/power/supply/qcom_spmi_bcl.c
 @@ -0,0 +1,294 @@
@@ -366,3 +366,5 @@ index 0000000000..e5fbf08757
 +
 +MODULE_DESCRIPTION("Qualcomm SPMI battery current limiter");
 +MODULE_LICENSE("GPL");
+-- 
+2.56.1

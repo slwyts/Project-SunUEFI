@@ -425,11 +425,15 @@ def build_overlays(root, output, source, steamos_config):
     outputs['gtk3'] = overlay_packages.pacman_outputs(gtk_packages)
     ibus_recipe = output / 'ibus-recipe'
     ibus_recipe.mkdir(exist_ok=True)
-    ibus_patch, = runtime_helpers.source_patches(ROOT / 'patches/ibus/1.5.34/series.json')
-    shutil.copy2(ibus_patch, ibus_recipe / 'keep-x11-candidate-focus.patch')
-    (ibus_recipe / 'PKGBUILD').write_text(
-        (ROOT / 'linux/bsp/steamos/ibus/PKGBUILD').read_text().replace(
-            '@CANDIDATE_PATCH_SHA256@', digest(ibus_patch)))
+    ibus_patches = runtime_helpers.source_patches(ROOT / 'patches/ibus/1.5.34/series.json')
+    recipe = (ROOT / 'linux/bsp/steamos/ibus/PKGBUILD').read_text()
+    for patch in ibus_patches:
+        shutil.copy2(patch, ibus_recipe / patch.name)
+        placeholder = '@' + patch.name.removesuffix('.patch').split('-', 1)[1].upper().replace('-', '_') + '_SHA256@'
+        if recipe.count(placeholder) != 1:
+            raise ValueError('IBus recipe has no checksum placeholder for ' + patch.name)
+        recipe = recipe.replace(placeholder, digest(patch))
+    (ibus_recipe / 'PKGBUILD').write_text(recipe)
     ibus = output / 'packages/ibus'
     if not kde_package_is_current(ibus, ibus_recipe):
         build_arch_package.build(root, ibus_recipe, ibus)

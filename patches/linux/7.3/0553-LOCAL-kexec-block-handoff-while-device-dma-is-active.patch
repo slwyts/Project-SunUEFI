@@ -142,4 +142,3 @@ index 228bb88c0..44c8848c4 100644
  void kimage_file_post_load_cleanup(struct kimage *image);
 -- 
 2.56.1
-

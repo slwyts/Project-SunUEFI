@@ -27,7 +27,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  3 files changed, 23 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 174c3b899d..b1e190b064 100644
+index 5caedc6d9..829e80c11 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -2236,7 +2236,7 @@ static ssize_t ufshcd_clkgate_delay_show(struct device *dev,
@@ -50,7 +50,7 @@ index 174c3b899d..b1e190b064 100644
  EXPORT_SYMBOL_GPL(ufshcd_clkgate_delay_set);
  
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index 28f057e396..fb9030e012 100644
+index 6081133d1..450e94b62 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
 @@ -1329,10 +1329,24 @@ static void ufs_qcom_fixup_tx_adapt_l0l1l2l3(struct ufs_hba *hba)
@@ -91,7 +91,7 @@ index 28f057e396..fb9030e012 100644
  
  	return 0;
 diff --git a/include/ufs/ufshcd.h b/include/ufs/ufshcd.h
-index 8c9f97a609..77fecf8564 100644
+index 8c9f97a60..77fecf856 100644
 --- a/include/ufs/ufshcd.h
 +++ b/include/ufs/ufshcd.h
 @@ -505,6 +505,7 @@ enum clk_gating_state {
@@ -110,3 +110,5 @@ index 8c9f97a609..77fecf8564 100644
  	bool is_suspended;
  	struct device_attribute delay_attr;
  	struct device_attribute enable_attr;
+-- 
+2.56.1

@@ -29,7 +29,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 92 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
-index 8ea4eb9b3b..a72afe95b3 100644
+index 8ea4eb9b3..a72afe95b 100644
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-ufs.c
 @@ -1207,6 +1207,9 @@ struct qmp_ufs {
@@ -195,3 +195,5 @@ index 8ea4eb9b3b..a72afe95b3 100644
  	if (ret)
  		return ret;
  
+-- 
+2.56.1

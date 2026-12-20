@@ -25,7 +25,7 @@ Signed-off-by: Wenmeng Liu <wenmeng.liu@oss.qualcomm.com>
  1 file changed, 397 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index 1a960ff85..50c650fda 100644
+index d51d16414..82da78492 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
 @@ -20,6 +20,7 @@
@@ -36,7 +36,7 @@ index 1a960ff85..50c650fda 100644
  #include <dt-bindings/phy/phy-qcom-qmp.h>
  #include <dt-bindings/power/qcom,rpmhpd.h>
  #include <dt-bindings/power/qcom-rpmpd.h>
-@@ -3347,6 +3348,380 @@ videocc: clock-controller@aaf0000 {
+@@ -3349,6 +3350,380 @@ videocc: clock-controller@aaf0000 {
  			#power-domain-cells = <1>;
  		};
  
@@ -417,7 +417,7 @@ index 1a960ff85..50c650fda 100644
  		mdss: display-subsystem@ae00000 {
  			compatible = "qcom,sm8750-mdss";
  			reg = <0x0 0x0ae00000 0x0 0x1000>;
-@@ -6527,6 +6902,28 @@ compute-cb@14 {
+@@ -6529,6 +6904,28 @@ compute-cb@14 {
  		};
  	};
  
@@ -448,4 +448,3 @@ index 1a960ff85..50c650fda 100644
  			thermal-sensors = <&tsens0 0>;
 -- 
 2.56.1
-

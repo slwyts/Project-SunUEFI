@@ -22,7 +22,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index 02eb434f6d..11724843f4 100644
+index 24f66bcd7..065b681e4 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
 @@ -682,9 +682,9 @@ gcc: clock-controller@100000 {
@@ -38,3 +38,5 @@ index 02eb434f6d..11724843f4 100644
  				 <&usb_dp_qmpphy QMP_USB43DP_USB3_PIPE_CLK>;
  
  			power-domains = <&rpmhpd RPMHPD_CX>;
+-- 
+2.56.1

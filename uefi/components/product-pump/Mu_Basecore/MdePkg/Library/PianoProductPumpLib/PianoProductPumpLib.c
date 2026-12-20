@@ -87,7 +87,8 @@ EFI_STATUS EFIAPI PianoProductGetPendingAction(UINT32 *Action,UINT64 *Sequence) 
   Status=mRuntime->GetPendingAction(mRuntime,&Pending,&Seq);
   if(!PianoProductPumpBootServicesAlive())Status=EFI_ABORTED;
   if(Status==EFI_SUCCESS && ((Pending>PIANO_PRODUCT_ACTION_RETURN_CORE &&
-     Pending!=PIANO_PRODUCT_ACTION_BOOT_PICKER) || (Pending!=PIANO_PRODUCT_ACTION_NONE && Seq==0)))Status=EFI_COMPROMISED_DATA;
+     Pending!=PIANO_PRODUCT_ACTION_BOOT_PICKER &&
+     Pending!=PIANO_PRODUCT_ACTION_ANDROID_BOOT) || (Pending!=PIANO_PRODUCT_ACTION_NONE && Seq==0)))Status=EFI_COMPROMISED_DATA;
   if(Status==EFI_SUCCESS){*Action=Pending;*Sequence=Seq;}
   mBusy=FALSE;return Exact(Status);
 }
@@ -116,7 +117,7 @@ BOOLEAN EFIAPI PianoProductUiReturnRequested(VOID) {
   return Status==EFI_SUCCESS && Action!=PIANO_PRODUCT_ACTION_NONE;
 }
 EFI_STATUS EFIAPI PianoProductRequestNavigation(UINT32 Action) {
-  if((Action<PIANO_PRODUCT_ACTION_SIMPLEINIT || Action>PIANO_PRODUCT_ACTION_SHELL)&&Action!=PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE)return EFI_INVALID_PARAMETER;
+  if((Action<PIANO_PRODUCT_ACTION_SIMPLEINIT || Action>PIANO_PRODUCT_ACTION_SHELL)&&Action!=PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE&&Action!=PIANO_PRODUCT_ACTION_ANDROID_BOOT)return EFI_INVALID_PARAMETER;
   EFI_STATUS Status=Enter();
   if(!PianoProductPumpBootServicesAlive()){
 #ifdef __aarch64__

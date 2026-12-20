@@ -569,4 +569,3 @@ index c5fdaa980..803aade88 100644
  static const struct camss_resources msm8916_resources = {
 -- 
 2.56.1
-

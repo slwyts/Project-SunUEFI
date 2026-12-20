@@ -27,10 +27,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index 8f7e8ca51..ede52e703 100644
+index 542c7c4c2..7fdbfc1c1 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-@@ -3338,7 +3338,8 @@ videocc: clock-controller@aaf0000 {
+@@ -3340,7 +3340,8 @@ videocc: clock-controller@aaf0000 {
  			compatible = "qcom,sm8750-videocc";
  			reg = <0x0 0x0aaf0000 0x0 0x10000>;
  			clocks = <&bi_tcxo_div2>,
@@ -42,4 +42,3 @@ index 8f7e8ca51..ede52e703 100644
  			required-opps = <&rpmhpd_opp_low_svs>,
 -- 
 2.56.1
-

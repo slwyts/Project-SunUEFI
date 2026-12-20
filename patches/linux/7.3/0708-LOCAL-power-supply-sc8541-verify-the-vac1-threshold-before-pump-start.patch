@@ -24,7 +24,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 17 insertions(+)
 
 diff --git a/drivers/power/supply/sc8541_charger.c b/drivers/power/supply/sc8541_charger.c
-index da90a53362..b020f8764b 100644
+index da90a5336..b020f8764 100644
 --- a/drivers/power/supply/sc8541_charger.c
 +++ b/drivers/power/supply/sc8541_charger.c
 @@ -43,6 +43,9 @@
@@ -60,3 +60,5 @@ index da90a53362..b020f8764b 100644
  	ret = sc8541_write_check(sc, SC8541_BATOVP, 0xff,
  				 (SC8541_BATOVP_MV - SC8541_BATOVP_OFFSET_MV) /
  				 SC8541_BATOVP_STEP_MV);
+-- 
+2.56.1

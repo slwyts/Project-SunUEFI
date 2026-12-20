@@ -124,4 +124,3 @@ index eb49459fb..065f412c4 100644
  	KUNIT_CASE(sc8541_mode_readback_error_test),
 -- 
 2.56.1
-

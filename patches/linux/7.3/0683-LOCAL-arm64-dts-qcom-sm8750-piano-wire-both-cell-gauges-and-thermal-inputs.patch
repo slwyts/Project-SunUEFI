@@ -27,7 +27,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
 new file mode 100644
-index 0000000000..e6c3b01477
+index 000000000..e6c3b0147
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
 @@ -0,0 +1,156 @@
@@ -188,12 +188,14 @@ index 0000000000..e6c3b01477
 +	};
 +};
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 9885401ccb..505c4c5d01 100644
+index a67ca681a..11f32f6a4 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -1563,3 +1563,5 @@ &usb_hsphy {
+@@ -1556,3 +1556,5 @@ &usb_hsphy {
  
  	status = "okay";
  };
 +
 +#include "sm8750-xiaomi-piano-battery.dtsi"
+-- 
+2.56.1

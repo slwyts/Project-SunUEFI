@@ -21,7 +21,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 3 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index 500dae6f14..28f057e396 100644
+index 77b483052..6081133d1 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
 @@ -1530,12 +1530,9 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
@@ -40,3 +40,5 @@ index 500dae6f14..28f057e396 100644
  			err = ufs_qcom_phy_power_off(host);
  			if (err)
  				return err;
+-- 
+2.56.1

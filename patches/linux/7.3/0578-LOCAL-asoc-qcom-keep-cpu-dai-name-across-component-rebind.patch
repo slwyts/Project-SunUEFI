@@ -35,4 +35,3 @@ index 83b745f61..295d51a94 100644
  				      "%s: error getting cpu dai name\n", link->name);
 -- 
 2.56.1
-

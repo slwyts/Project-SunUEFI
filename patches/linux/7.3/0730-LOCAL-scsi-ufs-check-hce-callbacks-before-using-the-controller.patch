@@ -27,7 +27,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  3 files changed, 68 insertions(+), 16 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd-gating-test.c b/drivers/ufs/core/ufshcd-gating-test.c
-index a13e2b7807..5f8a1ed391 100644
+index a13e2b780..5f8a1ed39 100644
 --- a/drivers/ufs/core/ufshcd-gating-test.c
 +++ b/drivers/ufs/core/ufshcd-gating-test.c
 @@ -245,7 +245,31 @@ static void ufs_gating_tm_slot(struct kunit *test)
@@ -63,7 +63,7 @@ index a13e2b7807..5f8a1ed391 100644
  	KUNIT_CASE(ufs_gating_reset_failure),
  	KUNIT_CASE(ufs_gating_two_waiters),
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index f446b1fb0c..59f14554fb 100644
+index 9f428eae0..33b2c086d 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -5351,6 +5351,9 @@ int ufshcd_hba_stop(struct ufs_hba *hba)
@@ -140,7 +140,7 @@ index f446b1fb0c..59f14554fb 100644
  	} else {
  		ret = ufshcd_hba_execute_hce(hba);
  	}
-@@ -8611,6 +8629,8 @@ static int ufshcd_reset_and_restore(struct ufs_hba *hba)
+@@ -8616,6 +8634,8 @@ static int ufshcd_reset_and_restore(struct ufs_hba *hba)
  		err = ufshcd_host_reset_and_restore(hba);
  
  		spin_lock_irqsave(hba->host->host_lock, flags);
@@ -149,7 +149,7 @@ index f446b1fb0c..59f14554fb 100644
  		if (err)
  			continue;
  		/* Do not exit unless operational or dead */
-@@ -10932,6 +10952,8 @@ static int __ufshcd_wl_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+@@ -10937,6 +10957,8 @@ static int __ufshcd_wl_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
  set_old_link_state:
  	ufshcd_link_state_transition(hba, old_link_state, 0);
  vendor_suspend:
@@ -159,7 +159,7 @@ index f446b1fb0c..59f14554fb 100644
  	ufshcd_vops_suspend(hba, pm_op, POST_CHANGE);
  out:
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index 55ab52f21e..0d37e594b4 100644
+index 9c7c1b265..f60376ff7 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
 @@ -157,10 +157,12 @@ static void ufs_qcom_config_ice_allocator(struct ufs_qcom_host *host)
@@ -225,3 +225,5 @@ index 55ab52f21e..0d37e594b4 100644
  	default:
  		dev_err(hba->dev, "Invalid status %d\n", status);
  		return -EINVAL;
+-- 
+2.56.1

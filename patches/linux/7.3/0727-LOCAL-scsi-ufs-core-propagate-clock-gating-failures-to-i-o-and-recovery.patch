@@ -50,7 +50,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  create mode 100644 drivers/ufs/core/ufshcd-gating-test.c
 
 diff --git a/drivers/ufs/core/ufs-sysfs.c b/drivers/ufs/core/ufs-sysfs.c
-index a95f64637d..5103734704 100644
+index a95f64637..510373470 100644
 --- a/drivers/ufs/core/ufs-sysfs.c
 +++ b/drivers/ufs/core/ufs-sysfs.c
 @@ -263,13 +263,15 @@ static int ufshcd_read_hci_reg(struct ufs_hba *hba, u32 *val, unsigned int reg)
@@ -83,7 +83,7 @@ index a95f64637d..5103734704 100644
  out:
  	up(&hba->host_sem);
 diff --git a/drivers/ufs/core/ufs-txeq.c b/drivers/ufs/core/ufs-txeq.c
-index 6192512e29..8e38f00263 100644
+index 6192512e2..8e38f0026 100644
 --- a/drivers/ufs/core/ufs-txeq.c
 +++ b/drivers/ufs/core/ufs-txeq.c
 @@ -1430,7 +1430,9 @@ int ufshcd_retrain_tx_eq(struct ufs_hba *hba, u32 gear)
@@ -98,7 +98,7 @@ index 6192512e29..8e38f00263 100644
  	ret = ufshcd_pause_command_processing(hba, 1 * USEC_PER_SEC);
  	if (ret) {
 diff --git a/drivers/ufs/core/ufshcd-crypto.c b/drivers/ufs/core/ufshcd-crypto.c
-index 9e63a9d3cb..3c631c642a 100644
+index 9e63a9d3c..3c631c642 100644
 --- a/drivers/ufs/core/ufshcd-crypto.c
 +++ b/drivers/ufs/core/ufshcd-crypto.c
 @@ -17,13 +17,15 @@ static const struct ufs_crypto_alg_entry {
@@ -163,7 +163,7 @@ index 9e63a9d3cb..3c631c642a 100644
  /*
 diff --git a/drivers/ufs/core/ufshcd-gating-test.c b/drivers/ufs/core/ufshcd-gating-test.c
 new file mode 100644
-index 0000000000..3055572637
+index 000000000..305557263
 --- /dev/null
 +++ b/drivers/ufs/core/ufshcd-gating-test.c
 @@ -0,0 +1,223 @@
@@ -391,7 +391,7 @@ index 0000000000..3055572637
 +
 +kunit_test_suite(ufs_gating_test_suite);
 diff --git a/drivers/ufs/core/ufshcd-priv.h b/drivers/ufs/core/ufshcd-priv.h
-index 99f654b790..478a1543d1 100644
+index 99f654b79..478a1543d 100644
 --- a/drivers/ufs/core/ufshcd-priv.h
 +++ b/drivers/ufs/core/ufshcd-priv.h
 @@ -64,7 +64,7 @@ int ufshcd_query_attr_qword(struct ufs_hba *hba, enum query_opcode opcode,
@@ -404,7 +404,7 @@ index 99f654b790..478a1543d1 100644
  			  struct cq_entry *cqe);
  int ufshcd_mcq_init(struct ufs_hba *hba);
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 75475c08a6..a56b828698 100644
+index d733ed30c..753049243 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -332,6 +332,8 @@ static int ufshcd_reset_and_restore(struct ufs_hba *hba);
@@ -1180,7 +1180,7 @@ index 75475c08a6..a56b828698 100644
  
  	cmd = ufshcd_get_dev_mgmt_cmd(hba);
  
-@@ -8216,7 +8373,8 @@ static int ufshcd_abort(struct scsi_cmnd *cmd)
+@@ -8224,7 +8381,8 @@ static int ufshcd_abort(struct scsi_cmnd *cmd)
  	int err = FAILED;
  	u32 reg;
  
@@ -1190,7 +1190,7 @@ index 75475c08a6..a56b828698 100644
  
  	if (!hba->mcq_enabled) {
  		reg = ufshcd_readl(hba, REG_UTP_TRANSFER_REQ_DOOR_BELL);
-@@ -10019,13 +10177,6 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
+@@ -10024,13 +10182,6 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
  	if (!ufshcd_is_clkscaling_supported(hba))
  		ufshcd_pm_qos_update(hba, on);
  out:
@@ -1204,7 +1204,7 @@ index 75475c08a6..a56b828698 100644
  	if (clk_state_changed)
  		trace_ufshcd_profile_clk_gating(hba,
  			(on ? "on" : "off"),
-@@ -10183,9 +10334,11 @@ static void ufshcd_hba_exit(struct ufs_hba *hba)
+@@ -10188,9 +10339,11 @@ static void ufshcd_hba_exit(struct ufs_hba *hba)
  			destroy_workqueue(hba->eh_wq);
  		ufs_debugfs_hba_exit(hba);
  		ufshcd_vops_exit(hba);
@@ -1219,7 +1219,7 @@ index 75475c08a6..a56b828698 100644
  		hba->is_powered = false;
  		ufs_put_device_desc(hba);
  	}
-@@ -10434,10 +10587,11 @@ static void ufshcd_hba_vreg_set_lpm(struct ufs_hba *hba)
+@@ -10439,10 +10592,11 @@ static void ufshcd_hba_vreg_set_lpm(struct ufs_hba *hba)
  		ufshcd_setup_hba_vreg(hba, false);
  }
  
@@ -1233,7 +1233,7 @@ index 75475c08a6..a56b828698 100644
  }
  
  static int __ufshcd_wl_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
-@@ -10463,7 +10617,12 @@ static int __ufshcd_wl_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+@@ -10468,7 +10622,12 @@ static int __ufshcd_wl_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
  	 * If we can't transition into any of the low power modes
  	 * just gate the clocks.
  	 */
@@ -1247,7 +1247,7 @@ index 75475c08a6..a56b828698 100644
  	hba->clk_gating.is_suspended = true;
  
  	if (ufshcd_is_clkscaling_supported(hba))
-@@ -10593,15 +10752,19 @@ static int __ufshcd_wl_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+@@ -10598,15 +10757,19 @@ static int __ufshcd_wl_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
  		ufshcd_device_reset(hba);
  		WARN_ON(!ufshcd_is_link_off(hba));
  	}
@@ -1271,7 +1271,7 @@ index 75475c08a6..a56b828698 100644
  	}
  	if (!ufshcd_set_dev_pwr_mode(hba, UFS_ACTIVE_PWR_MODE))
  		ufshcd_disable_auto_bkops(hba);
-@@ -10623,6 +10786,15 @@ static int __ufshcd_wl_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+@@ -10628,6 +10791,15 @@ static int __ufshcd_wl_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
  	}
  	WRITE_ONCE(hba->pm_op_in_progress, false);
  	return ret;
@@ -1287,7 +1287,7 @@ index 75475c08a6..a56b828698 100644
  }
  
  #ifdef CONFIG_PM
-@@ -10638,6 +10810,9 @@ static int __ufshcd_wl_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+@@ -10643,6 +10815,9 @@ static int __ufshcd_wl_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
  	 * vendor specific host controller register space call them when the
  	 * host clocks are ON.
  	 */
@@ -1297,7 +1297,7 @@ index 75475c08a6..a56b828698 100644
  	ret = ufshcd_vops_resume(hba, pm_op);
  	if (ret)
  		goto out;
-@@ -10852,6 +11027,9 @@ static int ufshcd_suspend(struct ufs_hba *hba)
+@@ -10857,6 +11032,9 @@ static int ufshcd_suspend(struct ufs_hba *hba)
  
  	if (!hba->is_powered)
  		return 0;
@@ -1307,7 +1307,7 @@ index 75475c08a6..a56b828698 100644
  
  	if (ufshcd_can_hibern8_during_gating(hba) &&
  	    ufshcd_is_link_active(hba)) {
-@@ -10866,7 +11044,7 @@ static int ufshcd_suspend(struct ufs_hba *hba)
+@@ -10871,7 +11049,7 @@ static int ufshcd_suspend(struct ufs_hba *hba)
  	ufshcd_disable_irq(hba);
  	ret = ufshcd_setup_clocks(hba, false);
  	if (ret) {
@@ -1316,7 +1316,7 @@ index 75475c08a6..a56b828698 100644
  		goto out;
  	}
  	if (ufshcd_is_clkgating_allowed(hba)) {
-@@ -10902,23 +11080,26 @@ static int ufshcd_resume(struct ufs_hba *hba)
+@@ -10907,23 +11085,26 @@ static int ufshcd_resume(struct ufs_hba *hba)
  	if (!hba->is_powered)
  		return 0;
  
@@ -1352,7 +1352,7 @@ index 75475c08a6..a56b828698 100644
  out:
  	if (ret)
  		ufshcd_update_evt_hist(hba, UFS_EVT_RESUME_ERR, (u32)ret);
-@@ -11045,7 +11226,12 @@ static void ufshcd_wl_shutdown(struct scsi_device *sdev)
+@@ -11050,7 +11231,12 @@ static void ufshcd_wl_shutdown(struct scsi_device *sdev)
  	up(&hba->host_sem);
  
  	/* Turn on everything while shutting down */
@@ -1366,7 +1366,7 @@ index 75475c08a6..a56b828698 100644
  
  	ufshcd_store_tx_eq_settings(hba);
  
-@@ -11057,16 +11243,20 @@ static void ufshcd_wl_shutdown(struct scsi_device *sdev)
+@@ -11062,16 +11248,20 @@ static void ufshcd_wl_shutdown(struct scsi_device *sdev)
  		scsi_device_set_state(sdev, SDEV_OFFLINE);
  		mutex_unlock(&sdev->state_mutex);
  	}
@@ -1392,7 +1392,7 @@ index 75475c08a6..a56b828698 100644
  }
  
  /**
-@@ -11076,8 +11266,16 @@ static void ufshcd_wl_shutdown(struct scsi_device *sdev)
+@@ -11081,9 +11271,17 @@ static void ufshcd_wl_shutdown(struct scsi_device *sdev)
   */
  void ufshcd_remove(struct ufs_hba *hba)
  {
@@ -1401,6 +1401,7 @@ index 75475c08a6..a56b828698 100644
  	if (hba->ufs_device_wlun)
 -		ufshcd_rpm_get_sync(hba);
 +		ret = ufshcd_rpm_get_sync(hba);
+ 	disable_work_sync(&hba->eeh_work);
 +	if (ret >= 0)
 +		ret = __ufshcd_hold(hba, true);
 +	if (ret && !hba->clk_gating.error) {
@@ -1410,7 +1411,7 @@ index 75475c08a6..a56b828698 100644
  	ufs_hwmon_remove(hba);
  	ufs_bsg_remove(hba);
  	ufs_rpmb_remove(hba);
-@@ -11088,9 +11286,12 @@ void ufshcd_remove(struct ufs_hba *hba)
+@@ -11094,9 +11292,12 @@ void ufshcd_remove(struct ufs_hba *hba)
  	blk_mq_free_tag_set(&hba->tmf_tag_set);
  	if (hba->scsi_host_added)
  		scsi_remove_host(hba->host);
@@ -1426,7 +1427,7 @@ index 75475c08a6..a56b828698 100644
  	ufshcd_hba_exit(hba);
  }
  EXPORT_SYMBOL_GPL(ufshcd_remove);
-@@ -11337,10 +11538,6 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
+@@ -11343,10 +11544,6 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
  	hba->irq = irq;
  	hba->vps = &ufs_hba_vps;
  
@@ -1437,7 +1438,7 @@ index 75475c08a6..a56b828698 100644
  	spin_lock_init(&hba->clk_gating.lock);
  
  	/* Initialize mutex for PM QoS request synchronization */
-@@ -11450,7 +11647,9 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
+@@ -11456,7 +11653,9 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
  	ufshcd_init_clk_gating(hba);
  
  	/* Released by ufshcd_async_scan(), or by out_release on failure. */
@@ -1448,7 +1449,7 @@ index 75475c08a6..a56b828698 100644
  
  	ufshcd_init_clk_scaling(hba);
  
-@@ -11567,6 +11766,7 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
+@@ -11573,6 +11772,7 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
  	return 0;
  
  out_release:
@@ -1456,7 +1457,7 @@ index 75475c08a6..a56b828698 100644
  	ufshcd_release(hba);
  out_disable:
  	hba->is_irq_enabled = false;
-@@ -11772,6 +11972,10 @@ static void __exit ufshcd_core_exit(void)
+@@ -11778,6 +11978,10 @@ static void __exit ufshcd_core_exit(void)
  	scsi_unregister_driver(&ufs_dev_wlun_template);
  }
  
@@ -1468,7 +1469,7 @@ index 75475c08a6..a56b828698 100644
  module_exit(ufshcd_core_exit);
  
 diff --git a/drivers/ufs/host/ufs-exynos.c b/drivers/ufs/host/ufs-exynos.c
-index 3bcbc9ebbb..5948eb7fb4 100644
+index 3bcbc9ebb..5948eb7fb 100644
 --- a/drivers/ufs/host/ufs-exynos.c
 +++ b/drivers/ufs/host/ufs-exynos.c
 @@ -1606,6 +1606,9 @@ static void exynos_ufs_exit(struct ufs_hba *hba)
@@ -1482,7 +1483,7 @@ index 3bcbc9ebbb..5948eb7fb4 100644
  	phy_exit(ufs->phy);
  }
 diff --git a/drivers/ufs/host/ufs-mediatek.c b/drivers/ufs/host/ufs-mediatek.c
-index 4f5a396dd7..1fa4ad3170 100644
+index 4f5a396dd..1fa4ad317 100644
 --- a/drivers/ufs/host/ufs-mediatek.c
 +++ b/drivers/ufs/host/ufs-mediatek.c
 @@ -1345,6 +1345,9 @@ static void ufs_mtk_exit(struct ufs_hba *hba)
@@ -1496,7 +1497,7 @@ index 4f5a396dd7..1fa4ad3170 100644
  		ufs_mtk_mphy_power_on(hba, false);
  }
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index 2ddd5fb913..55ab52f21e 100644
+index 0d1a5acf1..9c7c1b265 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
 @@ -246,7 +246,10 @@ static int ufs_qcom_ice_keyslot_program(struct blk_crypto_profile *profile,
@@ -1534,7 +1535,7 @@ index 2ddd5fb913..55ab52f21e 100644
  	ret = ufs_qcom_phy_power_off(host);
  	/* Do not exit a PHY for which the power reference remains held. */
 diff --git a/drivers/ufs/host/ufshcd-pci.c b/drivers/ufs/host/ufshcd-pci.c
-index 668b57403e..70e25f7ec8 100644
+index f9abbbc43..712e5bd05 100644
 --- a/drivers/ufs/host/ufshcd-pci.c
 +++ b/drivers/ufs/host/ufshcd-pci.c
 @@ -255,7 +255,10 @@ static void intel_ltr_set(struct device *dev, s32 val)
@@ -1550,7 +1551,7 @@ index 668b57403e..70e25f7ec8 100644
  	/*
  	 * Program latency tolerance (LTR) accordingly what has been asked
 diff --git a/include/ufs/ufshcd.h b/include/ufs/ufshcd.h
-index be62165b78..9cbce2914d 100644
+index be62165b7..9cbce2914 100644
 --- a/include/ufs/ufshcd.h
 +++ b/include/ufs/ufshcd.h
 @@ -502,6 +502,8 @@ enum clk_gating_state {
@@ -1585,3 +1586,5 @@ index be62165b78..9cbce2914d 100644
  void ufshcd_release(struct ufs_hba *hba);
  
  void ufshcd_clkgate_delay_set(struct device *dev, unsigned long value);
+-- 
+2.56.1

@@ -41,7 +41,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 3 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/cpuidle/cpuidle-psci-domain.c b/drivers/cpuidle/cpuidle-psci-domain.c
-index b9e4ad7d4..5722365b9 100644
+index bf2573e41..eed9ad946 100644
 --- a/drivers/cpuidle/cpuidle-psci-domain.c
 +++ b/drivers/cpuidle/cpuidle-psci-domain.c
 @@ -68,9 +68,8 @@ static int psci_pd_init(struct device_node *np, bool use_osi)
@@ -67,4 +67,3 @@ index b9e4ad7d4..5722365b9 100644
  
 -- 
 2.56.1
-

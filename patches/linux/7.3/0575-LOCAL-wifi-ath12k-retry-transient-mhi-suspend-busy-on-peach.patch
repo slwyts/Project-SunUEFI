@@ -81,4 +81,3 @@ index 1b8d47eb5..fd9d02d10 100644
  		ret = mhi_pm_resume(ab_pci->mhi_ctrl);
 -- 
 2.56.1
-

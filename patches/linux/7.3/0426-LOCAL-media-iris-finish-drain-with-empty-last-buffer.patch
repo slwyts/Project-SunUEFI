@@ -65,4 +65,3 @@ index f790483d1..7d4635869 100644
  	v4l2_m2m_buf_done(vbuf, state);
 -- 
 2.56.1
-

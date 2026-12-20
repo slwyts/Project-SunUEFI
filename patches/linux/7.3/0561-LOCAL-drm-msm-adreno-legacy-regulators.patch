@@ -80,4 +80,3 @@ index 1b558777e..fc4c95d9a 100644
  	gpu->vm = gpu->funcs->create_vm(gpu, pdev);
 -- 
 2.56.1
-

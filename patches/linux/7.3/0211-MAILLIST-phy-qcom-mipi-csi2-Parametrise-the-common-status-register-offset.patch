@@ -86,4 +86,3 @@ index 7e55ae007..d6366f809 100644
  struct mipi_csi2_genpd {
 -- 
 2.56.1
-
