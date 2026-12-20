@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#include <IndustryStandard/SerialPortConsoleRedirectionTable.h>
+#include "PianoAcpi.h"
+
+// Microsoft DBG2/SPCR Serial Subtype 0x0011: Qualcomm QUPv3 GENI UART.
+// Console UART from piano.dtb (/aliases/serial0 -> qcom,qup_uart@a9c000):
+// MMIO 0x00a9c000 (size 0x4000), SPI 579 (GSI = 32 + 579 = 611), 115200n8.
+#define PIANO_SPCR_INTERFACE_QCOM_GENI_UART  0x11
+
+STATIC EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE mSpcr = {
+  .Header                = PIANO_ACPI_HEADER (
+                             EFI_ACPI_6_3_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_SIGNATURE,
+                             EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE,
+                             EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_REVISION
+                             ),
+  .InterfaceType         = PIANO_SPCR_INTERFACE_QCOM_GENI_UART,
+  .BaseAddress           = {
+    .AddressSpaceId    = EFI_ACPI_6_3_SYSTEM_MEMORY,
+    .RegisterBitWidth  = 32,
+    .RegisterBitOffset = 0,
+    .AccessSize        = EFI_ACPI_6_3_DWORD,
+    .Address           = 0x00A9C000ULL
+  },
+  .InterruptType         = EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_INTERRUPT_TYPE_GIC,
+  .Irq                   = 0,
+  .GlobalSystemInterrupt = 611,
+  .BaudRate              = EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_BAUD_RATE_115200,
+  .Parity                = EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_PARITY_NO_PARITY,
+  .StopBits              = EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_STOP_BITS_1,
+  .FlowControl           = 0,
+  .TerminalType          = EFI_ACPI_SERIAL_PORT_CONSOLE_REDIRECTION_TABLE_TERMINAL_TYPE_VT_UTF8,
+  .PciDeviceId           = 0xFFFF,
+  .PciVendorId           = 0xFFFF,
+  .PciBusNumber          = 0,
+  .PciDeviceNumber       = 0,
+  .PciFunctionNumber     = 0,
+  .PciFlags              = 0,
+  .PciSegment            = 0
+};
+
+VOID *
+EFIAPI
+ReferenceAcpiTable (
+  VOID
+  )
+{
+  return &mSpcr;
+}

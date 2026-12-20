@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#include "PianoAcpi.h"
+
+// Static ACPI 6.3 BGRT placeholder (Status = 0: not displayed, ImageAddress = 0).
+// Dynamic BMP handover can replace this when BootGraphicsResourceTableDxe is wired.
+STATIC EFI_ACPI_6_3_BOOT_GRAPHICS_RESOURCE_TABLE mBgrt = {
+  .Header       = PIANO_ACPI_HEADER (
+                    EFI_ACPI_6_3_BOOT_GRAPHICS_RESOURCE_TABLE_SIGNATURE,
+                    EFI_ACPI_6_3_BOOT_GRAPHICS_RESOURCE_TABLE,
+                    EFI_ACPI_6_3_BOOT_GRAPHICS_RESOURCE_TABLE_REVISION
+                    ),
+  .Version      = EFI_ACPI_6_3_BGRT_VERSION,
+  .Status       = EFI_ACPI_6_3_BGRT_STATUS_NOT_DISPLAYED,
+  .ImageType    = EFI_ACPI_6_3_BGRT_IMAGE_TYPE_BMP,
+  .ImageAddress = 0,
+  .ImageOffsetX = 0,
+  .ImageOffsetY = 0
+};
+
+VOID *
+EFIAPI
+ReferenceAcpiTable (
+  VOID
+  )
+{
+  return &mBgrt;
+}
