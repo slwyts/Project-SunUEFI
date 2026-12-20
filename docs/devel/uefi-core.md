@@ -166,6 +166,8 @@ UKI 失败后的后备。它与产品 UKI 共用资源退出检查；UEFI Fastbo
 | `uefi/components/product-support/` | GOP 显示适配、内存日志打印与 BDS 支持库 |
 | `uefi/components/usb-host/` | USB 主机模式：Type-C 状态读取、xHCI 与 DMA |
 | `uefi/components/simple-init/` | SimpleInit 菜单与图形渲染组件 |
+| `uefi/components/android-boot/` | 免重启 `AndroidBoot.efi`：停用触屏/键盘、清理 QUP1 触屏 SMMU 流并跳转回原厂 Android，见[UniXNU 与免重启 Android](boot/unixnu-and-android-boot.md) |
+| `uefi/components/unixnu/` | 条件构建的 UniXNU 载荷启动链：`BootShim`、`PianoPayloadDxe` 与可选 `Sec` 补丁 |
 | `uefi/handoff/bootselect/` | 合体 BOOT 开机前置选择器与按键捕获 |
 | `uefi/handoff/bootshim/` | 引导垫片与早期内存环境搭建 |
 | `uefi/handoff/early-memory/` | 冷启动对象扫描与早期内存描述符解析 |
