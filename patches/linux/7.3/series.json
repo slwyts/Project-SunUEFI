@@ -7079,7 +7079,12 @@
       "original_commit": "026480e28fcca07c5d83b70b9c8a290f014c416e",
       "original_parent": "a3ed0982d9234639bb332502ae069613645e1863",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "8ecb73033ddd6f862469283957a4336c1d663b88"
+      "tree": "8ecb73033ddd6f862469283957a4336c1d663b88",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750/commit/8438ccc19e96b1e986197228004ce494d0b9db5f",
+        "drop_when": "Drop when the selected Linux kernel includes this Piano fix: power: sequencing: qcom-wcn: keep WLAN_EN low for the minimum off time."
+      }
     },
     {
       "file": "0750-LOCAL-wifi-ath12k-power-cycle-device-before-powering-up-again.patch",
@@ -7087,7 +7092,12 @@
       "original_commit": "6f71efae03e7a4abdda96ba0ede2146625e649e0",
       "original_parent": "026480e28fcca07c5d83b70b9c8a290f014c416e",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "a83304bccc5636d07d7b980a17f96227c0df2eef"
+      "tree": "a83304bccc5636d07d7b980a17f96227c0df2eef",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750/commit/4f029a554bc360fa7b3582b4fd7cd32ee334d722",
+        "drop_when": "Drop when the selected Linux kernel includes this Piano fix: wifi: ath12k: power cycle the device before powering it up again."
+      }
     },
     {
       "file": "0751-LOCAL-wifi-ath12k-keep-peach-firmware-out-of-asynchronous-sbs.patch",
@@ -7095,7 +7105,12 @@
       "original_commit": "6365488d69915519e35804f6a218e7a6b46ebefc",
       "original_parent": "6f71efae03e7a4abdda96ba0ede2146625e649e0",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "b3f7c96f6e9baf355f6e10fad9aec2dcbbaa2fbb"
+      "tree": "b3f7c96f6e9baf355f6e10fad9aec2dcbbaa2fbb",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750/commit/658c139dd9f3f51acd019545febb65f7a7956be2",
+        "drop_when": "Drop when the selected Linux kernel includes this Piano fix: wifi: ath12k: keep the Peach/WCN7860 firmware out of asynchronous SBS."
+      }
     },
     {
       "file": "0752-LOCAL-drm-msm-adreno-initialize-gpu-before-reading-timestamp.patch",
@@ -7103,7 +7118,12 @@
       "original_commit": "a8cc978822976a49d1c9bad63a324188cd2419df",
       "original_parent": "6365488d69915519e35804f6a218e7a6b46ebefc",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "1a1d4e4843454b1022e562185cb475501fc8233c"
+      "tree": "1a1d4e4843454b1022e562185cb475501fc8233c",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750/commit/d57ea49bf80e258ef7aa3099a5ff3d7d92fde481",
+        "drop_when": "Drop when the selected Linux kernel includes this Piano fix: drm/msm/adreno: initialize the GPU before reading the timestamp."
+      }
     },
     {
       "file": "0753-LOCAL-drm-msm-release-pins-and-bo-references-of-unexecuted-vm-bind-jobs.patch",
@@ -7111,7 +7131,12 @@
       "original_commit": "4a2a2907714cb7c5011f062e3f4bf0add96a2cc6",
       "original_parent": "a8cc978822976a49d1c9bad63a324188cd2419df",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "4eee9a0f4cce310dcda0070957fa60587bb04f6f"
+      "tree": "4eee9a0f4cce310dcda0070957fa60587bb04f6f",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750/commit/3243edba81c5131fba1b3acf490f76ab2187f0e2",
+        "drop_when": "Drop when the selected Linux kernel includes this Piano fix: drm/msm: release pins and BO references of VM_BIND jobs that never ran."
+      }
     },
     {
       "file": "0754-LOCAL-drm-msm-dp-avoid-redundant-retrain-and-allow-oob-hpd-retries.patch",
@@ -7119,7 +7144,12 @@
       "original_commit": "9dc166039c774610def24d80315c8e2e1083ef70",
       "original_parent": "4a2a2907714cb7c5011f062e3f4bf0add96a2cc6",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "f5e43a9a0eb0e200ffcdd7f59736f21735e81b77"
+      "tree": "f5e43a9a0eb0e200ffcdd7f59736f21735e81b77",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750/commit/a968f7ab1813bf31494c41fddf2b2d5110e48902",
+        "drop_when": "Drop when the selected Linux kernel includes this Piano fix: drm/msm/dp: avoid redundant retrain on stream enable and allow OOB HPD link retries."
+      }
     },
     {
       "file": "0755-LOCAL-soc-qcom-pmic-glink-altmode-report-hpd-low-when-leaving-dp-alt-mode.patch",
@@ -7127,7 +7157,12 @@
       "original_commit": "8615ffbad3dd84a1c4ae87bb4d3e480c413f988f",
       "original_parent": "9dc166039c774610def24d80315c8e2e1083ef70",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "fcfb4c41fe599fa242637897dc135440fbf8ab50"
+      "tree": "fcfb4c41fe599fa242637897dc135440fbf8ab50",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750/commit/e160fff3c74bb4b24ea77082b3020d4380dd9ca1",
+        "drop_when": "Drop when the selected Linux kernel includes this Piano fix: soc: qcom: pmic_glink_altmode: Report HPD low when leaving DP alt mode."
+      }
     },
     {
       "file": "0756-LOCAL-usb-typec-ucsi-clear-notification-state-on-unregister.patch",
@@ -7135,7 +7170,12 @@
       "original_commit": "27b7f0fea9fa7078637f16889597d10e058fe7db",
       "original_parent": "8615ffbad3dd84a1c4ae87bb4d3e480c413f988f",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "f3619c7eb4bfe3b926ce2579de4056f104775ad2"
+      "tree": "f3619c7eb4bfe3b926ce2579de4056f104775ad2",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750/commit/6ac758989",
+        "drop_when": "Drop when the selected Linux kernel includes this Piano fix: usb: typec: ucsi: start a re-registered instance without old notification state."
+      }
     },
     {
       "file": "0757-LOCAL-phy-qcom-qmp-combo-apply-pending-typec-state-around-dp-power.patch",
@@ -7143,7 +7183,12 @@
       "original_commit": "e129b43b2f5688ac28a0adeb564dc1609be56c11",
       "original_parent": "27b7f0fea9fa7078637f16889597d10e058fe7db",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "5160e6b952a285bd4de46111f2cb76701196201c"
+      "tree": "5160e6b952a285bd4de46111f2cb76701196201c",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750/commit/c58736b7ccb7981e2f5b82dde697f180b7ebcbf5",
+        "drop_when": "Drop when the selected Linux kernel includes this Piano fix: phy: qcom: qmp-combo: apply pending Type-C state before DP power-on and after DP power-off."
+      }
     },
     {
       "file": "0758-LOCAL-arm64-dts-qcom-sm8750-piano-cap-dp-link-frequency-at-hbr2.patch",
@@ -7151,7 +7196,12 @@
       "original_commit": "8b046ff205714a8369a8379c80a485d8e9712fd6",
       "original_parent": "e129b43b2f5688ac28a0adeb564dc1609be56c11",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "7eaa3cd5a47911d2c91f48fc801d3ee1a06e6f9a"
+      "tree": "7eaa3cd5a47911d2c91f48fc801d3ee1a06e6f9a",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750/blob/e87020348141086978e542fcd9661fbf4359e82a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts",
+        "drop_when": "Drop when the selected Linux kernel includes this Piano fix: arm64: dts: qcom: sm8750-piano: cap DP link frequency at HBR2."
+      }
     }
   ],
   "provenance": {
