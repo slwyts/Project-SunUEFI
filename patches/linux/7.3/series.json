@@ -11,8 +11,8 @@
   "kernel_version": "7.3.8",
   "base_commit": "5c986616994475d0e5f56f22dfddd2fadcd2c07b",
   "base_tree": "c07f927f90ab14b0f163035fa3723b50e1cf6ad3",
-  "target_tree": "f6fa9414e858c14ea0a5babd49029736aacc1595",
-  "original_target_commit": "a3ed0982d9234639bb332502ae069613645e1863",
+  "target_tree": "24e2a0b02c4a878c30b51be4490b3701f3dcd4f0",
+  "original_target_commit": "789faf1289d2bea1068d13d711671d57d588140e",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7072,6 +7072,19 @@
       "original_parent": "07f569905b11826bc0e7a990a7f3e83dd349e62a",
       "original_commit": "a3ed0982d9234639bb332502ae069613645e1863",
       "tree": "f6fa9414e858c14ea0a5babd49029736aacc1595"
+    },
+    {
+      "file": "0749-LOCAL-power-mca-optional-charge-thresholds.patch",
+      "committer_date": "2026-12-21T03:08:20+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750-piano",
+        "drop_when": "Drop when the Piano charger driver provides standard battery charge thresholds upstream."
+      },
+      "sha256": "5a9b020683303a7e618628f96db010fb76f69b7d96ef49998403387b6f33d597",
+      "original_parent": "a3ed0982d9234639bb332502ae069613645e1863",
+      "original_commit": "789faf1289d2bea1068d13d711671d57d588140e",
+      "tree": "24e2a0b02c4a878c30b51be4490b3701f3dcd4f0"
     }
   ],
   "provenance": {

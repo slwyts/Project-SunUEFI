@@ -1,0 +1,128 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Keep Gunyah virtual machines running while the cover is closed.
+
+While a crosvm process runs, hold logind block locks on sleep and the lid
+switch, so closing the cover or idle timeout does not suspend the tablet and
+stop the virtual machine. The cover close is then handled here: lock all
+sessions, which turns the screen off. When the last virtual machine exits
+with the cover still closed, suspend.
+"""
+import fcntl
+import glob
+import os
+from pathlib import Path
+import select
+import struct
+import subprocess
+import time
+
+SW_LID = 0
+EV_SW = 0x05
+EVIOCGSW = (2 << 30) | (8 << 16) | (ord('E') << 8) | 0x1B
+EVENT = struct.Struct('llHHi')
+RESCAN_S = 2
+
+
+def vm_running():
+    for comm in glob.glob('/proc/[0-9]*/comm'):
+        try:
+            if Path(comm).read_text().strip() == 'crosvm':
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def switch_devices():
+    devices = {}
+    for path in glob.glob('/dev/input/event*'):
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        except OSError:
+            continue
+        bits = bytearray(8)
+        try:
+            fcntl.ioctl(fd, EVIOCGSW, bits)
+        except OSError:
+            os.close(fd)
+            continue
+        devices[fd] = path
+    return devices
+
+
+def lid_closed(devices):
+    for fd in devices:
+        bits = bytearray(8)
+        try:
+            fcntl.ioctl(fd, EVIOCGSW, bits)
+        except OSError:
+            continue
+        if int.from_bytes(bits, 'little') & (1 << SW_LID):
+            return True
+    return False
+
+
+class Inhibitor:
+    def __init__(self):
+        self.proc = None
+
+    def hold(self):
+        if self.proc is None or self.proc.poll() is not None:
+            self.proc = subprocess.Popen(
+                ['systemd-inhibit', '--what=sleep:handle-lid-switch',
+                 '--who=piano-vm-sleep-guard', '--mode=block',
+                 '--why=A virtual machine is running', 'sleep', 'infinity'])
+
+    def release(self):
+        if self.proc is None:
+            return
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+        self.proc = None
+
+
+def main():
+    inhibitor = Inhibitor()
+    devices = switch_devices()
+    was_running = False
+    was_closed = lid_closed(devices)
+    last_scan = time.monotonic()
+    while True:
+        readable, _, _ = select.select(list(devices), [], [], RESCAN_S)
+        lid_event_closed = None
+        for fd in readable:
+            try:
+                data = os.read(fd, EVENT.size * 16)
+            except OSError:
+                data = b''
+            for offset in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                _, _, kind, code, value = EVENT.unpack_from(data, offset)
+                if kind == EV_SW and code == SW_LID:
+                    lid_event_closed = bool(value)
+        if time.monotonic() - last_scan > 30:
+            for fd in devices:
+                os.close(fd)
+            devices = switch_devices()
+            last_scan = time.monotonic()
+
+        running = vm_running()
+        closed = lid_closed(devices) if lid_event_closed is None else lid_event_closed
+        if running:
+            inhibitor.hold()
+            if closed and not was_closed:
+                subprocess.run(['loginctl', 'lock-sessions'], check=False)
+        elif was_running:
+            inhibitor.release()
+            if closed:
+                subprocess.run(['systemctl', 'suspend'], check=False)
+        was_running = running
+        was_closed = closed
+
+
+if __name__ == '__main__':
+    main()

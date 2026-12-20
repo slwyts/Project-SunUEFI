@@ -9,7 +9,7 @@ RUN if [ "$(dpkg --print-architecture)" != arm64 ]; then \
     build-essential git make clang lld llvm nasm acpica-tools autoconf automake libtool patchelf ninja-build \
     binutils-aarch64-linux-gnu gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
     rustc cargo libstd-rust-dev:arm64 libyuv-dev libjpeg62-turbo-dev \
-    flex bison bc libssl-dev libssl-dev:arm64 uuid-dev zlib1g-dev libelf-dev \
+    dwarves flex bison bc libssl-dev libssl-dev:arm64 uuid-dev zlib1g-dev libelf-dev \
     python3 python3-venv python3-pip python3-packaging gettext fonts-noto-cjk libfreetype6 \
     debootstrap debian-archive-keyring gpgv gnupg apt-utils qemu-user-static \
     dpkg-dev debhelper fakeroot pacman-package-manager libdw-dev libarchive-dev \

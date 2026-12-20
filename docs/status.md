@@ -57,13 +57,15 @@ Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（
 | 传感器 | 自动旋转、光线、距离、罗盘及标准 SensorProxy 接口 | 实现见[传感器](devel/hardware/sensors.md) |
 | 自动亮度 | 桌面联动可用，GNOME 策略沿用原厂 lux 阈值与延迟，传感器数据不做修改 | 见[自动亮度](devel/hardware/auto-brightness.md) |
 | 夜灯 / 色温 | GNOME 夜灯可用，自动生成内置屏幕的颜色配置 | 通用 sRGB 配置，不是原厂校准 |
-| 电源 | 双电池、PD 与小米快充、拓展坞充电和 OTG、UPower、合盖恢复及 RTC／电源键唤醒。用电池时可以挂起；插电时熄屏并继续充电 | 不启用磁盘休眠。见[桌面电源管理与睡眠](devel/hardware/sleep.md) |
+| 电源 | 双电池、PD 与小米快充、拓展坞充电和 OTG、UPower、合盖恢复及 RTC／电源键唤醒。用电池时可以挂起；插电时熄屏并继续充电 | 不启用磁盘休眠。见[桌面电源管理与睡眠](devel/hardware/sleep.md)。内核在汇总电池 `battery` 上提供标准充电阈值；电池保护默认关闭（上限 100%），可用 `sudo piano-charge-limit 80`／`75` 开启、`off` 关闭，设置在重启后失效，尚未实机验证 |
 | GNOME 电源模式 | 节能／平衡／性能三档可用，默认平衡，由 TuneD 与 tuned-ppd 提供 | 档位调整 CPU／GPU 上限，不改变待机功耗，见[电源模式](devel/hardware/power-profiles.md) |
 | 视频编解码 | ✅ | Iris 硬件加速与 V4L2 编解码可用，提供适配的 FFmpeg 软件包 |
 | SteamOS / Proton / FEX | ✅ | 游戏模式和桌面模式正常运行，ARM64 Proton 与 FEX 支持良好（个别游戏需自身参数，与项目本身无关） |
 | 指纹 | 旧传输路径完成 Linux 独立录入、保存与认证；自包含 Linux TEE 路径完成初始化及 fprintd 枚举 | 新路径还缺录入、重开模板及匹配／不匹配复测，不沿用旧路径结果；见[指纹实现](devel/hardware/led-ir-fingerprint.md#侧指纹) |
 | 红外 / RGB 灯 | 红外通过标准 LIRC 发射可用；RGB 提供标准 LED 接口 | RGB 发光位置未确认 |
 | 默认桌面 | 中文界面、拼音输入法、Chromium 浏览器，GNOME 动画开启 | — |
+| Gunyah 虚拟机 | 内核内置 Gunyah，`/dev/gunyah` 归 `gunyah` 组；BSP 提供组、memlock 限制和合盖时保持虚拟机运行的 `piano-vm-sleep-guard` | 虚拟机管理程序（crosvm／piano-vm）未随本项目打包，合盖保护尚未实机验证 |
+| Waydroid 内核前置 | 内核启用 fscrypt（含内联加密）、旧版 iptables 和 BTF，构建镜像安装 pahole | Waydroid 用户态和 Adreno 830 渲染包未集成，尚未实机验证 |
 | Windows / WinPE | 目标 | 未启动 |
 
 ### 系统镜像

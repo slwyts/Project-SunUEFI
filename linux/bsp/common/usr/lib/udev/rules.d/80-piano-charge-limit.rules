@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Offer the desktop's battery health option (stop at 80%, resume at 75%).
+# This only advertises the supported pair; the limit stays off (end 100)
+# until the user turns the option on.
+ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="battery", TEST=="charge_control_start_threshold", TEST=="charge_control_end_threshold", ENV{CHARGE_LIMIT}="75,80"

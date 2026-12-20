@@ -1,0 +1,70 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Show or change the optional battery health charge limit.
+
+The limit is off by default: the kernel reports an end threshold of 100 and
+charges normally. "80" stops charging at 80% and resumes at or below 75%;
+"75" stops at 75% and resumes at or below 70%. "off" restores 100%.
+The setting lasts until reboot; the desktop's battery health option, when
+used, applies its own saved choice.
+"""
+import sys
+from pathlib import Path
+
+BATTERY = Path('/sys/class/power_supply/battery')
+PRESETS = {'off': (75, 100), '80': (75, 80), '75': (70, 75)}
+
+
+def read(name):
+    return int((BATTERY / name).read_text().strip())
+
+
+def write(name, value):
+    (BATTERY / name).write_text(f'{value}\n')
+
+
+def status():
+    start = read('charge_control_start_threshold')
+    end = read('charge_control_end_threshold')
+    capacity = read('capacity')
+    if end >= 100:
+        print(f'电池保护：关闭（充到 100%），当前电量 {capacity}%')
+    else:
+        print(f'电池保护：开启，{end}% 停止充电，降到 {start}% 恢复，当前电量 {capacity}%')
+
+
+def apply(preset):
+    start, end = PRESETS[preset]
+    current_start = read('charge_control_start_threshold')
+    # Keep start below end at every intermediate step.
+    if start < current_start or end >= 100:
+        write('charge_control_end_threshold', end)
+        write('charge_control_start_threshold', start)
+    else:
+        write('charge_control_start_threshold', start)
+        write('charge_control_end_threshold', end)
+    if end >= 100:
+        write('charge_control_start_threshold', start)
+
+
+def main(argv):
+    if not (BATTERY / 'charge_control_end_threshold').exists():
+        print('此内核没有提供电池充电上限接口，请安装匹配的 SunUEFI 内核。', file=sys.stderr)
+        return 1
+    if len(argv) == 1 or argv[1] == 'status':
+        status()
+        return 0
+    if len(argv) == 2 and argv[1] in PRESETS:
+        try:
+            apply(argv[1])
+        except PermissionError:
+            print('需要管理员权限，请在命令前加 sudo。', file=sys.stderr)
+            return 1
+        status()
+        return 0
+    print('用法：piano-charge-limit [status|off|80|75]', file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
