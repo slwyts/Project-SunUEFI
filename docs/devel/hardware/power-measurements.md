@@ -421,14 +421,17 @@ USB 在线、GDM 自然熄屏的 20 秒窗口中，SensorProxy 四线程 CPU 时
 
 #### 磁吸键盘与 WN8030 的空闲休眠
 
-键盘接在平板上、内屏亮着时，原厂允许键盘和桥接控制器 WN8030 先后睡眠。
-Linux 的[键盘驱动](../../../patches/linux/7.3/0330-EXTERNAL-hid-nanosic-wn8030-piano.patch)
-沿用 [Sheng 的保活策略](https://github.com/map220v/sm8550-mainline/commit/490cff4cdeb8c854db01a17f25fea91394a786c7)。
-键盘连接期间，驱动每 12 秒发送一次 `0x25=1`，熄屏后继续，整机挂起时停止。
-同机 Linux 7.3.8 亮屏静置 27 秒，两次请求相隔 12.156 秒，共触发
-6 次 WN8030 中断和 20 次 SE6 I²C 中断，总线控制器累计活跃 609 ms。
-熄屏跟踪中，每次请求后的 21.5 ms 内有 3 次 WN8030 中断和 10 次 SE6 I²C 中断。
-这些计数无法换算成保活的耗电量。[背光功耗](#磁吸键盘背光与熄屏功耗)需另计。
+Piano 的[键盘驱动](../../../patches/linux/7.3/0747-LOCAL-hid-nanosic-let-the-piano-keyboard-and-bridge-sleep-between-transfers.patch)
+让键盘固件自行休眠，用运行时 PM 控制桥接芯片 WN8030。
+[设备树](../../../patches/linux/7.3/0748-LOCAL-arm64-dts-qcom-sm8750-piano-enable-keyboard-sleep-and-wake.patch)
+指定内屏、数据就绪引脚和唤醒能力。驱动跟随内屏开关发送 `0x25`，亮屏空闲
+20 秒后拉低 GPIO3。熄屏完成时就让控制器休眠，熄屏后的通信使用 1 秒空闲延时。
+控制器休眠期间，键盘和触控板仍保持注册。
+
+收发前，驱动拉高 GPIO3，等待 GPIO97 就绪。键盘报告已睡或内屏关闭时，
+背光、指示灯和触控板设置留到唤醒后再同步。GPIO97 的首帧直接交给 HID，
+无需等待键盘报告已醒。GPIO95 可请求系统唤醒，一次按键可产生多次脉冲，
+控制器重启也会触发它，因此驱动不把脉冲转换成按键。
 
 原厂对照使用同机 `OS3.0.304.0.WPYMIXM` 的 `miui-services.jar`、
 `nanosic_driver.ko`、运行中的设备树和中断跟踪。键盘和触控板分别报告
@@ -451,9 +454,8 @@ Linux 的[键盘驱动](../../../patches/linux/7.3/0330-EXTERNAL-hid-nanosic-wn8
 睡眠、供电和物理连接要分别判断。[原厂 OS4.0.6.0 驱动](https://cdnorg.d.miui.com/OS4.0.6.0.XPYCNXM/piano-ota_full-OS4.0.6.0.XPYCNXM-user-17.0-96dbee09b8.zip)
 用 `0xA2` 的 bit0 表示连接，bit1 表示供电。Piano 收到 `0x02` 应按
 [键盘拔出](../../../patches/linux/7.3/0659-LOCAL-HID-nanosic-distinguish-Piano-keyboard-disconnect.patch)处理。
-[系统恢复时](../../../patches/linux/7.3/0486-LOCAL-hid-nanosic-resume-fifo-keepalive.patch)在连接锁内检查状态并安排保活，避免拔出后又启动定时工作。
 
-亮屏和熄屏各轻按一次左 Shift，最早到达的都是 GPIO97 数据中断。
+原厂亮屏和熄屏各轻按一次左 Shift，最早到达的都是 GPIO97 数据中断。
 驱动拉高 GPIO3 并读出输入帧，随后才收到 GPIO95 唤醒中断。从首次 GPIO97
 中断到输入设备报告 Shift 按下，亮屏时为 17.5 ms，熄屏时为 43.0 ms。
 亮屏时 Shift 按下比 `0x28=1` 早约 88 ms。如果只接收唤醒报告之后的输入，就会丢掉首键。
@@ -461,11 +463,24 @@ Linux 的[键盘驱动](../../../patches/linux/7.3/0330-EXTERNAL-hid-nanosic-wn8
 输入设备交付了完整的 Shift 按下和抬起。拔线后系统成功挂起 6 次，最后一次
 `s2idle` 退出比按键早约 2.4 秒，无法据此认定键盘唤醒了挂起中的系统。
 
-移植时还要防止背光更新打断休眠。原厂有一次在自动熄屏、GPIO3 拉低
-83 ms 后，仍为背光渐变发送 `0x23`。GPIO97 持续约 100 ms 未就绪，驱动复位控制器并
-重载固件，随后的 GPIO95 中断又点亮了屏幕。Linux 目前只在整机挂起时
-拉低 GPIO3，尚未使用 GPIO95 唤醒。取消常驻保活需要一并处理收发前唤醒、
-首帧交付和休眠期间的灯光更新，并区分正常按键和复位产生的中断。
+原厂有一次在自动熄屏、GPIO3 拉低 83 ms 后，仍为背光渐变发送 `0x23`。
+GPIO97 持续约 100 ms 未就绪，驱动复位控制器并重载固件，随后 GPIO95 中断
+又点亮了屏幕。Linux 亮屏静置时，控制器连续休眠 27 秒，SE6 I²C 总线活跃时间
+没有增加。在亮屏和熄屏两种状态下更改键盘背光目标再还原，控制器均保持休眠，
+WN8030 和 SE6 I²C 中断也没有增加。熄屏后轻按一次左 Shift 可点亮登录页，
+输入设备收到完整的按下与松开事件。另一次拔线进入 `deep` 后，轻按左 Shift
+唤醒整机，`pm_wakeup_irq` 指向 GPIO97，CX 和 DDR 各关断约 11.9 秒。
+
+在 Linux 7.3.8 同一次启动中先后加载两版驱动。平板使用电池供电，
+Wi-Fi 已连接，键盘保持展开。在登录页关闭内屏和[键盘背光](#磁吸键盘背光与熄屏功耗)，
+各静置 24 秒后采样 36 秒。中断数和总线活跃时间均为采样期间的增量。
+
+| 键盘策略 | WN8030 中断 | SE6 I²C 中断 | SE6 活跃时间 | 整机平均功耗 |
+| --- | ---: | ---: | ---: | ---: |
+| [每 12 秒保活](https://github.com/map220v/sm8550-mainline/commit/490cff4cdeb8c854db01a17f25fea91394a786c7) | 9 | 30 | 910 ms | 0.342 W |
+| 空闲休眠 | 0 | 0 | 0 ms | 0.301 W |
+
+新驱动消除了三轮周期通信。两次短测相差约 41 mW，包含其他硬件的功耗波动。
 
 ### 机身温度、电池与传感器查询
 

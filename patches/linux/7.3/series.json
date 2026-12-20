@@ -11,8 +11,8 @@
   "kernel_version": "7.3.8",
   "base_commit": "5c986616994475d0e5f56f22dfddd2fadcd2c07b",
   "base_tree": "c07f927f90ab14b0f163035fa3723b50e1cf6ad3",
-  "target_tree": "c8dbbf52f122bfbcbd213914a44c83c26a5b4550",
-  "original_target_commit": "31bc94f38506a82a3c710a2e231a7066ab8e6aa6",
+  "target_tree": "f6fa9414e858c14ea0a5babd49029736aacc1595",
+  "original_target_commit": "a3ed0982d9234639bb332502ae069613645e1863",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7033,6 +7033,45 @@
       "original_parent": "62efcce6fca6350824ad9a7818384ba898d3d039",
       "original_commit": "31bc94f38506a82a3c710a2e231a7066ab8e6aa6",
       "tree": "c8dbbf52f122bfbcbd213914a44c83c26a5b4550"
+    },
+    {
+      "file": "0746-LOCAL-dt-bindings-input-nanosic-describe-piano-keyboard-wake-signals.patch",
+      "committer_date": "2026-12-20T23:49:12+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/linux-piano/commit/f8afe7ff7127f46f5339fdaf5c24ecbffbfbb92b",
+        "drop_when": "Drop when Linux documents the WN8030 wake lines and panel."
+      },
+      "sha256": "b11da2f67c3967fee229c97ae64f2bc1f0036c2b1448baf45449b05e5df4cc18",
+      "original_parent": "31bc94f38506a82a3c710a2e231a7066ab8e6aa6",
+      "original_commit": "aea5d46dc8e40843be42cfcb4f5a833c5060c06a",
+      "tree": "e65b74c91d35487bf2f3ad4566da034eb497dbcc"
+    },
+    {
+      "file": "0747-LOCAL-hid-nanosic-let-the-piano-keyboard-and-bridge-sleep-between-transfers.patch",
+      "committer_date": "2026-12-20T23:49:12+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/linux-piano/commit/f8afe7ff7127f46f5339fdaf5c24ecbffbfbb92b",
+        "drop_when": "Drop when Linux manages WN8030 idle and system wake on Piano."
+      },
+      "sha256": "c6998815c73f3868e54f2c518fe98afa25d36640dcde9cde5ed40dd9508a2b74",
+      "original_parent": "aea5d46dc8e40843be42cfcb4f5a833c5060c06a",
+      "original_commit": "07f569905b11826bc0e7a990a7f3e83dd349e62a",
+      "tree": "afd1d9c836307d254130323445d460ac176ab4e6"
+    },
+    {
+      "file": "0748-LOCAL-arm64-dts-qcom-sm8750-piano-enable-keyboard-sleep-and-wake.patch",
+      "committer_date": "2026-12-20T23:49:12+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/linux-piano/commit/f8afe7ff7127f46f5339fdaf5c24ecbffbfbb92b",
+        "drop_when": "Drop when Linux describes the Piano keyboard wake wiring."
+      },
+      "sha256": "d864bdaa6822a3163345306bf73fc0a4ae88d4d2eef8eda11e49c84a57afa5a4",
+      "original_parent": "07f569905b11826bc0e7a990a7f3e83dd349e62a",
+      "original_commit": "a3ed0982d9234639bb332502ae069613645e1863",
+      "tree": "f6fa9414e858c14ea0a5babd49029736aacc1595"
     }
   ],
   "provenance": {
