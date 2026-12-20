@@ -31,6 +31,25 @@ QCA 驱动没有读取这个 ext4 文件的 NVMEM／OTP provider。不能只添�
 转换为已有的设备树属性。`qcom,local-bd-address-broken` 是字节序兼容标志，
 不能代替地址来源。
 
+## 小米互联标签里的蓝牙地址
+
+Piano 的 FM19511 是供手机靠近读取的 [NFC Type 2 标签](https://nfc-forum.org/uploads/Certified-Products-Certificates/Shanghai-Fudan-Microelectronics-Group-Co.%2C-Ltd._FM19511%28A%29_Certificate_ID_60249.pdf)。
+[小米的产品说明](https://www.mi.com/tw/support/faq/details/KA-690971/)将跨设备传输与读卡、支付分开列出。
+
+原厂 Android `OS3.0.304.0.WPYMIXM` 启动时运行一次 `/odm/bin/ntag_tool update`，
+用蓝牙地址和系统地区生成小米互联的标签记录（NDEF），再与芯片里的内容比对。
+同机读回的记录类型是 `com.xiaomi.mi_connect_service:externaltype`，
+其中的地址与 Linux 下 BlueZ 报告的控制器地址一致。
+
+记录中的 `MIRROR` 对应同版 MiLink 的镜像操作。MiLink 的 `MirrorService`
+按设备类型和蓝牙地址查找小米互联设备。要在 Linux 上实现同样的功能，
+还需要兼容小米互联的设备发现和镜像服务。
+
+标签保存的是地址副本。Linux 初始化蓝牙无需访问或改写它。
+原厂工具在内容不同时会尝试更新记录，还会检查锁定位。直接移植这段逻辑
+可能改动 Android 使用的标签。[原厂 I²C 驱动](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ntag/fm19511/ntag_i2c_drv.c#L82-L112)
+会将完整记录写入内核日志，分享日志前应隐去标签标识和蓝牙地址。
+
 ## 固件初始化与系统交接
 
 [`PianoBluetoothAddress.c`](../../../uefi/components/board-identity/PianoBluetoothAddress.c)
