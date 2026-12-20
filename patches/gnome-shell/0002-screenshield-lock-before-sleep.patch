@@ -1,0 +1,112 @@
+From: slwyts <slwyts@foxmail.com>
+Subject: [PATCH 2/2] screenShield: finish the lock when preparing for sleep
+
+logind holds sleep until the shield's inhibitor is released, which happens
+only once the shield is active, that is after the lock screen has slid in
+and the lightbox has faded in. User input during that fade turns the
+lightbox off; later lock requests return early because the lock screen is
+already shown, so the shield stays locked but never becomes active.
+Locking and closing the cover right after is enough. Every following
+suspend then waits for logind's inhibitor timeout with the screen dark and
+the lid and power button ignored.
+
+Nothing animated is seen while the system goes to sleep. Lock without
+animation when preparing for sleep, and finish a lock that is under way or
+whose fade was cancelled. Remove a pending fade so that it does not blank
+the lock screen after resume.
+
+Adapted from the downstream GNOME Shell fix carried by
+yzddmr6/xiaomipad-8pro-mainline for Ubuntu's GNOME Shell 50.1, using the
+lock-enabled key that decides locking for sleep in upstream GNOME Shell.
+---
+diff --git a/js/ui/screenShield.js b/js/ui/screenShield.js
+index 5961ea1..1613f16 100644
+--- a/js/ui/screenShield.js
++++ b/js/ui/screenShield.js
+@@ -121,6 +121,7 @@ export class ScreenShield extends Signals.EventEmitter {
+         this._activationTime = 0;
+         this._becameActiveId = 0;
+         this._lockTimeoutId = 0;
++        this._fadeTimeoutId = 0;
+ 
+         // The "long" lightbox is used for the longer (20 seconds) fade from session
+         // to idle status, the "short" is used for quickly fading to black when locking
+@@ -239,12 +240,40 @@ export class ScreenShield extends Signals.EventEmitter {
+         if (aboutToSuspend) {
+             this._dialog?.cancel();
+             if (this._settings.get_boolean(LOCK_ENABLED_KEY))
+-                this.lock(true);
++                this._lockForSleep();
+         } else {
+             this._wakeUpScreen();
+         }
+     }
+ 
++    _lockForSleep() {
++        // logind holds sleep until our inhibitor is released, which happens
++        // only once the shield is active, after the lock screen has slid in
++        // and the lightbox has faded in. Nothing animated is seen while the
++        // system goes to sleep, so lock without animation. A lock already
++        // under way is finished here: user input during the fade turns the
++        // lightbox off, and later lock requests return early because the
++        // lock screen is shown, so such a shield never becomes active on its
++        // own and sleep would wait for logind's inhibitor timeout.
++        this.lock(false);
++        if (this._lockScreenState === MessageTray.State.HIDDEN || this._isActive)
++            return;
++
++        if (this._fadeTimeoutId) {
++            GLib.source_remove(this._fadeTimeoutId);
++            this._fadeTimeoutId = 0;
++        }
++
++        if (this.lockScreenShown) {
++            this._activateFade(this._shortLightbox, 0);
++            this._setActive(true);
++        } else {
++            this._lockDialogGroup.remove_all_transitions();
++            this._lockDialogGroup.translation_y = 0;
++            this._lockScreenShown({fadeToBlack: true, animateFade: false});
++        }
++    }
++
+     _onStatusChanged(status) {
+         if (status !== GnomeSession.PresenceStatus.IDLE)
+             return;
+@@ -495,10 +524,11 @@ export class ScreenShield extends Signals.EventEmitter {
+         if (params.fadeToBlack && params.animateFade) {
+             // Take a beat
+ 
+-            const id = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, MANUAL_FADE_TIME, () => {
++            this._fadeTimeoutId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, MANUAL_FADE_TIME, () => {
++                this._fadeTimeoutId = 0;
+                 this._activateFade(this._shortLightbox, MANUAL_FADE_TIME);
+             });
+-            GLib.Source.set_name_by_id(id, '[gnome-shell] this._activateFade');
++            GLib.Source.set_name_by_id(this._fadeTimeoutId, '[gnome-shell] this._activateFade');
+         } else {
+             if (params.fadeToBlack)
+                 this._activateFade(this._shortLightbox, 0);
+@@ -520,6 +550,10 @@ export class ScreenShield extends Signals.EventEmitter {
+         return this._isLocked;
+     }
+ 
++    get lockScreenShown() {
++        return this._lockScreenState === MessageTray.State.SHOWN;
++    }
++
+     get active() {
+         return this._isActive;
+     }
+@@ -606,6 +640,11 @@ export class ScreenShield extends Signals.EventEmitter {
+             this._lockTimeoutId = 0;
+         }
+ 
++        if (this._fadeTimeoutId) {
++            GLib.source_remove(this._fadeTimeoutId);
++            this._fadeTimeoutId = 0;
++        }
++
+         this._activationTime = 0;
+         this._setActive(false);
+         this._setLocked(false);

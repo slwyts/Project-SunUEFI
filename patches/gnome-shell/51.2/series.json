@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "versions": [
+    "51.2"
+  ],
+  "targets": [
+    "nyarch-gnome"
+  ],
+  "patches": [
+    {
+      "file": "../0002-screenshield-lock-before-sleep.patch",
+      "sha256": "6ef23230799b4e5fd32dc0ad1f57d97ea7fde4ac6b3ec6547dba5fd020734f4c",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/main/ubuntu/gnome-shell/screenshield-lock-before-sleep.patch",
+        "drop_when": "The selected GNOME Shell source finishes an interrupted lock without animation when preparing for sleep; verify locking and closing the cover right after suspends without waiting for the inhibitor timeout."
+      }
+    }
+  ]
+}

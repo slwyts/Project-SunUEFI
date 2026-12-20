@@ -689,6 +689,39 @@ def mutter_packages(folder, rootfs=None):
             'packages': rows, 'device_verified': False}
 
 
+def gnome_shell_packages(folder, rootfs=None):
+    """Use the standard GNOME Shell packages carrying the lock and sleep fixes."""
+    import build_gnome_shell_packages as builder
+    folder = Path(folder).resolve()
+    metadata = folder.parent / 'SOURCE.json'
+    if (folder.parent / '.incomplete').exists():
+        raise ValueError('GNOME Shell package build has not completed')
+    source = json.loads(metadata.read_text())
+    if rootfs is not None and builder.reusable(folder.parent, rootfs) is None:
+        raise ValueError('GNOME Shell packages do not match the sid target ABI or source')
+    if (source.get('packages_built') is not True or
+            source.get('patches') != builder.patch_records() or
+            source.get('source', {}).get('package') != 'gnome-shell' or
+            source.get('source', {}).get('suite') != 'sid' or
+            source.get('package_version') != overlay_release.debian_version(
+                source.get('source', {}).get('version', '') + '+sunuefi' + str(builder.REVISION))):
+        raise ValueError('GNOME Shell packages do not match the lock fixes; rebuild with ./build.sh gnome-shell')
+    rows = {}
+    for path in sorted(folder.glob('*.deb')):
+        package, version, arch = [capture(['dpkg-deb', '-f', path, field])
+                                  for field in ('Package', 'Version', 'Architecture')]
+        row = {'file': path.name, 'version': version, 'architecture': arch, 'sha256': digest(path)}
+        if (package in rows or builder.RUNTIME.get(package) != arch or
+                version != source['package_version'] or
+                source.get('packages', {}).get(package) != row):
+            raise ValueError('GNOME Shell runtime package identity differs: ' + path.name)
+        rows[package] = row
+    if set(rows) != set(builder.RUNTIME):
+        raise ValueError('The complete standard GNOME Shell runtime package set is required')
+    return {'source_sha256': digest(metadata), 'patches': source['patches'],
+            'packages': rows, 'device_verified': False}
+
+
 def fetch_sid(path, limit):
     request = urllib.request.Request(DEBIAN_MIRROR + '/dists/sid/' + path,
                                      headers={'User-Agent': 'sunuefi-build'})
@@ -938,6 +971,9 @@ def build_overlays(record, rootfs, kernel, run, directory=None, *, uapi=None):
         if record.get('mutter_dir') is None:
             run([ROOT / 'build.sh', 'mutter', '--output', mutter.parent, '--sysroot', rootfs])
         sources['mutter'] = mutter, mutter_packages(mutter, rootfs)
+        gnome_shell = directory / 'gnome-shell/runtime'
+        run([ROOT / 'build.sh', 'gnome-shell', '--output', gnome_shell.parent, '--sysroot', rootfs])
+        sources['gnome_shell'] = gnome_shell, gnome_shell_packages(gnome_shell, rootfs)
         from desktop import build_gdm_packages as gdm_builder
         gdm = directory / 'gdm'
         run([ROOT / 'build.sh', 'gdm', '--sysroot', rootfs, '--output', gdm])

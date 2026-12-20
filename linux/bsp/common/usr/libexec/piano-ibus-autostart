@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Nyarch starts IBus from XDG autostart. Leave IBus out when this session runs
+# Fcitx 5 in its place (piano-fcitx5.service), so --replace cannot take the
+# IBus bus back from Fcitx 5. Otherwise start IBus as before.
+if [ -x /usr/libexec/piano-input-method ] && /usr/libexec/piano-input-method &&
+   [ -x /usr/bin/fcitx5 ]; then
+    exit 0
+fi
+exec ibus-daemon --replace --xim
