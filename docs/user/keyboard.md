@@ -21,4 +21,4 @@
 
 ## UEFI 里的键盘
 
-UEFI 菜单里还不能用官方键盘，要用音量键和电源键操作，见[已知问题](known-issues.md#uefi-菜单与-usb)。
+UEFI 菜单和 TianoCore 固件设置页已支持官方磁吸键盘操作，同时也保留音量键和电源键作为备用操作方式；触控板及 USB Host 仍在完善中，见[已知问题](known-issues.md#uefi-菜单与-usb)。

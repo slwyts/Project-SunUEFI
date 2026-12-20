@@ -1,0 +1,38 @@
+From: slwyts <slwyts@foxmail.com>
+Subject: [PATCH 1/2] shellDBus: reply to Lock when the lock screen is already shown
+
+LockAsync() replies once the screen shield emits ::lock-screen-shown.
+_resetLockScreen() returns early unless the lock screen is hidden, so the
+signal is not emitted again when the lock screen is already shown. A Lock
+call on an already locked session therefore never gets a reply, and the
+caller blocks until the D-Bus call times out.
+
+gnome-settings-daemon calls Lock synchronously when the lid closes and
+suspend is inhibited or not requested. When the session was already locked,
+for example by the power button, that call blocks the daemon, so a lid
+opened again while the system prepares to suspend is not handled until the
+call returns. Reply right away in that case. Still call lock(), as the
+shield may be shown without being locked yet.
+
+Backport of upstream GNOME Shell commit 671460fa (merge request !4511),
+included in GNOME Shell 51.2.
+---
+diff --git a/js/ui/shellDBus.js b/js/ui/shellDBus.js
+index 89aa982..00ba1c8 100644
+--- a/js/ui/shellDBus.js
++++ b/js/ui/shellDBus.js
+@@ -533,6 +533,14 @@ export class ScreenSaverDBus {
+     }
+ 
+     LockAsync(parameters, invocation) {
++        // lock() won't show the lock screen again if it is already
++        // shown, so there will be no ::lock-screen-shown to wait for
++        if (this._screenShield.lockScreenShown) {
++            this._screenShield.lock(true);
++            invocation.return_value(null);
++            return;
++        }
++
+         const tmpId = this._screenShield.connect('lock-screen-shown', () => {
+             this._screenShield.disconnect(tmpId);
+ 

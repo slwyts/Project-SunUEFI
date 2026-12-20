@@ -12,6 +12,16 @@
         "url": "https://github.com/ibus/ibus/blob/1.5.34/ui/gtk3/candidatepanel.vala",
         "drop_when": "Unpatched IBus keeps Xwayland input focus when showing fallback candidates under KWin, while native Wayland text-input clients continue to use the input-method surface."
       }
+    },
+    {
+      "file": "0002-engineproxy-cancel-use-after-free.patch",
+      "sha256": "3839dabdb61a656e455b75b2113b87e7f51453086de826645e4c6ed3f1bdee1a",
+      "upstream": {
+        "status": "merged",
+        "url": "https://github.com/ibus/ibus/commit/14ec1665333d74cc696453e4ba12bc10840dabd1",
+        "commit": "14ec1665333d74cc696453e4ba12bc10840dabd1",
+        "drop_when": "The selected IBus source disconnects the factory notification and removes the engine request timeout as soon as the request is cancelled (upstream 1.5.35); verify quick switches between input sources and text fields do not crash ibus-daemon."
+      }
     }
   ]
 }
