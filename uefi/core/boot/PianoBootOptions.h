@@ -11,6 +11,7 @@ typedef enum {
 typedef struct {
   PIANO_BOOT_SELECTION Selection;
   UINT16 Number;
+  BOOLEAN SkipMenuInOrder;
   EFI_STATUS (*PrepareSystem)(CONST EFI_DEVICE_PATH_PROTOCOL *Path);
   VOID (*FinishSystem)(VOID);
   EFI_WATCHDOG_TIMER_NOTIFY WatchdogExpired;

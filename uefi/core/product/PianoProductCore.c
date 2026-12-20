@@ -577,6 +577,7 @@ STATIC EFI_STATUS StartInstalledLinux(EFI_HANDLE Image){
   mEfiImageStage="not-started";mEfiImageStatus=EFI_NOT_STARTED;
   CONST PIANO_BOOT_POLICY_REPORT *Policy=PianoBootPolicyReport();
   PIANO_BOOT_DISPATCH Dispatch={.Selection=Policy->BootSelection,.Number=Policy->BootOptionNumber,
+    .SkipMenuInOrder=mStartupTarget==2,
     .PrepareSystem=PrepareInstalledSystem,.FinishSystem=PianoUsbControllerServiceFinishBoot,
     .CanTryNextSystem=CanTryNextInstalledSystem,.WatchdogExpired=InstalledSystemWatchdogExpired};
   EFI_STATUS Status;
