@@ -1,5 +1,6 @@
 ## @file
-#  Piano ACPI processor, interrupt and timer tables.
+#  Piano ACPI processor, interrupt, timer, topology, PCIe, IORT, serial and
+#  peripheral description tables for Windows 11 ARM64 / WinPE bring-up.
 #
 #  FILE_GUID matches PcdAcpiTableStorageFile used by AcpiPlatformDxe.
 #
@@ -14,11 +15,17 @@
   VERSION_STRING = 1.0
 
 [Sources]
+  Bgrt.aslc
+  Dbg2.aslc
   Dsdt.asl
   Fadt.aslc
   Gtdt.aslc
+  Iort.aslc
   Madt.aslc
+  Mcfg.aslc
   PianoAcpi.h
+  Pptt.aslc
+  Spcr.aslc
 
 [Packages]
   MdePkg/MdePkg.dec

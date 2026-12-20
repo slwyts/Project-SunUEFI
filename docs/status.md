@@ -66,7 +66,7 @@ Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（
 | 指纹 | 旧传输路径完成 Linux 独立录入、保存与认证；自包含 Linux TEE 路径完成初始化及 fprintd 枚举 | 新路径还缺录入、重开模板及匹配／不匹配复测，不沿用旧路径结果；见[指纹实现](devel/hardware/led-ir-fingerprint.md#侧指纹) |
 | 红外 / RGB 灯 | 红外通过标准 LIRC 发射可用；RGB 提供标准 LED 接口 | RGB 发光位置未确认 |
 | 默认桌面 | 中文界面、拼音输入法、Chromium 浏览器，GNOME 动画开启。GNOME 安装 Fcitx 5 后自动改用 Fcitx 5，kimpanel 候选框支持触摸选词 | — |
-| Windows / WinPE | 目标 | 未启动 |
+| Windows / WinPE | 进行中（ACPI 表已就绪） | 已提供 SM8750/piano 完整 ACPI 6.3 表（DSDT/FADT/GTDT/MADT/PPTT/MCFG/IORT/SPCR/DBG2/BGRT）与 WinPE 驱动集成文档，尚待实机启动验证，见[WOA / WinPE 与 ACPI](devel/boot/woa-acpi.md) |
 
 ### 系统镜像
 
