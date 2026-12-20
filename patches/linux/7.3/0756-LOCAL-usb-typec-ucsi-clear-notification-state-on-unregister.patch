@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <slwyts@foxmail.com>
+Date: Mon, 21 Dec 2026 03:00:00 +0800
+Subject: [PATCH] usb: typec: ucsi: start a re-registered instance without old
+ notification state
+
+Clear ucsi->ntfy and EVENT_PENDING in ucsi_unregister() so that if the
+PMIC GLINK transport re-registers the UCSI instance after a PPM/ADSP
+restart, early notifications cannot index into a freed connector array
+and cancelled events do not leave EVENT_PENDING stuck.
+
+Link: https://github.com/yzddmr6/linux-sm8750/commit/6ac758989
+Signed-off-by: slwyts <slwyts@foxmail.com>
+---
+ drivers/usb/typec/ucsi/ucsi.c | 25 +++++++++++++++++--------
+ 1 file changed, 17 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
+index aca6ce3d5..e4ca82cb5 100644
+--- a/drivers/usb/typec/ucsi/ucsi.c
++++ b/drivers/usb/typec/ucsi/ucsi.c
+@@ -2426,17 +2426,26 @@ void ucsi_unregister(struct ucsi *ucsi)
+ 	/* Disable notifications */
+ 	ucsi->ops->async_control(ucsi, cmd);
+ 
+-	if (!ucsi->connector)
+-		return;
++	/*
++	 * The transport may register this instance again, after a restart of
++	 * the PPM for one. Until ucsi_init() has allocated the connectors anew,
++	 * a connector change must be treated as early, not indexed into them.
++	 */
++	ucsi->ntfy = 0;
+ 
+-	for (i = 0; i < ucsi->cap.num_connectors; i++) {
+-		cancel_work_sync(&ucsi->connector[i].work);
+-		ucsi_unregister_port(&ucsi->connector[i]);
+-		lockdep_unregister_key(&ucsi->connector[i].lock_key);
++	if (ucsi->connector) {
++		for (i = 0; i < ucsi->cap.num_connectors; i++) {
++			cancel_work_sync(&ucsi->connector[i].work);
++			ucsi_unregister_port(&ucsi->connector[i]);
++			lockdep_unregister_key(&ucsi->connector[i].lock_key);
++		}
++
++		kfree(ucsi->connector);
++		ucsi->connector = NULL;
+ 	}
+ 
+-	kfree(ucsi->connector);
+-	ucsi->connector = NULL;
++	/* An event whose work was cancelled above was never acknowledged */
++	clear_bit(EVENT_PENDING, &ucsi->flags);
+ }
+ EXPORT_SYMBOL_GPL(ucsi_unregister);
+ 
+-- 
+2.47.3
+

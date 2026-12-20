@@ -11,8 +11,8 @@
   "kernel_version": "7.3.8",
   "base_commit": "5c986616994475d0e5f56f22dfddd2fadcd2c07b",
   "base_tree": "c07f927f90ab14b0f163035fa3723b50e1cf6ad3",
-  "target_tree": "f6fa9414e858c14ea0a5babd49029736aacc1595",
-  "original_target_commit": "a3ed0982d9234639bb332502ae069613645e1863",
+  "target_tree": "7eaa3cd5a47911d2c91f48fc801d3ee1a06e6f9a",
+  "original_target_commit": "8b046ff205714a8369a8379c80a485d8e9712fd6",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7072,6 +7072,86 @@
       "original_parent": "07f569905b11826bc0e7a990a7f3e83dd349e62a",
       "original_commit": "a3ed0982d9234639bb332502ae069613645e1863",
       "tree": "f6fa9414e858c14ea0a5babd49029736aacc1595"
+    },
+    {
+      "file": "0749-LOCAL-power-sequencing-qcom-wcn-keep-wlan-en-low-for-minimum-off-time.patch",
+      "sha256": "7fa53641d9ff696442ee0e512d4ec6f70ede205b1410f82ac588ffc927b2edec",
+      "original_commit": "026480e28fcca07c5d83b70b9c8a290f014c416e",
+      "original_parent": "a3ed0982d9234639bb332502ae069613645e1863",
+      "committer_date": "2026-12-21T03:00:00+08:00",
+      "tree": "8ecb73033ddd6f862469283957a4336c1d663b88"
+    },
+    {
+      "file": "0750-LOCAL-wifi-ath12k-power-cycle-device-before-powering-up-again.patch",
+      "sha256": "9ef8fe4496d570d6606520c8fb389017a47fd1183d5ae80ad19c3f0d755e5c0f",
+      "original_commit": "6f71efae03e7a4abdda96ba0ede2146625e649e0",
+      "original_parent": "026480e28fcca07c5d83b70b9c8a290f014c416e",
+      "committer_date": "2026-12-21T03:00:00+08:00",
+      "tree": "a83304bccc5636d07d7b980a17f96227c0df2eef"
+    },
+    {
+      "file": "0751-LOCAL-wifi-ath12k-keep-peach-firmware-out-of-asynchronous-sbs.patch",
+      "sha256": "f101f7ebc6c29c1c07fe38fae8884708d017dddb9f5e5a2e6b18b73fce517c97",
+      "original_commit": "6365488d69915519e35804f6a218e7a6b46ebefc",
+      "original_parent": "6f71efae03e7a4abdda96ba0ede2146625e649e0",
+      "committer_date": "2026-12-21T03:00:00+08:00",
+      "tree": "b3f7c96f6e9baf355f6e10fad9aec2dcbbaa2fbb"
+    },
+    {
+      "file": "0752-LOCAL-drm-msm-adreno-initialize-gpu-before-reading-timestamp.patch",
+      "sha256": "4514a9e432f5bde010640326d1a04612780dc8973a5c8b30b59f521f998fad1b",
+      "original_commit": "a8cc978822976a49d1c9bad63a324188cd2419df",
+      "original_parent": "6365488d69915519e35804f6a218e7a6b46ebefc",
+      "committer_date": "2026-12-21T03:00:00+08:00",
+      "tree": "1a1d4e4843454b1022e562185cb475501fc8233c"
+    },
+    {
+      "file": "0753-LOCAL-drm-msm-release-pins-and-bo-references-of-unexecuted-vm-bind-jobs.patch",
+      "sha256": "1f6b10cad0afc0a80912b976b6154105e0972301028f2d95ebacaddb82b5614f",
+      "original_commit": "4a2a2907714cb7c5011f062e3f4bf0add96a2cc6",
+      "original_parent": "a8cc978822976a49d1c9bad63a324188cd2419df",
+      "committer_date": "2026-12-21T03:00:00+08:00",
+      "tree": "4eee9a0f4cce310dcda0070957fa60587bb04f6f"
+    },
+    {
+      "file": "0754-LOCAL-drm-msm-dp-avoid-redundant-retrain-and-allow-oob-hpd-retries.patch",
+      "sha256": "990a19c081d519467c0e31b79bb3df019e704424478f19e181c9b9988dc2dcd1",
+      "original_commit": "9dc166039c774610def24d80315c8e2e1083ef70",
+      "original_parent": "4a2a2907714cb7c5011f062e3f4bf0add96a2cc6",
+      "committer_date": "2026-12-21T03:00:00+08:00",
+      "tree": "f5e43a9a0eb0e200ffcdd7f59736f21735e81b77"
+    },
+    {
+      "file": "0755-LOCAL-soc-qcom-pmic-glink-altmode-report-hpd-low-when-leaving-dp-alt-mode.patch",
+      "sha256": "87823d4cec214843cca4c382d84e728170df5e186150afab68c42feb0096c0c1",
+      "original_commit": "8615ffbad3dd84a1c4ae87bb4d3e480c413f988f",
+      "original_parent": "9dc166039c774610def24d80315c8e2e1083ef70",
+      "committer_date": "2026-12-21T03:00:00+08:00",
+      "tree": "fcfb4c41fe599fa242637897dc135440fbf8ab50"
+    },
+    {
+      "file": "0756-LOCAL-usb-typec-ucsi-clear-notification-state-on-unregister.patch",
+      "sha256": "dcfa9714003934ccebd35f989a69bf15754a5c5483b2f255db80d6d5b57b5b91",
+      "original_commit": "27b7f0fea9fa7078637f16889597d10e058fe7db",
+      "original_parent": "8615ffbad3dd84a1c4ae87bb4d3e480c413f988f",
+      "committer_date": "2026-12-21T03:00:00+08:00",
+      "tree": "f3619c7eb4bfe3b926ce2579de4056f104775ad2"
+    },
+    {
+      "file": "0757-LOCAL-phy-qcom-qmp-combo-apply-pending-typec-state-around-dp-power.patch",
+      "sha256": "a9d550ea2ff605c3a003d895ba003f6aa27074719f3e70feb3241a23f2fd1b63",
+      "original_commit": "e129b43b2f5688ac28a0adeb564dc1609be56c11",
+      "original_parent": "27b7f0fea9fa7078637f16889597d10e058fe7db",
+      "committer_date": "2026-12-21T03:00:00+08:00",
+      "tree": "5160e6b952a285bd4de46111f2cb76701196201c"
+    },
+    {
+      "file": "0758-LOCAL-arm64-dts-qcom-sm8750-piano-cap-dp-link-frequency-at-hbr2.patch",
+      "sha256": "0725444b3818ca38d921a9f44b4bf4a9677311e4657dd3a8df49ec7788f20efb",
+      "original_commit": "8b046ff205714a8369a8379c80a485d8e9712fd6",
+      "original_parent": "e129b43b2f5688ac28a0adeb564dc1609be56c11",
+      "committer_date": "2026-12-21T03:00:00+08:00",
+      "tree": "7eaa3cd5a47911d2c91f48fc801d3ee1a06e6f9a"
     }
   ],
   "provenance": {

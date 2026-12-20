@@ -41,11 +41,11 @@ Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（
 | 项目 | 状态 | 已知问题 |
 | --- | --- | --- |
 | 显示 | 3200×2136，默认 120 Hz，低分辨率缩放、144 Hz、KDE HDR／广色域切换、十位输出、夜灯、标准 Gamma／Degamma及熄屏恢复 | 12-bit／FRC 和色深选择尚未提供，见[显示位深](devel/hardware/display-depth.md) |
-| GPU | Adreno 加速的 GNOME | 部分 GTK 窗口连续缩放约 30 次/秒画面提交，需继续区分客户端处理和帧回调等待；见[窗口缩放](devel/hardware/window-resize.md) |
+| GPU | Adreno 加速的 GNOME | 已合入 `MSM_PARAM_TIMESTAMP` 唤醒初始化（消除休眠后 1 秒 GMU 卡顿）与 `VM_BIND` 异常退出显存/页固定泄漏修复；部分 GTK 窗口连续缩放约 30 次/秒画面提交，见[窗口缩放](devel/hardware/window-resize.md) |
 | 触屏 | 内核直接上报标准多点触控，点按、拖动、长按与手势可用，约 144 Hz | 360 Hz 未实现 |
 | 键盘 / 触控板 | 打字、触控板、背光和睡眠恢复可用，背光走 UPower / GNOME | — |
 | 触控笔 | Focus Pen Pro 在 120 Hz 下通过内核 evdev 完成定位与压感绘画，GNOME 原生数位板页识别物理 SPI 设备；保留磁吸、笔电量、充满停电和自动重新配对 | 两种笔、手势和掌压的覆盖范围见[笔协议](devel/hardware/pen-protocol.md)与[已知问题](user/known-issues.md#触控笔) |
-| Wi-Fi | 可用 | 新系统需自行保存网络连接 |
+| Wi-Fi | 可用 | 已合入校准/恢复真断电重启（`WLAN_EN` 100 ms 最小关断时间）、Peach 禁用异步 SBS，并提供国际版 `piano-wlan-region` 板文件选择服务（需在 `/usr/lib/firmware/piano-region-gl/ath12k/PEACH/hw2.0/board.bin` 放置原厂 `bd_p81gl.elf`）；新系统需自行保存网络连接 |
 | 蓝牙 | 可用，使用 p81 板级 NVM，已修复连接距离过短；启动时自动读取本机原厂地址 | 原厂地址缺失时提供稳定硬件标识派生方案，见[蓝牙配置](devel/hardware/bluetooth.md) |
 | Linux USB 3 | 标准 Type-C 方向和角色切换、5 Gbit/s USB 调试网络 | 首次连接时序继续核对，见[USB Type-C](devel/linux/kernel.md#usb-type-c) |
 | 外接存储 | U 盘、移动硬盘、读卡器可用，FAT32／exFAT／NTFS 读写 | — |

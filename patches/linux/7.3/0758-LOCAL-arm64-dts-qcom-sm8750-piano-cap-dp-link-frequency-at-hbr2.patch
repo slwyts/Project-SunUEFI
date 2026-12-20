@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <slwyts@foxmail.com>
+Date: Mon, 21 Dec 2026 03:00:00 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: cap DP link frequency at HBR2
+
+Xiaomi's stock Piano DTB caps the DisplayPort link clock at 540000 kHz
+(HBR2, 5.4 Gbps/lane), which supports 4K@60Hz over 4 lanes and avoids
+unstable HBR3 (8.1 Gbps) link-training failures on USB-C DisplayPort
+Alt Mode monitors and docks.
+
+Link: https://github.com/yzddmr6/linux-sm8750/blob/e87020348141086978e542fcd9661fbf4359e82a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+Signed-off-by: slwyts <slwyts@foxmail.com>
+---
+ arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index c1889d50a..4f23a65b8 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -1002,6 +1002,8 @@ &mdss_dp0 {
+ 
+ &mdss_dp0_out {
+ 	data-lanes = <0 1 2 3>;
++	/* Stock limits the DP link clock to 540000 kHz (HBR2, 4K@60Hz over 4 lanes). */
++	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000>;
+ };
+ 
+ &mdss_dsi0 {
+-- 
+2.47.3
+

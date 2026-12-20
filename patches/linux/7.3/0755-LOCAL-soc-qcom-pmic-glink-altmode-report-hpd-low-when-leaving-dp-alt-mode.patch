@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <slwyts@foxmail.com>
+Date: Mon, 21 Dec 2026 03:00:00 +0800
+Subject: [PATCH] soc: qcom: pmic_glink_altmode: Report HPD low when leaving DP
+ alt mode
+
+When a DP sink is unplugged during suspend-to-idle, firmware may send
+only a USB SVID notification with the mux disconnected rather than a DP
+SVID notification with HPD low. Track whether HPD was reported connected
+and notify connector_status_disconnected once when a notification moves
+the port out of DisplayPort alt mode.
+
+Fixes: 5090ac9191a1 ("soc: qcom: pmic_glink_altmode: fix spurious DP hotplug events")
+Link: https://github.com/yzddmr6/linux-sm8750/commit/e160fff3c74bb4b24ea77082b3020d4380dd9ca1
+Signed-off-by: slwyts <slwyts@foxmail.com>
+---
+ drivers/soc/qcom/pmic_glink_altmode.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/soc/qcom/pmic_glink_altmode.c b/drivers/soc/qcom/pmic_glink_altmode.c
+index ae71cb114..b5d3f07c8 100644
+--- a/drivers/soc/qcom/pmic_glink_altmode.c
++++ b/drivers/soc/qcom/pmic_glink_altmode.c
+@@ -121,6 +121,7 @@ struct pmic_glink_altmode_port {
+ 	u8 hpd_state;
+ 	u8 hpd_irq;
+ 	u8 mux_ctrl;
++	bool hpd_connected;
+ };
+ 
+ #define work_to_altmode(w) container_of((w), struct pmic_glink_altmode, enable_work)
+@@ -375,6 +376,7 @@ static void pmic_glink_altmode_worker(struct work_struct *work)
+ 			conn_status = connector_status_disconnected;
+ 
+ 		drm_aux_hpd_bridge_notify(&alt_port->bridge->dev, conn_status);
++		alt_port->hpd_connected = conn_status == connector_status_connected;
+ 	} else if (alt_port->mux_ctrl == MUX_CTRL_STATE_TUNNELING) {
+ 		if (alt_port->svid == USB_TYPEC_TBT_SID)
+ 			pmic_glink_altmode_enable_tbt(altmode, alt_port);
+@@ -390,6 +392,12 @@ static void pmic_glink_altmode_worker(struct work_struct *work)
+ 		pmic_glink_altmode_safe(altmode, alt_port);
+ 	}
+ 
++	if (alt_port->svid != USB_TYPEC_DP_SID && alt_port->hpd_connected) {
++		drm_aux_hpd_bridge_notify(&alt_port->bridge->dev,
++					  connector_status_disconnected);
++		alt_port->hpd_connected = false;
++	}
++
+ 	pmic_glink_altmode_request(altmode, ALTMODE_PAN_ACK, alt_port->index);
+ }
+ 
+-- 
+2.47.3
+
