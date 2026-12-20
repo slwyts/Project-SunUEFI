@@ -36,3 +36,9 @@ sudo systemctl unmask suspend.target
 ```
 
 软件包更新不会解除这两项屏蔽，因为它无法区分旧镜像的默认设置和管理员主动禁用。
+
+## 锁屏后合盖
+
+GNOME Shell 的锁屏界面完全显示并完成淡入后，才会释放睡眠延迟抑制。锁屏动画期间有触摸或按键打断淡入时，锁屏界面已经显示但不会再变成活动状态，之后的挂起会一直等到 logind 的抑制超时（约 5 分钟），期间屏幕保持黑屏，合盖和电源键不起作用。Debian 的 GNOME Shell 51.0 另外在锁屏界面已经显示时不回复 `Lock` 调用；`gnome-settings-daemon` 在合盖时同步调用 `Lock`，因此这时再开盖也不会马上处理。
+
+`patches/gnome-shell/` 中的补丁让 GNOME Shell 在准备睡眠时不播放动画直接完成锁屏，并补完已经开始或被打断的锁屏；51.0 和 51.1 还带上上游 51.2 已有的 `Lock` 回复修复。Debian GNOME 通过 `./build.sh gnome-shell` 构建 `gnome-shell` 和 `gnome-shell-common`，Nyarch 通过 `linux/desktops/gnome/arch/gnome-shell/PKGBUILD` 构建。这些包尚未在设备上验证。
