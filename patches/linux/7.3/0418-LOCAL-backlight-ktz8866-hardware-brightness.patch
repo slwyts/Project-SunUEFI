@@ -207,4 +207,3 @@ index c237fe1ae..377d535b3 100644
  					&client->dev, ktz, &ktz8866_backlight_ops, &props);
 -- 
 2.56.1
-

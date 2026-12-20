@@ -26,7 +26,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 158 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index 227c6d4206..42e4621f50 100644
+index 227c6d420..42e4621f5 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -36,6 +36,7 @@
@@ -168,7 +168,7 @@ index 227c6d4206..42e4621f50 100644
  	mca->normal_term_count = 0;
  	mca->ffc_done = false;
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index d94d4a1824..bb70e3c7af 100644
+index d94d4a182..bb70e3c7a 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
 @@ -56,6 +56,7 @@ struct piano_mca_test_gauge {
@@ -283,3 +283,5 @@ index d94d4a1824..bb70e3c7af 100644
  	KUNIT_CASE(piano_mca_ffc_partial_mode_write_rolls_back_test),
  	KUNIT_CASE(piano_mca_ffc_inhibition_and_full_survive_test),
  	KUNIT_CASE(piano_mca_ffc_voltage_cutoff_keeps_buck_off_test),
+-- 
+2.56.1

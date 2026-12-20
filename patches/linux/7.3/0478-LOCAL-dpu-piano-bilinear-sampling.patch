@@ -131,4 +131,3 @@ index 8818a8b5b..3996e567d 100644
  		pipe->sspp->ops.setup_multirect(
 -- 
 2.56.1
-

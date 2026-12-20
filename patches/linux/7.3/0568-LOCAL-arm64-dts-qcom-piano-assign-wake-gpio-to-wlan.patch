@@ -40,4 +40,3 @@ index 9312b3e3c..0fc4ed6d5 100644
  		vddaon-supply = <&vreg_pmu_aon_0p59>;
 -- 
 2.56.1
-

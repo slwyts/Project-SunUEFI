@@ -19,7 +19,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 1 insertion(+), 3 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 8ad1133a70..2ec47e18b8 100644
+index 8ad1133a7..2ec47e18b 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -1238,8 +1238,6 @@ &qup_i2c3_data_clk {
@@ -40,3 +40,5 @@ index 8ad1133a70..2ec47e18b8 100644
  
  	/* NT36532E touch: SE2 SPI sleep states, stock dtbo fragment@53. (R) */
  	piano_ts_spi_clk_suspend: piano-ts-spi-clk-suspend-state {
+-- 
+2.56.1

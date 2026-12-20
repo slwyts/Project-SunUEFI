@@ -31,10 +31,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 5 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index afb49c7b1f..ce5aa02ce5 100644
+index 657cd1c48..f4598bd48 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -792,6 +792,11 @@ &cpu7 {
+@@ -782,6 +782,11 @@ &cpu7 {
  	model = "Qualcomm Snapdragon 8 Elite Mobile Platform";
  };
  
@@ -46,3 +46,5 @@ index afb49c7b1f..ce5aa02ce5 100644
  &gpi_dma1 {
  	status = "okay";
  };
+-- 
+2.56.1

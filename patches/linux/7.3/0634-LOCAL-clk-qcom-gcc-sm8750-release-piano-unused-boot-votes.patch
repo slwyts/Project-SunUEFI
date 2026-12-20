@@ -26,7 +26,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 23 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/clk/qcom/gcc-sm8750.c b/drivers/clk/qcom/gcc-sm8750.c
-index 7a52d55ad..10939ed1e 100644
+index 40801565e..116ef8b9c 100644
 --- a/drivers/clk/qcom/gcc-sm8750.c
 +++ b/drivers/clk/qcom/gcc-sm8750.c
 @@ -5,6 +5,7 @@
@@ -37,7 +37,7 @@ index 7a52d55ad..10939ed1e 100644
  #include <linux/platform_device.h>
  #include <linux/regmap.h>
  
-@@ -3250,7 +3251,28 @@ static int gcc_sm8750_probe(struct platform_device *pdev)
+@@ -3251,7 +3252,28 @@ static int gcc_sm8750_probe(struct platform_device *pdev)
  	qcom_branch_set_force_mem_core(regmap, gcc_ufs_phy_ice_core_clk, true);
  	qcom_branch_set_force_mem_core(regmap, gcc_ufs_phy_axi_clk, true);
  
@@ -69,4 +69,3 @@ index 7a52d55ad..10939ed1e 100644
  static struct platform_driver gcc_sm8750_driver = {
 -- 
 2.56.1
-

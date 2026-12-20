@@ -313,4 +313,3 @@ index 48459b46a..22b8910c9 100644
  		pm_runtime_put_sync(dev);
 -- 
 2.56.1
-

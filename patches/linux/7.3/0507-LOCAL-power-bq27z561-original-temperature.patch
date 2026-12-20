@@ -406,4 +406,3 @@ index eb8267223..096b76bbb 100644
  	KUNIT_CASE(bq27xxx_suspend_disables_fast_test),
 -- 
 2.56.1
-

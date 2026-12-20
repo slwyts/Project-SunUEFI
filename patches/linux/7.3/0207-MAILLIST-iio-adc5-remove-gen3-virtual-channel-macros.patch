@@ -39,4 +39,3 @@ index 05bd9c8f9..562180e8b 100644
  #define ADC5_GEN4_V_CHAN_CHANNEL_MASK		GENMASK(7, 0)
 -- 
 2.56.1
-

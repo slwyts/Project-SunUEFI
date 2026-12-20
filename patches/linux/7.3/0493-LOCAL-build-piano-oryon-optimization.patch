@@ -14,7 +14,7 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  4 files changed, 22 insertions(+)
 
 diff --git a/Makefile b/Makefile
-index 40a62553d..ff3c5109f 100644
+index ffe0993fb..9e4760072 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -934,6 +934,9 @@ KBUILD_CFLAGS	+= -fno-delete-null-pointer-checks
@@ -81,4 +81,3 @@ index 37bafffa7..137bc60e4 100644
  	help
 -- 
 2.56.1
-

@@ -22,10 +22,10 @@ Signed-off-by: slwyts <slwyts@foxmail.com>
  1 file changed, 11 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
-index eb11971b8..f3d233199 100644
+index 3160955e5..66a235662 100644
 --- a/drivers/misc/fastrpc.c
 +++ b/drivers/misc/fastrpc.c
-@@ -2643,6 +2643,17 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+@@ -2663,6 +2663,17 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
  	data->poll_mode_supported = soc_data->poll_mode_supported ||
  		of_machine_get_match(fastrpc_poll_supported_machines);
  
@@ -43,7 +43,7 @@ index eb11971b8..f3d233199 100644
  	switch (domain_id) {
  	case ADSP_DOMAIN_ID:
  	case MDSP_DOMAIN_ID:
-@@ -2670,20 +2681,8 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+@@ -2690,20 +2701,8 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
  		goto err_free_data;
  	}
  
@@ -66,4 +66,3 @@ index eb11971b8..f3d233199 100644
  	err = of_platform_populate(rdev->of_node, NULL, NULL, rdev);
 -- 
 2.56.1
-

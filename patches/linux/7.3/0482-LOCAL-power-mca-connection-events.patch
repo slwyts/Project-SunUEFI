@@ -441,7 +441,7 @@ index b26411858..808e8b8a0 100644
  
  	if (pan_ack)
 diff --git a/drivers/power/supply/power_supply_core.c b/drivers/power/supply/power_supply_core.c
-index eba690f1d..b6171d40e 100644
+index ff2c5ccc0..c51ca8834 100644
 --- a/drivers/power/supply/power_supply_core.c
 +++ b/drivers/power/supply/power_supply_core.c
 @@ -161,6 +161,24 @@ void power_supply_changed(struct power_supply *psy)
@@ -486,10 +486,10 @@ index c8ebab8ba..ba8592a4e 100644
 +	power_supply_connection_changed(con->psy);
 +}
 diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index 177abe8a6..fcdb67898 100644
+index 989a54ca4..477875a97 100644
 --- a/drivers/usb/typec/ucsi/ucsi.c
 +++ b/drivers/usb/typec/ucsi/ucsi.c
-@@ -1390,6 +1390,9 @@ static int ucsi_check_connection(struct ucsi_connector *con)
+@@ -1391,6 +1391,9 @@ static int ucsi_check_connection(struct ucsi_connector *con)
  		return ret;
  	}
  
@@ -499,7 +499,7 @@ index 177abe8a6..fcdb67898 100644
  	if (UCSI_CONSTAT(con, CONNECTED)) {
  		if (prev_state)
  			return 0;
-@@ -1477,23 +1480,24 @@ static void ucsi_handle_connector_change(struct work_struct *work)
+@@ -1478,23 +1481,24 @@ static void ucsi_handle_connector_change(struct work_struct *work)
  	change = UCSI_CONSTAT(con, CHANGE);
  	role = UCSI_CONSTAT(con, PWR_DIR);
  
@@ -552,7 +552,7 @@ index dc594388d..3da45fd55 100644
  
  #if IS_ENABLED(CONFIG_TYPEC_DP_ALTMODE)
 diff --git a/include/linux/power_supply.h b/include/linux/power_supply.h
-index 0a4ea490d..36edda34d 100644
+index 623360c1b..78ef6e936 100644
 --- a/include/linux/power_supply.h
 +++ b/include/linux/power_supply.h
 @@ -229,6 +229,7 @@ enum power_supply_charge_behaviour {
@@ -573,4 +573,3 @@ index 0a4ea490d..36edda34d 100644
  					    enum power_supply_property psp,
 -- 
 2.56.1
-

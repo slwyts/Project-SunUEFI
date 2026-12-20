@@ -179,4 +179,3 @@ index 2c4d34c7b..330283dea 100644
  int iris_opp_set_rate(struct device *dev, unsigned long freq)
 -- 
 2.56.1
-

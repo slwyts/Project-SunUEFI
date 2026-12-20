@@ -56,4 +56,3 @@ index 40c3ccfdd..1d0fd1660 100644
  	 * dwc3_core_probe was never called and there's hence no need to call dwc3_core_remove.
 -- 
 2.56.1
-

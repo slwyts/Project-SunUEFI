@@ -18,10 +18,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/spi/spi-geni-qcom.c b/drivers/spi/spi-geni-qcom.c
-index 1d56bccbe..1e6202cf5 100644
+index d8cfd1065..0cbc411b3 100644
 --- a/drivers/spi/spi-geni-qcom.c
 +++ b/drivers/spi/spi-geni-qcom.c
-@@ -1140,7 +1140,10 @@ static void spi_geni_shutdown(struct platform_device *pdev)
+@@ -1127,7 +1127,10 @@ static void spi_geni_shutdown(struct platform_device *pdev)
  {
  	struct spi_controller *spi = platform_get_drvdata(pdev);
  
@@ -35,4 +35,3 @@ index 1d56bccbe..1e6202cf5 100644
  static int spi_geni_probe(struct platform_device *pdev)
 -- 
 2.56.1
-

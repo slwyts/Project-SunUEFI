@@ -314,4 +314,3 @@ index 7d8bf1abb..2c0944b7a 100644
  	struct nvt_input_slot input_slots[NVT_MATRIX_MAX_POINTS];
 -- 
 2.56.1
-

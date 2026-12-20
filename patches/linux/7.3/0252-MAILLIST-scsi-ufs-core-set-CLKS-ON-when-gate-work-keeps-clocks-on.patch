@@ -34,7 +34,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 14 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 9a96793d4..0a6378f28 100644
+index a8e0c0cb1..7031c54a2 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -2066,6 +2066,7 @@ static void ufshcd_gate_work(struct work_struct *work)
@@ -75,4 +75,3 @@ index 9a96793d4..0a6378f28 100644
  	/* put the link into hibern8 mode before turning off clocks */
 -- 
 2.56.1
-

@@ -13,7 +13,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/iio/adc/qcom-spmi-adc5-gen3.c b/drivers/iio/adc/qcom-spmi-adc5-gen3.c
-index b5a444b89..ff3f289b7 100644
+index b7720ab14..3817fd3f2 100644
 --- a/drivers/iio/adc/qcom-spmi-adc5-gen3.c
 +++ b/drivers/iio/adc/qcom-spmi-adc5-gen3.c
 @@ -618,7 +618,9 @@ static int adc5_get_fw_data(struct adc5_chip *adc)
@@ -38,4 +38,3 @@ index b5a444b89..ff3f289b7 100644
  			return ret;
 -- 
 2.56.1
-

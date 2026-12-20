@@ -25,7 +25,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 15 insertions(+), 6 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index b67a394339..5143370d66 100644
+index b67a39433..5143370d6 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -340,6 +340,14 @@ splash@fc800000 {
@@ -69,3 +69,5 @@ index b67a394339..5143370d66 100644
  	vccq-max-microamp = <1200000>;
  
  	status = "okay";
+-- 
+2.56.1

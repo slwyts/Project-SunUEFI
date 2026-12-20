@@ -59,4 +59,3 @@ index b99d70149..b182ca2fc 100644
  	if ((sc->flags & VOTABLE) && status == GDSC_OFF && !wait) {
 -- 
 2.56.1
-

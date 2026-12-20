@@ -19,7 +19,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 1 insertion(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 8ca8c4a984..b7ae37327c 100644
+index 8ca8c4a98..b7ae37327 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -1406,6 +1406,7 @@ &usb_dwc3_hs {
@@ -30,3 +30,5 @@ index 8ca8c4a984..b7ae37327c 100644
  	vdd-supply = <&vreg_l2d_0p88>;			/* (M) */
  	vdda12-supply = <&vreg_l3g_1p2>;		/* (M) */
  
+-- 
+2.56.1

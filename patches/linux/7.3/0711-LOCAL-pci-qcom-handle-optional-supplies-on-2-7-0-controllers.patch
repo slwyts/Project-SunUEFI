@@ -21,7 +21,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 33 insertions(+), 13 deletions(-)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
-index d14bfec0ab..2d43571770 100644
+index d14bfec0a..2d4357177 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
 @@ -252,11 +252,19 @@ struct qcom_pcie_resources_2_4_0 {
@@ -113,3 +113,5 @@ index d14bfec0ab..2d43571770 100644
  }
  
  static int qcom_pcie_config_sid_1_9_0(struct qcom_pcie *pcie)
+-- 
+2.56.1

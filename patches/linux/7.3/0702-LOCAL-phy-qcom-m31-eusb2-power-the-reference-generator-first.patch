@@ -18,7 +18,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 25 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c b/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c
-index 72fa71003f..0a35ec24bc 100644
+index 72fa71003..0a35ec24b 100644
 --- a/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c
 +++ b/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c
 @@ -119,6 +119,7 @@ struct m31eusb2_phy {
@@ -85,3 +85,5 @@ index 72fa71003f..0a35ec24bc 100644
  	phy_set_drvdata(phy->phy, phy);
  
  	phy->repeater = devm_phy_optional_get(dev, NULL);
+-- 
+2.56.1

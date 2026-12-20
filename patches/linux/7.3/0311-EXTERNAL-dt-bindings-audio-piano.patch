@@ -95,10 +95,10 @@ index 000000000..cb08921da
 +        };
 +    };
 diff --git a/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml b/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml
-index 1536fcd96..7e7977fff 100644
+index 54168ef67..df3b00bfc 100644
 --- a/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml
 +++ b/Documentation/devicetree/bindings/sound/qcom,sm8250.yaml
-@@ -32,6 +32,10 @@ properties:
+@@ -35,6 +35,10 @@ properties:
                - qcom,sm8650-sndcard
                - qcom,sm8750-sndcard
            - const: qcom,sm8450-sndcard
@@ -111,4 +111,3 @@ index 1536fcd96..7e7977fff 100644
            - fairphone,fp4-sndcard
 -- 
 2.56.1
-

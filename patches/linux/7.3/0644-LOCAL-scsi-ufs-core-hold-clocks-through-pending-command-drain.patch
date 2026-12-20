@@ -27,7 +27,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 14 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index f8a3c0be4..75475c08a 100644
+index 0b2769785..d733ed30c 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -1285,7 +1285,7 @@ static u32 ufshcd_pending_cmds(struct ufs_hba *hba)
@@ -107,4 +107,3 @@ index f8a3c0be4..75475c08a 100644
  
 -- 
 2.56.1
-

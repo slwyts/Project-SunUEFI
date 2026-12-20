@@ -31,4 +31,3 @@ index 76c68d955..708934f0e 100644
  	    of_device_is_compatible(to_of_node(fwspec->iommu_fwnode),
 -- 
 2.56.1
-

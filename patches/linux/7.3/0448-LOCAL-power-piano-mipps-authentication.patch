@@ -652,4 +652,3 @@ index c6fa65a9a..7cc53e9b6 100644
  static const struct attribute_group piano_mca_xiaomi_group = {
 -- 
 2.56.1
-

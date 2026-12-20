@@ -122,4 +122,3 @@ index bfbe9169f..f447a9ede 100644
  		if (new_mode == QMPPHY_MODE_DP_ONLY || new_mode == QMPPHY_MODE_USB3DP) {
 -- 
 2.56.1
-

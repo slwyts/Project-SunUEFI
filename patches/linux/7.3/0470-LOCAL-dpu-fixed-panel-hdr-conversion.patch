@@ -883,4 +883,3 @@ index 64106ebcd..5bcab97af 100644
  	int (*irq_postinstall)(struct msm_kms *kms);
 -- 
 2.56.1
-

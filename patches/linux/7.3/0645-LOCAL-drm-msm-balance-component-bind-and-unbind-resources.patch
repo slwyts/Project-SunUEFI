@@ -344,4 +344,3 @@ index 04e614377..d6ac8184c 100644
  void msm_devfreq_resume(struct msm_gpu *gpu)
 -- 
 2.56.1
-

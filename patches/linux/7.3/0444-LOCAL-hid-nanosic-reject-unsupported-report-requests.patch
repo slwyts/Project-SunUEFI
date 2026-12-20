@@ -41,4 +41,3 @@ index 86ed4059e..cff071e48 100644
  static inline u32 nanosic_wn8030_checksum32(const u8 *data, int size)
 -- 
 2.56.1
-

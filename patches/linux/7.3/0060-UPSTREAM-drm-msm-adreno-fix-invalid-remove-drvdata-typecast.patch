@@ -56,4 +56,3 @@ index 05c77fe27..e5bc905b0 100644
  static void adreno_shutdown(struct platform_device *pdev)
 -- 
 2.56.1
-

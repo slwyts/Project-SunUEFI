@@ -176,7 +176,7 @@ index 4b5dd746b..69a084469 100644
  EXPORT_SYMBOL(ath12k_mac_op_remove_interface);
  
 diff --git a/drivers/net/wireless/ath/ath12k/pci.c b/drivers/net/wireless/ath/ath12k/pci.c
-index 2fd271f57..6780e3774 100644
+index 4d8df8af6..66cc2db2f 100644
 --- a/drivers/net/wireless/ath/ath12k/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/pci.c
 @@ -17,6 +17,7 @@
@@ -230,7 +230,7 @@ index 2fd271f57..6780e3774 100644
  	ret = ath12k_pci_claim(ab_pci, pdev);
  	if (ret) {
  		ath12k_err(ab, "failed to claim device: %d\n", ret);
-@@ -1912,6 +1928,7 @@ static int ath12k_pci_probe(struct pci_dev *pdev,
+@@ -1916,6 +1932,7 @@ static int ath12k_pci_probe(struct pci_dev *pdev,
  	ath12k_pci_free_region(ab_pci);
  
  err_free_core:
@@ -238,7 +238,7 @@ index 2fd271f57..6780e3774 100644
  	ath12k_core_free(ab);
  
  	return ret;
-@@ -1946,6 +1963,7 @@ static void ath12k_pci_remove(struct pci_dev *pdev)
+@@ -1950,6 +1967,7 @@ static void ath12k_pci_remove(struct pci_dev *pdev)
  
  	ab_pci->device_family_ops->arch_deinit(ab);
  
@@ -246,7 +246,7 @@ index 2fd271f57..6780e3774 100644
  	ath12k_core_free(ab);
  }
  
-@@ -2150,6 +2168,10 @@ static int ath12k_pci_pdev_resume_warm(struct ath12k_pci *ab_pci)
+@@ -2154,6 +2172,10 @@ static int ath12k_pci_pdev_resume_warm(struct ath12k_pci *ab_pci)
  	if (test_bit(ATH12K_FLAG_PDEV_RDDM, &ab->dev_flags))
  		return -EIO;
  
@@ -257,7 +257,7 @@ index 2fd271f57..6780e3774 100644
  	ret = ath12k_pci_pdev_restore_master(ab_pci);
  	if (ret)
  		return ret;
-@@ -2176,7 +2198,10 @@ static int ath12k_pci_pdev_resume_warm(struct ath12k_pci *ab_pci)
+@@ -2180,7 +2202,10 @@ static int ath12k_pci_pdev_resume_warm(struct ath12k_pci *ab_pci)
  	if (ab_pci->pdev_pm.restore_ext_irq)
  		ath12k_hif_irq_enable(ab);
  
@@ -269,7 +269,7 @@ index 2fd271f57..6780e3774 100644
  }
  
  static int ath12k_pci_pdev_suspend(struct ath12k_pci *ab_pci)
-@@ -2235,6 +2260,7 @@ static int ath12k_pci_pdev_suspend(struct ath12k_pci *ab_pci)
+@@ -2239,6 +2264,7 @@ static int ath12k_pci_pdev_suspend(struct ath12k_pci *ab_pci)
  		goto recover_cold;
  	}
  
@@ -644,4 +644,3 @@ index 000000000..9deae4d63
 +#endif
 -- 
 2.56.1
-

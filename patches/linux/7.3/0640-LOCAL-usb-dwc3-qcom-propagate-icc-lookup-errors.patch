@@ -58,4 +58,3 @@ index 1a9864450..aee569f15 100644
  	max_speed = usb_get_maximum_speed(qcom->dwc.dev);
 -- 
 2.56.1
-

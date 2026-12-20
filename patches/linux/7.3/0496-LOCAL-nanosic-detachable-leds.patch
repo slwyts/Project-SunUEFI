@@ -325,4 +325,3 @@ index 53eb7da1d..42c2db276 100644
  	misc_deregister(&nanosic->auth_misc);
 -- 
 2.56.1
-

@@ -21,10 +21,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 93 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index b5bb2c29c9..f2f70f85cf 100644
+index ed26c6fd5..ef23caf32 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -452,6 +452,99 @@ &xbl_ramdump_mem {
+@@ -428,6 +428,99 @@ &xbl_ramdump_mem {
  };
  
  &apps_rsc {
@@ -124,3 +124,5 @@ index b5bb2c29c9..f2f70f85cf 100644
  	/*
  	 * Regulator network follows the SM8750 MTP power grid (v8 variant,
  	 * same grid downstream sun-mtp-v8). Per-rail assignment for the
+-- 
+2.56.1

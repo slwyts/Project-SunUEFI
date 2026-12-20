@@ -72,4 +72,3 @@ index 827ad7b6b..86ed4059e 100644
  		dev_err(nanosic->dev, "failed to register hall state handler\n");
 -- 
 2.56.1
-

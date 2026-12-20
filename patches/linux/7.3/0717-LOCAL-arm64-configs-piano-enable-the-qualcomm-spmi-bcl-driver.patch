@@ -18,7 +18,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 1 insertion(+)
 
 diff --git a/arch/arm64/configs/piano_defconfig b/arch/arm64/configs/piano_defconfig
-index 8200a72c55..dce10939d2 100644
+index 8200a72c5..dce10939d 100644
 --- a/arch/arm64/configs/piano_defconfig
 +++ b/arch/arm64/configs/piano_defconfig
 @@ -741,6 +741,7 @@ CONFIG_NVMEM_REBOOT_MODE=m
@@ -29,3 +29,5 @@ index 8200a72c55..dce10939d2 100644
  CONFIG_BATTERY_QCOM_BATTMGR=m
  CONFIG_BATTERY_SBS=m
  CONFIG_BATTERY_BQ27XXX=y
+-- 
+2.56.1

@@ -22,7 +22,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/clk/qcom/gcc-sm8750.c b/drivers/clk/qcom/gcc-sm8750.c
-index 6cfe901222..f25926a9b6 100644
+index 6cfe90122..f25926a9b 100644
 --- a/drivers/clk/qcom/gcc-sm8750.c
 +++ b/drivers/clk/qcom/gcc-sm8750.c
 @@ -3196,6 +3196,7 @@ static const struct qcom_cc_desc gcc_sm8750_desc = {
@@ -33,3 +33,5 @@ index 6cfe901222..f25926a9b6 100644
  };
  
  static const struct of_device_id gcc_sm8750_match_table[] = {
+-- 
+2.56.1

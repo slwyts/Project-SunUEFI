@@ -68,4 +68,3 @@ index 597f9025e..e46975da7 100644
  	.regmap_fields = sdm845_llcc_bwmon_reg_fields,
 -- 
 2.56.1
-

@@ -1358,4 +1358,3 @@ index dc16bafe8..4fb5fc646 100644
  		dev_err_probe(s5kjn1->dev, ret, "failed to init controls\n");
 -- 
 2.56.1
-

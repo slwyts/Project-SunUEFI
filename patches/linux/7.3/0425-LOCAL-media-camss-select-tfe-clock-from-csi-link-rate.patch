@@ -137,4 +137,3 @@ index 5c9eb1bca..a8b070a42 100644
  void camss_pm_domain_off(struct camss *camss, int id);
 -- 
 2.56.1
-

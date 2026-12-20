@@ -49,7 +49,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  3 files changed, 66 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.c b/drivers/input/touchscreen/nt36532e/nt36xxx.c
-index 276f1519b1..0d9e85a6df 100644
+index 276f1519b..0d9e85a6d 100644
 --- a/drivers/input/touchscreen/nt36532e/nt36xxx.c
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx.c
 @@ -117,6 +117,7 @@ static void nvt_input_release(bool palms)
@@ -162,7 +162,7 @@ index 276f1519b1..0d9e85a6df 100644
  
  	//---prepare for spi parameter---
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.h b/drivers/input/touchscreen/nt36532e/nt36xxx.h
-index 469af3d838..5e25d8e6b3 100644
+index 469af3d83..5e25d8e6b 100644
 --- a/drivers/input/touchscreen/nt36532e/nt36xxx.h
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx.h
 @@ -175,6 +175,11 @@ struct nvt_ts_data {
@@ -178,7 +178,7 @@ index 469af3d838..5e25d8e6b3 100644
  	bool thp_epoch_pending;
  	u64 thp_frame_count;
 diff --git a/drivers/input/touchscreen/nt36532e/test_thp_control.py b/drivers/input/touchscreen/nt36532e/test_thp_control.py
-index 52c11349b6..afd946a9b7 100644
+index 52c11349b..afd946a9b 100644
 --- a/drivers/input/touchscreen/nt36532e/test_thp_control.py
 +++ b/drivers/input/touchscreen/nt36532e/test_thp_control.py
 @@ -15,7 +15,7 @@ import tempfile
@@ -190,3 +190,5 @@ index 52c11349b6..afd946a9b7 100644
      if not match:
          raise RuntimeError("Missing production function: " + name)
      opening = source.index("{", match.start())
+-- 
+2.56.1

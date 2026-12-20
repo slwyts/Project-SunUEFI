@@ -30,4 +30,3 @@ index 465e5d231..ae71cb114 100644
  			dev_err(dev, "missing reg property of %pOFn\n", fwnode);
 -- 
 2.56.1
-

@@ -19,10 +19,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 5 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 17d9cfb82d..d6ecdaa9a6 100644
+index 02e7f7e99..32eacec2f 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-@@ -1137,6 +1137,11 @@ &i2c_master_hub_0 {
+@@ -1130,6 +1130,11 @@ &i2c_master_hub_0 {
  	status = "okay";
  };
  
@@ -34,3 +34,5 @@ index 17d9cfb82d..d6ecdaa9a6 100644
  /*
   * ADSP (audio + sensors + battery services via pmic-glink) and CDSP.
   * Firmware from the stock NON-HLOS image, staged by the test-image
+-- 
+2.56.1

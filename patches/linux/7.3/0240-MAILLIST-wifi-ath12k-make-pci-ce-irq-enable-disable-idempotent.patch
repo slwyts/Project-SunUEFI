@@ -57,4 +57,3 @@ index 12bbb7557..455a01f2f 100644
  		if (ath12k_ce_get_attr_flags(ab, i) & CE_ATTR_DIS_INTR)
 -- 
 2.56.1
-

@@ -25,7 +25,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 142 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
-index bb30848449..c594f59ad1 100644
+index bb3084844..c594f59ad 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
 @@ -1,5 +1,17 @@
@@ -223,3 +223,5 @@ index bb30848449..c594f59ad1 100644
  };
  
  &tlmm {
+-- 
+2.56.1

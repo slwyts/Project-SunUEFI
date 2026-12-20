@@ -98,4 +98,3 @@ index 219fcad08..be97fd664 100644
  	    report->size != 112 || report->maxfield != 2 ||
 -- 
 2.56.1
-

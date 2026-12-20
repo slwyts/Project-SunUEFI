@@ -16,7 +16,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
-index 77108a883..7f4e3ba95 100644
+index 02d5bb423..af4800113 100644
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
 @@ -1363,7 +1363,7 @@ static int qcom_pcie_config_sid_1_9_0(struct qcom_pcie *pcie)
@@ -42,4 +42,3 @@ index 77108a883..7f4e3ba95 100644
  	/*
 -- 
 2.56.1
-

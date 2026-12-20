@@ -50,4 +50,3 @@ index 305e5a7e9..772396de9 100644
  	ab->mem_len = pci_resource_len(pdev, ATH12K_PCI_BAR_NUM);
 -- 
 2.56.1
-

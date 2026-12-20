@@ -35,10 +35,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 9 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-index 53a7e23e0..53ab37de6 100644
+index ff2877506..88e4094c8 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-@@ -2311,6 +2311,7 @@ static void a6xx_destroy(struct msm_gpu *gpu)
+@@ -2313,6 +2313,7 @@ static void a6xx_destroy(struct msm_gpu *gpu)
  	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
  
  	timer_shutdown_sync(&a6xx_gpu->preempt_timer);
@@ -47,10 +47,10 @@ index 53a7e23e0..53ab37de6 100644
  	if (a6xx_gpu->sqe_bo) {
  		msm_gem_unpin_iova(a6xx_gpu->sqe_bo, gpu->vm);
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_preempt.c b/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
-index e0318e104..e8b120043 100644
+index f382d70e7..6ad15f9ca 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
-@@ -349,8 +349,15 @@ void a6xx_preempt_fini(struct msm_gpu *gpu)
+@@ -354,8 +354,15 @@ void a6xx_preempt_fini(struct msm_gpu *gpu)
  	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
  	int i;
  
@@ -69,4 +69,3 @@ index e0318e104..e8b120043 100644
  /* Keep the watchdog valid on early GPU initialization failure paths. */
 -- 
 2.56.1
-

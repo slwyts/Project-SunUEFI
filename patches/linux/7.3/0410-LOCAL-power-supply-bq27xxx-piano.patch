@@ -105,4 +105,3 @@ index ded3fdb20..2b8274883 100644
  		ret = bq27xxx_simple_value(di->cache.capacity, val);
 -- 
 2.56.1
-

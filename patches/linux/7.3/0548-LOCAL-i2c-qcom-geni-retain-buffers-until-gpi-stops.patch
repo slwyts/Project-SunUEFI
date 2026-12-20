@@ -13,7 +13,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
  1 file changed, 178 insertions(+), 117 deletions(-)
 
 diff --git a/drivers/i2c/busses/i2c-qcom-geni.c b/drivers/i2c/busses/i2c-qcom-geni.c
-index c4c6202ff..67a27eabd 100644
+index e9bf342f9..30646c1f3 100644
 --- a/drivers/i2c/busses/i2c-qcom-geni.c
 +++ b/drivers/i2c/busses/i2c-qcom-geni.c
 @@ -6,6 +6,7 @@
@@ -88,7 +88,7 @@ index c4c6202ff..67a27eabd 100644
  		complete(&gi2c->done);
  	if (m_stat & M_CMD_CANCEL_EN)
  		complete(&gi2c->cancel_done);
-@@ -601,6 +609,8 @@ static void i2c_gpi_cb_result(void *cb, const struct dmaengine_result *result)
+@@ -603,6 +611,8 @@ static void i2c_gpi_cb_result(void *cb, const struct dmaengine_result *result)
  	struct geni_i2c_dev *gi2c = cb;
  	struct geni_i2c_gpi_multi_desc_xfer *tx_multi_xfer;
  
@@ -97,7 +97,7 @@ index c4c6202ff..67a27eabd 100644
  	if (result->result != DMA_TRANS_NOERROR) {
  		dev_err(gi2c->se.dev, "DMA txn failed:%d\n", result->result);
  		gi2c->err = -EIO;
-@@ -608,99 +618,118 @@ static void i2c_gpi_cb_result(void *cb, const struct dmaengine_result *result)
+@@ -610,99 +620,118 @@ static void i2c_gpi_cb_result(void *cb, const struct dmaengine_result *result)
  		dev_dbg(gi2c->se.dev, "DMA xfer has pending: %d\n", result->residue);
  	}
  
@@ -272,7 +272,7 @@ index c4c6202ff..67a27eabd 100644
  	unsigned int flags;
  	void *dma_buf = NULL;
  	dma_addr_t addr = 0;
-@@ -726,7 +755,10 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
+@@ -728,7 +757,10 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
  		goto skip_tx_dma_map;
  	}
  
@@ -284,7 +284,7 @@ index c4c6202ff..67a27eabd 100644
  	if (!dma_buf) {
  		ret = -ENOMEM;
  		goto out;
-@@ -792,9 +824,6 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
+@@ -794,9 +826,6 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
  	desc->callback_result = i2c_gpi_cb_result;
  	desc->callback_param = gi2c;
  
@@ -294,7 +294,7 @@ index c4c6202ff..67a27eabd 100644
  	cookie = dmaengine_submit(desc);
  	if (dma_submit_error(cookie)) {
  		dev_err(gi2c->se.dev,
-@@ -803,27 +832,29 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
+@@ -805,27 +834,29 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
  		goto err_config;
  	}
  
@@ -334,7 +334,7 @@ index c4c6202ff..67a27eabd 100644
  	}
  	return 0;
  
-@@ -836,7 +867,6 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
+@@ -838,7 +869,6 @@ static int geni_i2c_gpi(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[],
  	}
  
  out:
@@ -342,7 +342,7 @@ index c4c6202ff..67a27eabd 100644
  	return ret;
  }
  
-@@ -846,8 +876,6 @@ static int geni_i2c_gpi_xfer(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[], i
+@@ -848,8 +878,6 @@ static int geni_i2c_gpi_xfer(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[], i
  	struct gpi_i2c_config peripheral = {};
  	int i, ret = 0;
  	unsigned long time_left;
@@ -351,7 +351,7 @@ index c4c6202ff..67a27eabd 100644
  	struct geni_i2c_gpi_multi_desc_xfer *tx_multi_xfer;
  	const struct geni_i2c_clk_fld *itr = gi2c->clk_fld;
  
-@@ -893,19 +921,19 @@ static int geni_i2c_gpi_xfer(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[], i
+@@ -895,19 +923,19 @@ static int geni_i2c_gpi_xfer(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[], i
  	}
  
  	if (gi2c->is_tx_multi_desc_xfer) {
@@ -381,7 +381,7 @@ index c4c6202ff..67a27eabd 100644
  
  		peripheral.stretch = 0;
  		if (i < num - 1)
-@@ -915,14 +943,12 @@ static int geni_i2c_gpi_xfer(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[], i
+@@ -917,14 +945,12 @@ static int geni_i2c_gpi_xfer(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[], i
  		if (i > 0 && (!(msgs[i].flags & I2C_M_RD)))
  			peripheral.multi_msg = false;
  
@@ -398,7 +398,7 @@ index c4c6202ff..67a27eabd 100644
  			if (ret)
  				goto err;
  
-@@ -934,31 +960,33 @@ static int geni_i2c_gpi_xfer(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[], i
+@@ -936,31 +962,33 @@ static int geni_i2c_gpi_xfer(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[], i
  			time_left = wait_for_completion_timeout(&gi2c->done, XFER_TIMEOUT);
  			if (!time_left) {
  				dev_err(gi2c->se.dev, "%s:I2C timeout\n", __func__);
@@ -446,7 +446,7 @@ index c4c6202ff..67a27eabd 100644
  
  	return ret;
  }
-@@ -993,15 +1021,23 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
+@@ -995,15 +1023,23 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
  			 int num)
  {
  	struct geni_i2c_dev *gi2c = i2c_get_adapdata(adap);
@@ -477,7 +477,7 @@ index c4c6202ff..67a27eabd 100644
  	}
  
  	ret = gi2c->dev_data->set_rate(&gi2c->se, gi2c->clk_freq_out);
-@@ -1014,9 +1050,12 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
+@@ -1016,9 +1052,12 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
  		ret = geni_i2c_fifo_xfer(gi2c, msgs, num);
  
  out_pm:
@@ -491,7 +491,7 @@ index c4c6202ff..67a27eabd 100644
  	return ret;
  }
  
-@@ -1236,15 +1275,34 @@ static void geni_i2c_remove(struct platform_device *pdev)
+@@ -1238,15 +1277,34 @@ static void geni_i2c_remove(struct platform_device *pdev)
  	struct geni_i2c_dev *gi2c = platform_get_drvdata(pdev);
  
  	i2c_del_adapter(&gi2c->adap);
@@ -526,7 +526,7 @@ index c4c6202ff..67a27eabd 100644
  }
  
  static int __maybe_unused geni_i2c_runtime_suspend(struct device *dev)
-@@ -1252,6 +1310,9 @@ static int __maybe_unused geni_i2c_runtime_suspend(struct device *dev)
+@@ -1254,6 +1312,9 @@ static int __maybe_unused geni_i2c_runtime_suspend(struct device *dev)
  	int ret = 0;
  	struct geni_i2c_dev *gi2c = dev_get_drvdata(dev);
  
@@ -538,4 +538,3 @@ index c4c6202ff..67a27eabd 100644
  	if (gi2c->dev_data->power_off) {
 -- 
 2.56.1
-

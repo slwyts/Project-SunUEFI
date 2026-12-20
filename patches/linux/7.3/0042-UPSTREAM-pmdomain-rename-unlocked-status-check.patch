@@ -23,7 +23,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 13 insertions(+), 13 deletions(-)
 
 diff --git a/drivers/pmdomain/core.c b/drivers/pmdomain/core.c
-index 052ec478d..6abe8b198 100644
+index 8a389f665..f678b28df 100644
 --- a/drivers/pmdomain/core.c
 +++ b/drivers/pmdomain/core.c
 @@ -173,7 +173,7 @@ static const struct genpd_lock_ops genpd_raw_spin_ops = {
@@ -118,7 +118,7 @@ index 052ec478d..6abe8b198 100644
  			genpd_sd_counter_dec(genpd);
  
  		ret = 0;
-@@ -2441,7 +2441,7 @@ int pm_genpd_init(struct generic_pm_domain *genpd,
+@@ -2447,7 +2447,7 @@ int pm_genpd_init(struct generic_pm_domain *genpd,
  
  	/* Always-on domains must be powered on at initialization. */
  	if ((genpd_is_always_on(genpd) || genpd_is_rpm_always_on(genpd)) &&
@@ -127,7 +127,7 @@ index 052ec478d..6abe8b198 100644
  		pr_err("always-on PM domain %s is not on\n", genpd->name);
  		return -EINVAL;
  	}
-@@ -3839,7 +3839,7 @@ static int genpd_summary_one(struct seq_file *s,
+@@ -3845,7 +3845,7 @@ static int genpd_summary_one(struct seq_file *s,
  
  	if (WARN_ON(genpd->status >= ARRAY_SIZE(status_lookup)))
  		goto exit;
@@ -138,4 +138,3 @@ index 052ec478d..6abe8b198 100644
  	else
 -- 
 2.56.1
-

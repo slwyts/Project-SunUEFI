@@ -63,4 +63,3 @@ index c044d3c97..89c2af868 100644
  	/* safe to call these more than once during shutdown */
 -- 
 2.56.1
-

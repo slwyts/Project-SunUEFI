@@ -25,12 +25,12 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
  drivers/ufs/core/ufshcd.c       | 43 +++++++++++++++++++++++++++------
  drivers/ufs/host/ufs-mediatek.c |  3 +++
- drivers/ufs/host/ufs-qcom.c     | 42 +++++++++++++++++---------------
+ drivers/ufs/host/ufs-qcom.c     | 43 ++++++++++++++++++---------------
  include/ufs/ufshcd.h            |  2 ++
- 4 files changed, 63 insertions(+), 27 deletions(-)
+ 4 files changed, 64 insertions(+), 27 deletions(-)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 59f14554fb..ca176a44e8 100644
+index 33b2c086d..e1b3702b7 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -352,11 +352,30 @@ static void ufshcd_wb_toggle_buf_flush_during_h8(struct ufs_hba *hba,
@@ -96,7 +96,7 @@ index 59f14554fb..ca176a44e8 100644
  	last_intr_status = intr_status = ufshcd_readl(hba, REG_INTERRUPT_STATUS);
  
  	/*
-@@ -10393,10 +10419,14 @@ static void ufshcd_hba_exit(struct ufs_hba *hba)
+@@ -10398,10 +10424,14 @@ static void ufshcd_hba_exit(struct ufs_hba *hba)
  		if (hba->eh_wq)
  			destroy_workqueue(hba->eh_wq);
  		ufs_debugfs_hba_exit(hba);
@@ -113,7 +113,7 @@ index 59f14554fb..ca176a44e8 100644
  			ufshcd_setup_hba_vreg(hba, false);
  		}
  		hba->is_powered = false;
-@@ -11741,7 +11771,7 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
+@@ -11747,7 +11777,7 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
  		dev_err(hba->dev, "request irq failed\n");
  		goto out_release;
  	} else {
@@ -122,7 +122,7 @@ index 59f14554fb..ca176a44e8 100644
  	}
  
  	/* Reset the attached device */
-@@ -11837,7 +11867,6 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
+@@ -11843,7 +11873,6 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
  	hba->clk_gating.is_suspended = true;
  	ufshcd_release(hba);
  out_disable:
@@ -131,7 +131,7 @@ index 59f14554fb..ca176a44e8 100644
  out_error:
  	return err > 0 ? -EIO : err;
 diff --git a/drivers/ufs/host/ufs-mediatek.c b/drivers/ufs/host/ufs-mediatek.c
-index 5c66ba84c8..9adfaf8a66 100644
+index 5c66ba84c..9adfaf8a6 100644
 --- a/drivers/ufs/host/ufs-mediatek.c
 +++ b/drivers/ufs/host/ufs-mediatek.c
 @@ -2290,6 +2290,9 @@ static irqreturn_t ufs_mtk_mcq_intr(int irq, void *__intr_info)
@@ -145,7 +145,7 @@ index 5c66ba84c8..9adfaf8a66 100644
  
  	events = ufshcd_mcq_read_cqis(hba, qid);
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index 0d37e594b4..193b283cd0 100644
+index f60376ff7..c054a145a 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
 @@ -1753,6 +1753,7 @@ static void ufs_qcom_exit(struct ufs_hba *hba)
@@ -156,17 +156,17 @@ index 0d37e594b4..193b283cd0 100644
  	}
  }
  
-@@ -2463,7 +2464,8 @@ static void ufs_qcom_write_msi_msg(struct msi_desc *desc, struct msi_msg *msg)
- 	struct device *dev = msi_desc_to_dev(desc);
- 	struct ufs_hba *hba = dev_get_drvdata(dev);
+@@ -2465,7 +2466,8 @@ static void ufs_qcom_write_msi_msg(struct msi_desc *desc, struct msi_msg *msg)
+ 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
  
+ 	host->esi_msg = *msg;
 -	ufshcd_mcq_config_esi(hba, msg);
 +	if (READ_ONCE(hba->is_irq_enabled) && !READ_ONCE(hba->clk_gating.error))
 +		ufshcd_mcq_config_esi(hba, msg);
  }
  
  struct ufs_qcom_irq {
-@@ -2478,12 +2480,20 @@ static irqreturn_t ufs_qcom_mcq_esi_handler(int irq, void *data)
+@@ -2480,12 +2482,20 @@ static irqreturn_t ufs_qcom_mcq_esi_handler(int irq, void *data)
  	struct ufs_hba *hba = qi->hba;
  	struct ufs_hw_queue *hwq = &hba->uhq[qi->idx];
  
@@ -187,7 +187,7 @@ index 0d37e594b4..193b283cd0 100644
  static int ufs_qcom_config_esi(struct ufs_hba *hba)
  {
  	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
-@@ -2505,10 +2515,15 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
+@@ -2509,10 +2519,15 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
  		return ret; /* Continue without ESI */
  	}
  
@@ -204,7 +204,7 @@ index 0d37e594b4..193b283cd0 100644
  		return -ENOMEM;
  	}
  
-@@ -2523,7 +2538,7 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
+@@ -2527,12 +2542,15 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
  			/* Free previously allocated IRQs */
  			for (int j = 0; j < idx; j++)
  				devm_free_irq(hba->dev, qi[j].irq, qi + j);
@@ -213,17 +213,23 @@ index 0d37e594b4..193b283cd0 100644
  			devm_kfree(hba->dev, qi);
  			return ret;
  		}
-@@ -2533,6 +2548,9 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
- 		ufshcd_rmwl(hba, ESI_VEC_MASK, FIELD_PREP(ESI_VEC_MASK, MAX_ESI_VEC - 1),
- 			    REG_UFS_CFG3);
  	}
+ 
 +	for (int i = 0; i < nr_irqs; i++)
 +		hba->uhq[i].esi_irq = qi[i].irq;
 +
- 	ufshcd_mcq_enable_esi(hba);
  	host->esi_enabled = true;
+ 
+ enable:
+@@ -2540,6 +2558,7 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
+ 		ufshcd_rmwl(hba, ESI_VEC_MASK, FIELD_PREP(ESI_VEC_MASK, MAX_ESI_VEC - 1),
+ 			    REG_UFS_CFG3);
+ 	}
++
+ 	ufshcd_mcq_enable_esi(hba);
  	return 0;
-@@ -3065,22 +3083,6 @@ static int ufs_qcom_probe(struct platform_device *pdev)
+ }
+@@ -3071,22 +3090,6 @@ static int ufs_qcom_probe(struct platform_device *pdev)
  	return 0;
  }
  
@@ -246,7 +252,7 @@ index 0d37e594b4..193b283cd0 100644
  static const struct ufs_qcom_drvdata ufs_qcom_milos_drvdata = {
  	.no_phy_retention = true,
  };
-@@ -3127,7 +3129,7 @@ static const struct dev_pm_ops ufs_qcom_pm_ops = {
+@@ -3133,7 +3136,7 @@ static const struct dev_pm_ops ufs_qcom_pm_ops = {
  
  static struct platform_driver ufs_qcom_pltform = {
  	.probe	= ufs_qcom_probe,
@@ -256,7 +262,7 @@ index 0d37e594b4..193b283cd0 100644
  		.name	= "ufshcd-qcom",
  		.pm	= &ufs_qcom_pm_ops,
 diff --git a/include/ufs/ufshcd.h b/include/ufs/ufshcd.h
-index b2681ac94e..1e4362a280 100644
+index b2681ac94..1e4362a28 100644
 --- a/include/ufs/ufshcd.h
 +++ b/include/ufs/ufshcd.h
 @@ -1306,6 +1306,7 @@ struct ufs_hba {
@@ -275,3 +281,5 @@ index b2681ac94e..1e4362a280 100644
  	u32 sq_tail_slot;
  	spinlock_t sq_lock;
  	u32 cq_tail_slot;
+-- 
+2.56.1
