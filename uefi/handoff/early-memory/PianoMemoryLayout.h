@@ -18,8 +18,17 @@ typedef struct {
  UINT8 DdrRegion[PIANO_MEMORY_LAYOUT_MAX_DDR_REGIONS][40];
 } PIANO_MEMORY_LAYOUT;
 
+typedef struct {
+ UINT32 Valid,VmId;
+ UINT8 Resources[16],Interrupts[24]; // exact big-endian firmware DT properties
+} PIANO_GUNYAH_BOOT_INFO;
+
 // Read only the already-authorized tree; this callback never admits a physical
 // pointer by itself. The SEC adapter retains its original guarded read window.
 typedef EFI_STATUS (*PIANO_MEMORY_LAYOUT_READ)(VOID *,UINT32,UINTN,VOID *);
 EFI_STATUS PianoMemoryLayoutRead(PIANO_MEMORY_LAYOUT_READ Read,VOID *Context,
  UINT32 Bytes,PIANO_MEMORY_LAYOUT *Layout);
+// Capture optional Gunyah properties during the same walk of the factory tree.
+// Missing or unusable resources leave Gunyah->Valid clear.
+EFI_STATUS PianoMemoryLayoutReadFactory(PIANO_MEMORY_LAYOUT_READ Read,VOID *Context,
+ UINT32 Bytes,PIANO_MEMORY_LAYOUT *Layout,PIANO_GUNYAH_BOOT_INFO *Gunyah OPTIONAL);

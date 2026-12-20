@@ -24,6 +24,7 @@ typedef struct {
   // Read saved RAM state only; do not pump services, probe hardware or change
   // boot readiness. Send queues a complete Fastboot INFO frame (64 bytes max).
   EFI_STATUS (*ReportStatus)(VOID *Context,PIANO_FB_SEND Send,VOID *SendContext);
+  BOOLEAN DeferConnect;
 } PIANO_DWC3_SERVICE_CONFIG;
 typedef enum {
   PianoUsbServiceOff=0,PianoUsbServiceListening,PianoUsbServiceStopRequested,
@@ -45,7 +46,7 @@ typedef struct {
   UINT32 DmaBuffersFreed,QueuedEvents;
   UINT64 OutBytes,InBytes;
   // xHCI host role: Fastboot is offline and Listening only means the owner is alive
-  BOOLEAN HostActive;
+  BOOLEAN HostActive,Deferred;
 } PIANO_DWC3_SERVICE_STATUS;
 // Device-produced rollback evidence for the exact CSFTRST timeout before any
 // service DMA allocation. StartupStatus does not masquerade as CleanupStatus.
@@ -59,6 +60,8 @@ typedef struct {
 EFI_STATUS PianoDwc3GetStartupFailureEvidence(PIANO_USB_STARTUP_FAILURE_EVIDENCE *Evidence);
 // Throttled APP replay of saved startup registers; no fresh device access.
 VOID PianoDwc3ServiceReplayStartup(VOID);
+// Verify that the inherited device is halted and no service DMA was armed.
+BOOLEAN PianoDwc3ServiceCanDefer(VOID);
 // APP-only start/worker/stop. Start requires the actual owned USB context.
 EFI_STATUS PianoDwc3ServiceStart(PIANO_OWNED_SMMU *Context,PIANO_DMA_DEVICE *Device,
   CONST PIANO_DWC3_SERVICE_CONFIG *Config);

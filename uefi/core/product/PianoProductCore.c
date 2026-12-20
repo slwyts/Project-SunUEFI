@@ -705,12 +705,12 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   mCounterFrequency=GetPerformanceCounterProperties(&mCounterStart,&mCounterEnd);
   if(!mCounterFrequency || mCounterStart==mCounterEnd)FailStop(EFI_UNSUPPORTED);
   PIANO_DWC3_SERVICE_CONFIG UsbConfig={.Context=NULL,.NowUs=NowUs,.Storage=Storage,
-    .BeforeRamlog=ProductDebugReplay,.ReportStatus=ProductReportStatus};
+    .BeforeRamlog=ProductDebugReplay,.ReportStatus=ProductReportStatus,.DeferConnect=mStartupTarget==2};
   BootLogStage("USB",EFI_NOT_STARTED);
   Status=PianoRawLinuxRegister(Image,SystemTable);if(Status!=EFI_SUCCESS)FailStop(Status);
   Status=PianoUsbControllerServiceStart(Fdt,&UsbConfig);BootLogStage("USB",Status);
   BOOLEAN UsbStarted=Status==EFI_SUCCESS;
-  DEBUG((DEBUG_WARN,"PIANO_PRODUCT_USB_START status=%r resident_service=%u foreground_loop=0\n",Status,UsbStarted));
+  DEBUG((DEBUG_WARN,"PIANO_PRODUCT_USB_START status=%r controller_started=%u foreground_loop=0\n",Status,UsbStarted));
   if(!UsbStarted){
     EFI_STATUS Proof=Status==EFI_TIMEOUT?PianoUsbControllerGetStartupFailureProof(Fdt,&mStartupUsbProof):EFI_NOT_READY;
     if(Proof!=EFI_SUCCESS || !mStartupUsbProof.Valid)FailStop(Status);
@@ -756,10 +756,11 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   (VOID)PianoProductBootLogMessage(L"正在准备启动",L"Esc：启动选项  F12：固件设置",EFI_SUCCESS,FALSE);
   Status=PianoBootPolicyStartupWindow(StartupKeysMs);
   if(Status!=EFI_SUCCESS)FailStop(Status);
+  BOOLEAN UsbActive=UsbStarted && !PianoBootPolicyReport()->Usb.Deferred;
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_BOOT_WINDOW status=%r budget_ms=%u f12_setup=1 esc_boot_menu=1 volume_boot_menu=1 usb_pumped=%u entry_hint=%u default_action=%u target=%u\n",Status,
-    (UINT32)StartupKeysMs,UsbStarted,(UINT32)PianoBootPolicyReport()->Entry,PianoBootPolicyReport()->StartupDefaultAction,mStartupTarget));
+    (UINT32)StartupKeysMs,UsbActive,(UINT32)PianoBootPolicyReport()->Entry,PianoBootPolicyReport()->StartupDefaultAction,mStartupTarget));
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_CORE_READY one_shared_core=1 auto_simpleinit=%u auto_stable=%u f12_setup=1 usb_background=%u\n",
-    (UINT32)(PianoBootPolicyReport()->StartupDefaultAction==PIANO_PRODUCT_ACTION_SIMPLEINIT),(UINT32)(PianoBootPolicyReport()->StartupDefaultAction==PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE),UsbStarted));
+    (UINT32)(PianoBootPolicyReport()->StartupDefaultAction==PIANO_PRODUCT_ACTION_SIMPLEINIT),(UINT32)(PianoBootPolicyReport()->StartupDefaultAction==PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE),UsbActive));
   BootLogStage("MENU",EFI_SUCCESS);
   if(mStartupTarget==1)(VOID)PianoProductDisplayCheckpoint("BEFORE SIMPLEINIT",4);
   for(;;) {

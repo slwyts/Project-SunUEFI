@@ -46,6 +46,8 @@ typedef struct {
 #define PIANO_SMMU_USB_RETIRE_REVISION 1U
 #define PIANO_USB_RETIRE_RUNNING 0U
 #define PIANO_USB_RETIRE_STARTUP_FAILED_CLEAN 1U
+// The controller verified a halted device without ever activating its endpoints.
+#define PIANO_USB_RETIRE_DEFERRED 2U
 // Supplied by the trusted device/controller ledger after the complete USB
 // shutdown, not by a host request or by inference from an invalid SMR alone.
 typedef struct {

@@ -99,8 +99,11 @@ static void check_startup_failure_with_touch(void){
   assert(PianoOwnedSmmuExpectActiveGpi(&Wrong)==EFI_COMPROMISED_DATA && !Wrong.Device[2].Present);
   now=Expected;
   assert(PianoOwnedSmmuMakeRetiredUsbProof(usb,&execution,&now,&proof)!=EFI_SUCCESS);
+  execution.Kind=PIANO_USB_RETIRE_DEFERRED;
+  execution.StartupStatus=EFI_NOT_STARTED;execution.DmaBuffersFreed=0;
+  assert(PianoOwnedSmmuMakeRetiredUsbProof(usb,&execution,&now,&proof)!=EFI_SUCCESS);
   execution.Kind=PIANO_USB_RETIRE_STARTUP_FAILED_CLEAN;
-  execution.StartupStatus=EFI_TIMEOUT;execution.DmaBuffersFreed=0;
+  execution.StartupStatus=EFI_TIMEOUT;
   assert(PianoOwnedSmmuMakeRetiredUsbProof(usb,&execution,&now,&proof)==EFI_SUCCESS && proof.Valid);
   assert(PianoOwnedSmmuPrepareRetiredUsbContract(ufs,&proof,&now,&contract)==EFI_NOT_READY && !contract.Valid);
   for(UINTN Case=0;Case<5;++Case){
@@ -168,19 +171,35 @@ int main(void){
   assert(PianoOwnedSmmuClose(ufs)==EFI_COMPROMISED_DATA && ufs->TableMemory.Quarantined && destroy_calls==1 && free_calls==1);
   setup();close_usb();valid();ufs->RetiredUsbContract=&contract;capture=detached;capture.RawS2cr[1]=0x20001;
   assert(PianoOwnedSmmuClose(ufs)==EFI_COMPROMISED_DATA && destroy_calls==1 && free_calls==1);
-  // A device-produced pre-DMA CSFTRST rollback changes only the allocation
-  // accounting. Its exact close, identity and live peer checks stay identical.
-  setup();close_usb();execution.Kind=PIANO_USB_RETIRE_STARTUP_FAILED_CLEAN;execution.StartupStatus=EFI_TIMEOUT;
-  execution.DmaBuffersFreed=0;valid();ufs->RetiredUsbContract=&contract;capture=detached;
-  assert(PianoOwnedSmmuClose(ufs)==EFI_SUCCESS && ufs->CloseLedger.ExactClose && destroy_calls==2 && free_calls==2);
-  for(UINTN Case=0;Case<10;++Case){
-    setup();close_usb();execution.Kind=PIANO_USB_RETIRE_STARTUP_FAILED_CLEAN;execution.StartupStatus=EFI_TIMEOUT;execution.DmaBuffersFreed=0;
-    switch(Case){case 0:execution.Kind=PIANO_USB_RETIRE_RUNNING;break;case 1:execution.Kind=2;break;
-      case 2:execution.StartupStatus=EFI_SUCCESS;break;case 3:execution.DmaBuffersAllocated=1;break;
-      case 4:execution.DmaBuffersFreed=1;break;case 5:execution.DeviceCleanupStatus=EFI_TIMEOUT;break;
-      case 6:execution.ClockReleaseMask=0xfe;break;case 7:usb->CloseLedger.Uncertain=TRUE;break;
-      case 8:now.RawS2cr[113]^=1;break;case 9:now.Device[0].Tcr^=1;break;}
-    assert(PianoOwnedSmmuMakeRetiredUsbProof(usb,&execution,&now,&proof)!=EFI_SUCCESS && !proof.Valid);
+  // A reset timeout and a deliberately halted controller both have zero
+  // service buffers. Their startup status must identify which path ran.
+  const UINT32 Kinds[]={PIANO_USB_RETIRE_STARTUP_FAILED_CLEAN,PIANO_USB_RETIRE_DEFERRED};
+  for(UINTN I=0;I<ARRAY_SIZE(Kinds);++I){
+    setup();close_usb();execution.Kind=Kinds[I];execution.DmaBuffersFreed=0;
+    execution.StartupStatus=Kinds[I]==PIANO_USB_RETIRE_DEFERRED?EFI_NOT_STARTED:EFI_TIMEOUT;
+    valid();ufs->RetiredUsbContract=&contract;capture=detached;
+    assert(PianoOwnedSmmuClose(ufs)==EFI_SUCCESS && ufs->CloseLedger.ExactClose && destroy_calls==2 && free_calls==2);
+    const PIANO_SMMU_USB_RETIRE_EVIDENCE Clean=execution;
+    for(UINTN Case=0;Case<14;++Case){
+      setup();close_usb();execution=Clean;
+      switch(Case){
+        case 0:execution.Kind=PIANO_USB_RETIRE_RUNNING;break;
+        case 1:execution.Kind=MAX_UINT32;break;
+        case 2:execution.StartupStatus=EFI_SUCCESS;break;
+        case 3:execution.DmaBuffersAllocated=1;break;
+        case 4:execution.DmaBuffersFreed=1;break;
+        case 5:execution.DeviceCleanupStatus=EFI_TIMEOUT;break;
+        case 6:execution.ClockReleaseMask=0xfe;break;
+        case 7:usb->CloseLedger.Uncertain=TRUE;break;
+        case 8:now.RawS2cr[113]^=1;break;
+        case 9:now.Device[0].Tcr^=1;break;
+        case 10:execution.Kind=Kinds[1-I];break;
+        case 11:execution.DeviceHalted=FALSE;break;
+        case 12:execution.GdscReleased=FALSE;break;
+        case 13:execution.DmaFreed=FALSE;break;
+      }
+      assert(PianoOwnedSmmuMakeRetiredUsbProof(usb,&execution,&now,&proof)!=EFI_SUCCESS && !proof.Valid);
+    }
   }
   check_startup_failure_with_touch();
   free(usb);free(ufs);puts("Actual retired USB proof/contract: validated retirement, exact unrelated rows, startup rollback with active touch, and final handoff only after touch closes passed.");return 0;

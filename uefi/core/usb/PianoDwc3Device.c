@@ -1022,6 +1022,13 @@ STATIC BOOLEAN ServiceBuffersEmpty(VOID) {
     if(B->Signature || B->Cpu || B->Bytes || B->DeviceAddress || B->Active || B->Mapped || B->Quarantined || B->ExitRetained)return FALSE;}
   return TRUE;
 }
+BOOLEAN PianoDwc3ServiceCanDefer(VOID) {
+  if(mExperimentRunning || mService.EverStarted || mService.State.Retained ||
+     mService.State.ServicesLost || mService.Uncertain || mService.SessionSet ||
+     mService.RegistersProgrammed || mService.DmaBuffersAllocated || !ServiceBuffersEmpty())return FALSE;
+  return ((Dr(0xC110)>>12)&3)==2 && !(Dr(0xC704)&BIT31) && (Dr(0xC70C)&BIT22) &&
+    !(Dr(0xC408)&0xffff) && !(Dr(0xC40C)&0xffff) && !Dr(0xC708) && !Dr(0xC720);
+}
 STATIC BOOLEAN ServiceRestoreReadback(UINT32 Offset,UINT32 Expected) {
   UINT32 Current=Dr(Offset);
   DEBUG((DEBUG_WARN,"SUNUEFI_USB_SERVICE_CLEANUP stage=restore offset=%04x expected=%08x current=%08x match=%u\n",Offset,Expected,Current,Expected==Current));
@@ -1515,6 +1522,7 @@ EFI_STATUS PianoDwc3ServiceFenceExit(VOID) {
 }
 #else
 VOID PianoDwc3ServiceReplayStartup(VOID){}
+BOOLEAN PianoDwc3ServiceCanDefer(VOID){return FALSE;}
 EFI_STATUS PianoDwc3ServiceStart(PIANO_OWNED_SMMU *C,PIANO_DMA_DEVICE *D,CONST PIANO_DWC3_SERVICE_CONFIG *Config){(VOID)C;(VOID)D;(VOID)Config;return EFI_UNSUPPORTED;}
 EFI_STATUS PianoDwc3ServicePollBounded(UINTN N){(VOID)N;return EFI_UNSUPPORTED;}
 EFI_STATUS PianoDwc3ServicePumpApp(UINT32 Reason,UINTN BudgetUs){(VOID)Reason;(VOID)BudgetUs;return EFI_UNSUPPORTED;}

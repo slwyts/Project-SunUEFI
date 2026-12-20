@@ -86,13 +86,14 @@ static VOID LongColdNode(UINT32 Length){
 
 typedef struct {
  UINT8 Data[2048];
- UINT32 Bytes;
+ UINT32 Bytes,FaultAt;
  UINTN NodeBoundaryReads,TableBoundaryReads;
 } LAYOUT_STRING_FIXTURE;
 
 static EFI_STATUS LayoutStringRead(VOID *Context,UINT32 At,UINTN Bytes,VOID *Out){
  LAYOUT_STRING_FIXTURE *Fixture=Context;
  assert(Bytes&&Bytes<=256&&At<=Fixture->Bytes&&Bytes<=Fixture->Bytes-At);
+ if(Fixture->FaultAt>=At&&Fixture->FaultAt-At<Bytes&&Fixture->FaultAt)return EFI_DEVICE_ERROR;
  if(At==248){assert(Bytes==8);Fixture->NodeBoundaryReads++;}
  if(At==1020){assert(Bytes==4);Fixture->TableBoundaryReads++;}
  memcpy(Out,Fixture->Data+At,Bytes);
@@ -157,6 +158,70 @@ static VOID LayoutStringBoundaries(VOID){
  assert(Fixture.NodeBoundaryReads==0&&Fixture.TableBoundaryReads==1);
 }
 
+static VOID LayoutNode(UINT8 *Tree,UINT32 *At,CONST CHAR8 *Name){
+ UINT32 Bytes=(UINT32)strlen(Name)+1;
+ Be(Tree+*At,1);
+ memcpy(Tree+*At+4,Name,Bytes);
+ *At=ALIGN_VALUE(*At+4+Bytes,4);
+}
+
+static VOID LayoutGunyah(VOID){
+ LAYOUT_STRING_FIXTURE F;
+ LayoutStringTree(&F,127,FALSE);
+ PIANO_MEMORY_LAYOUT Baseline,Layout;
+ assert(PianoMemoryLayoutRead(LayoutStringRead,&F,F.Bytes,&Baseline)==EFI_SUCCESS);
+
+ UINT8 *Tree=F.Data;
+ UINT32 At=ColdBe(Tree+12),Name=ColdBe(Tree+32);
+ CONST CHAR8 Names[]="compatible\0qcom,vmid\0reg\0interrupts";
+ UINT32 Vmid=Name+sizeof("compatible"),Reg=Vmid+sizeof("qcom,vmid"),Irq=Reg+sizeof("reg");
+ memcpy(Tree+At+Name,Names,sizeof(Names));
+ F.Bytes+=sizeof(Names);
+ Be(Tree+4,F.Bytes);Be(Tree+32,Name+sizeof(Names));
+ At=56+ColdBe(Tree+36)-8; // Insert the hypervisor before the root's closing tag.
+ CONST UINT8 Hypervisor[]="qcom,gunyah-hypervisor-1.0\0qcom,gunyah-hypervisor";
+ CONST UINT8 Manager[]="gunyah-resource-manager";
+ CONST UINT8 Vm[]={0,0,0,3},Resources[16]={1,2,3,4},Interrupts[24]={5,6,7,8};
+ // An unrelated property has its length at byte 508 and name offset at 512.
+ while(At<504){Be(Tree+At,4);At+=4;}
+ assert(At==504);
+ LayoutProperty(Tree,&At,Irq,Interrupts,sizeof(Interrupts));
+ LayoutNode(Tree,&At,"hypervisor");
+ LayoutProperty(Tree,&At,Name,Hypervisor,sizeof(Hypervisor));
+ LayoutNode(Tree,&At,"qcom,gunyah-vm");
+ LayoutProperty(Tree,&At,Vmid,Vm,sizeof(Vm));
+ Be(Tree+At,2);At+=4;
+ PIANO_GUNYAH_BOOT_INFO Info,Empty={0};
+ for(UINTN I=0;I<2;++I){
+  LayoutNode(Tree,&At,I?"manager@2":"manager@1");
+  LayoutProperty(Tree,&At,Reg,Resources,sizeof(Resources));
+  // Keep the injected fault out of the node name reader's 256-byte window.
+  if(!I)while((At+12)%256){Be(Tree+At,4);At+=4;}
+  UINT32 InterruptsAt=At+12;
+  LayoutProperty(Tree,&At,Irq,Interrupts,sizeof(Interrupts));
+  LayoutProperty(Tree,&At,Name,Manager,sizeof(Manager));
+  Be(Tree+At,2);At+=4;
+  assert(At+12<=ColdBe(Tree+12));
+  Be(Tree+At,2);Be(Tree+At+4,2);Be(Tree+At+8,9);
+  Be(Tree+36,At+12-56);
+  assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&F,F.Bytes,&Layout,&Info)==EFI_SUCCESS);
+  assert(!memcmp(&Layout,&Baseline,sizeof(Layout)));
+  if(I){assert(!memcmp(&Info,&Empty,sizeof(Info)));break;}
+  assert(Info.Valid&&Info.VmId==3&&!memcmp(Info.Resources,Resources,sizeof(Resources)));
+  assert(!memcmp(Info.Interrupts,Interrupts,sizeof(Interrupts)));
+
+  F.FaultAt=512;
+  assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&F,F.Bytes,&Layout,&Info)==EFI_DEVICE_ERROR);
+  assert(!memcmp(&Info,&Empty,sizeof(Info)));
+  // A failed optional property must not drop the RAM inventory or leak partial data.
+  F.FaultAt=InterruptsAt;
+  assert(PianoMemoryLayoutReadFactory(LayoutStringRead,&F,F.Bytes,&Layout,&Info)==EFI_SUCCESS);
+  assert(!memcmp(&Layout,&Baseline,sizeof(Layout))&&!memcmp(&Info,&Empty,sizeof(Info)));
+  assert(PianoMemoryLayoutRead(LayoutStringRead,&F,F.Bytes,&Layout)==EFI_SUCCESS);
+  F.FaultAt=0;
+ }
+}
+
 static VOID ReadBudgetBoundaries(VOID){
  // Exercise the real ColdRead guards using an already admitted address.
  // Seed only the accounting edge, then restore the complete diagnostic report
@@ -194,11 +259,13 @@ static VOID Run(UINTN N){Case=N;MakeDtb();Handoff=(PIANO_COLD_BOOT_HANDOFF){.Mag
  if(N==34)assert(E==EFI_SUCCESS&&R->ElapsedUsecs==PIANO_COLD_MAX_USECS-1);
  if(N==26){assert(E==EFI_SUCCESS);PIANO_MEMORY_LAYOUT First,Second;
   assert(PianoColdBootObjectsMemoryLayout(&First)==EFI_SUCCESS);
+  assert(R->Gunyah.Valid&&R->Gunyah.VmId==3);
   EFI_STATUS Repeat=PianoColdBootObjectsMemoryLayout(&Second);if(Repeat!=EFI_SUCCESS)fprintf(stderr,"capture repeat status=%llx loads=%u usecs=%llu batches=%u\n",(unsigned long long)Repeat,R->Loads,(unsigned long long)R->ElapsedUsecs,R->GuardBatches);assert(Repeat==EFI_SUCCESS&&!memcmp(&First,&Second,sizeof(First)));
   assert(First.RamCount&&First.ReservedCount>=47&&First.FutureLinuxDynamicConstraints==14&&PianoColdBootObjectsValidate(R)==EFI_SUCCESS);
   printf("Complete factory DT guarded memory capture: bytes%u RAM%u fixed%u future%u batches%u words%u limit%u\n",DtbBytes,First.RamCount,First.ReservedCount,First.FutureLinuxDynamicConstraints,R->GuardBatches,R->Loads,PIANO_COLD_TOTAL_MAX/4);fflush(stdout);return;
  }
  if(N==0||N==12||N==22||N==23||N==18||N==5||N==24||N==25||N==27||N==34){
+  if(N==24){PIANO_MEMORY_LAYOUT Layout;assert(PianoColdBootObjectsMemoryLayout(&Layout)==EFI_SUCCESS);}
   if(N!=18&&N!=5)assert(E==EFI_SUCCESS&&R->Coherent&&R->Epoch==10&&R->DtbBytes==DtbBytes&&R->InitrdStart==(N==24?0xb5d77000:0xa8600000)&&R->InitrdEnd==(N==24?0xb7ffe7dc:0xa8700000)&&R->Count==13&&PianoColdBootObjectsValidate(R)==EFI_SUCCESS);
   else assert(E!=EFI_SUCCESS&&!R->Coherent&&PianoColdBootObjectsValidate(R)==EFI_NOT_READY);
   VOID *Space=mmap((VOID*)0xbd980000,0x10000,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(Space==(VOID*)0xbd980000);
@@ -225,6 +292,7 @@ static VOID Run(UINTN N){Case=N;MakeDtb();Handoff=(PIANO_COLD_BOOT_HANDOFF){.Mag
 int main(int Argc,char **Argv){
  assert(Argc==2||Argc==3);
  LayoutStringBoundaries();
+ LayoutGunyah();
  if(Argc==3){assert(!strcmp(Argv[1],"--memory"));ActualDtb=Argv[2];Run(26);return 0;}
  BOOLEAN Synthetic=!strcmp(Argv[1],"--synthetic");
  ActualDtb=Synthetic?NULL:Argv[1];

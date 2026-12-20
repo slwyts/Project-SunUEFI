@@ -16,9 +16,12 @@ STATIC_ASSERT(sizeof(PIANO_COLD_BOOT_OBJECT_REPORT)+sizeof(EFI_HOB_GUID_TYPE)<65
 STATIC PIANO_COLD_BOOT_OBJECT_REPORT mCold;
 STATIC PIANO_MEMORY_LAYOUT mColdMemoryLayout;
 STATIC BOOLEAN mColdMemoryLayoutValid;
-STATIC UINT32 mColdScratch[PIANO_COLD_READ_MAX/4];
 STATIC PIANO_COLD_BATCH_STATE mColdBatch;
-typedef struct {UINT32 Start,Bytes;BOOLEAN Valid;UINT8 Data[256];} COLD_CACHE;
+typedef struct {
+ UINT32 Start,Bytes;
+ UINT32 Words[PIANO_COLD_READ_MAX/4];
+ BOOLEAN Valid;
+} COLD_CACHE;
 STATIC COLD_CACHE mColdStructCache,mColdStringCache;
 STATIC UINT32 mColdStructStart,mColdStructEnd,mColdStringStart,mColdStringEnd;
 STATIC_ASSERT(OFFSET_OF(PIANO_COLD_BATCH_STATE,Words)==88,"batch ASM words");
@@ -64,19 +67,30 @@ STATIC EFI_STATUS ColdFresh(VOID){
  if(!C.Frequency||C.Frequency>1000000000ULL||C.Counter<mCold.Cpu.Counter||mCold.ElapsedUsecs>=PIANO_COLD_MAX_USECS||mCold.Loads>=PIANO_COLD_TOTAL_MAX/4)return EFI_TIMEOUT;
  return EFI_SUCCESS;
 }
-STATIC EFI_STATUS ColdRead(UINT64 A,UINTN N,VOID *Out){
- if(!Out||!N||N>PIANO_COLD_READ_MAX||(A&3)||(N&3))return EFI_INVALID_PARAMETER;
+// Fill only private, unpublished storage. The exception handler may leave
+// partial data there; no caller can use it before the final CPU state check.
+STATIC EFI_STATUS ColdReadBatch(UINT64 A,UINTN N,UINT32 *Scratch){
+ if(!Scratch||!N||N>PIANO_COLD_READ_MAX||(A&3)||(N&3))return EFI_INVALID_PARAMETER;
  // Independent typed admission. No arbitrary cookie, table entry or report
  // flag opens a physical address. The SMEM adapter remains entirely separate.
  if(!ColdSpan(PIANO_COLD_HANDOFF_ADDRESS,4096,A,N)&&!ColdSpan(mColdDtbBase,mColdDtbReadBytes,A,N)&&
     !(mCold.Handoff.ShimBase&&A==mCold.Handoff.ShimBase&&N==64&&ColdSource(A,N)))return EFI_ACCESS_DENIED;
  mCold.LastReadStart=A;mCold.LastReadBytes=(UINT32)N;EFI_STATUS E=ColdFresh();
  if(E==EFI_SUCCESS&&N/4>PIANO_COLD_TOTAL_MAX/4-mCold.Loads)E=EFI_TIMEOUT;
- if(E==EFI_SUCCESS){ZeroMem(&mColdBatch,sizeof(mColdBatch));mCold.GuardBatches++;UINTN V=PianoColdSecRead256(A,mColdScratch,&mColdBatch,N);mCold.LastRead=mColdBatch.Read;
-  if(mColdBatch.Words>N/4){ZeroMem(mColdScratch,sizeof(mColdScratch));return EFI_COMPROMISED_DATA;}
+ if(E==EFI_SUCCESS){ZeroMem(&mColdBatch,sizeof(mColdBatch));mCold.GuardBatches++;UINTN V=PianoColdSecRead256(A,Scratch,&mColdBatch,N);mCold.LastRead=mColdBatch.Read;
+  if(mColdBatch.Words>N/4)return EFI_COMPROMISED_DATA;
   mCold.Loads+=(UINT32)mColdBatch.Words;if(mColdBatch.Words)mCold.LastCompletedAddress=A+(mColdBatch.Words-1)*4;
   if(V==1){mCold.Loads++;mCold.RecoveredFaults++;mCold.LastFault=mCold.LastRead;E=EFI_NOT_READY;}else if(V||mColdBatch.Words!=N/4)E=EFI_UNSUPPORTED;else E=ColdFresh();
- }if(E==EFI_SUCCESS)CopyMem(Out,mColdScratch,N);ZeroMem(mColdScratch,sizeof(mColdScratch));return E;
+ }
+ return E;
+}
+STATIC EFI_STATUS ColdRead(UINT64 A,UINTN N,VOID *Out){
+ UINT32 Scratch[PIANO_COLD_READ_MAX/4];
+ if(!Out)return EFI_INVALID_PARAMETER;
+ EFI_STATUS E=ColdReadBatch(A,N,Scratch);
+ if(E==EFI_SUCCESS)CopyMem(Out,Scratch,N);
+ ZeroMem(Scratch,sizeof(Scratch));
+ return E;
 }
 STATIC EFI_STATUS ColdStable(UINT64 A,UINTN N,VOID *Out){UINT8 X[256],Y[256];EFI_STATUS E=ColdRead(A,N,X);if(E!=EFI_SUCCESS)return E;E=ColdRead(A,N,Y);if(E!=EFI_SUCCESS)return E;if(CompareMem(X,Y,N))return EFI_MEDIA_CHANGED;CopyMem(Out,X,N);return EFI_SUCCESS;}
 STATIC UINT32 ColdBe(CONST UINT8 *P){return ((UINT32)P[0]<<24)|((UINT32)P[1]<<16)|((UINT32)P[2]<<8)|P[3];}
@@ -84,14 +98,40 @@ STATIC EFI_STATUS ColdDtbRead(UINT32 At,UINTN N,VOID *Out){
  if(!N||At>mColdDtbBytes||N>mColdDtbBytes-At)return EFI_COMPROMISED_DATA;
  COLD_CACHE *Cache=NULL;if(At>=mColdStructStart&&At+N<=mColdStructEnd)Cache=&mColdStructCache;else if(At>=mColdStringStart&&At+N<=mColdStringEnd)Cache=&mColdStringCache;
  if(Cache){
-  UINT8 Copy[256];if(N>sizeof(Copy))return EFI_BAD_BUFFER_SIZE;UINTN Done=0;
-  while(Done<N){UINT32 Here=At+(UINT32)Done;
-   if(Cache->Valid&&Here>=Cache->Start&&Here-Cache->Start<Cache->Bytes)mCold.CacheHits++;
-    else{Cache->Valid=FALSE;UINT32 Start=Here&~255U;UINT32 Bytes=MIN(256U,(UINT32)(mColdDtbReadBytes-Start));if(!Bytes||Here-Start>=Bytes)return EFI_BAD_BUFFER_SIZE;
-    EFI_STATUS E=ColdRead(mColdDtbBase+Start,Bytes,Cache->Data);if(E!=EFI_SUCCESS)return E;Cache->Start=Start;Cache->Bytes=Bytes;Cache->Valid=TRUE;mCold.CacheFills++;
+  UINT8 Copy[PIANO_COLD_READ_MAX];
+  if(N>sizeof(Copy))return EFI_BAD_BUFFER_SIZE;
+  for(UINTN Done=0;Done<N;){
+   UINT32 Here=At+(UINT32)Done;
+   if(Cache->Valid&&Here>=Cache->Start&&Here-Cache->Start<Cache->Bytes){
+    mCold.CacheHits++;
+   }else{
+    UINT32 Start=Here&~(PIANO_COLD_READ_MAX-1U);
+    UINT32 Bytes=MIN(PIANO_COLD_READ_MAX,(UINT32)(mColdDtbReadBytes-Start));
+    if(!Bytes||Here-Start>=Bytes)return EFI_BAD_BUFFER_SIZE;
+    Cache->Valid=FALSE;
+    EFI_STATUS E=ColdReadBatch(mColdDtbBase+Start,Bytes,Cache->Words);
+    if(E!=EFI_SUCCESS){
+     ZeroMem(Cache->Words,sizeof(Cache->Words));
+     return E;
+    }
+    Cache->Start=Start;
+    Cache->Bytes=Bytes;
+    Cache->Valid=TRUE;
+    mCold.CacheFills++;
    }
-   UINTN Take=MIN(N-Done,Cache->Bytes-(Here-Cache->Start));CopyMem(Copy+Done,Cache->Data+Here-Cache->Start,Take);Done+=Take;
-  }CopyMem(Out,Copy,N);return EFI_SUCCESS;
+   UINT32 Offset=Here-Cache->Start;
+   UINTN Take=MIN(N-Done,Cache->Bytes-Offset);
+   CONST UINT8 *Data=(CONST UINT8 *)Cache->Words+Offset;
+   // Only a read crossing a window needs staging to keep Out intact on failure.
+   if(Take==N){
+    CopyMem(Out,Data,N);
+    return EFI_SUCCESS;
+   }
+   CopyMem(Copy+Done,Data,Take);
+   Done+=Take;
+  }
+  CopyMem(Out,Copy,N);
+  return EFI_SUCCESS;
  }
  UINT32 First=At&~3U;UINTN Bytes=ALIGN_VALUE((UINTN)(At-First)+N,4);UINT8 Buffer[256];if(Bytes>sizeof(Buffer))return EFI_BAD_BUFFER_SIZE;
  EFI_STATUS E=ColdRead(mColdDtbBase+First,Bytes,Buffer);if(E==EFI_SUCCESS)CopyMem(Out,Buffer+At-First,N);return E;
@@ -159,93 +199,6 @@ STATIC EFI_STATUS ColdParseDtb(COLD_DTB *D){
  }return EFI_COMPROMISED_DATA;
 }
 
-STATIC BOOLEAN ColdCompatible(CONST CHAR8 *Data,UINT32 Bytes,CONST CHAR8 *Expected){
- if(!Bytes||Data[Bytes-1])return FALSE;
- for(UINT32 At=0;At<Bytes;){
-  if(!AsciiStrCmp(Data+At,Expected))return TRUE;
-  while(At<Bytes&&Data[At])++At;
-  ++At;
- }
- return FALSE;
-}
-
-// Capture opaque, per-boot Gunyah capabilities before firmware memory is reused.
-// This uses the existing bounded SEC reader, never a later raw physical pointer.
-STATIC EFI_STATUS ColdParseGunyah(CONST COLD_DTB *D,PIANO_GUNYAH_BOOT_INFO *Info){
- UINT32 At=ColdBe(D->Header+8),Limit=At+ColdBe(D->Header+36);
- UINT32 Strings=ColdBe(D->Header+12),StringBytes=ColdBe(D->Header+32),Depth=0,Matches=0;
- BOOLEAN Hypervisor=FALSE,IsGunyah=FALSE,VmNode=FALSE,GotVm=FALSE;
- BOOLEAN Rm=FALSE,GotReg=FALSE,GotIrq=FALSE;
- PIANO_GUNYAH_BOOT_INFO Child;
- ZeroMem(Info,sizeof(*Info));ZeroMem(&Child,sizeof(Child));
- ZeroMem(&mColdStructCache,sizeof(mColdStructCache));
- ZeroMem(&mColdStringCache,sizeof(mColdStringCache));
- while(At<=Limit&&Limit-At>=4){
-  UINT32 Token;EFI_STATUS E=ColdDtbWord(At,&Token);if(E!=EFI_SUCCESS)return E;At+=4;
-  if(Token==1){
-   CHAR8 Name[128];UINT32 Used;
-   E=ColdString(At,Limit,Name,sizeof(Name),&Used);if(E!=EFI_SUCCESS)return E;
-    if(Depth==1)Hypervisor=!AsciiStrCmp(Name,"hypervisor");
-    if(Depth==1&&!Hypervisor){
-     /* Other root subtrees cannot contain /hypervisor's direct children.
-      * Skip property payloads and nested node names without fetching every
-      * property's name from the distant strings block. Alternating the two
-      * 256-byte caches for the whole SoC tree exhausted the cold deadline. */
-     UINT32 Skip=ALIGN_VALUE(At+Used,4),Nesting=1;
-     while(Nesting){UINT32 Kind;E=ColdDtbWord(Skip,&Kind);if(E!=EFI_SUCCESS)return E;Skip+=4;
-      if(Kind==1){CHAR8 Nested[128];UINT32 Taken;E=ColdString(Skip,Limit,Nested,sizeof(Nested),&Taken);if(E!=EFI_SUCCESS)return E;Skip=ALIGN_VALUE(Skip+Taken,4);if(++Nesting>64)return EFI_COMPROMISED_DATA;}
-      else if(Kind==2)--Nesting;
-      else if(Kind==3){UINT32 Bytes;if(Skip>Limit||Limit-Skip<8)return EFI_COMPROMISED_DATA;E=ColdDtbWord(Skip,&Bytes);if(E!=EFI_SUCCESS)return E;Skip+=8;if(Bytes>Limit-Skip)return EFI_COMPROMISED_DATA;Skip=ALIGN_VALUE(Skip+Bytes,4);}
-      else if(Kind!=4)return EFI_COMPROMISED_DATA;
-      if(Skip>Limit)return EFI_COMPROMISED_DATA;
-     }
-     At=Skip;continue;
-    }
-   if(Hypervisor&&Depth==2){
-    ZeroMem(&Child,sizeof(Child));Rm=GotReg=GotIrq=FALSE;
-    VmNode=!AsciiStrCmp(Name,"qcom,gunyah-vm");
-   }
-   if(++Depth>64)return EFI_COMPROMISED_DATA;
-   At=ALIGN_VALUE(At+Used,4);
-  }else if(Token==2){
-   if(!Depth)return EFI_COMPROMISED_DATA;
-   if(Hypervisor&&Depth==3&&Rm&&GotReg&&GotIrq){
-    if(++Matches>1)return EFI_COMPROMISED_DATA;
-    CopyMem(Info->Resources,Child.Resources,sizeof(Info->Resources));
-    CopyMem(Info->Interrupts,Child.Interrupts,sizeof(Info->Interrupts));
-   }
-   if(Hypervisor&&Depth==2)break;
-   --Depth;
-  }else if(Token==3){
-   UINT32 N,Offset;
-   if(!Depth||Limit-At<8)return EFI_COMPROMISED_DATA;
-   E=ColdDtbWord(At,&N);if(E!=EFI_SUCCESS)return E;
-   E=ColdDtbWord(At+4,&Offset);if(E!=EFI_SUCCESS)return E;At+=8;
-   if(N>Limit-At||Offset>=StringBytes)return EFI_COMPROMISED_DATA;
-   if(Hypervisor&&(Depth==2||Depth==3)){
-    CHAR8 Name[128];UINT32 Used;
-    E=ColdString(Strings+Offset,Strings+StringBytes,Name,sizeof(Name),&Used);
-    if(E!=EFI_SUCCESS)return E;
-    if(!AsciiStrCmp(Name,"compatible")&&N<=256){
-     CHAR8 Value[256];E=ColdDtbRead(At,N,Value);if(E!=EFI_SUCCESS)return E;
-     if(Depth==2)IsGunyah=ColdCompatible(Value,N,"qcom,gunyah-hypervisor");
-     else Rm=ColdCompatible(Value,N,"gunyah-resource-manager");
-    }else if(Depth==3&&!AsciiStrCmp(Name,"reg")&&N==sizeof(Child.Resources)){
-     E=ColdDtbRead(At,N,Child.Resources);if(E!=EFI_SUCCESS)return E;GotReg=TRUE;
-    }else if(Depth==3&&!AsciiStrCmp(Name,"interrupts")&&N==sizeof(Child.Interrupts)){
-     E=ColdDtbRead(At,N,Child.Interrupts);if(E!=EFI_SUCCESS)return E;GotIrq=TRUE;
-    }else if(Depth==3&&VmNode&&!AsciiStrCmp(Name,"qcom,vmid")&&N==4){
-     E=ColdDtbWord(At,&Info->VmId);if(E!=EFI_SUCCESS)return E;GotVm=TRUE;
-    }
-   }
-   At=ALIGN_VALUE(At+N,4);if(At>Limit)return EFI_COMPROMISED_DATA;
-  }else if(Token==4)continue;
-  else if(Token==9)break;
-  else return EFI_COMPROMISED_DATA;
- }
- if(!IsGunyah||Matches!=1||!GotVm)return EFI_NOT_FOUND;
- Info->Valid=TRUE;return EFI_SUCCESS;
-}
 STATIC EFI_STATUS ColdLayout(VOID){
  CONST struct {CONST CHAR8 *Name;PIANO_COLD_OBJECT_ROLE Role;} Items[]={{"UEFI_FD",PianoColdObjectFirmware},{"UEFI_Stack",PianoColdObjectStack},{"CPU_Vectors",PianoColdObjectVectorReservation},{"MMU_PageTables",PianoColdObjectMmuReservation},{"SEC_Heap",PianoColdObjectSecHeap},{"Sched_Heap",PianoColdObjectScheduler},{"FV_Region",PianoColdObjectFv},{"BootHandoff",PianoColdObjectHandoff}};
  for(UINTN I=0;I<ARRAY_SIZE(Items);++I){CONST EFI_MEMORY_REGION_DESCRIPTOR *R=ColdNamed(Items[I].Name);if(!R||ColdAdd(Items[I].Role,R->Address,R->Length)!=EFI_SUCCESS)return EFI_COMPROMISED_DATA;}
@@ -285,14 +238,8 @@ EFI_STATUS PianoColdBootObjectsObserve(VOID){
  if(A.End<=A.Start||A.End-A.Start>0x10000000||!ColdInput(A.Start,A.End-A.Start))return ColdFinish(EFI_NOT_READY,PianoColdReasonInitrd);
  CopyMem(mCold.DtbHeader,A.Header,40);mCold.DtbBytes=A.Bytes;mCold.DtbHeaderCrc32=PianoEarlyMemoryBytesCrc32(A.Header,40);mCold.InitrdStart=A.Start;mCold.InitrdEnd=A.End;
  mCold.FactoryPanel=A.Panel;mCold.FactoryBootargsBytes=A.BootargsBytes;mCold.FactoryBootargsCrc32=A.BootargsCrc32;mCold.FactoryPanelArguments=A.PanelArguments;
- /* The required boot-object snapshot is complete here. Gunyah is optional;
-  * its independent scan must not turn a coherent chosen/initrd snapshot into
-  * a timeout merely because the complete SoC DT has many unrelated nodes. */
  E=ColdFresh();if(E!=EFI_SUCCESS)return ColdFinish(E,PianoColdReasonCpu);
  mCold.Coherent=TRUE;
- PIANO_GUNYAH_BOOT_INFO Ga,Gb;
- if(ColdParseGunyah(&A,&Ga)==EFI_SUCCESS&&ColdParseGunyah(&B,&Gb)==EFI_SUCCESS&&
-    !CompareMem(&Ga,&Gb,sizeof(Ga)))CopyMem(&mCold.Gunyah,&Ga,sizeof(Ga));
  ColdAdd(PianoColdObjectFactoryDtb,H->Dtb,A.Bytes);ColdAdd(PianoColdObjectCombinedInitrd,A.Start,A.End-A.Start);
  ColdCpu(&mCold.After);return ColdFinish(EFI_SUCCESS,PianoColdReasonNone);
 }
@@ -328,13 +275,27 @@ EFI_STATUS PianoColdBootObjectsMemoryLayout(PIANO_MEMORY_LAYOUT *Layout){
   if(S==EFI_SUCCESS)S=ColdFresh();mCold.ReportCrc32=PianoColdObjectsCrc(&mCold);
   if(S==EFI_SUCCESS)CopyMem(Layout,&mColdMemoryLayout,sizeof(*Layout));return S;
  }
- ZeroMem(&mColdStructCache,sizeof(mColdStructCache));ZeroMem(&mColdStringCache,sizeof(mColdStringCache));
- EFI_STATUS S=PianoMemoryLayoutRead(ColdMemoryRead,NULL,mCold.DtbBytes,Layout);
- if(S==EFI_SUCCESS){ZeroMem(&mColdStructCache,sizeof(mColdStructCache));ZeroMem(&mColdStringCache,sizeof(mColdStringCache));S=PianoMemoryLayoutRead(ColdMemoryRead,NULL,mCold.DtbBytes,&Second);}
+ // Parse both kinds of firmware data from each independent read. A mismatch
+ // in the optional Gunyah resources must not invalidate a stable RAM layout.
+ PIANO_GUNYAH_BOOT_INFO Gunyah[2];
+ EFI_STATUS S=EFI_SUCCESS;
+ for(UINTN Pass=0;Pass<2 && S==EFI_SUCCESS;++Pass){
+  mColdStructCache.Valid=FALSE;
+  mColdStringCache.Valid=FALSE;
+  S=PianoMemoryLayoutReadFactory(ColdMemoryRead,NULL,mCold.DtbBytes,
+                                 Pass?&Second:Layout,&Gunyah[Pass]);
+ }
  if(S==EFI_SUCCESS&&CompareMem(Layout,&Second,sizeof(Second)))S=EFI_MEDIA_CHANGED;
  if(S==EFI_SUCCESS)S=ColdStable(PIANO_COLD_HANDOFF_ADDRESS,sizeof(Handoff),&Handoff);
  if(S==EFI_SUCCESS&&CompareMem(&Handoff,&mCold.Handoff,sizeof(Handoff)))S=EFI_MEDIA_CHANGED;
- if(S==EFI_SUCCESS)S=ColdFresh();mCold.ReportCrc32=PianoColdObjectsCrc(&mCold);
- if(S==EFI_SUCCESS){CopyMem(&mColdMemoryLayout,Layout,sizeof(*Layout));mColdMemoryLayoutValid=TRUE;}
- else ZeroMem(Layout,sizeof(*Layout));ZeroMem(&Second,sizeof(Second));return S;
+ if(S==EFI_SUCCESS)S=ColdFresh();
+ if(S==EFI_SUCCESS){
+  if(Gunyah[0].Valid&&!CompareMem(&Gunyah[0],&Gunyah[1],sizeof(Gunyah[0])))
+   mCold.Gunyah=Gunyah[0];
+  CopyMem(&mColdMemoryLayout,Layout,sizeof(*Layout));
+  mColdMemoryLayoutValid=TRUE;
+ }else ZeroMem(Layout,sizeof(*Layout));
+ ZeroMem(&Second,sizeof(Second));
+ mCold.ReportCrc32=PianoColdObjectsCrc(&mCold);
+ return S;
 }

@@ -506,6 +506,28 @@ EFI_STATUS PianoBootPolicyInitialize(EFI_HANDLE Parent) {
   S=Exact(gBS->RegisterProtocolNotify(&gEfiSimpleTextInputExProtocolGuid,mKeyEvent,&mKeyRegistration));RequireAlive();if(S!=EFI_SUCCESS || !mKeyRegistration){mReport.Retained=TRUE;return S==EFI_SUCCESS?EFI_COMPROMISED_DATA:S;}
   mKeysDirty=TRUE;RefreshKeys();return mReport.Retained?EFI_COMPROMISED_DATA:EFI_SUCCESS;
 }
+STATIC EFI_STATUS EndUi(EFI_STATUS Status) {
+  mReport.LastAction=Status;
+  mReport.ActiveAction=PIANO_PRODUCT_ACTION_NONE;
+  mReport.Dispatching=FALSE;
+  return Status;
+}
+// Both hotkeys and a BootNext entry can open a UI. Connect at APP only
+// after accepting that request, never from the keyboard or timer callback.
+STATIC EFI_STATUS BeginUi(UINT32 Action) {
+  mReport.Dispatching=TRUE;
+  mReport.ActiveAction=Action;
+  EFI_STATUS Status=mStartupUsbProof?StartupUsbAbsent():PianoUsbControllerServiceConnect();
+  RequireAlive();
+  if(Status!=EFI_SUCCESS){
+    mReport.Retained=TRUE;
+    // UI navigation and a return to the core use these two values.
+    if(Status==EFI_ABORTED || Status==EFI_END_OF_FILE)Status=EFI_DEVICE_ERROR;
+    return EndUi(Exact(Status));
+  }
+  ++mReport.AppRuns;
+  return EFI_SUCCESS;
+}
 STATIC EFI_STATUS RunSimpleInit(VOID) {
   EFI_STATUS Status=Exact(PianoProductAcquireSimpleInit(&mPayload,NULL));RequireAlive();
   mReport.PayloadStatus=Status;
@@ -527,28 +549,26 @@ STATIC EFI_STATUS RunSimpleInit(VOID) {
 }
 STATIC EFI_STATUS EFIAPI OpenSimpleInit(PIANO_PRODUCT_RUNTIME_PROTOCOL *This) {
   if(This!=&mRuntime)return EFI_INVALID_PARAMETER;
-  if(!mAlive || !mReport.ProtocolInstalled || mReport.Retained || mReport.Pumping ||
+  if(!mAlive || !mReport.ProtocolInstalled || mReport.Retained || mReport.Pumping || mStartupWindow ||
      mReport.Dispatching || mReport.ActiveAction!=PIANO_PRODUCT_ACTION_NONE)return EFI_ACCESS_DENIED;
   EFI_STATUS Status=AtApp();if(Status!=EFI_SUCCESS)return Status;
   if(mReport.PendingAction!=PIANO_PRODUCT_ACTION_NONE || UsbBulkInProgress())return EFI_ABORTED;
   mReport.RequestedCoreAction=PianoUsbServiceActionNone;
-  mReport.Dispatching=TRUE;mReport.ActiveAction=PIANO_PRODUCT_ACTION_SIMPLEINIT;++mReport.AppRuns;
-  Status=RunSimpleInit();
-  mReport.LastAction=Status;mReport.ActiveAction=PIANO_PRODUCT_ACTION_NONE;mReport.Dispatching=FALSE;
-  return Status;
+  Status=BeginUi(PIANO_PRODUCT_ACTION_SIMPLEINIT);
+  if(Status!=EFI_SUCCESS)return Status;
+  return EndUi(RunSimpleInit());
 }
 EFI_STATUS PianoBootPolicyDispatchPending(VOID) {
   if(!mReport.Initialized || !mReport.ProtocolInstalled)return EFI_NOT_READY;
+  if(mStartupWindow || mReport.Pumping)return EFI_ACCESS_DENIED;
   if(mReport.Dispatching || mReport.Retained)return EFI_ALREADY_STARTED;
   EFI_STATUS S=AtApp();if(S!=EFI_SUCCESS)return S;
   UINT32 Action;UINT64 Sequence;S=Pending(&mRuntime,&Action,&Sequence);if(S!=EFI_SUCCESS)return S;
   if(Action==PIANO_PRODUCT_ACTION_NONE)return EFI_NOT_FOUND;
   S=Ack(&mRuntime,Sequence);if(S!=EFI_SUCCESS)return S;
-  mReport.Dispatching=TRUE;mReport.ActiveAction=Action;
-  if(Action==PIANO_PRODUCT_ACTION_RETURN_CORE){
-    mReport.LastAction=EFI_END_OF_FILE;mReport.ActiveAction=PIANO_PRODUCT_ACTION_NONE;mReport.Dispatching=FALSE;return EFI_END_OF_FILE;
-  }
-  BOOLEAN SetupFallback=FALSE;++mReport.AppRuns;
+  if(Action==PIANO_PRODUCT_ACTION_RETURN_CORE)return mReport.LastAction=EFI_END_OF_FILE;
+  S=BeginUi(Action);if(S!=EFI_SUCCESS)return S;
+  BOOLEAN SetupFallback=FALSE;
   if(Action==PIANO_PRODUCT_ACTION_SIMPLEINIT) {
     S=RunSimpleInit();
   } else {
@@ -567,7 +587,7 @@ EFI_STATUS PianoBootPolicyDispatchPending(VOID) {
     }
     RequireAlive();if(mReport.Application.Retained)RetainAndHalt();
   }
-  mReport.LastAction=S;mReport.ActiveAction=PIANO_PRODUCT_ACTION_NONE;mReport.Dispatching=FALSE;
+  EndUi(S);
   if(Action==PIANO_PRODUCT_ACTION_BOOT_PICKER && S==EFI_NOT_FOUND)return QueueStartupDefault();
   if(SetupFallback){
     // Setup was ACKed before readiness, and no loader ran. Queue the menu once

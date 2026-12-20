@@ -1,5 +1,22 @@
 # Piano Linux 启动时间
 
+## 直启 Linux 的固件耗时
+
+同一台平板从 Android 重启、沿用已保存的 Linux 选项时，systemd-boot 记录的
+`LoaderTimeInitUSec` 从 30.53 秒降到 24.32 秒。两次都接着 USB 和磁吸键盘，
+没有按键或发送 Fastboot 命令。这个时间包含原厂引导程序和合体 BOOT 选择器。
+
+要单独计算 SunUEFI 的时间，用 `LoaderTimeInitUSec` 减去固件日志
+`PIANO_COLD_HANDOFF_FD` 的 `counter / frequency`，先把两者换算到相同单位。
+本次从 BootShim 入口到 systemd-boot 用了 8.85 秒，其中早期设备树读取占
+2.95 秒。systemd-boot 自己的菜单倒计时在这之后。
+
+早期设备树读取的耗时见 `PIANO_COLD_OBJECT_READ` 的 `usecs`。
+合并内存布局与 Gunyah 资源的扫描后，受保护的读取从 11,748 批减少到 6,574 批，
+该阶段原先需要 9.05 秒。USB 延后连接的流程见[固件核心](../uefi-core.md#usb-fastboot-服务)。
+
+## Linux 系统初始化
+
 2026-10-12，修正中文默认语言影响 FAT 挂载的问题后，从 UEFI 菜单选择
 Linux 成功进入 GNOME。运行内核 `7.2.9-piano-gnome-gd33a42990baf`，
 `systemd-analyze time` 显示 **1.917 秒 kernel + 37.140 秒 userspace = 39.057 秒**，

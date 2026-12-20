@@ -543,14 +543,17 @@ STATIC BOOLEAN UsbRetiredPeers(CONST PIANO_OWNED_SMMU *U,CONST PIANO_SMMU_SNAPSH
   return PianoOwnedSmmuExpectActiveGpi(&Expected)==EFI_SUCCESS &&
     PeerRows(&Expected,Now,MAX_UINT16,MAX_UINT16);
 }
+STATIC BOOLEAN UsbServiceDmaRetired(CONST PIANO_SMMU_USB_RETIRE_EVIDENCE *E) {
+  if(E->Kind==PIANO_USB_RETIRE_RUNNING)return E->DmaBuffersFreed==9;
+  if(E->DmaBuffersAllocated || E->DmaBuffersFreed)return FALSE;
+  return (E->Kind==PIANO_USB_RETIRE_STARTUP_FAILED_CLEAN && E->StartupStatus==EFI_TIMEOUT) ||
+    (E->Kind==PIANO_USB_RETIRE_DEFERRED && E->StartupStatus==EFI_NOT_STARTED);
+}
 STATIC EFI_STATUS PeerRetired(CONST PIANO_OWNED_SMMU *U,CONST PIANO_SMMU_USB_RETIRE_EVIDENCE *E,CONST PIANO_SMMU_SNAPSHOT *Now) {
   if(U==NULL || E==NULL || Now==NULL)return EFI_INVALID_PARAMETER;
-  BOOLEAN BuffersRetired=E->Kind==PIANO_USB_RETIRE_RUNNING?E->DmaBuffersFreed==9:
-    E->Kind==PIANO_USB_RETIRE_STARTUP_FAILED_CLEAN && E->StartupStatus==EFI_TIMEOUT &&
-    E->DmaBuffersAllocated==0 && E->DmaBuffersFreed==0;
   if(E->Revision!=PIANO_SMMU_USB_RETIRE_REVISION || E->DeviceCleanupStatus!=EFI_SUCCESS || E->ControllerCleanupStatus!=EFI_SUCCESS ||
      E->DeviceHalted!=TRUE || E->DmaFreed!=TRUE || E->ClocksReleased!=TRUE || E->GdscReleased!=TRUE ||
-     !BuffersRetired || E->ClockReleaseMask!=PIANO_USB_CLOCK_RELEASE_MASK || U->DeviceIndex!=1 || !U->OwnedIdentitySaved ||
+     !UsbServiceDmaRetired(E) || E->ClockReleaseMask!=PIANO_USB_CLOCK_RELEASE_MASK || U->DeviceIndex!=1 || !U->OwnedIdentitySaved ||
      U->Attached || U->Verified || U->ExitRetained || U->Domain!=NULL || U->TableMemory.Signature || U->TableMemory.Quarantined ||
      U->TableMemory.Active || U->TableMemory.Mapped || U->TableMemory.Cpu!=NULL || U->TableMemory.AllocationPages)return EFI_NOT_READY;
   CONST PIANO_SMMU_CLOSE_LEDGER *L=&U->CloseLedger;

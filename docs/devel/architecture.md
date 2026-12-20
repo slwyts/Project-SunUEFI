@@ -15,10 +15,10 @@
   ├── 选 Android ──► 跳到原厂内核入口 ──► HyperOS
   └── 选 UEFI ─────► 进入 EDK2 UEFI 核心 (PianoUEFI-product.img)
                        │
-                       ├─► 常驻 USB Fastboot 服务 (SunUEFI-piano)
-                       ├─► 显示 SimpleInit 图形菜单
-                       │
-                       ▼ 无操作五秒，或手动启动 Linux
+                       ├─► 进入固件菜单时连接 USB Fastboot (SunUEFI-piano)
+                       │      │ 在 SimpleInit 选“启动 Linux”或等待五秒
+             直启 Linux │◄─────┘
+                       ▼ 查找系统引导程序
                      systemd-boot 自动发现版本化 UKI
                        │ systemd-stub → Linux EFI stub
                        │
@@ -52,7 +52,7 @@ SunUEFI 提供与原厂 Bootloader 不同的 Fastboot 服务：
 | 服务 | 设备序列号 | 阶段 | 能力 |
 | --- | --- | --- | --- |
 | 原厂 Bootloader Fastboot | 平板真实序列号 | ABL 阶段 | 允许刷写与擦除分区 |
-| UEFI Fastboot | `SunUEFI-piano` | UEFI 运行期间 | 读日志、截图、只读读取分区；拒绝刷写和擦除 |
+| UEFI Fastboot | `SunUEFI-piano` | 固件菜单、启动选项、设置或 Shell | 读日志、截图、读取分区，仅允许刷写和擦除独立存储分区 |
 
 详细命令见 [UEFI Fastboot](../user/fastboot.md)。
 
