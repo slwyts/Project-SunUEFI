@@ -173,12 +173,12 @@ class PianoBootRepackTests(unittest.TestCase):
             shim = bytearray(128)
             shim[56:60] = b'ARMd'
             (product / 'BootShim.bin').write_bytes(shim)
-            (product / 'PianoUEFI-product.fd').write_bytes(bytes(0x300000))
+            (product / 'SunUEFI-piano.fd').write_bytes(bytes(0x300000))
             (product / 'manifest.json').write_text(json.dumps({
                 'target': 'product', 'files': {
                     name: {'bytes': (product / name).stat().st_size,
                            'sha256': build_boot_repack.sha(product / name)}
-                    for name in ('BootShim.bin', 'PianoUEFI-product.fd')},
+                    for name in ('BootShim.bin', 'SunUEFI-piano.fd')},
             }))
             code = b'MZ' + bytes(4094)
             app = base / 'app.bin'

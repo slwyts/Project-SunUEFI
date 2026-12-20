@@ -32,7 +32,7 @@ class RamBootHostTests(unittest.TestCase):
                 host.main()
             result=json.loads(output.getvalue())
             self.assertEqual(result['status'],'DRY_RUN_NO_DEVICE_ACTION')
-            self.assertEqual(result['serial'],'SunUEFI-piano')
+            self.assertEqual(result['serial'],'SunUEFI')
             self.assertFalse((repo/'private').exists())
 
     def test_execute_requires_matching_firmware_ram_boot_before_device_command(self):

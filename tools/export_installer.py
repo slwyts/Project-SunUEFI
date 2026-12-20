@@ -52,7 +52,7 @@ def bundle_inputs(base):
     selected = []
     for name, row in files.items():
         require(isinstance(name, str) and name == Path(name).name and name not in ('.', '..') and '/' not in name and '\\' not in name, 'Unsafe disk-bundle filename')
-        require(name in {'PianoUEFI-product.img', 'boot.img', 'esp.img', 'root.ext4.img', 'root.tar.zst'}, 'Unexpected disk-bundle component: ' + name)
+        require(name in {'SunUEFI-piano.img', 'boot.img', 'esp.img', 'root.ext4.img', 'root.tar.zst'}, 'Unexpected disk-bundle component: ' + name)
         source = base / name
         require(source.is_file() and not source.is_symlink() and type(row.get('bytes')) is int
                 and source.stat().st_size == row['bytes'] and digest(source) == row.get('sha256'), 'Disk-bundle bytes/hash differ: ' + name)
@@ -87,7 +87,7 @@ def export(output, bundle=None, product=None):
         name = 'bundle/' + source.name
         files[name] = copy_file(source, output / name, expected, large=source.suffix == '.img' or source.name.endswith('.zst'))
     if product and not bundle:
-        files['PianoUEFI-product.img'] = copy_file(product, output / 'PianoUEFI-product.img', large=True)
+        files['SunUEFI-piano.img'] = copy_file(product, output / 'SunUEFI-piano.img', large=True)
         source_manifest = product.parent / 'manifest.json'
         if source_manifest.is_file():
             files['uefi-manifest.json'] = copy_file(source_manifest, output / 'uefi-manifest.json')

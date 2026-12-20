@@ -25,7 +25,7 @@ def main():
     result={'test_id':args.test_id,'partition':'xbl_config_a','status':'pending','commands':[],
             'device_write_commands':False}
     def command(*argv):
-        run=subprocess.run(['fastboot','-s','SunUEFI-piano',*argv],capture_output=True,text=True,timeout=35)
+        run=subprocess.run(['fastboot','-s','SunUEFI',*argv],capture_output=True,text=True,timeout=35)
         output=run.stdout+run.stderr
         result['commands'].append({'args':list(argv),'exit_code':run.returncode,'output':output})
         if run.returncode:raise RuntimeError('fastboot command failed: '+argv[0])
@@ -34,7 +34,7 @@ def main():
         until=time.monotonic()+180
         while time.monotonic()<until:
             devices=subprocess.run(['fastboot','devices'],capture_output=True,text=True,timeout=5)
-            if any(line.split()[:2]==['SunUEFI-piano','fastboot'] for line in devices.stdout.splitlines()):break
+            if any(line.split()[:2]==['SunUEFI','fastboot'] for line in devices.stdout.splitlines()):break
             time.sleep(1)
         else:raise RuntimeError('UEFI fastboot not enumerated')
         if parse_variable(command('getvar','product'),'product')!='piano-sunuefi':

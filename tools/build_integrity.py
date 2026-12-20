@@ -10,7 +10,7 @@ from firmware_workspace import active_root, validate_sources
 NAMES={'stage0':'piano','probe':'pianoProbe','linux':'pianoLinux','gui':'pianoGui','product':'pianoProduct'}
 
 def output_names(profile):
-    return ('PianoUEFI-product.fd','BootShim.bin') if profile=='product' else ('piano-stage0.fd','BootShim.bin')
+    return ('SunUEFI-piano.fd','BootShim.bin') if profile=='product' else ('piano-stage0.fd','BootShim.bin')
 
 
 def sha(path):

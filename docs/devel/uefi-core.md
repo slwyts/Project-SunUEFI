@@ -1,6 +1,6 @@
 # UEFI 产品核心实现
 
-本项目维护唯一的 UEFI 产品核心，编译生成产物 `artifacts/product/PianoUEFI-product.img`。合体 BOOT、`fastboot boot` 临时启动以及系统安装工具使用同一份核心，不再维护多套测试固件。
+本项目维护唯一的 UEFI 产品核心，编译生成产物 `artifacts/product/SunUEFI-piano.img`。合体 BOOT、`fastboot boot` 临时启动以及系统安装工具使用同一份核心，不再维护多套测试固件。
 
 ## 固件构建与组装
 
@@ -62,7 +62,7 @@ DMA 缓冲区分配和定时轮询推迟到进入固件界面时。若发现上�
 
 按 Esc、F12 或通过 `BootNext` 进入固件界面时，驻留核心在应用层启动 Fastboot。
 菜单、设置和 Shell 共用同一个连接。启动失败时，若控制器仍可用，错误页会开启受限的诊断服务。
-完整服务的序列号为 `SunUEFI-piano`，支持以下操作。
+完整服务的序列号为 `SunUEFI`，支持以下操作。
 
 * `oem help`：列出当前模式可用的命令；
 * `getvar product` / `version` / `storage-policy`：查询固件状态；

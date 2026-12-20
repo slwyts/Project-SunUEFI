@@ -26,7 +26,7 @@ class RecoveryAvbTests(unittest.TestCase):
         struct.pack_into('<I', payload, 40, 3)
         payload[4096:4100] = b'test'
         self.payload = bytes(payload)
-        self.image = self.directory / 'PianoUEFI-product.img'
+        self.image = self.directory / 'SunUEFI-piano.img'
         self.image.write_bytes(self.payload)
         self.manifest = self.directory / 'product.json'
         self.record = {'target': 'product', 'artifact': self.image.name,

@@ -178,7 +178,7 @@ def package(stock, product, output, uefi_request=False):
     from build_integrity import validate
     validate(ROOT, 'product')
     components = {}
-    for name in ('PianoUEFI-product.fd', 'BootShim.bin'):
+    for name in ('SunUEFI-piano.fd', 'BootShim.bin'):
         data = (product / name).read_bytes()
         require(manifest['files'][name] == {'bytes': len(data), 'sha256': digest(data)}, 'Product component changed: ' + name)
         components[name] = data
@@ -187,7 +187,7 @@ def package(stock, product, output, uefi_request=False):
     (output / '.incomplete').write_text('Host packaging has not completed.\n')
     work = output / '.work';work.mkdir()
     selector, symbols, inputs = build_selector(work)
-    combined, layout = combine(kernel, selector, symbols, components['BootShim.bin'], components['PianoUEFI-product.fd'], app)
+    combined, layout = combine(kernel, selector, symbols, components['BootShim.bin'], components['SunUEFI-piano.fd'], app)
     header = bytearray(source[:PAGE]);struct.pack_into('<I', header, 8, len(combined))
     if uefi_request:
         existing = bytes(header[44:1580]).split(b'\0', 1)[0]
@@ -195,7 +195,7 @@ def package(stock, product, output, uefi_request=False):
         command_line = existing + (b' ' if existing else b'') + b'sunuefi.boot=uefi'
         require(len(command_line) < 1536, 'Request exceeds BOOT cmdline capacity')
         header[44:1580] = command_line.ljust(1536, b'\0')
-    image = output / 'PianoUEFI-product.img'
+    image = output / 'SunUEFI-piano.img'
     image.write_bytes(header + combined)
     # Generate valid metadata, retaining the stock OS properties and rollback
     # index. This does not alter the device's vbmeta or provide an OEM signature.
@@ -229,7 +229,7 @@ def package(stock, product, output, uefi_request=False):
                      'trace_id': digest(b''.join((ROOT / path).read_bytes() for path in inputs if path.endswith(('.S','.c'))))[:16],
                      'selector_sha256': digest(selector), 'selector_bytes': len(selector),
                      'app_abi': 1, 'wrapper_version': 1, 'selector_memory_bytes': symbols['__image_end'],
-                     'metadata_offset': symbols['bootselect_metadata'], 'product_fd_sha256': digest(components['PianoUEFI-product.fd']),
+                     'metadata_offset': symbols['bootselect_metadata'], 'product_fd_sha256': digest(components['SunUEFI-piano.fd']),
                      'app_payload_sha256': digest(app), 'source_files': inputs,
                      'entry_policy': 'saved-request-with-early-picker', 'request_bootarg': 'sunuefi.boot=uefi',
                      'early_chooser_enabled': True, 'early_chooser_timeout_seconds': 3,

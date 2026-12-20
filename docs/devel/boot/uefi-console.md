@@ -396,7 +396,7 @@ PHY 和时钟。无法确认 DMA 已停下时，固件保留资源并拒绝交�
 
 日志里 `SUNUEFI_USB_TYPEC`、`SUNUEFI_USB_ROLE`、`SUNUEFI_USB_HOST_*` 记录
 检测结果、切换过程和 xHCI 能力寄存器。主机模式下 UEFI Fastboot 不在线，
-拔下 USB 设备、接回电脑后用 `fastboot -s SunUEFI-piano oem ramlog` 取回。
+拔下 USB 设备、接回电脑后用 `fastboot -s SunUEFI oem ramlog` 取回。
 
 源码位置：
 

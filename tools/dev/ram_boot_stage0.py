@@ -36,7 +36,7 @@ def main():
             validate_build_manifest(contract,manifest)
     except (ValueError,OSError,KeyError) as error:
         raise SystemExit(str(error))
-    image = out / ('PianoUEFI-product.img' if args.profile=='product' else 'piano-stage0-UNTESTED.img')
+    image = out / ('SunUEFI-piano.img' if args.profile=='product' else 'piano-stage0-UNTESTED.img')
     digest = hashlib.sha256(image.read_bytes()).hexdigest()
     if digest != manifest['files'][image.name]['sha256']:
         raise SystemExit('Candidate hash mismatch')
@@ -66,7 +66,7 @@ def main():
         raise SystemExit('Test record already exists; choose a new test-id')
     archive = root / f'artifacts/tests/stage0-test-{args.test_id}'
     archive.mkdir(parents=True, exist_ok=False)
-    fd_name='PianoUEFI-product.fd' if args.profile=='product' else 'piano-stage0.fd'
+    fd_name='SunUEFI-piano.fd' if args.profile=='product' else 'piano-stage0.fd'
     archive_names=(image.name,fd_name,'manifest.json')
     if args.profile=='product':archive_names+=('BootShim.bin','build-ok.json')
     for name in archive_names:

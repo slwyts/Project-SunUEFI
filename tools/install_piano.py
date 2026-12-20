@@ -291,7 +291,7 @@ def load_bundle(directory, partitions, require_images=False):
 
 class Device:
     def __init__(self, serial, runner=subprocess.run):
-        require(re.fullmatch(r'[A-Za-z0-9._:-]+', serial or '') and serial != 'SunUEFI-piano', 'Explicit factory ADB serial required')
+        require(re.fullmatch(r'[A-Za-z0-9._:-]+', serial or '') and serial != 'SunUEFI', 'Explicit factory ADB serial required')
         self.serial, self.runner = serial, runner
 
     def call(self, argv, timeout=60):
@@ -316,7 +316,7 @@ class Device:
         require(self.text('id -u') == '0', 'Rooted ADB is required')
         require(self.text('getprop ro.product.device') == 'piano' and self.text('getprop ro.boot.flash.locked') == '0', 'Expected unlocked piano')
         factory = self.text('getprop ro.serialno')
-        require(re.fullmatch(r'[A-Za-z0-9._:-]+', factory or '') and factory != 'SunUEFI-piano', 'Factory serial missing')
+        require(re.fullmatch(r'[A-Za-z0-9._:-]+', factory or '') and factory != 'SunUEFI', 'Factory serial missing')
         userdata_path = self.text('readlink -f /dev/block/by-name/userdata')
         match = re.fullmatch(r'/dev/block/(sd[a-z]+)(\d+)', userdata_path)
         require(match is not None, 'Userdata must resolve to an explicit UFS partition')
@@ -487,7 +487,7 @@ def discover_serial(runner=subprocess.run):
         if len(words) != 2 or words[1] != 'device':
             continue
         serial = words[0]
-        if not re.fullmatch(r'[A-Za-z0-9._:-]+', serial) or serial == 'SunUEFI-piano':
+        if not re.fullmatch(r'[A-Za-z0-9._:-]+', serial) or serial == 'SunUEFI':
             continue
         product = runner(['adb', '-s', serial, 'shell', 'getprop', 'ro.product.device'],
                          capture_output=True, text=True, timeout=10)

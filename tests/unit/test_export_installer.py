@@ -23,7 +23,7 @@ class InstallerExportTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_uefi_only_keeps_exact_installer_without_disk_manifest(self):
-        product = self.base / 'source/PianoUEFI-product.img'
+        product = self.base / 'source/SunUEFI-piano.img'
         product.parent.mkdir()
         product.write_bytes(b'ANDROID! TEST FIXTURE ONLY')
         out = self.base / 'download with spaces'

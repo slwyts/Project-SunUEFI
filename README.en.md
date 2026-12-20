@@ -33,7 +33,7 @@ From Linux, run `sunuefi-next-boot android --reboot` to return to Android. In An
 | Connection | When it appears | What it does |
 | --- | --- | --- |
 | Stock bootloader Fastboot | With the boot key combination or `adb reboot bootloader` | The stock Xiaomi Fastboot, used for flashing |
-| [UEFI Fastboot](docs/user/fastboot.md) (`SunUEFI-piano`) | While SunUEFI is running | Logs, screenshots, reading partitions, flashing the independent boot and system partitions, and boot requests |
+| [UEFI Fastboot](docs/user/fastboot.md) (`SunUEFI`) | While SunUEFI is running | Logs, screenshots, reading partitions, flashing the independent boot and system partitions, and boot requests |
 | Linux USB network / SSH | After Linux starts | Linux remote login |
 
 ## Screenshots
@@ -115,7 +115,7 @@ You need a Linux host (x86_64 or ARM64) and Docker. Complete system images requi
 ```sh
 ./build.sh sources   # Fetch pinned upstream sources
 ./build.sh check     # Run host checks
-./build.sh uefi      # Build artifacts/product/PianoUEFI-product.img
+./build.sh uefi      # Build artifacts/product/SunUEFI-piano.img
 ```
 
 See the [build guide](docs/devel/building.md) for container use, distro builds, and output paths.

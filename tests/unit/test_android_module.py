@@ -32,7 +32,7 @@ class AndroidModuleTests(unittest.TestCase):
         struct.pack_into('<I', header, 40, 4)
         image = bytes(header) + kernel.ljust(((len(kernel) + 4095) // 4096) * 4096, b'\0') + app
         self.payloads = {'fd.bin': fd, 'app.bin': app, 'shim.bin': bytes(shim)}
-        parts = {'PianoUEFI-product.img': image, 'PianoUEFI-product.fd': fd, 'BootShim.bin': bytes(shim)}
+        parts = {'SunUEFI-piano.img': image, 'SunUEFI-piano.fd': fd, 'BootShim.bin': bytes(shim)}
         for name, data in parts.items():
             (self.product / name).write_bytes(data)
         self.write_json(self.product / 'manifest.json', {'android_header_version': 4,
@@ -232,7 +232,7 @@ class AndroidModuleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'incomplete'):
             mod.package(self.args)
         (self.product / '.incomplete').unlink()
-        image = self.product / 'PianoUEFI-product.img'
+        image = self.product / 'SunUEFI-piano.img'
         image.write_bytes(image.read_bytes() + b'changed')
         with self.assertRaisesRegex(ValueError, 'hash/size'):
             mod.package(self.args)

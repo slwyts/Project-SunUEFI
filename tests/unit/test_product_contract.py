@@ -31,7 +31,7 @@ class ProductContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):contract.validate(data)
 
     def test_diagnostic_manifest_cannot_be_renamed_to_product(self):
-        diagnostic={'target':'gui','artifact':'PianoUEFI-product.img','features':self.data['features']}
+        diagnostic={'target':'gui','artifact':'SunUEFI-piano.img','features':self.data['features']}
         with self.assertRaises(ValueError):contract.validate_build_manifest(self.data,diagnostic)
 
 

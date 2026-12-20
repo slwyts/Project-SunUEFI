@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "artifact": "PianoUEFI-product.img",
+  "artifact": "SunUEFI-piano.img",
   "shared_core": true,
   "entry_points": ["fastboot_boot", "boot", "recovery"],
   "entry_policy_only": true,

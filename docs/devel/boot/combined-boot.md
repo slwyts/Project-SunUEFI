@@ -81,7 +81,7 @@ piano-boot-repack probe --input stock-boot.img
 piano-boot-repack repack --input stock-boot.img --output wrapped-boot.img \
   --selector selector.bin --selector-memory-bytes 21712 \
   --selector-metadata-offset 12688 --shim BootShim.bin \
-  --fd PianoUEFI-product.fd --app app-payload.bin
+  --fd SunUEFI-piano.fd --app app-payload.bin
 piano-boot-repack restore --input wrapped-boot.img --output restored-boot.img
 piano-boot-repack request --input wrapped-boot.img --output selected-boot.img --target linux
 piano-boot-repack request --input selected-boot.img --target linux --preview

@@ -17,7 +17,7 @@ SimpleInit 菜单和 TianoCore 设置页可以显示，用音量键移动、电�
 电脑能识别 UEFI 设备时，可以查询固件：
 
 ```sh
-fastboot -s SunUEFI-piano getvar product
+fastboot -s SunUEFI getvar product
 ```
 
 返回 `piano-sunuefi` 说明固件在运行。之后可以用 `oem boot-stable` 启动 Linux，或用 `reboot` 回 Android，见 [UEFI Fastboot](fastboot.md)。电脑看不到设备时，见[故障恢复](recovery.md)。

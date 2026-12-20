@@ -4,7 +4,7 @@ Project SunUEFI 为小米平板 8 Pro（`piano`）提供统一 UEFI 和 Linux �
 
 ## 反馈问题
 
-在 GitHub Issues 里写清楚：使用的构建（提交号或镜像哈希）、做了什么、看到什么。如果 UEFI Fastboot 可用，附上 `fastboot -s SunUEFI-piano oem ramlog` 和 `get_staged` 导出的日志；Linux 里附上 `dmesg` 和相关服务的 `journalctl`。同时说明你的面板和内存容量；当前运行使用 CSOT 配置。
+在 GitHub Issues 里写清楚：使用的构建（提交号或镜像哈希）、做了什么、看到什么。如果 UEFI Fastboot 可用，附上 `fastboot -s SunUEFI oem ramlog` 和 `get_staged` 导出的日志；Linux 里附上 `dmesg` 和相关服务的 `journalctl`。同时说明你的面板和内存容量；当前运行使用 CSOT 配置。
 
 ## 提交代码
 

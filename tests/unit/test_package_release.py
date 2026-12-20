@@ -38,7 +38,7 @@ class ReleasePackageTests(unittest.TestCase):
         struct.pack_into('<H', data, 152, 0x20b)
         struct.pack_into('<H', data, 220, 10)
         (self.kernel / 'Image').write_bytes(data)
-        self.uefi = self.base / 'uefi/PianoUEFI-product.img'
+        self.uefi = self.base / 'uefi/SunUEFI-piano.img'
         self.uefi.parent.mkdir()
         self.uefi.write_bytes(b'ANDROID!' + b'FIXTURE ONLY')
         efi = bytearray(data)
@@ -295,7 +295,7 @@ class ReleasePackageTests(unittest.TestCase):
                 with patch.object(pr, 'archive_root', side_effect=AssertionError('ESP must not archive root')), \
                      patch.object(pr, 'ext4', side_effect=AssertionError('ESP must not rebuild root')):
                     result = pr.package(self.args)
-                self.assertEqual(set(result['files']), {'PianoUEFI-product.img', 'esp.img'})
+                self.assertEqual(set(result['files']), {'SunUEFI-piano.img', 'esp.img'})
                 self.assertIsNone(result['partitions']['root']['capacity_bytes'])
                 self.assertIsNone(result['metadata']['archive'])
                 self.assertIsNone(result['metadata']['ext4'])

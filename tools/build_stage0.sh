@@ -16,7 +16,7 @@ esac
 sun_fd_name=piano-stage0.fd
 sun_buildid=SunUEFI-piano-stage0
 if [[ "$sun_profile" == product ]]; then
-  sun_fd_name=PianoUEFI-product.fd
+  sun_fd_name=SunUEFI-piano.fd
   sun_buildid=SunUEFI-piano-product
 fi
 rm -f "$sun_root/artifacts/$sun_profile/build-ok.json"

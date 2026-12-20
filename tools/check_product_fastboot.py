@@ -17,9 +17,9 @@ import zlib
 from check_fastboot_debug import CheckFailed, parse_hash, parse_variable
 
 ROOT = Path(__file__).resolve().parents[1]
-SERIAL = 'SunUEFI-piano'
-IMAGE = 'PianoUEFI-product.img'
-FD = 'PianoUEFI-product.fd'
+SERIAL = 'SunUEFI'
+IMAGE = 'SunUEFI-piano.img'
+FD = 'SunUEFI-piano.fd'
 PATTERN_BYTES = 65553
 
 

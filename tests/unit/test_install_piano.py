@@ -319,13 +319,13 @@ class InstallerTests(unittest.TestCase):
                   'partition-size:sunuefi_esp': hex(partition['bytes'])}
         device.fastboot_var = lambda serial, key: values[key]
         device.check_fastboot({'factory_serial': 'SYNTHETIC001'}, partition)
-        values['serialno'] = 'SunUEFI-piano'
+        values['serialno'] = 'SunUEFI'
         with self.assertRaisesRegex(ValueError, 'identity'):
             device.check_fastboot({'factory_serial': 'SYNTHETIC001'}, partition)
         with self.assertRaisesRegex(ValueError, 'dedicated'):
             device.flash({}, {'name': 'recovery_a'}, Path('fake.img'))
         with self.assertRaisesRegex(ValueError, 'factory'):
-            install.Device('SunUEFI-piano')
+            install.Device('SunUEFI')
 
     def test_recovery_request_rejected_before_any_device_command(self):
         fake = FakeDevice(None, {})

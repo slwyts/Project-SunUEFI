@@ -319,7 +319,7 @@ jobs:
         run: |
           mkdir -p artifacts/downloads/module artifacts/downloads/uefi
           cp artifacts/android/SunUEFI-Piano-*.zip artifacts/downloads/module/
-          cp artifacts/product/PianoUEFI-product.img artifacts/downloads/uefi/SunUEFI-UEFI-Fastboot.img
+          cp artifacts/product/SunUEFI-piano.img artifacts/downloads/uefi/SunUEFI-UEFI-Fastboot.img
           cp uefi/components/product-support/Library/ConsoleScale/OFL.txt artifacts/downloads/uefi/
       - name: Android assistant module
         if: matrix.kind == 'firmware'

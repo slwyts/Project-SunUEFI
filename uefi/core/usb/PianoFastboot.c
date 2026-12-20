@@ -234,7 +234,7 @@ STATIC EFI_STATUS GetVar(PIANO_FASTBOOT *S, CONST CHAR8 *Name) {
   }
   if(Equal(Name,"version"))return Reply(S,"OKAY0.4");
   if(Equal(Name,"product"))return Reply(S,"OKAYpiano-sunuefi");
-  if(Equal(Name,"serialno"))return Reply(S,"OKAYSunUEFI-piano");
+  if(Equal(Name,"serialno"))return Reply(S,"OKAYSunUEFI");
   if(Equal(Name,"version-bootloader"))return Reply(S,"OKAYSunUEFI-debug-v1");
   if(Equal(Name,"is-userspace"))return Reply(S,"OKAYno");
   if(Equal(Name,"storage-policy"))return Reply(S,PianoFastbootStorageWritable(S)?"OKAYsunuefi-partition-writes":"OKAYread-only");

@@ -54,7 +54,7 @@ flowchart LR
 
 ### UEFI Fastboot
 
-UEFI 运行时，后台常驻一个 USB Fastboot 服务（设备名 `SunUEFI-piano`）。可以从电脑读日志、取截图、读写指定分区或启动系统。命令见 [UEFI Fastboot](docs/user/fastboot.md)。
+UEFI 运行时，后台常驻一个 USB Fastboot 服务（设备名 `SunUEFI`）。可以从电脑读日志、取截图、读写指定分区或启动系统。命令见 [UEFI Fastboot](docs/user/fastboot.md)。
 
 | 名称 | 什么时候出现 | 能做什么 |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ UEFI 运行时，后台常驻一个 USB Fastboot 服务（设备名 `SunUEFI-pia
 
 ### 同一个 UEFI 核心
 
-项目只维护一份 UEFI 核心 `PianoUEFI-product.img`。合体 BOOT、`fastboot boot` 临时启动和安装器用的都是它，不再按功能拆成多套测试镜像。只想试用 UEFI、不刷入平板时，见[临时启动](docs/user/temporary-boot.md)。
+项目只维护一份 UEFI 核心 `SunUEFI-piano.img`。合体 BOOT、`fastboot boot` 临时启动和安装器用的都是它，不再按功能拆成多套测试镜像。只想试用 UEFI、不刷入平板时，见[临时启动](docs/user/temporary-boot.md)。
 
 ## 实机画面
 
@@ -167,7 +167,7 @@ SunUEFI 的内核、设备树、固件和配套软件包通过签名软件源更
 ```sh
 ./build.sh sources   # 取固定版本的上游源码
 ./build.sh check     # 主机检查
-./build.sh uefi      # 产物在 artifacts/product/PianoUEFI-product.img
+./build.sh uefi      # 产物在 artifacts/product/SunUEFI-piano.img
 ```
 
 容器用法、各发行版的构建命令和产物位置见[构建手册](docs/devel/building.md)。

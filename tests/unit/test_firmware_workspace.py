@@ -154,10 +154,10 @@ class FirmwareWorkspaceTests(unittest.TestCase):
         workspace = prepare(self.root)
         self.assertEqual(active_root(self.root), workspace)
         self.assertEqual(active_root(workspace), workspace)
-        output = workspace / 'artifacts/product/PianoUEFI-product.img'
+        output = workspace / 'artifacts/product/SunUEFI-piano.img'
         output.parent.mkdir(parents=True)
         output.write_bytes(b'built image')
-        self.assertEqual((self.root / 'artifacts/product/PianoUEFI-product.img').read_bytes(), b'built image')
+        self.assertEqual((self.root / 'artifacts/product/SunUEFI-piano.img').read_bytes(), b'built image')
         self.assertEqual((workspace / '.venv').resolve(), self.root / '.venv')
         self.assertEqual((workspace / 'build/host-tools').resolve(), self.root / 'build/host-tools')
         self.assertEqual((workspace / 'build/logs').resolve(), self.root / 'build/logs')

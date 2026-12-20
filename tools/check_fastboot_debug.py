@@ -13,7 +13,7 @@ import subprocess
 import time
 import zlib
 
-SERIAL = 'SunUEFI-piano'
+SERIAL = 'SunUEFI'
 PRODUCT = 'piano-sunuefi'
 PATTERN_BYTES = 65553  # Crosses 64 KiB and ends with a short bulk packet.
 

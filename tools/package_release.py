@@ -340,7 +340,7 @@ def package(args):
     work = output / '.work'
     work.mkdir()
     sources = (uefi, image, dtb, initrd)
-    names = ('PianoUEFI-product.img', 'Image', 'board.dtb', 'initramfs')
+    names = ('SunUEFI-piano.img', 'Image', 'board.dtb', 'initramfs')
     for source, name, expected in zip(sources, names, hashes):
         shutil.copyfile(source, work / name)
         require(sha(work / name) == expected, 'Source changed while copying: ' + name)

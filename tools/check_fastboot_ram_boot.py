@@ -31,7 +31,7 @@ def main():
     probe=probe_file()
     if not args.execute:
         print(json.dumps({'status':'DRY_RUN_NO_DEVICE_ACTION','probe':str(probe),'sha256':EXPECTED,
-            'serial':'SunUEFI-piano','command':['fastboot','-s','SunUEFI-piano','boot',str(probe)]},indent=2))
+            'serial':'SunUEFI','command':['fastboot','-s','SunUEFI','boot',str(probe)]},indent=2))
         return
     record=ROOT/f'private/analysis/stage0-test-{args.test_id}.json'
     if not record.exists() or json.loads(record.read_text()).get('fastboot_boot',{}).get('exit_code')!=0:
@@ -41,7 +41,7 @@ def main():
     result={'test_id':args.test_id,'status':'pending','commands':[],'probe_sha256':EXPECTED,
         'persistent_write_commands':False,'efi_execution_verified':False}
     def command(*argv):
-        run=subprocess.run(['fastboot','-s','SunUEFI-piano',*argv],capture_output=True,text=True,timeout=30)
+        run=subprocess.run(['fastboot','-s','SunUEFI',*argv],capture_output=True,text=True,timeout=30)
         output=run.stdout+run.stderr
         result['commands'].append({'args':list(argv),'exit_code':run.returncode,'output':output})
         if run.returncode:raise RuntimeError('Fastboot failed: '+argv[0])
@@ -50,7 +50,7 @@ def main():
         end=time.monotonic()+90
         while time.monotonic()<end:
             seen=subprocess.run(['fastboot','devices'],capture_output=True,text=True,timeout=5)
-            if any(line.split()[:2]==['SunUEFI-piano','fastboot'] for line in seen.stdout.splitlines()):break
+            if any(line.split()[:2]==['SunUEFI','fastboot'] for line in seen.stdout.splitlines()):break
             time.sleep(1)
         else:raise RuntimeError('UEFI fastboot did not enumerate')
         if parse_variable(command('getvar','product'),'product')!='piano-sunuefi':raise RuntimeError('Wrong product')

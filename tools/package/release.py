@@ -45,7 +45,7 @@ def prepare_stub(record, folder, *, boot=False):
 def main(argv):
     record = json.loads((ROOT / 'config/release.json').read_text())
     args = ['python3', 'tools/package_release.py',
-            '--uefi', 'artifacts/product/PianoUEFI-product.img',
+            '--uefi', 'artifacts/product/SunUEFI-piano.img',
             '--kernel', 'artifacts/kernels/release']
     uki = any(value == '--boot-layout=uki' or
               (value == '--boot-layout' and index + 1 < len(argv) and argv[index + 1] == 'uki')

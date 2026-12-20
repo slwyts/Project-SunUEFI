@@ -236,6 +236,6 @@ EFI_STATUS PianoStartUsbDebug(VOID) {
   if(!EFI_ERROR(Status))Status=gBS->CreateEvent(EVT_TIMER|EVT_NOTIFY_SIGNAL,TPL_CALLBACK,Poll,NULL,&mPoll);
   if(!EFI_ERROR(Status))Status=gBS->SetTimer(mPoll,TimerPeriodic,100000);
   if(EFI_ERROR(Status)){PianoStopUsbDebug();return Status;}
-  DEBUG((DEBUG_WARN,"SUNUEFI_FASTBOOT_READY vid=18d1 pid=d00d serial=SunUEFI-piano policy=RAM-only\n"));
+  DEBUG((DEBUG_WARN,"SUNUEFI_FASTBOOT_READY vid=18d1 pid=d00d serial=SunUEFI policy=RAM-only\n"));
   return EFI_SUCCESS;
 }

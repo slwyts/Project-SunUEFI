@@ -45,11 +45,11 @@ def roundtrip(binary, stock, selector_dir, product, app, output, runner=None):
     if selector.stat().st_size != info['selector_bytes'] or sha(selector) != info['selector_sha256']:
         raise ValueError('Selector manifest hash/size mismatch')
     payloads = {'selector.bin': selector, 'BootShim.bin': product / 'BootShim.bin',
-                'PianoUEFI-product.fd': product / 'PianoUEFI-product.fd', 'app-payload.bin': app}
+                'SunUEFI-piano.fd': product / 'SunUEFI-piano.fd', 'app-payload.bin': app}
     product_meta = json.loads((product / 'manifest.json').read_text())
     if product_meta.get('target') != 'product':
         raise ValueError('Use the current product FD/BootShim')
-    for name in ('BootShim.bin', 'PianoUEFI-product.fd'):
+    for name in ('BootShim.bin', 'SunUEFI-piano.fd'):
         p = payloads[name]
         if product_meta['files'][name] != {'bytes': p.stat().st_size, 'sha256': sha(p)}:
             raise ValueError('Product component differs from its manifest: ' + name)
@@ -63,7 +63,7 @@ def roundtrip(binary, stock, selector_dir, product, app, output, runner=None):
     packed = run_json([*command, 'repack', '--input', stock, '--output', wrapped,
                        '--selector', selector, '--selector-memory-bytes', info['selector_memory_bytes'],
                        '--selector-metadata-offset', info['metadata_offset'],
-                       '--shim', payloads['BootShim.bin'], '--fd', payloads['PianoUEFI-product.fd'], '--app', app])
+                       '--shim', payloads['BootShim.bin'], '--fd', payloads['SunUEFI-piano.fd'], '--app', app])
     wrapped_probe = run_json([*command, 'probe', '--input', wrapped])
     # The restored full image is a temporary comparison result, never a retained backup.
     with tempfile.TemporaryDirectory(prefix='restore-check-', dir=output) as temporary:
@@ -181,7 +181,7 @@ def prototype_policy(binary, result, selector_dir, product, app, output):
     """Deployable input records with every unperformed device proof still false."""
     meta = json.loads((selector_dir / 'selector.json').read_text())
     paths = {'selector.bin': selector_dir / 'selector.bin', 'shim.bin': product / 'BootShim.bin',
-             'fd.bin': product / 'PianoUEFI-product.fd', 'app.bin': app}
+             'fd.bin': product / 'SunUEFI-piano.fd', 'app.bin': app}
     payloads = {name: {'sha256': sha(path), 'bytes': path.stat().st_size} for name, path in paths.items()}
     result['payload_sha256'] = {name: item['sha256'] for name, item in payloads.items()}
     selector_meta = {**meta, 'schema_version': 1, 'interface_version': 1,

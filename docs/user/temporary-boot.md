@@ -31,7 +31,7 @@ fastboot boot SunUEFI-UEFI-Fastboot.img
 返回 `OKAY` 只说明原厂 Bootloader 收下了镜像。接着确认 UEFI 在运行：
 
 ```sh
-fastboot -s SunUEFI-piano getvar product     # 应返回 piano-sunuefi
+fastboot -s SunUEFI getvar product     # 应返回 piano-sunuefi
 ```
 
 查询没有返回时，UEFI 仍可能在运行，只是 USB 还没连上，可以多试几次。
@@ -41,13 +41,13 @@ fastboot -s SunUEFI-piano getvar product     # 应返回 piano-sunuefi
 平板里已经装有 Linux 时，请求从 ESP 启动：
 
 ```sh
-fastboot -s SunUEFI-piano oem boot-stable
+fastboot -s SunUEFI oem boot-stable
 ```
 
 UEFI 按启动顺序选择引导程序。默认由启动分区（ESP）里的 systemd-boot 加载内核和 initramfs，再进入已安装的 Linux。不想继续时，重启：
 
 ```sh
-fastboot -s SunUEFI-piano reboot
+fastboot -s SunUEFI reboot
 ```
 
 ## 遇到问题

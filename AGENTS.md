@@ -110,7 +110,7 @@
 | 固件启动要求 GPT 与某次采集的快照一致 | UEFI 不该检查历史布局，没找到那块区域就卡死 | 只做标准 GPT 结构、CRC 和边界检查，可写区域只检查自己的范围 |
 | 为修正声道加虚拟入口，原始入口也留在界面 | 用户看到两个扬声器、两个麦克风 | 一个真实入口，内部复制声道 |
 | 用 `boot-request.json` 记 A/B 槽位 | 多一个不稳定的状态源 | 直接读 GPT 活动槽位属性 |
-| 十几个 profile，每个功能只在某个测试镜像里工作 | 没有单一产品 | 一个核心，一个 `PianoUEFI-product.img` |
+| 十几个 profile，每个功能只在某个测试镜像里工作 | 没有单一产品 | 一个核心，一个 `SunUEFI-piano.img` |
 | 菜单叫 `启动 Linux (Piano Stable)`、`返回 Android（重启）` | 名称带内部词，标签与行为不符 | "启动 Linux"排第一并默认选中，标签写实际行为 |
 | 图下面加"照片由项目维护者提供……不用于推算帧率" | 没人要求，读者不关心 | 只放图和标题 |
 | 首页写"蓝牙耳机支持"、"Chromium 暂不确定" | 读者要的是能用什么 | 能用就写能用，限制写具体后果 |
@@ -157,7 +157,7 @@
 
 ## 7. 构建产物
 
-CI 的 Build products 提供：Android 引导助手模块、用于 `fastboot boot` 的独立 UEFI 镜像、各发行版共用的稀疏 ESP 镜像、每个发行版一份的稀疏 root 镜像，以及一个合并的 `logs.zip`。名称简短，不带提交号。UEFI 核心只有一份 `PianoUEFI-product.img`，合体 BOOT、`fastboot boot` 和安装器用的都是它。
+CI 的 Build products 提供：Android 引导助手模块、用于 `fastboot boot` 的独立 UEFI 镜像、各发行版共用的稀疏 ESP 镜像、每个发行版一份的稀疏 root 镜像，以及一个合并的 `logs.zip`。名称简短，不带提交号。UEFI 核心只有一份 `SunUEFI-piano.img`，合体 BOOT、`fastboot boot` 和安装器用的都是它。
 
 新增或调整产物时从用户角度想：名字一眼看出用途，下载的东西刚好够用，不塞中间文件、调试产物和不相关的脚本。
 

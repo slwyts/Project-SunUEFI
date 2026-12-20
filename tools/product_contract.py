@@ -13,7 +13,7 @@ SURFACES={"boot_selection","SimpleInit","Setup","Shell"}
 
 
 def validate(data):
-    if data.get('schema')!=1 or data.get('artifact')!='PianoUEFI-product.img':raise ValueError('Wrong product identity')
+    if data.get('schema')!=1 or data.get('artifact')!='SunUEFI-piano.img':raise ValueError('Wrong product identity')
     if data.get('shared_core') is not True or data.get('entry_policy_only') is not True:raise ValueError('Entries must share one core')
     if data.get('entry_points')!=['fastboot_boot','boot','recovery']:raise ValueError('Product entry list changed')
     features=data.get('features',{})

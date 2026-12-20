@@ -82,8 +82,8 @@ def audit_container(path, canonical):
 def package(image, product_manifest, output_dir):
     image, product_manifest, output_dir = image.resolve(), product_manifest.resolve(), output_dir.resolve()
     manifest = json.loads(product_manifest.read_text())
-    record = manifest.get('files', {}).get('PianoUEFI-product.img', {})
-    if image.name != 'PianoUEFI-product.img' or manifest.get('target') != 'product' or manifest.get('artifact') != image.name:
+    record = manifest.get('files', {}).get('SunUEFI-piano.img', {})
+    if image.name != 'SunUEFI-piano.img' or manifest.get('target') != 'product' or manifest.get('artifact') != image.name:
         raise ValueError('Input must be the unique canonical product and its manifest')
     canonical = image.read_bytes()
     canonical_sha = hashlib.sha256(canonical).hexdigest()
@@ -162,7 +162,7 @@ def package(image, product_manifest, output_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--image', type=Path, default=ROOT / 'artifacts/product/PianoUEFI-product.img')
+    parser.add_argument('--image', type=Path, default=ROOT / 'artifacts/product/SunUEFI-piano.img')
     parser.add_argument('--manifest', type=Path, default=ROOT / 'artifacts/product/manifest.json')
     parser.add_argument('--output-dir', type=Path, required=True)
     args = parser.parse_args()
