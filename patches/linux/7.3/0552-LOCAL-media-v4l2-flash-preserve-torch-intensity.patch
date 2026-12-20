@@ -231,4 +231,3 @@ index 163badeef..96bbe0515 100644
  	v4l2_flash->iled_cdev = iled_cdev;
 -- 
 2.56.1
-

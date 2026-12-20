@@ -1,12 +1,12 @@
 # 内核来源与配置
 
 Debian GNOME、Debian KDE、Nyarch GNOME 和 SteamOS 共用同一套设备内核。
-默认构建使用稳定版 Linux 7.3.8，版本名为 `7.3.8-piano-sunuefi-cachy-optimize`。
+默认构建使用稳定版 Linux 7.3.10，版本名为 `7.3.10-piano-sunuefi-cachy-optimize`。
 桌面名称属于 root 镜像，内核名称不带 `gnome` 或构建目录的 Git 后缀。
 
 ## 源码与硬件适配
 
-Linux 基线为上游稳定版 `v7.3.8`。Piano 的公开硬件适配来自
+Linux 基线为上游稳定版 `v7.3.10`。Piano 的公开硬件适配来自
 `blu-sharky/linux-piano`，在新基线上继续保留本项目的显示、音频、输入、
 充电、睡眠和编解码修正。
 
@@ -205,7 +205,7 @@ SM8750 的全局时钟控制器（GCC）依赖 RPMh CX 电源域。
 在 Piano 上默认关闭 MHI 控制器的系统唤醒。保留链路时，PCIe 驱动仍会保持供电。
 
 Piano [停用未绑定驱动的 QCE](../../../patches/linux/7.3/0692-LOCAL-arm64-dts-qcom-sm8750-piano-disable-qce-to-release-boot-bandwidth-votes.patch)。
-Linux 7.3.8 的 QCE 驱动受 `BROKEN` 或 `COMPILE_TEST` 限制。启用这个节点会让
+Linux 7.3.10 的 QCE 驱动受 `BROKEN` 或 `COMPILE_TEST` 限制。启用这个节点会让
 两个互连控制器一直等待驱动，显示和触控路径的初始带宽请求也无法撤销。
 实机在触控持续读帧时出现闪屏。重新启用 QCE 前，需确认互连控制器都已完成
 `sync_state()`，并检查手指滑动和熄屏唤醒后的显示。
@@ -274,6 +274,13 @@ UCSI 为已在开机前连接的 USB 伙伴设置初始 USB 模式，
 GLINK 在 ADSP 重启后会复用 UCSI 实例。UCSI 在注销端口并释放连接器数组后
 清空指针；否则下一次初始化若提前失败，再次注销就会访问已经释放的内存，
 使 USB-C 恢复流程触发内核错误。
+
+在此基础上，补丁系列 `0754`–`0758` 补齐了 USB-C DisplayPort Alt Mode（最高 4K 60Hz HBR2）与跨挂起 USB 3 恢复：
+- `0754`：移除 `msm_dp_ctrl_prepare_stream_on()` 冗余重训并在 OOB HPD 链路重试中直接检查 DPCD 链路状态；
+- `0755`：离开 DisplayPort Alt Mode（含挂起期间拔出拓展坞）时向 `drm_aux_hpd_bridge` 上报 HPD 断开；
+- `0756`：`ucsi_unregister()` 重置通知与待处理标志，避免 PMIC/ADSP 重启后 UCSI 重注册读到旧状态；
+- `0757`：在 `qmp_combo_dp_power_on()` 前与 `qmp_combo_dp_power_off()` 后重放挂起的 Type-C 通道/方向状态，保证跨挂起 DP 训练与退出后 USB 3 通道恢复；
+- `0758`：在 `sm8750-xiaomi-piano.dts` 的 `&mdss_dp0_out` 将链路速率上限设为 HBR2（5.4 Gbps/lane，与原厂 540000 kHz 限制一致），避免不稳定的 HBR3 训练失败。
 
 充电固件在重新连接后可能仍把电源类型报告为 `Unknown`，导致 MCA 将输入
 限制在 500 mA。MCA 同时核对同一 PMIC GLINK 下 UCSI 电源报告的 PD 受电状态、
@@ -942,6 +949,14 @@ ACK 丢失、清理重试、PDR 代数竞争和解绑后回调使用隔离内核
 日志，回到旧启动项。
 
 ## Wi-Fi 地址与恢复
+
+补丁 `0749`–`0751` 补齐了 Peach/WCN7861 的电源时序与双 MAC 行为：
+- `0749`（`pwrseq-qcom-wcn`）：记录 `WLAN_EN` 拉低时间并在重新拉高前保证至少 100 ms 关断间隔；
+- `0750`（`ath12k`）：非系统挂起场景的 `ath12k_pci_power_down()` / `remove()` 标记并经由 PCI Root Port 执行真断电重启（冷启动校准、固件恢复、模块重载）；
+- `0751`（`ath12k`）：启动后发送 `WMI_PDEV_SET_MAC_CONFIG_CMDID` 清除 `WMI_DBS_FW_MODE_CFG_ASYNC_SBS`（对齐原厂 `enable_sbs=0`）。
+- 国际版板文件：`linux/bsp/common/usr/libexec/piano/piano-wlan-region` 与 `piano-wlan-region.service` 在 `ath12k` 加载前检测 `hwid.hwid_value >> 20 == 1`，若已放置 `/usr/lib/firmware/piano-region-gl/ath12k/PEACH/hw2.0/board.bin`（原厂 `bd_p81gl.elf`），则写入 `firmware_class.path` 优先加载国际版板文件。
+
+GPU 侧补丁 `0752`–`0753` 修复了 `MSM_PARAM_TIMESTAMP` 未先执行 `msm_gpu_hw_init()` 导致的 GMU 休眠 1 秒卡顿，以及 `VM_BIND` 作业未执行即因 `SIGKILL` 或错误路径释放时的 BO 引用与页固定泄漏。
 
 ath12k 优先使用固件提供的有效地址，其次读取标准固件节点地址；两者都缺失时
 生成本次设备实例使用的本地地址。固件重启或睡眠恢复再次返回全零地址时，

@@ -29,7 +29,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 55 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/remoteproc/qcom_q6v5_pas.c b/drivers/remoteproc/qcom_q6v5_pas.c
-index a005546c26..34c25dc235 100644
+index a005546c2..34c25dc23 100644
 --- a/drivers/remoteproc/qcom_q6v5_pas.c
 +++ b/drivers/remoteproc/qcom_q6v5_pas.c
 @@ -860,7 +860,14 @@ static int qcom_pas_probe(struct platform_device *pdev)
@@ -109,3 +109,5 @@ index a005546c26..34c25dc235 100644
  	{ .compatible = "qcom,x1e80100-adsp-pas", .data = &x1e80100_adsp_resource },
  	{ .compatible = "qcom,x1e80100-cdsp-pas", .data = &x1e80100_cdsp_resource },
  	{ },
+-- 
+2.56.1

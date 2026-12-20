@@ -143,4 +143,3 @@ index e46975da7..d2e7d21f1 100644
  static const struct icc_bwmon_data msm8998_bwmon_data = {
 -- 
 2.56.1
-

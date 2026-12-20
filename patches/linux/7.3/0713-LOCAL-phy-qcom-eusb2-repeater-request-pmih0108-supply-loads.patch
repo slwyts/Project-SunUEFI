@@ -19,7 +19,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 18 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c b/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c
-index 698889d2e4..3725cabf1a 100644
+index 698889d2e..3725cabf1 100644
 --- a/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c
 +++ b/drivers/phy/qualcomm/phy-qcom-eusb2-repeater.c
 @@ -56,7 +56,7 @@ struct eusb2_repeater_init_tbl_reg {
@@ -78,3 +78,5 @@ index 698889d2e4..3725cabf1a 100644
  }
  
  static int eusb2_repeater_exit(struct phy *phy)
+-- 
+2.56.1

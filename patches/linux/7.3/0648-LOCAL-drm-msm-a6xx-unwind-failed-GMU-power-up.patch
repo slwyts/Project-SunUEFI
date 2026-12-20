@@ -105,7 +105,7 @@ index d5c5da622..d9e6e2be5 100644
  	return ret;
  }
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-index 53ab37de6..ada42056c 100644
+index 88e4094c8..71fdd85b1 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 @@ -2185,8 +2185,10 @@ static int a6xx_pm_resume(struct msm_gpu *gpu)
@@ -134,4 +134,3 @@ index 53ab37de6..ada42056c 100644
  err_unlock:
 -- 
 2.56.1
-

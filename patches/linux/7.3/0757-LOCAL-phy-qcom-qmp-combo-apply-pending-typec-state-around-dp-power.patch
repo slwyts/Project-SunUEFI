@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <slwyts@foxmail.com>
+Date: Mon, 21 Dec 2026 03:00:00 +0800
+Subject: [PATCH] phy: qcom: qmp-combo: apply pending Type-C state before DP
+ power-on and after DP power-off
+
+A Type-C mode or orientation change deferred while DP was off (such as
+across system suspend) remained pending when qmp_combo_dp_power_on()
+ran, causing DP to train on stale lanes. Likewise, a change deferred
+while DP was live stayed pending until DP PHY exit instead of replaying
+when qmp_combo_dp_power_off() released the DP lanes, leaving USB3
+blocked.
+
+Replay qmp_combo_apply_typec_state() in qmp_combo_dp_power_on() before
+configuring DP lanes, and in qmp_combo_dp_power_off() once DP is
+powered off.
+
+Adapted from yzddmr6/linux-sm8750 onto SunUEFI's qmp_combo_apply_typec_state()
+series.
+
+Link: https://github.com/yzddmr6/linux-sm8750/commit/c58736b7ccb7981e2f5b82dde697f180b7ebcbf5
+Signed-off-by: slwyts <slwyts@foxmail.com>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-combo.c | 29 +++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+index e523d5fb6..05be3de0b 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+@@ -4228,12 +4228,27 @@ static int qmp_combo_dp_power_on(struct phy *phy)
+ 	const struct qmp_phy_cfg *cfg = qmp->cfg;
+ 	void __iomem *tx = qmp->dp_tx;
+ 	void __iomem *tx2 = qmp->dp_tx2;
++	int ret;
+ 
+ 	guard(mutex)(&qmp->phy_mutex);
+ 
+ 	if (!qmp->common_initialized || qmp->runtime_clocks_off)
+ 		return -EIO;
+ 
++	/*
++	 * A Type-C orientation or mode change that arrived while DP was off
++	 * (for example across system suspend) must be applied before DP trains
++	 * on the lanes.
++	 */
++	if (!qmp->dp_powered_on) {
++		qmp->typec_state_deferred = false;
++		ret = qmp_combo_apply_typec_state(qmp);
++		if (ret)
++			dev_warn(qmp->dev,
++				 "failed to apply pending Type-C state before DP power-on: %d\n",
++				 ret);
++	}
++
+ 	qmp_combo_dp_serdes_init(qmp);
+ 
+ 	qmp_configure_lane(qmp->dev, tx, cfg->dp_tx_tbl, cfg->dp_tx_tbl_num, 1);
+@@ -4253,6 +4268,7 @@ static int qmp_combo_dp_power_on(struct phy *phy)
+ static int qmp_combo_dp_power_off(struct phy *phy)
+ {
+ 	struct qmp_combo *qmp = phy_get_drvdata(phy);
++	int ret;
+ 
+ 	guard(mutex)(&qmp->phy_mutex);
+ 	if (WARN_ON_ONCE(qmp->runtime_clocks_off))
+@@ -4264,6 +4280,19 @@ static int qmp_combo_dp_power_off(struct phy *phy)
+ 
+ 	qmp->dp_powered_on = false;
+ 
++	/*
++	 * Replay any Type-C mode/orientation change deferred while DP was live
++	 * so USB3 SuperSpeed lanes recover immediately once DP powers off.
++	 */
++	if (qmp->typec_state_deferred) {
++		qmp->typec_state_deferred = false;
++		ret = qmp_combo_apply_typec_state(qmp);
++		if (ret)
++			dev_warn(qmp->dev,
++				 "failed to apply pending Type-C state after DP power-off: %d\n",
++				 ret);
++	}
++
+ 	return 0;
+ }
+ 
+-- 
+2.47.3
+

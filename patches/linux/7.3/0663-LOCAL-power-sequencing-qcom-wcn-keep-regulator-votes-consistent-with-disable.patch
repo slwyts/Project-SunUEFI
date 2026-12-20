@@ -80,4 +80,3 @@ index fc8af0e2f..589020881 100644
  static const struct pwrseq_unit_data pwrseq_qcom_wcn_vregs_unit_data = {
 -- 
 2.56.1
-

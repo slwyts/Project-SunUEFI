@@ -1,5 +1,0 @@
-# SPDX-License-Identifier: MIT
-# The Gunyah VM manager is built in and creates /dev/gunyah at boot.
-# Members of the gunyah group may run virtual machines as ordinary users.
-SUBSYSTEM=="misc", KERNEL=="gunyah", GROUP="gunyah", MODE="0660"
-SUBSYSTEM=="misc", KERNEL=="gunyah", TAG+="systemd", ENV{SYSTEMD_WANTS}+="piano-vm-sleep-guard.service"

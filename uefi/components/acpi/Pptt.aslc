@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#include "PianoAcpi.h"
+
+#pragma pack(1)
+
+typedef struct {
+  EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR    Node;
+  UINT32                                   PrivateResources[1];
+} PIANO_PPTT_CLUSTER;
+
+typedef struct {
+  EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_HEADER    Header;
+  EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR                      Package;
+  PIANO_PPTT_CLUSTER                                         Cluster0;
+  EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE                          Cluster0L2;
+  PIANO_PPTT_CLUSTER                                         Cluster1;
+  EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE                          Cluster1L2;
+  EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR                      Cpu[8];
+} PIANO_PPTT;
+
+#pragma pack()
+
+#define PPTT_CPU_LEAF(ParentOffset, Uid)                                       \
+  {                                                                            \
+    .Type                     = EFI_ACPI_6_3_PPTT_TYPE_PROCESSOR,              \
+    .Length                   = sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR),\
+    .Flags                    = {                                              \
+      .PhysicalPackage         = EFI_ACPI_6_3_PPTT_PACKAGE_NOT_PHYSICAL,       \
+      .AcpiProcessorIdValid    = EFI_ACPI_6_3_PPTT_PROCESSOR_ID_VALID,         \
+      .ProcessorIsAThread      = EFI_ACPI_6_3_PPTT_PROCESSOR_IS_NOT_THREAD,    \
+      .NodeIsALeaf             = EFI_ACPI_6_3_PPTT_NODE_IS_LEAF,               \
+      .IdenticalImplementation = EFI_ACPI_6_3_PPTT_IMPLEMENTATION_IDENTICAL    \
+    },                                                                         \
+    .Parent                   = (UINT32)(ParentOffset),                        \
+    .AcpiProcessorId          = (Uid),                                         \
+    .NumberOfPrivateResources = 0                                              \
+  }
+
+// SM8750 (piano) 6+2 Oryon topology from piano.dtb:
+// - Cluster 0: UID 0..5 (MPIDR 0x00000..0x00500), shared L2
+// - Cluster 1: UID 6..7 (MPIDR 0x10000..0x10100), shared L2
+STATIC PIANO_PPTT mPptt = {
+  .Header = {
+    .Header = PIANO_ACPI_HEADER (
+                EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_STRUCTURE_SIGNATURE,
+                PIANO_PPTT,
+                EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_REVISION
+                )
+  },
+  .Package = {
+    .Type                     = EFI_ACPI_6_3_PPTT_TYPE_PROCESSOR,
+    .Length                   = sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR),
+    .Flags                    = {
+      .PhysicalPackage         = EFI_ACPI_6_3_PPTT_PACKAGE_PHYSICAL,
+      .AcpiProcessorIdValid    = EFI_ACPI_6_3_PPTT_PROCESSOR_ID_INVALID,
+      .ProcessorIsAThread      = EFI_ACPI_6_3_PPTT_PROCESSOR_IS_NOT_THREAD,
+      .NodeIsALeaf             = EFI_ACPI_6_3_PPTT_NODE_IS_NOT_LEAF,
+      .IdenticalImplementation = EFI_ACPI_6_3_PPTT_IMPLEMENTATION_NOT_IDENTICAL
+    },
+    .Parent                   = 0,
+    .AcpiProcessorId          = 0,
+    .NumberOfPrivateResources = 0
+  },
+  .Cluster0 = {
+    .Node = {
+      .Type                     = EFI_ACPI_6_3_PPTT_TYPE_PROCESSOR,
+      .Length                   = sizeof (PIANO_PPTT_CLUSTER),
+      .Flags                    = {
+        .PhysicalPackage         = EFI_ACPI_6_3_PPTT_PACKAGE_NOT_PHYSICAL,
+        .AcpiProcessorIdValid    = EFI_ACPI_6_3_PPTT_PROCESSOR_ID_INVALID,
+        .ProcessorIsAThread      = EFI_ACPI_6_3_PPTT_PROCESSOR_IS_NOT_THREAD,
+        .NodeIsALeaf             = EFI_ACPI_6_3_PPTT_NODE_IS_NOT_LEAF,
+        .IdenticalImplementation = EFI_ACPI_6_3_PPTT_IMPLEMENTATION_IDENTICAL
+      },
+      .Parent                   = (UINT32)OFFSET_OF (PIANO_PPTT, Package),
+      .AcpiProcessorId          = 0,
+      .NumberOfPrivateResources = 1
+    },
+    .PrivateResources = { (UINT32)OFFSET_OF (PIANO_PPTT, Cluster0L2) }
+  },
+  .Cluster0L2 = {
+    .Type             = EFI_ACPI_6_3_PPTT_TYPE_CACHE,
+    .Length           = sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE),
+    .Flags            = {
+      .CacheTypeValid = EFI_ACPI_6_3_PPTT_CACHE_TYPE_VALID
+    },
+    .NextLevelOfCache = 0,
+    .Attributes       = {
+      .CacheType = EFI_ACPI_6_3_CACHE_ATTRIBUTES_CACHE_TYPE_UNIFIED
+    }
+  },
+  .Cluster1 = {
+    .Node = {
+      .Type                     = EFI_ACPI_6_3_PPTT_TYPE_PROCESSOR,
+      .Length                   = sizeof (PIANO_PPTT_CLUSTER),
+      .Flags                    = {
+        .PhysicalPackage         = EFI_ACPI_6_3_PPTT_PACKAGE_NOT_PHYSICAL,
+        .AcpiProcessorIdValid    = EFI_ACPI_6_3_PPTT_PROCESSOR_ID_INVALID,
+        .ProcessorIsAThread      = EFI_ACPI_6_3_PPTT_PROCESSOR_IS_NOT_THREAD,
+        .NodeIsALeaf             = EFI_ACPI_6_3_PPTT_NODE_IS_NOT_LEAF,
+        .IdenticalImplementation = EFI_ACPI_6_3_PPTT_IMPLEMENTATION_IDENTICAL
+      },
+      .Parent                   = (UINT32)OFFSET_OF (PIANO_PPTT, Package),
+      .AcpiProcessorId          = 0,
+      .NumberOfPrivateResources = 1
+    },
+    .PrivateResources = { (UINT32)OFFSET_OF (PIANO_PPTT, Cluster1L2) }
+  },
+  .Cluster1L2 = {
+    .Type             = EFI_ACPI_6_3_PPTT_TYPE_CACHE,
+    .Length           = sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE),
+    .Flags            = {
+      .CacheTypeValid = EFI_ACPI_6_3_PPTT_CACHE_TYPE_VALID
+    },
+    .NextLevelOfCache = 0,
+    .Attributes       = {
+      .CacheType = EFI_ACPI_6_3_CACHE_ATTRIBUTES_CACHE_TYPE_UNIFIED
+    }
+  },
+  .Cpu = {
+    PPTT_CPU_LEAF (OFFSET_OF (PIANO_PPTT, Cluster0), 0),
+    PPTT_CPU_LEAF (OFFSET_OF (PIANO_PPTT, Cluster0), 1),
+    PPTT_CPU_LEAF (OFFSET_OF (PIANO_PPTT, Cluster0), 2),
+    PPTT_CPU_LEAF (OFFSET_OF (PIANO_PPTT, Cluster0), 3),
+    PPTT_CPU_LEAF (OFFSET_OF (PIANO_PPTT, Cluster0), 4),
+    PPTT_CPU_LEAF (OFFSET_OF (PIANO_PPTT, Cluster0), 5),
+    PPTT_CPU_LEAF (OFFSET_OF (PIANO_PPTT, Cluster1), 6),
+    PPTT_CPU_LEAF (OFFSET_OF (PIANO_PPTT, Cluster1), 7)
+  }
+};
+
+VOID *
+EFIAPI
+ReferenceAcpiTable (
+  VOID
+  )
+{
+  return &mPptt;
+}

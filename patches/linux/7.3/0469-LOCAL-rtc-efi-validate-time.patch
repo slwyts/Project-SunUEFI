@@ -30,4 +30,3 @@ index a8c18ebc5..24eeecad5 100644
  	if (IS_ERR(rtc))
 -- 
 2.56.1
-

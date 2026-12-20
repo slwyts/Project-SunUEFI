@@ -20,7 +20,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 17 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
-index 4efe40c0dc..cbc4843b64 100644
+index 4efe40c0d..cbc4843b6 100644
 --- a/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
 +++ b/Documentation/devicetree/bindings/phy/qcom,sc8280xp-qmp-ufs-phy.yaml
 @@ -86,6 +86,12 @@ properties:
@@ -54,3 +54,5 @@ index 4efe40c0dc..cbc4843b64 100644
    - if:
        properties:
          compatible:
+-- 
+2.56.1

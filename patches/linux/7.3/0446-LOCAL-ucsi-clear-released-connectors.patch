@@ -14,10 +14,10 @@ Assisted-by: LLM
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index 620b9e403..177abe8a6 100644
+index c49176faf..989a54ca4 100644
 --- a/drivers/usb/typec/ucsi/ucsi.c
 +++ b/drivers/usb/typec/ucsi/ucsi.c
-@@ -2418,6 +2418,7 @@ void ucsi_unregister(struct ucsi *ucsi)
+@@ -2420,6 +2420,7 @@ void ucsi_unregister(struct ucsi *ucsi)
  	}
  
  	kfree(ucsi->connector);
@@ -27,4 +27,3 @@ index 620b9e403..177abe8a6 100644
  
 -- 
 2.56.1
-

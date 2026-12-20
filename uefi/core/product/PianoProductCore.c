@@ -48,6 +48,31 @@ CONST CHAR8 *PianoUfsStartupDiagnostic(VOID);
 EFI_STATUS PianoStartKeys(CONST VOID *Fdt);
 BOOLEAN PianoSetStandardKeyNavigation(BOOLEAN Enable);
 STATIC PIANO_PRODUCT_OWNERS mOwners;
+// Optional protocol consumed by AndroidBoot.efi to cleanly retire UEFI touch
+// (QUP1 SE2 GPI1 DMA + owned SMMU domain 0xB6) and Pogo keyboard before
+// ExitBootServices, preventing stale QUP1 SMMU streams from blocking Android.
+typedef struct _PIANO_ANDROID_QUIESCE_PROTOCOL PIANO_ANDROID_QUIESCE_PROTOCOL;
+typedef EFI_STATUS (EFIAPI *PIANO_ANDROID_PREPARE_FN)(IN PIANO_ANDROID_QUIESCE_PROTOCOL *This);
+struct _PIANO_ANDROID_QUIESCE_PROTOCOL {
+  UINT32 Revision;
+  PIANO_ANDROID_PREPARE_FN PrepareForAndroid;
+};
+STATIC CONST EFI_GUID mPianoAndroidQuiesceGuid = {
+  0x6B4C8D21, 0x9E5A, 0x4F30, { 0x8A, 0x17, 0xC3, 0x5E, 0x42, 0x91, 0xD0, 0x7B }
+};
+STATIC EFI_STATUS EFIAPI AndroidPrepareQuiesce(IN PIANO_ANDROID_QUIESCE_PROTOCOL *This) {
+  (VOID)This;
+  PIANO_PRODUCT_INPUT_RETIRE_REPORT TouchReport;
+  PIANO_PRODUCT_INPUT_RETIRE_REPORT PogoReport;
+  ZeroMem(&TouchReport, sizeof(TouchReport));
+  ZeroMem(&PogoReport, sizeof(PogoReport));
+  EFI_STATUS TouchStatus = PianoTouchStop(NULL, &TouchReport);
+  EFI_STATUS PogoStatus  = PianoPogoStop(NULL, &PogoReport);
+  if (EFI_ERROR(TouchStatus) && TouchStatus != EFI_NOT_STARTED) return TouchStatus;
+  if (EFI_ERROR(PogoStatus) && PogoStatus != EFI_NOT_STARTED) return PogoStatus;
+  return EFI_SUCCESS;
+}
+STATIC PIANO_ANDROID_QUIESCE_PROTOCOL mAndroidQuiesce = { 1U, AndroidPrepareQuiesce };
 STATIC PIANO_LATE_HANDOFF mLateHandoff;
 STATIC PIANO_FV_APPLICATION mLinuxApplication;
 STATIC EFI_HANDLE mLinuxBootDevice;
@@ -764,6 +789,15 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
     .DisplayContext=mDisplayStartup.LeaseContext,.StopDisplay=PianoProductDisplayStop,.DisplayStartup=mDisplayStartup};
   Status=PianoProductOwnersInitialize(&mOwners,&Config);if(Status!=EFI_SUCCESS)FailStop(Status);
   mEarlyPogoStop=NULL;
+  if (gBS != NULL && gBS->InstallMultipleProtocolInterfaces != NULL) {
+    EFI_HANDLE QuiesceHandle = Image;
+    (VOID)gBS->InstallMultipleProtocolInterfaces(
+      &QuiesceHandle,
+      (EFI_GUID *)&mPianoAndroidQuiesceGuid,
+      &mAndroidQuiesce,
+      NULL
+    );
+  }
   PIANO_LATE_HANDOFF_ENV Late={.Context=Image,.Services=gBS,.SystemTable=SystemTable,
     .ParentImage=Image,.Owners=&mOwners,.BootServicesAlive=LateServicesAlive,
     .CheckMemory=PianoProductMemoryCheck,.ValidateMemory=PianoProductMemoryValidate,.FailStop=LateFailStop,

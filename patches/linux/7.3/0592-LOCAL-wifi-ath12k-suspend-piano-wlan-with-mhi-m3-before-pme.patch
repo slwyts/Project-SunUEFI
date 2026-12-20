@@ -758,3 +758,5 @@ index bb56a10b5..6608940c3 100644
  };
  
  struct ath12k_pci_driver {
+-- 
+2.56.1

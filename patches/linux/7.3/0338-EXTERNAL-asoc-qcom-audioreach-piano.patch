@@ -24,7 +24,7 @@ Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0db
  6 files changed, 193 insertions(+), 6 deletions(-)
 
 diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
-index b9fc584d7..e09526c23 100644
+index c498e6aa0..17cb7a73e 100644
 --- a/sound/soc/qcom/qdsp6/audioreach.c
 +++ b/sound/soc/qcom/qdsp6/audioreach.c
 @@ -159,6 +159,13 @@ struct apm_audio_if_module_intf_cfg {
@@ -379,4 +379,3 @@ index aa2ab2b05..80da3fbb0 100644
  			return ret;
 -- 
 2.56.1
-

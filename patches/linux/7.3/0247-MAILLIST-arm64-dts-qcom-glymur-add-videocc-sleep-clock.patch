@@ -26,7 +26,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/glymur.dtsi b/arch/arm64/boot/dts/qcom/glymur.dtsi
-index c947dc737..408d0ccbf 100644
+index c52101558..3aa8d069c 100644
 --- a/arch/arm64/boot/dts/qcom/glymur.dtsi
 +++ b/arch/arm64/boot/dts/qcom/glymur.dtsi
 @@ -5427,7 +5427,8 @@ videocc: clock-controller@aaf0000 {
@@ -41,4 +41,3 @@ index c947dc737..408d0ccbf 100644
  					<&rpmhpd RPMHPD_MXC>;
 -- 
 2.56.1
-

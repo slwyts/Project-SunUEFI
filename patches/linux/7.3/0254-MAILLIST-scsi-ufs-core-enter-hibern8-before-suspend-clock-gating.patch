@@ -31,10 +31,10 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 7 insertions(+)
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index f2b8adfc3..bd7118d88 100644
+index e45357065..dbda1f5d1 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
-@@ -10808,6 +10808,13 @@ static int ufshcd_suspend(struct ufs_hba *hba)
+@@ -10813,6 +10813,13 @@ static int ufshcd_suspend(struct ufs_hba *hba)
  
  	if (!hba->is_powered)
  		return 0;
@@ -50,4 +50,3 @@ index f2b8adfc3..bd7118d88 100644
  	 * host controller transaction expected till resume.
 -- 
 2.56.1
-

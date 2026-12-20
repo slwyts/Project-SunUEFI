@@ -101,7 +101,7 @@ index 000000000..776c7d940
 +
 +#endif /* _UFSHCD_TM_H */
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index 1cbc68715..f8a3c0be4 100644
+index 33f784a96..0b2769785 100644
 --- a/drivers/ufs/core/ufshcd.c
 +++ b/drivers/ufs/core/ufshcd.c
 @@ -33,6 +33,7 @@
@@ -168,4 +168,3 @@ index 1cbc68715..f8a3c0be4 100644
  	default:
 -- 
 2.56.1
-

@@ -96,3 +96,15 @@
 
 [LibraryClasses]
   SerialPortLib|pianoProbePkg/Library/RamLogSerialPortLib/FrameBufferSerialPortLib.inf
+
+!ifdef UNIXNU
+[LibraryClasses]
+  HobLib|MdePkg/Library/DxeHobLib/DxeHobLib.inf
+  FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf
+  UniXNULib|UniXNUPkg/Library/UniXNULib/UniXNULib.inf
+[Components]
+  UniXNUPkg/Application/UniXNU/UniXNU.inf
+  UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
+  UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
+  DarwinBootPkg/Driver/DarwinBoot.inf
+!endif

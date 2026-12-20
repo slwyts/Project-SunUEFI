@@ -106,4 +106,3 @@ index 3dad47be7..baf51a33c 100644
  const struct vpu_ops iris_vpu3_ops = {
 -- 
 2.56.1
-

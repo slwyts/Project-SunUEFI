@@ -200,10 +200,10 @@ index bab1b143b..059f54eaa 100644
  
  struct device *serdev_tty_port_register(struct tty_port *port,
 diff --git a/drivers/tty/serial/serial_core.c b/drivers/tty/serial/serial_core.c
-index c37968618..cca638ff6 100644
+index d13812e79..f0f2301a5 100644
 --- a/drivers/tty/serial/serial_core.c
 +++ b/drivers/tty/serial/serial_core.c
-@@ -2768,11 +2768,27 @@ static const struct tty_operations uart_ops = {
+@@ -2767,11 +2767,27 @@ static const struct tty_operations uart_ops = {
  #endif
  };
  
@@ -284,7 +284,7 @@ index b6c3d957e..e4fb6a614 100644
  {
  	return 0;
 diff --git a/include/linux/serial_core.h b/include/linux/serial_core.h
-index 904760876..9afb004cc 100644
+index 4eeb82537..a9d357008 100644
 --- a/include/linux/serial_core.h
 +++ b/include/linux/serial_core.h
 @@ -371,6 +371,13 @@ struct gpio_desc;
@@ -332,4 +332,3 @@ index 8d22c59c6..ddef5bc85 100644
  struct tty_port_client_operations {
 -- 
 2.56.1
-

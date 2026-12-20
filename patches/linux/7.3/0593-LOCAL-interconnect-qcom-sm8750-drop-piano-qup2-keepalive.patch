@@ -51,4 +51,3 @@ index 1486c0b8f..61951bc55 100644
  core_initcall(qnoc_driver_init);
 -- 
 2.56.1
-

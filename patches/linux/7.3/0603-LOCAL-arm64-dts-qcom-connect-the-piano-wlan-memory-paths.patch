@@ -35,4 +35,3 @@ index 0fc4ed6d5..4c60afdb7 100644
  		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
 -- 
 2.56.1
-

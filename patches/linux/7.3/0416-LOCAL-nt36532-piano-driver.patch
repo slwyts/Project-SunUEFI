@@ -39,7 +39,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 422 insertions(+), 14 deletions(-)
 
 diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36532.c b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
-index 41d2721e05..e60ae79cf5 100644
+index 41d2721e0..e60ae79cf 100644
 --- a/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 +++ b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
 @@ -18,6 +18,8 @@
@@ -576,3 +576,5 @@ index 41d2721e05..e60ae79cf5 100644
  	{ /* sentinel */ }
  };
  MODULE_DEVICE_TABLE(of, nt36532_of_match);
+-- 
+2.56.1

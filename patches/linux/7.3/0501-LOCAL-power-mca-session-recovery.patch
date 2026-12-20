@@ -1559,4 +1559,3 @@ index 53d805c24..dd42f5a56 100644
  	KUNIT_CASE(piano_mca_uses_average_battery_current_test),
 -- 
 2.56.1
-

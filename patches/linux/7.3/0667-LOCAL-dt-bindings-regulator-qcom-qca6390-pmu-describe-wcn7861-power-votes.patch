@@ -20,7 +20,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 44 insertions(+), 1 deletion(-)
 
 diff --git a/Documentation/devicetree/bindings/regulator/qcom,qca6390-pmu.yaml b/Documentation/devicetree/bindings/regulator/qcom,qca6390-pmu.yaml
-index 105174df7d..6ecaa28075 100644
+index 105174df7..6ecaa2807 100644
 --- a/Documentation/devicetree/bindings/regulator/qcom,qca6390-pmu.yaml
 +++ b/Documentation/devicetree/bindings/regulator/qcom,qca6390-pmu.yaml
 @@ -27,6 +27,27 @@ properties:
@@ -90,3 +90,5 @@ index 105174df7d..6ecaa28075 100644
      then:
        required:
          - vdd-supply
+-- 
+2.56.1

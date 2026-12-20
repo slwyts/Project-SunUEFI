@@ -250,10 +250,10 @@ index 557240c5e..ac60cda15 100644
 +	platform_driver_unregister(&adreno_gmu_driver);
 +}
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-index 1f04503f7..d1bab3c9b 100644
+index 71b22d341..27d4359b8 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
-@@ -2327,8 +2327,6 @@ static void a6xx_destroy(struct msm_gpu *gpu)
+@@ -2329,8 +2329,6 @@ static void a6xx_destroy(struct msm_gpu *gpu)
  
  	a6xx_llc_slices_destroy(a6xx_gpu);
  
@@ -262,7 +262,7 @@ index 1f04503f7..d1bab3c9b 100644
  	adreno_gpu_cleanup(adreno_gpu);
  
  	kfree(a6xx_gpu);
-@@ -2684,6 +2682,11 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+@@ -2686,6 +2684,11 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
  	bool is_a7xx;
  	int ret, nr_rings = 1;
  
@@ -274,7 +274,7 @@ index 1f04503f7..d1bab3c9b 100644
  	a6xx_gpu = kzalloc_obj(*a6xx_gpu);
  	if (!a6xx_gpu)
  		return ERR_PTR(-ENOMEM);
-@@ -2705,18 +2708,12 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+@@ -2707,18 +2710,12 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
  		gpu->num_perfcntr_groups = a8xx_num_perfcntr_groups;
  	}
  
@@ -295,7 +295,7 @@ index 1f04503f7..d1bab3c9b 100644
  
  	adreno_gpu->base.hw_apriv =
  		!!(info->quirks & ADRENO_QUIRK_HAS_HW_APRIV);
-@@ -2769,15 +2766,6 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
+@@ -2771,15 +2768,6 @@ static struct msm_gpu *a6xx_gpu_init(struct drm_device *dev)
  	if (adreno_is_a618(adreno_gpu) || adreno_is_7c3(adreno_gpu))
  		priv->gpu_clamp_to_idle = true;
  
@@ -312,7 +312,7 @@ index 1f04503f7..d1bab3c9b 100644
  
  	msm_mmu_set_fault_handler(to_msm_vm(gpu->vm)->mmu, gpu,
 diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.h b/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
-index b50c57f42..cb53de26a 100644
+index 500662d19..eaf575776 100644
 --- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
 +++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.h
 @@ -278,9 +278,6 @@ bool a6xx_gmu_isidle(struct a6xx_gmu *gmu);
@@ -489,10 +489,10 @@ index 0c2c35636..1b558777e 100644
  
  	platform_set_drvdata(gpu->pdev, NULL);
 diff --git a/drivers/gpu/drm/msm/msm_gpu.h b/drivers/gpu/drm/msm/msm_gpu.h
-index d27d54bdb..d76aa1704 100644
+index bc5b31eb1..799545c69 100644
 --- a/drivers/gpu/drm/msm/msm_gpu.h
 +++ b/drivers/gpu/drm/msm/msm_gpu.h
-@@ -756,6 +756,7 @@ msm_gpu_create_private_vm(struct msm_gpu *gpu, struct task_struct *task,
+@@ -752,6 +752,7 @@ msm_gpu_create_private_vm(struct msm_gpu *gpu, struct task_struct *task,
  void msm_gpu_cleanup(struct msm_gpu *gpu);
  
  struct msm_gpu *adreno_load_gpu(struct drm_device *dev);
@@ -501,7 +501,7 @@ index d27d54bdb..d76aa1704 100644
  void __init adreno_register(void);
  void __exit adreno_unregister(void);
 diff --git a/drivers/gpu/drm/msm/msm_gpu_devfreq.c b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
-index 2e1d5c343..025e608f4 100644
+index f3c664b20..04e614377 100644
 --- a/drivers/gpu/drm/msm/msm_gpu_devfreq.c
 +++ b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
 @@ -221,8 +221,13 @@ void msm_devfreq_cleanup(struct msm_gpu *gpu)
@@ -520,4 +520,3 @@ index 2e1d5c343..025e608f4 100644
  void msm_devfreq_resume(struct msm_gpu *gpu)
 -- 
 2.56.1
-

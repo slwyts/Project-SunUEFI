@@ -177,4 +177,3 @@ index e0920da28..378a9841d 100644
  	if (qcom->mode == USB_DR_MODE_HOST) {
 -- 
 2.56.1
-

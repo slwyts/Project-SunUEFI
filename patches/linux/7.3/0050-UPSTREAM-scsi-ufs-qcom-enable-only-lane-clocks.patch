@@ -46,7 +46,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 42 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
-index 08f83d789..725992470 100644
+index e013d9621..4d7e651bc 100644
 --- a/drivers/ufs/host/ufs-qcom.c
 +++ b/drivers/ufs/host/ufs-qcom.c
 @@ -347,7 +347,9 @@ static void ufs_qcom_disable_lane_clks(struct ufs_qcom_host *host)
@@ -126,10 +126,10 @@ index 08f83d789..725992470 100644
  	return 0;
  }
 diff --git a/drivers/ufs/host/ufs-qcom.h b/drivers/ufs/host/ufs-qcom.h
-index a5ad5ce44..944b2e532 100644
+index 1a20e007a..d2647695a 100644
 --- a/drivers/ufs/host/ufs-qcom.h
 +++ b/drivers/ufs/host/ufs-qcom.h
-@@ -330,8 +330,9 @@ struct ufs_qcom_host {
+@@ -331,8 +331,9 @@ struct ufs_qcom_host {
  	struct phy *generic_phy;
  	struct ufs_hba *hba;
  	struct ufs_pa_layer_attr dev_req_params;
@@ -143,4 +143,3 @@ index a5ad5ce44..944b2e532 100644
  	struct icc_path *icc_ddr;
 -- 
 2.56.1
-

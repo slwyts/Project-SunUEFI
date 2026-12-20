@@ -56,4 +56,3 @@ index b1b9ecdbf..709109142 100644
  	ktz->backlight = devm_backlight_device_register(&client->dev, "ktz8866-backlight",
 -- 
 2.56.1
-

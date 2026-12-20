@@ -33,4 +33,3 @@ index 7518457b0..616f60043 100644
  	 * Enable runtime PM before creating the PHYs, phy_create() only enables
 -- 
 2.56.1
-

@@ -32,4 +32,3 @@ index e624f848c..36fcb3908 100644
  		rc = devm_request_any_context_irq(&pdev->dev, rtc_dd->alarm_irq,
 -- 
 2.56.1
-

@@ -25,7 +25,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 122 insertions(+), 14 deletions(-)
 
 diff --git a/drivers/usb/typec/mux/fsa4480.c b/drivers/usb/typec/mux/fsa4480.c
-index e05ab3c10c..96d2c1dd00 100644
+index e05ab3c10..96d2c1dd0 100644
 --- a/drivers/usb/typec/mux/fsa4480.c
 +++ b/drivers/usb/typec/mux/fsa4480.c
 @@ -34,6 +34,11 @@
@@ -233,3 +233,5 @@ index e05ab3c10c..96d2c1dd00 100644
  	{ .compatible = "fcs,fsa4480" },
  	{ }
  };
+-- 
+2.56.1

@@ -23,7 +23,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  2 files changed, 88 insertions(+), 30 deletions(-)
 
 diff --git a/drivers/nvmem/Kconfig b/drivers/nvmem/Kconfig
-index bed7492880..034c2e2d70 100644
+index bed749288..034c2e2d7 100644
 --- a/drivers/nvmem/Kconfig
 +++ b/drivers/nvmem/Kconfig
 @@ -189,10 +189,11 @@ config NVMEM_FM19511
@@ -41,7 +41,7 @@ index bed7492880..034c2e2d70 100644
  	  To compile this driver as a module, choose M here. The module
  	  will be called fm19511.
 diff --git a/drivers/nvmem/fm19511.c b/drivers/nvmem/fm19511.c
-index 781df139fe..24783ffd21 100644
+index 781df139f..24783ffd2 100644
 --- a/drivers/nvmem/fm19511.c
 +++ b/drivers/nvmem/fm19511.c
 @@ -9,6 +9,7 @@
@@ -248,3 +248,5 @@ index 781df139fe..24783ffd21 100644
  }
  
  static const struct of_device_id fm19511_of_match[] = {
+-- 
+2.56.1

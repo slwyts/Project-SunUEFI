@@ -39,7 +39,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  create mode 100644 drivers/nvmem/fm19511.c
 
 diff --git a/drivers/nvmem/Kconfig b/drivers/nvmem/Kconfig
-index c36c2a4c2a..bed7492880 100644
+index c36c2a4c2..bed749288 100644
 --- a/drivers/nvmem/Kconfig
 +++ b/drivers/nvmem/Kconfig
 @@ -185,6 +185,18 @@ config NVMEM_BRCM_NVRAM
@@ -62,7 +62,7 @@ index c36c2a4c2a..bed7492880 100644
  	tristate "i.MX IC Identification Module support"
  	depends on ARCH_MXC || COMPILE_TEST
 diff --git a/drivers/nvmem/Makefile b/drivers/nvmem/Makefile
-index 2bbfb9ff18..87e6b1483c 100644
+index 2bbfb9ff1..87e6b1483 100644
 --- a/drivers/nvmem/Makefile
 +++ b/drivers/nvmem/Makefile
 @@ -27,6 +27,7 @@ obj-$(CONFIG_NVMEM_BCM_OCOTP)		+= nvmem-bcm-ocotp.o
@@ -75,7 +75,7 @@ index 2bbfb9ff18..87e6b1483c 100644
  obj-$(CONFIG_NVMEM_IMX_OCOTP)		+= nvmem-imx-ocotp.o
 diff --git a/drivers/nvmem/fm19511.c b/drivers/nvmem/fm19511.c
 new file mode 100644
-index 0000000000..781df139fe
+index 000000000..781df139f
 --- /dev/null
 +++ b/drivers/nvmem/fm19511.c
 @@ -0,0 +1,439 @@
@@ -518,3 +518,5 @@ index 0000000000..781df139fe
 +MODULE_DESCRIPTION("Fudan FM19511 NFC tag EEPROM and RF event counters");
 +MODULE_LICENSE("GPL");
 +MODULE_IMPORT_NS("COUNTER");
+-- 
+2.56.1

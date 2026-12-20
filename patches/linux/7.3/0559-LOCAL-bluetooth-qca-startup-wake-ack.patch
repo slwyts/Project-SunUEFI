@@ -17,7 +17,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 4 insertions(+)
 
 diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
-index ced9d8d86..38672a7a3 100644
+index 94aac8baf..362b08bbb 100644
 --- a/drivers/bluetooth/hci_qca.c
 +++ b/drivers/bluetooth/hci_qca.c
 @@ -897,6 +897,10 @@ static void device_woke_up(struct hci_uart *hu)
@@ -33,4 +33,3 @@ index ced9d8d86..38672a7a3 100644
  		       qca->tx_ibs_state);
 -- 
 2.56.1
-

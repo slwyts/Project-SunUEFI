@@ -20,7 +20,7 @@ jobs:
         run: |
           # The runner already ships Cargo and Rust. Do not download a second toolchain.
           cargo --version
-          packages=(alsa-utils binutils-aarch64-linux-gnu build-essential clang
+          packages=(acpica-tools alsa-utils binutils-aarch64-linux-gnu build-essential clang
             debhelper libarchive-tools libjpeg-dev libssl-dev libyuv-dev m4
             makepkg pacman-package-manager systemd-boot-efi systemd-boot-tools
             systemd-ukify zstd)

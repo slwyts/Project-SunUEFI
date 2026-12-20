@@ -23,7 +23,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 25 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
-index 8970df6982..cff8b1e807 100644
+index 8970df698..cff8b1e80 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
 @@ -1006,6 +1006,18 @@ &mdss_dsi1_phy {
@@ -65,3 +65,5 @@ index 8970df6982..cff8b1e807 100644
  &pmih0108_eusb2_repeater {
  	qcom,tune-usb2-preem = /bits/ 8 <0x3>;		/* (M) */
  	qcom,tune-usb2-amplitude = /bits/ 8 <0xa>;	/* (M) */
+-- 
+2.56.1

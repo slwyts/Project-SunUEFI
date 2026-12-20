@@ -301,4 +301,3 @@ index 000000000..eb8267223
 +kunit_test_suite(bq27xxx_suspend_suite);
 -- 
 2.56.1
-

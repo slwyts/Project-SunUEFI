@@ -35,7 +35,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 18 insertions(+), 51 deletions(-)
 
 diff --git a/drivers/clk/qcom/gcc-sm8750.c b/drivers/clk/qcom/gcc-sm8750.c
-index 10939ed1e..6e1f29fe8 100644
+index 116ef8b9c..2d908a1c1 100644
 --- a/drivers/clk/qcom/gcc-sm8750.c
 +++ b/drivers/clk/qcom/gcc-sm8750.c
 @@ -261,36 +261,6 @@ static const struct clk_parent_data gcc_parent_data_8[] = {
@@ -143,4 +143,3 @@ index 10939ed1e..6e1f29fe8 100644
  };
 -- 
 2.56.1
-

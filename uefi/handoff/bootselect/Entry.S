@@ -90,9 +90,34 @@ _start:
   mov x0, x21
   mov x1, #64
   bl PianoBootSelectCleanPoC
+  // SUNUEFI-ANDRv1 at 0xA7FFF180: stock Android location for AndroidBoot.efi.
+  // ImageBase+4 in the combined BOOT is patched to branch here, so the saved
+  // original instruction at bootselect_metadata+44 is the only way back to
+  // the stock primary_entry. BootShim still receives x3 = 0xA7FFF100.
+  movz x21, #0xf180
+  movk x21, #0xa7ff, lsl #16
+  adr x10, .Landroid_magic
+  ldp x8, x9, [x10]
+  stp x8, x9, [x21]
+  mov w8, #1
+  mov w9, #56
+  stp w8, w9, [x21, #16]
+  str x19, [x21, #24]
+  ldr w8, [x20, #44]
+  sbfx x8, x8, #0, #26
+  add x4, x19, #4
+  add x4, x4, x8, lsl #2
+  str x4, [x21, #32]
+  str x22, [x21, #40]
+  ldr x8, [x20, #32]
+  str x8, [x21, #48]
+  mov x0, x21
+  mov x1, #56
+  bl PianoBootSelectCleanPoC
   ldr x4, [x20, #48]
   add x4, x19, x4
-  mov x3, x21
+  movz x3, #0xf100
+  movk x3, #0xa7ff, lsl #16
 .Lrestore:
   mov sp, x26
   mov x0, x22
@@ -129,6 +154,10 @@ PianoBootSelectCleanPoC:
 .balign 16
 .Lrecord_magic:
   .ascii "SUNUEFI-EMBEDv1\0"
+  .balign 8
+.Landroid_magic:
+  .ascii "SUNUEFI-ANDRv1"
+  .byte 0, 0
 .global bootselect_metadata
 .type bootselect_metadata,%object
 .balign 16

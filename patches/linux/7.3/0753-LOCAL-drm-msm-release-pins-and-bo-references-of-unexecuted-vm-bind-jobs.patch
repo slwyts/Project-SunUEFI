@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <slwyts@foxmail.com>
+Date: Mon, 21 Dec 2026 03:00:00 +0800
+Subject: [PATCH] drm/msm: release pins and BO references of VM_BIND jobs that
+ never ran
+
+vm_bind_job_pin_objects() pins every BO of a job and vm_op_enqueue()
+takes a reference on each op's BO. msm_vma_job_run() drops both. When a
+job is freed without running (such as when a client exits on SIGKILL
+with bind jobs still waiting for dependencies, or on VM_BIND ioctl error
+paths), msm_vma_job_free() previously leaked both the pins and the BO
+references, keeping shmem pages alive until reboot.
+
+Track job->bos_pinned past msm_vma_job_run(), unpin BOs in
+msm_vma_job_free() if the job never ran, and drop each unexecuted op's
+BO reference.
+
+Fixes: 2e6a8a1fe2b2 ("drm/msm: Add VM_BIND ioctl")
+Link: https://github.com/yzddmr6/linux-sm8750/commit/3243edba81c5131fba1b3acf490f76ab2187f0e2
+Signed-off-by: slwyts <slwyts@foxmail.com>
+---
+ drivers/gpu/drm/msm/msm_gem_vma.c | 25 ++++++++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/msm/msm_gem_vma.c b/drivers/gpu/drm/msm/msm_gem_vma.c
+index c92ae0bfb..e4e4e2466 100644
+--- a/drivers/gpu/drm/msm/msm_gem_vma.c
++++ b/drivers/gpu/drm/msm/msm_gem_vma.c
+@@ -753,6 +753,8 @@ msm_vma_job_run(struct drm_sched_job *_job)
+ 		msm_gem_unpin_active(obj);
+ 	}
+ 
++	job->bos_pinned = false;
++
+ 	mutex_unlock(&dev->gem_lru_mutex);
+ 
+ 	/* VM_BIND ops are synchronous, so no fence to wait on: */
+@@ -772,17 +774,38 @@ msm_vma_job_free(struct drm_sched_job *_job)
+ 
+ 	drm_sched_job_cleanup(_job);
+ 
++	/*
++	 * A job dropped by the scheduler before it ran still holds the pins
++	 * taken in vm_bind_job_pin_objects().  Release them like
++	 * msm_vma_job_run() does; its fence has signalled with an error.
++	 */
++	if (job->bos_pinned) {
++		struct drm_device *dev = job->vm->drm;
++
++		mutex_lock(&dev->gem_lru_mutex);
++		job_foreach_bo (obj, job)
++			msm_gem_unpin_active(obj);
++		job->bos_pinned = false;
++		mutex_unlock(&dev->gem_lru_mutex);
++	}
++
+ 	job_foreach_bo (obj, job)
+ 		drm_gem_object_put(obj);
+ 
+ 	msm_submitqueue_put(job->queue);
+ 	dma_fence_put(job->fence);
+ 
+-	/* In error paths, we could have unexecuted ops: */
++	/*
++	 * In error paths, and when a killed client's entity drops a job
++	 * before it ran, we could have unexecuted ops.  Each op holds a BO
++	 * reference taken in vm_op_enqueue(), normally dropped in
++	 * msm_vma_job_run():
++	 */
+ 	while (!list_empty(&job->vm_ops)) {
+ 		struct msm_vm_op *op =
+ 			list_first_entry(&job->vm_ops, struct msm_vm_op, node);
+ 		list_del(&op->node);
++		drm_gem_object_put(op->obj);
+ 		kfree(op);
+ 	}
+ 
+-- 
+2.47.3
+

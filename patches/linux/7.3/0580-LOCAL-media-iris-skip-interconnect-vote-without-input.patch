@@ -41,4 +41,3 @@ index 91aa21d40..8969982df 100644
  	return iris_vote_interconnects(inst);
 -- 
 2.56.1
-

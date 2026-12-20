@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <slwyts@foxmail.com>
+Date: Mon, 21 Dec 2026 03:00:00 +0800
+Subject: [PATCH] power: sequencing: qcom-wcn: keep WLAN_EN low for the minimum
+ off time
+
+The WLAN target of the WCN7850/WCN7861 PMU is turned off and on again
+when the PCI host power-cycles the endpoint, e.g. during a bus reset
+after cold boot calibration or firmware recovery. The vendor cnss2
+driver never reasserts WLAN_EN less than 100 ms after deasserting it
+(POWER_RESET_MIN_DELAY_MS).
+
+Record when WLAN_EN was deasserted and wait until wlan_off_delay_ms has
+elapsed before asserting it again. The first power-up after boot is not
+delayed.
+
+Adapted from yzddmr6/linux-sm8750 for SunUEFI's WCN7861 pwrseq table.
+
+Link: https://github.com/yzddmr6/linux-sm8750/commit/8438ccc19e96b1e986197228004ce494d0b9db5f
+Signed-off-by: slwyts <slwyts@foxmail.com>
+---
+ drivers/power/sequencing/pwrseq-qcom-wcn.c | 25 ++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/drivers/power/sequencing/pwrseq-qcom-wcn.c b/drivers/power/sequencing/pwrseq-qcom-wcn.c
+index 589020881..136a0a791 100644
+--- a/drivers/power/sequencing/pwrseq-qcom-wcn.c
++++ b/drivers/power/sequencing/pwrseq-qcom-wcn.c
+@@ -8,6 +8,7 @@
+ #include <linux/device.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/jiffies.h>
++#include <linux/ktime.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+@@ -35,6 +36,7 @@ struct pwrseq_qcom_wcn_pdata {
+ 	size_t num_vregs;
+ 	unsigned int pwup_delay_ms;
+ 	unsigned int gpio_enable_delay_ms;
++	unsigned int wlan_off_delay_ms;
+ 	unsigned int bt_reset_delay_ms;
+ 	unsigned int bt_wlan_off_delay_ms;
+ 	unsigned int bt_power_off_delay_ms;
+@@ -67,6 +69,7 @@ struct pwrseq_qcom_wcn_ctx {
+ 	struct pwrseq_qcom_wcn_map *pmu_vreg_map;
+ 	size_t num_pmu_vreg_map;
+ 	unsigned long last_gpio_enable_jf;
++	ktime_t last_wlan_disable;
+ };
+ 
+ #define PWRSEQ_QCOM_WCN_QMP_MSG_LEN	64
+@@ -577,10 +580,29 @@ static const struct pwrseq_unit_data pwrseq_qcom_wcn6855_bt_unit_data = {
+ 	.disable = pwrseq_qcom_wcn_bt_disable,
+ };
+ 
++/*
++ * Once WLAN_EN has been deasserted, keep it low for the minimum power-off
++ * time of the chip before asserting it again. Otherwise a quick off/on, as
++ * done when the PCI host resets the link to power-cycle the endpoint, does
++ * not take the WLAN part through a full power-on reset.
++ */
++static void pwrseq_qcom_wcn_ensure_wlan_off_delay(struct pwrseq_qcom_wcn_ctx *ctx)
++{
++	s64 off_ms;
++
++	if (!ctx->pdata->wlan_off_delay_ms || !ctx->last_wlan_disable)
++		return;
++
++	off_ms = ktime_ms_delta(ktime_get_boottime(), ctx->last_wlan_disable);
++	if (off_ms < ctx->pdata->wlan_off_delay_ms)
++		msleep(ctx->pdata->wlan_off_delay_ms - off_ms);
++}
++
+ static int pwrseq_qcom_wcn_wlan_enable(struct pwrseq_device *pwrseq)
+ {
+ 	struct pwrseq_qcom_wcn_ctx *ctx = pwrseq_device_get_drvdata(pwrseq);
+ 
++	pwrseq_qcom_wcn_ensure_wlan_off_delay(ctx);
+ 	pwrseq_qcom_wcn_ensure_gpio_delay(ctx);
+ 	gpiod_set_value_cansleep(ctx->wlan_gpio, 1);
+ 	ctx->last_gpio_enable_jf = jiffies;
+@@ -593,6 +615,7 @@ static int pwrseq_qcom_wcn_wlan_disable(struct pwrseq_device *pwrseq)
+ 	struct pwrseq_qcom_wcn_ctx *ctx = pwrseq_device_get_drvdata(pwrseq);
+ 
+ 	gpiod_set_value_cansleep(ctx->wlan_gpio, 0);
++	ctx->last_wlan_disable = ktime_get_boottime();
+ 
+ 	return 0;
+ }
+@@ -778,6 +801,7 @@ static const struct pwrseq_qcom_wcn_pdata pwrseq_wcn7850_of_data = {
+ 	.vregs = pwrseq_wcn7850_vregs,
+ 	.num_vregs = ARRAY_SIZE(pwrseq_wcn7850_vregs),
+ 	.pwup_delay_ms = 100,
++	.wlan_off_delay_ms = 100,
+ 	.targets = pwrseq_qcom_wcn_targets,
+ };
+ 
+@@ -817,6 +841,7 @@ static const struct pwrseq_qcom_wcn_pdata pwrseq_wcn7861_of_data = {
+ 	.bt_wlan_off_delay_ms = 100,
+ 	.bt_power_off_delay_ms = 100,
+ 	.pwup_delay_ms = 50,
++	.wlan_off_delay_ms = 100,
+ 	.targets = pwrseq_qcom_wcn_targets,
+ };
+ 
+-- 
+2.47.3
+

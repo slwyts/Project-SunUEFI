@@ -18,7 +18,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 13 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
-index e6c3b01477..bb30848449 100644
+index e6c3b0147..bb3084844 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano-battery.dtsi
 @@ -34,6 +34,9 @@ piano_battery_cell0: fuel-gauge@55 {
@@ -45,3 +45,5 @@ index e6c3b01477..bb30848449 100644
 +		output-disable;
 +	};
 +};
+-- 
+2.56.1

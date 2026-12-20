@@ -23,7 +23,7 @@ Link: https://github.com/torvalds/linux/commit/f695831a7af1f8d39203357572683981e
  1 file changed, 68 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8750.dtsi b/arch/arm64/boot/dts/qcom/sm8750.dtsi
-index dd738d13d..eb3a6990e 100644
+index ad71d3037..916e20e84 100644
 --- a/arch/arm64/boot/dts/qcom/sm8750.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8750.dtsi
 @@ -5,10 +5,12 @@
@@ -114,4 +114,3 @@ index dd738d13d..eb3a6990e 100644
  			reg = <0x0 0x04080000 0x0 0x10000>;
 -- 
 2.56.1
-

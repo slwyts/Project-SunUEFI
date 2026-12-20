@@ -38,7 +38,7 @@ Link: https://lore.kernel.org/r/20261120-pmic5_gen4_adc-v2-3-94d0e1fd6847@oss.qu
  4 files changed, 164 insertions(+), 37 deletions(-)
 
 diff --git a/drivers/iio/adc/qcom-spmi-adc5-gen3.c b/drivers/iio/adc/qcom-spmi-adc5-gen3.c
-index c68c6c5f6..b5742db46 100644
+index a23eb5c90..afdb9e347 100644
 --- a/drivers/iio/adc/qcom-spmi-adc5-gen3.c
 +++ b/drivers/iio/adc/qcom-spmi-adc5-gen3.c
 @@ -86,7 +86,9 @@ int adc5_gen3_write(struct adc5_device_data *adc, unsigned int sdam_index,
@@ -268,7 +268,7 @@ index c68c6c5f6..b5742db46 100644
  		iio_chan->info_mask_separate = adc_chan->info_mask;
  		iio_chan->type = adc_chan->type;
  		iio_chan->address = index;
-@@ -697,7 +751,7 @@ int adc5_gen3_get_scaled_reading(struct device *dev,
+@@ -698,7 +752,7 @@ int adc5_gen3_get_scaled_reading(struct device *dev,
  
  	return qcom_adc5_hw_scale(common_props->scale_fn_type,
  				  common_props->prescale,
@@ -277,7 +277,7 @@ index c68c6c5f6..b5742db46 100644
  }
  EXPORT_SYMBOL_NS_GPL(adc5_gen3_get_scaled_reading, "QCOM_SPMI_ADC5_GEN3");
  
-@@ -705,12 +759,9 @@ int adc5_gen3_therm_code_to_temp(struct device *dev,
+@@ -706,12 +760,9 @@ int adc5_gen3_therm_code_to_temp(struct device *dev,
  				 struct adc5_channel_common_prop *common_props,
  				 u16 code, int *val)
  {
@@ -472,4 +472,3 @@ index 3bf4c4972..4be682083 100644
  };
 -- 
 2.56.1
-

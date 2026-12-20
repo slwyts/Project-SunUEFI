@@ -42,7 +42,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 46 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/pmdomain/core.c b/drivers/pmdomain/core.c
-index e8473f533..199aacf77 100644
+index 23f244de8..1f63c63cc 100644
 --- a/drivers/pmdomain/core.c
 +++ b/drivers/pmdomain/core.c
 @@ -1533,17 +1533,19 @@ static void genpd_sync_power_off(struct generic_pm_domain *genpd, bool use_lock,
@@ -152,4 +152,3 @@ index e8473f533..199aacf77 100644
  
 -- 
 2.56.1
-

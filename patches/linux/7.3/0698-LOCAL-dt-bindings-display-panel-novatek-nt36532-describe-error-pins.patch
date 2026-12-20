@@ -19,7 +19,7 @@ Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
  1 file changed, 7 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml b/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
-index 493c5f907c..50beb299c7 100644
+index 493c5f907..50beb299c 100644
 --- a/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
 +++ b/Documentation/devicetree/bindings/display/panel/novatek,nt36532.yaml
 @@ -31,6 +31,12 @@ properties:
@@ -43,3 +43,5 @@ index 493c5f907c..50beb299c7 100644
      avdd-supply: false
      avee-supply: false
  
+-- 
+2.56.1
