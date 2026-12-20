@@ -23,6 +23,10 @@ void *memcpy(void *Target,const void *Source,unsigned long Bytes) {
 #define FRAME_WIDTH 3200U
 #define FRAME_HEIGHT 2136U
 #define KEY_HINT_Y 1880U
+#define BUTTON_X 700U
+#define BUTTON_WIDTH 1800U
+#define BUTTON_HEIGHT 200U
+#define WHITE 0xFFFFFFU
 #define COUNTDOWN_PREFIX "AUTO START IN "
 
 STATIC BOOLEAN EFIAPI Alive(VOID) {return TRUE;}
@@ -37,13 +41,29 @@ STATIC EFI_STATUS EFIAPI Fill(EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,EFI_GRAPHICS_OUT
   volatile UINT32 *Frame=(volatile UINT32 *)(UINTN)FRAME_BASE;
   // With the MMU off, a pair of pixels must start on an 8-byte boundary.
   UINT64 Pair=Color|((UINT64)Color<<32);
+  UINTN End=X+Width;
   for(UINTN Row=Y;Row<Y+Height;++Row) {
     volatile UINT32 *Line=Frame+Row*FRAME_WIDTH;
     UINTN Column=X;
     if(Column&1)Line[Column++]=Color;
-    for(;Column+1<X+Width;Column+=2)
+    // The framebuffer and stride are 16-byte aligned. Keep even the first
+    // paired store aligned and never write past the end of a scanline.
+    if((Column&2) && End-Column>=2) {
       *(volatile UINT64 *)(Line+Column)=Pair;
-    if(Column<X+Width)Line[Column]=Color;
+      Column+=2;
+    }
+#if defined(__aarch64__)
+    for(;Column+16<=End;Column+=16)
+      __asm__ volatile(
+        "stp %0, %0, [%1]\n"
+        "stp %0, %0, [%1, #16]\n"
+        "stp %0, %0, [%1, #32]\n"
+        "stp %0, %0, [%1, #48]"
+        ::"r"(Pair),"r"(Line+Column):"memory");
+#endif
+    for(;Column+1<End;Column+=2)
+      *(volatile UINT64 *)(Line+Column)=Pair;
+    if(Column<End)Line[Column]=Color;
   }
   return EFI_SUCCESS;
 }
@@ -93,6 +113,30 @@ STATIC VOID Rect(UINT32 X,UINT32 Y,UINT32 W,UINT32 H,UINT32 Rgb) {
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL P={(UINT8)Rgb,(UINT8)(Rgb>>8),(UINT8)(Rgb>>16),0};
   Fill(NULL,&P,EfiBltVideoFill,0,0,X,Y,W,H,0);
 }
+
+STATIC UINT32 ButtonY(unsigned Index) {return 1170+Index*250;}
+
+// DrawButtons covers both buttons completely. Leave their interiors and
+// borders untouched until then, and defer the UEFI hints until handoff.
+STATIC EFI_STATUS EFIAPI PickerBrand(EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Pixel,
+  EFI_GRAPHICS_OUTPUT_BLT_OPERATION Operation,UINTN SourceX,UINTN SourceY,
+  UINTN X,UINTN Y,UINTN Width,UINTN Height,UINTN Delta) {
+  if(Y>=KEY_HINT_Y)return EFI_SUCCESS;
+  if(!X && !Y && Width==FRAME_WIDTH && Height==FRAME_HEIGHT) {
+    UINT32 Top=0,Right=BUTTON_X+BUTTON_WIDTH;
+    for(unsigned I=0;I<2;++I) {
+      UINT32 Row=ButtonY(I);
+      Rect(0,Top,FRAME_WIDTH,Row-Top,WHITE);
+      Rect(0,Row,BUTTON_X,BUTTON_HEIGHT,WHITE);
+      Rect(Right,Row,FRAME_WIDTH-Right,BUTTON_HEIGHT,WHITE);
+      Top=Row+BUTTON_HEIGHT;
+    }
+    Rect(0,Top,FRAME_WIDTH,FRAME_HEIGHT-Top,WHITE);
+    return EFI_SUCCESS;
+  }
+  return Fill(Gop,Pixel,Operation,SourceX,SourceY,X,Y,Width,Height,Delta);
+}
+
 STATIC VOID Text(CONST CHAR8 *String,UINT32 X,UINT32 Y,UINT32 Scale,UINT32 Rgb) {
   for(UINT32 I=0;String[I];++I) {
     UINT8 Ch=(UINT8)String[I];CONST UINT8 *G=NULL;
@@ -100,40 +144,47 @@ STATIC VOID Text(CONST CHAR8 *String,UINT32 X,UINT32 Y,UINT32 Scale,UINT32 Rgb) 
     if(Ch>='A'&&Ch<='Z')G=mLetters[Ch-'A'];
     else if(Ch>='0'&&Ch<='9')G=mDigits[Ch-'0'];
     if(!G)continue;
-    for(UINT32 Column=0;Column<5;++Column)
-      for(UINT32 Row=0;Row<7;++Row)
-        if(G[Column]&(1U<<Row))Rect(X+(I*6+Column)*Scale,Y+Row*Scale,Scale,Scale,Rgb);
+    for(UINT32 Column=0;Column<5;++Column) {
+      UINT32 Row=0;
+      while(Row<7) {
+        if(!(G[Column]&(1U<<Row))) {++Row;continue;}
+        UINT32 First=Row;
+        while(Row<7 && (G[Column]&(1U<<Row)))++Row;
+        Rect(X+(I*6+Column)*Scale,Y+First*Scale,Scale,(Row-First)*Scale,Rgb);
+      }
+    }
   }
 }
 
 STATIC VOID DrawButtons(unsigned Target) {
   for(unsigned I=0;I<2;++I) {
     int Selected=(Target!=0)==(I!=0);
-    UINT32 Y=1170+I*250;
+    UINT32 Y=ButtonY(I);
     UINT32 Edge=Selected?0x4273E2:0xE7EAF0;
-    Rect(700,Y,1800,4,Edge);
-    Rect(700,Y+196,1800,4,Edge);
-    Rect(700,Y+4,4,192,Edge);
-    Rect(2496,Y+4,4,192,Edge);
-    Rect(704,Y+4,1792,192,Selected?0xEEF4FF:0xF8F9FB);
+    Rect(BUTTON_X,Y,BUTTON_WIDTH,4,Edge);
+    Rect(BUTTON_X,Y+BUTTON_HEIGHT-4,BUTTON_WIDTH,4,Edge);
+    Rect(BUTTON_X,Y+4,4,BUTTON_HEIGHT-8,Edge);
+    Rect(BUTTON_X+BUTTON_WIDTH-4,Y+4,4,BUTTON_HEIGHT-8,Edge);
+    Rect(BUTTON_X+4,Y+4,BUTTON_WIDTH-8,BUTTON_HEIGHT-8,Selected?0xEEF4FF:0xF8F9FB);
     Text(I?"UEFI":"ANDROID",810,Y+55,13,Selected?0x2254B5:0x383D46);
     if(Selected)Text("SELECTED",1950,Y+68,8,0x4273E2);
   }
 }
 
-STATIC VOID DrawCountdown(unsigned Seconds) {
+STATIC VOID DrawCountdown(unsigned Previous,unsigned Seconds) {
+  if(Previous==Seconds)return;
   CHAR8 Digit[]={(CHAR8)('0'+Seconds),0};
   UINT32 X=700+(sizeof(COUNTDOWN_PREFIX)-1)*6*8;
-  Rect(X,1710,40,56,0xFFFFFF);
+  if(Previous)Rect(X,1710,40,56,WHITE);
   Text(Digit,X,1710,8,0x656B75);
-  Rect(700,1805,600*Seconds,8,0x4273E2);
-  if(Seconds<3)Rect(700+600*Seconds,1805,600*(3-Seconds),8,0xE9EDF3);
+  if(Seconds>Previous)Rect(700+600*Previous,1805,600*(Seconds-Previous),8,0x4273E2);
+  else Rect(700+600*Seconds,1805,600*(Previous-Seconds),8,0xE9EDF3);
 }
 
-STATIC VOID DrawKeys(int HaveKeys) {
-  Rect(0,KEY_HINT_Y,FRAME_WIDTH,FRAME_HEIGHT-KEY_HINT_Y,0xFFFFFF);
-  Text(HaveKeys?"VOLUME UP  ANDROID     VOLUME DOWN  UEFI":"CONTINUING SAVED STARTUP",192,1910,6,0x656B75);
-  if(HaveKeys)Text("POWER  CONFIRM     THIS CHOICE IS FOR THIS BOOT ONLY",192,2010,5,0x848A94);
+STATIC VOID DrawKeys(int HaveKeys,BOOLEAN Clear) {
+  Text(HaveKeys?"VOLUME UP  ANDROID     VOLUME DOWN  UEFI":"CONTINUING SAVED STARTUP",
+       192,1910,6,Clear?WHITE:0x656B75);
+  if(HaveKeys)Text("POWER  CONFIRM     THIS CHOICE IS FOR THIS BOOT ONLY",192,2010,5,Clear?WHITE:0x848A94);
 }
 
 unsigned PianoEarlyChoose(unsigned DefaultTarget,int KeysAllowed) {
@@ -149,12 +200,12 @@ unsigned PianoEarlyChoose(unsigned DefaultTarget,int KeysAllowed) {
   if(HaveKeys && !PianoEarlyKeysSample(&Keys,&Stable))HaveKeys=0;
   Candidate=Stable;
   unsigned Selected=DefaultTarget,Seconds=3,Shown=3,Samples=0;
-  DrawBrand(Fill);
+  DrawBrand(PickerBrand);
   Text("SELECT STARTUP",700,1050,9,0x565B63);
   DrawButtons(Selected);
   Text(COUNTDOWN_PREFIX "  SECONDS",700,1710,8,0x656B75);
-  DrawCountdown(Seconds);
-  DrawKeys(HaveKeys);
+  DrawCountdown(0,Seconds);
+  DrawKeys(HaveKeys,FALSE);
   FlushFrame();
   // Count the full three seconds after the first frame has reached memory.
   UINT64 Start=PianoEarlyCounter(),Deadline=Start+Frequency*3,LastPoll=Start,PowerPressed=0;
@@ -164,11 +215,12 @@ unsigned PianoEarlyChoose(unsigned DefaultTarget,int KeysAllowed) {
     UINT64 NowTicks=PianoEarlyCounter();
     if(NowTicks>=Deadline)break;
     Seconds=(unsigned)((Deadline-NowTicks+Frequency-1)/Frequency);
-    if(Seconds!=Shown) {Shown=Seconds;DrawCountdown(Seconds);FlushFrame();}
+    if(Seconds!=Shown) {DrawCountdown(Shown,Seconds);Shown=Seconds;FlushFrame();}
     if(HaveKeys && NowTicks-LastPoll>=Frequency/50) {
       LastPoll=NowTicks;
       if(!PianoEarlyKeysSample(&Keys,&Now)) {
-        HaveKeys=0;DrawKeys(0);FlushFrame();continue;
+        DrawKeys(HaveKeys,TRUE);
+        HaveKeys=0;DrawKeys(HaveKeys,FALSE);FlushFrame();continue;
       }
       if(Now!=Candidate) {Candidate=Now;Samples=1;continue;}
       if(Samples<2)++Samples;
@@ -183,8 +235,8 @@ unsigned PianoEarlyChoose(unsigned DefaultTarget,int KeysAllowed) {
           unsigned Next=(Pressed&PIANO_EARLY_KEY_UP)?PIANO_BOOT_REQUEST_NONE:PIANO_BOOT_REQUEST_LINUX;
           if((Next!=0)!=(Selected!=0))DrawButtons(Next);
           Selected=Next;
+          DrawCountdown(Shown,3);
           Shown=3;
-          DrawCountdown(Shown);
           FlushFrame();
           Deadline=PianoEarlyCounter()+Frequency*3;
         }
@@ -198,13 +250,17 @@ unsigned PianoEarlyChoose(unsigned DefaultTarget,int KeysAllowed) {
   }
   // Leave a visible handoff message. No later native display driver is used
   // on Android; the original GKI sees the exact ABL register/DTB/initrd tuple.
-  Rect(690,1690,1900,130,0xFFFFFF);
-  Text(Selected?"STARTING UEFI":"STARTING ANDROID",700,1710,8,0x656B75);
+  Text(COUNTDOWN_PREFIX "  SECONDS",700,1710,8,WHITE);
+  Rect(700+(sizeof(COUNTDOWN_PREFIX)-1)*6*8,1710,40,56,WHITE);
+  Rect(700,1805,1800,8,WHITE);
+  CONST CHAR8 *Message=Selected?"STARTING UEFI":"STARTING ANDROID";
+  Text(Message,700,1710,8,0x656B75);
   FlushFrame();
   if(Selected) {
-    Rect(700,1050,1800,570,0xFFFFFF);
-    Rect(690,1690,1900,130,0xFFFFFF);
-    Rect(0,KEY_HINT_Y,FRAME_WIDTH,FRAME_HEIGHT-KEY_HINT_Y,0xFFFFFF);
+    Text("SELECT STARTUP",700,1050,9,WHITE);
+    for(unsigned I=0;I<2;++I)Rect(BUTTON_X,ButtonY(I),BUTTON_WIDTH,BUTTON_HEIGHT,WHITE);
+    Text(Message,700,1710,8,WHITE);
+    DrawKeys(HaveKeys,TRUE);
     DrawBrand(RestoreHints);
     FlushFrame();
   }

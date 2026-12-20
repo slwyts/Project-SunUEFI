@@ -332,9 +332,9 @@ unsigned PianoEarlyChoose(unsigned Target, int KeysAllowed) {
             args = b'sunuefi.boot=uefi    \0' if mode.startswith('recovery') else b'bootmonitor.bootmode=normal    \0'
             if mode == 'charging':
                 args = b'bootmonitor.bootmode=poweroff_cg sunuefi.boot=uefi\0'
-            # Exercise the real countdown and aligned framebuffer stores once.
+            # Exercise the real countdown and both handoff frames.
             # The virt machine has RAM starting at 1 GiB and no Piano SPMI.
-            draw = build_name == 'production' and mode == 'recovery'
+            draw = build_name == 'production' and mode in ('normal', 'recovery')
             splash = SPLASH if draw or mode == 'charging' else None
             data = dtb(args, initrd=(0xB6000000, 0xB6010000), splash=splash)
             if data.index(struct.pack('>Q', 0xB6000000)) % 8 != 4:
@@ -383,6 +383,13 @@ harness_start:
 1: stp x10,x10,[x9],#16
   subs x11,x11,#1
   b.ne 1b
+  .if @DRAW@
+  // Paired stores must stop at the visible framebuffer boundaries.
+  ldr x9, =0xfc800000 - 8
+  str x10, [x9]
+  ldr x9, =0xfc800000 + 3200 * 2136 * 4
+  str x10, [x9]
+  .endif
   ldr x4, =kernel_base
   br x4
 verify_common:
@@ -402,6 +409,17 @@ verify_common:
   mrs x8,daif
   cmp x8,#0x240
   b.ne fail
+  .if @DRAW@
+  ldr x9, =0xfc800000 - 8
+  ldr x10, =0x1122334455667788
+  ldr x8, [x9]
+  cmp x8,x10
+  b.ne fail
+  ldr x9, =0xfc800000 + 3200 * 2136 * 4
+  ldr x8, [x9]
+  cmp x8,x10
+  b.ne fail
+  .endif
   ret
 normal_marker:
   bl verify_common
@@ -429,6 +447,21 @@ normal_marker:
   b.ne fail
   subs x11,x11,#1
   b.ne 2b
+  .if @DRAW@
+  // Android keeps the selected button. Check its interior and both edges.
+  ldr x9, =0xfc800000 + (1174 * 3200 + 700) * 4
+  ldr w10, =0x004273e2
+  ldr w8, [x9]
+  cmp w8,w10
+  b.ne fail
+  ldr w8, [x9, #(1800 - 1) * 4]
+  cmp w8,w10
+  b.ne fail
+  ldr w8, [x9, #16]
+  ldr w10, =0x00eef4ff
+  cmp w8,w10
+  b.ne fail
+  .endif
   adr x1,normal_message
   b passed
 rec_marker:
@@ -467,12 +500,15 @@ rec_marker:
   cmp x8,#1
   b.ne fail
   .if @DRAW@
-  // The UEFI handoff must have cleared the picker over the white background.
-  ldr x9, =0xfc800000 + (1170 * 3200 + 700) * 4
-  ldr w8, [x9]
+  // No button, label or countdown pixels may remain at UEFI handoff.
+  ldr x9, =0xfc800000 + 1050 * 3200 * 4
+  ldr x11, =(1813 - 1050) * 3200
   ldr w10, =0x00ffffff
+3: ldr w8, [x9], #4
   cmp w8, w10
   b.ne fail
+  subs x11,x11,#1
+  b.ne 3b
   .endif
   adr x1,rec_message
 passed:
