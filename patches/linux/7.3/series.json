@@ -11,8 +11,8 @@
   "kernel_version": "7.3.8",
   "base_commit": "5c986616994475d0e5f56f22dfddd2fadcd2c07b",
   "base_tree": "c07f927f90ab14b0f163035fa3723b50e1cf6ad3",
-  "target_tree": "65705be1c4aa7e5808226bf3b8edd8f57d305da2",
-  "original_target_commit": "ead021a5baa9b33f19bfef83a39c1afb90435192",
+  "target_tree": "bb4b5f9e3b51932bc43122213521231e8c657d1d",
+  "original_target_commit": "b3f926c5d5b0fed2a049053bb3061b12680fbaa0",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -6682,6 +6682,58 @@
       "original_parent": "0c2bb32a08a1a1d1b993f79034de11fd6df24360",
       "original_commit": "ead021a5baa9b33f19bfef83a39c1afb90435192",
       "tree": "65705be1c4aa7e5808226bf3b8edd8f57d305da2"
+    },
+    {
+      "file": "0719-LOCAL-dt-bindings-eeprom-describe-the-fmsh-fm19511-nfc-tag.patch",
+      "committer_date": "2026-12-20T20:16:42+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://eng.fmsh.com/about.shtml",
+        "drop_when": "Drop when the FM19511 tag has a binding."
+      },
+      "sha256": "c7cbb5bc2426357e60d96bc9e1e6d7add56a2595808de2d99286808f5434ee8d",
+      "original_parent": "ead021a5baa9b33f19bfef83a39c1afb90435192",
+      "original_commit": "54f789a92db33bc63af9c0321cce520b4f637836",
+      "tree": "dee242b386737d51f4c3343cac84b5195f0e4e53"
+    },
+    {
+      "file": "0720-LOCAL-nvmem-add-fm19511-nfc-tag-memory-and-rf-event-counters.patch",
+      "committer_date": "2026-12-20T20:16:42+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ntag/fm19511/ntag_common.h",
+        "drop_when": "Drop when Linux supports the FM19511 data area and RF events."
+      },
+      "sha256": "36639473d77247c3d7d30218c62554aa8ed49b24af3efea4e1b968a58ca2daa3",
+      "original_parent": "54f789a92db33bc63af9c0321cce520b4f637836",
+      "original_commit": "5c47417a751d388667f02da2980903ddd21774da",
+      "tree": "42734bb200a968c1eccd986d61d005b1dcb513c1"
+    },
+    {
+      "file": "0721-LOCAL-arm64-dts-qcom-sm8750-piano-connect-the-fm19511-nfc-tag.patch",
+      "committer_date": "2026-12-20T20:16:42+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb",
+        "drop_when": "Drop when Piano describes its FM19511 I2C client and interrupt."
+      },
+      "sha256": "7bb5cf047b8e3d6387507ab7302bce58b97eec2f7a03256c8e9118c5a37efe24",
+      "original_parent": "5c47417a751d388667f02da2980903ddd21774da",
+      "original_commit": "50ea4884402e3957ab038d60392d17431db12714",
+      "tree": "b2a83f330a02caaafcc6ab3b38092ca69fd983e3"
+    },
+    {
+      "file": "0722-LOCAL-arm64-configs-piano-enable-the-fm19511-nfc-tag.patch",
+      "committer_date": "2026-12-20T20:16:42+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb",
+        "drop_when": "Drop when the Piano configuration enables FM19511 support."
+      },
+      "sha256": "a53ed3c731d7f18023a9d6fcea18ba7cb14db8f74765822228d945a0db2d8b53",
+      "original_parent": "50ea4884402e3957ab038d60392d17431db12714",
+      "original_commit": "b3f926c5d5b0fed2a049053bb3061b12680fbaa0",
+      "tree": "bb4b5f9e3b51932bc43122213521231e8c657d1d"
     }
   ],
   "provenance": {

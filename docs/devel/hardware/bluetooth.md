@@ -46,9 +46,40 @@ Piano 的 FM19511 是供手机靠近读取的 [NFC Type 2 标签](https://nfc-fo
 还需要兼容小米互联的设备发现和镜像服务。
 
 标签保存的是地址副本。Linux 初始化蓝牙无需访问或改写它。
-原厂工具在内容不同时会尝试更新记录，还会检查锁定位。直接移植这段逻辑
-可能改动 Android 使用的标签。[原厂 I²C 驱动](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ntag/fm19511/ntag_i2c_drv.c#L82-L112)
+[原厂 I²C 驱动](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ntag/fm19511/ntag_i2c_drv.c#L82-L112)
 会将完整记录写入内核日志，分享日志前应隐去标签标识和蓝牙地址。
+
+### 从 Linux 读写 FM19511
+
+`/sys/bus/nvmem/devices/fm19511-*/nvmem` 对应芯片的 `0x10–0x1a7`，
+共 408 字节。偏移 0 到 4 是只读的锁控制字段，偏移 5 起是原厂 NDEF
+记录的类型、长度和内容。序列号、硬件锁位和配置寄存器均在接口范围之外。
+
+默认只有 root 可以读取。原厂工具显示标签已锁定时，主机仍能通过 I²C 写入，
+修改记录会影响 Android 和手机读到的内容。写入前先备份全部 408 字节。
+只有在驱动识别出可写布局时，同目录才有 `force_ro`。以 root 身份给
+`nvmem` 增加所有者写权限，并将 `force_ro` 设为 `0`，再按偏移写入。
+驱动每次最多写两个字节并读回校验，多次写入中途失败时，前面的改动仍会保留。
+无论成功与否，都应把 `force_ro` 恢复为 `1`，权限恢复为 `0400`，再核对内容。
+
+### 监听射频事件
+
+在 `/sys/bus/counter/devices/counter*/name` 中找到 `fm19511`。
+`count0/count` 统计射频活动，`count1/count` 统计射频场消失。
+按[原厂中断掩码](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/ntag/fm19511/ntag_common.h#L57-L70)，
+通道 0 也包含辅助中断汇总。一次靠近可能使两路计数都增加，短时间内重复
+触发也可能合并。计数不能用来判断手机是否读完了记录。
+
+设备编号为 0 时，可用 Linux 源码 `tools/counter` 中的工具同时监听两路事件。
+
+```sh
+sudo counter_watch_events -n 0 \
+    -w comp_count,scope_count,evt_change_of_state,parent=0,chan=0 \
+    -w comp_count,scope_count,evt_change_of_state,parent=1,chan=1
+```
+
+驱动用 GPIO 209 的下降沿接收中断。芯片空闲 15 毫秒后自动待机，
+主机无需轮询。Piano 没有将标签设为系统唤醒源，恢复时驱动会读取积存的状态。
 
 ## 固件初始化与系统交接
 

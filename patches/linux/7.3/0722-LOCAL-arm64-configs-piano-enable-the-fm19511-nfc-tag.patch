@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Sun, 20 Dec 2026 20:16:42 +0800
+Subject: [PATCH] arm64: configs: piano: Enable the FM19511 NFC tag
+
+Build the FM19511 driver as a module so the I2C client on Piano
+can provide its tag memory and RF counters after boot.
+
+OpenAI Codex assisted with the configuration and checked that
+the merged Piano configuration builds both the driver and the
+Counter core as modules.
+
+Link: https://github.com/slwyts/Project-SunUEFI/blob/029b8ff36e61c59640c8f0523df6c4b23343c62c/vendor/piano/dtb/piano.dtb
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ arch/arm64/configs/piano_defconfig | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/configs/piano_defconfig b/arch/arm64/configs/piano_defconfig
+index dce10939d2..de6cc2ba3c 100644
+--- a/arch/arm64/configs/piano_defconfig
++++ b/arch/arm64/configs/piano_defconfig
+@@ -1811,6 +1811,7 @@ CONFIG_MESON_DDR_PMU=m
+ CONFIG_NVMEM_LAYOUT_SL28_VPD=m
+ CONFIG_NVMEM_APPLE_EFUSES=m
+ CONFIG_NVMEM_APPLE_SPMI=m
++CONFIG_NVMEM_FM19511=m
+ CONFIG_NVMEM_IMX_OCOTP=y
+ CONFIG_NVMEM_IMX_OCOTP_ELE=m
+ CONFIG_NVMEM_IMX_OCOTP_SCU=y
