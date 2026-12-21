@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "version": "51.2",
+  "targets": ["nyarch-gnome", "nixos"],
+  "package_release": "1.2",
+  "source": {
+    "url": "https://download.gnome.org/sources/gdm/51/gdm-51.2.tar.xz",
+    "sha256": "b9e5f940ba8a4a2a488f84f756c1be5b79c520931e054e82db4fe91d37feb03d"
+  },
+  "patches": [
+    {
+      "file": "../51.0/0001-local-display-wait-for-kms-connectors.patch",
+      "sha256": "9528d83ec19a8dc007e9a47ecc15e1ed89c51eaf0da01d12081e3e647f84e663"
+    },
+    {
+      "file": "../51.0/0002-Xsession-no-ssh-agent.patch",
+      "targets": ["nyarch-gnome"],
+      "sha256": "468ce3f753c7b6874cd840abba36f3b241737a7d26068dfb850cd4e32a9ddc28"
+    },
+    {
+      "file": "../51.0/0003-session-worker-close-cancelled-reauthentication.patch",
+      "sha256": "c47546d7814ce481d26f766fc6dfddd265999af9c7bab364664e120fd6a9bf83"
+    }
+  ]
+}

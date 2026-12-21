@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "versions": ["51.1"],
+  "targets": ["nixos"],
+  "patches": [
+    {
+      "file": "../51.0/0001-users-wait-for-verification-before-enrolling.patch",
+      "sha256": "77c25d89c145dcbfcda69e7dea9ce981c2d7a76044c90cf5b640f699e9211bd0"
+    }
+  ]
+}
