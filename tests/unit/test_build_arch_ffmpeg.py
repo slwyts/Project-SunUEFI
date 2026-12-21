@@ -35,6 +35,10 @@ class ArchFFmpegTests(unittest.TestCase):
         buffer_backport = '0000-v4l2m2m-count-buffer-once.patch'
         self.assertEqual(arch.pop(symbol_patch), steam[symbol_patch])
         self.assertEqual(debian.pop(buffer_backport), steam[buffer_backport])
+        # Only the Arch rebuild sees the rolling Vulkan-Headers 1.4.370.
+        vulkan_headers_fix = '0011-avutil-vulkan-headers-1.4.370.patch'
+        self.assertIn(vulkan_headers_fix, arch)
+        arch.pop(vulkan_headers_fix)
         self.assertEqual(arch, debian)
 
     def test_recipe_preserves_qt_faststart_when_shipped(self):
