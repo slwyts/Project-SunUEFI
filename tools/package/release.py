@@ -44,6 +44,7 @@ def prepare_stub(record, folder, *, boot=False):
 
 def main(argv):
     record = json.loads((ROOT / 'config/release.json').read_text())
+    kernel = record['kernel']
     args = ['python3', 'tools/package_release.py',
             '--uefi', 'artifacts/product/SunUEFI-piano.img',
             '--kernel', 'artifacts/kernels/release']
