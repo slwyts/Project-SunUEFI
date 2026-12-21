@@ -89,7 +89,7 @@ b2sums=('8bf4e0a85fd5257ec3b71c59c1ea50e46023cb2bda93bb5ef684de0958e0ad54769999c
         '7b39ef786d0af34f207c36c078fda5410848a5eceb84509b145184be1dbb994aeb3ffa70cb3de363a8460d59c140aafbdee8f74312cf2971a80cc5d485f1b829')
 
 source+=(0001-screenshield-lock-before-sleep.patch)
-b2sums+=('692f30eeeb4d739e459e7f8bbf1a7970198f5b2d1986a20bcbdd007130bf1e5af68ecd6e88eadd01d164191078da11cbd1d66a783c532ff68710b73ed26ade53')
+b2sums+=('@SCREENSHIELD_LOCK_BEFORE_SLEEP_B2SUM@')
 
 prepare() {
   # Inject gvc

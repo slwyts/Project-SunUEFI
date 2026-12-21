@@ -36,41 +36,10 @@ Applied-Upstream: 1.5.35
 Last-Update: 2026-12-02
 
 Backported to 1.5.34~rc2 without the bus/meson.build hunk: this release
-builds bus/ with Autotools only.
+builds bus/ with Autotools only. The bus/Makefile.am hunk only registers
+the test and is omitted as well, so the release tarball does not rerun
+automake to regenerate bus/Makefile.in.
 ---
-diff --git a/bus/Makefile.am b/bus/Makefile.am
-index 7fbc9a29f..7b4796f7f 100644
---- a/bus/Makefile.am
-+++ b/bus/Makefile.am
-@@ -115,6 +115,7 @@ endif
- 
- if ENABLE_TESTS
- TESTS = \
-+	test-engineproxy \
- 	test-matchrule \
- 	test-stress	\
- 	$(NULL)
-@@ -134,6 +135,20 @@ LOG_COMPILER = $(top_srcdir)/src/tests/runtest
- 
- noinst_PROGRAMS = $(TESTS)
- 
-+test_engineproxy_DEPENDENCIES = \
-+	$(libibus) \
-+	$(NULL)
-+test_engineproxy_SOURCES = \
-+	$(commonsrc) \
-+	test-engineproxy.c \
-+	$(NULL)
-+test_engineproxy_CFLAGS = \
-+	$(AM_CFLAGS) \
-+	$(NULL)
-+test_engineproxy_LDADD = \
-+	$(AM_LDADD) \
-+	$(NULL)
-+
- test_matchrule_DEPENDENCIES = \
- 	$(libibus) \
- 	$(NULL)
 diff --git a/bus/engineproxy.c b/bus/engineproxy.c
 index 37736b69d..e1f85237c 100644
 --- a/bus/engineproxy.c

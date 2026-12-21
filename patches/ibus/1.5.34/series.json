@@ -15,7 +15,7 @@
     },
     {
       "file": "0002-engineproxy-cancel-use-after-free.patch",
-      "sha256": "3839dabdb61a656e455b75b2113b87e7f51453086de826645e4c6ed3f1bdee1a",
+      "sha256": "291bad285176ca2737ad544ad1b4c88038f30c889348d753b82a13431e606ee4",
       "upstream": {
         "status": "merged",
         "url": "https://github.com/ibus/ibus/commit/14ec1665333d74cc696453e4ba12bc10840dabd1",

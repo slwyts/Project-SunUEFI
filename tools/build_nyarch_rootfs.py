@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build Arch Linux ARM images with Nyarch GNOME or Denial and the Piano BSP."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -226,8 +227,18 @@ def build_nyarch_overlays(root, output, recipes, apps, *, refresh):
     gnome_shell = recipes / 'gnome-shell'
     shutil.copytree(ROOT / 'linux/desktops/gnome/arch/gnome-shell', gnome_shell,
                     dirs_exist_ok=True)
-    for path in source_patches(ROOT / 'patches/gnome-shell/51.2/series.json'):
-        shutil.copy2(path, gnome_shell / '0001-screenshield-lock-before-sleep.patch')
+    shell_patches = source_patches(ROOT / 'patches/gnome-shell/51.2/series.json')
+    if len(shell_patches) != 1:
+        raise ValueError('The GNOME Shell 51.2 series must list exactly the sleep lock patch')
+    shell_patch = gnome_shell / '0001-screenshield-lock-before-sleep.patch'
+    shutil.copy2(shell_patches[0], shell_patch)
+    # Record the checksum of the patch actually copied, as the SteamOS IBus recipe does.
+    recipe_path = gnome_shell / 'PKGBUILD'
+    recipe = recipe_path.read_text()
+    placeholder = '@SCREENSHIELD_LOCK_BEFORE_SLEEP_B2SUM@'
+    if recipe.count(placeholder) != 1:
+        raise ValueError('GNOME Shell recipe has no checksum placeholder for the sleep lock patch')
+    recipe_path.write_text(recipe.replace(placeholder, hashlib.blake2b(shell_patch.read_bytes()).hexdigest()))
     control_center = recipes / 'control-center'
     shutil.copytree(ROOT / 'linux/desktops/gnome/arch/control-center',
                     control_center, dirs_exist_ok=True)
