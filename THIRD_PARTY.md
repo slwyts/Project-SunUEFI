@@ -128,3 +128,34 @@ SteamOS Manager 使用 [Valve 26.4.1 源码](https://gitlab.steamos.cloud/holo/s
 ## GNOME kimpanel 扩展
 
 `linux/bsp/common/usr/share/gnome-shell/extensions/kimpanel@kde.org/` 是 [wengxt/gnome-shell-extension-kimpanel](https://github.com/wengxt/gnome-shell-extension-kimpanel) 的 `b1e7718f445666cbe4e19ead8422f316e8cb3e39`（Weng Xuetian 及贡献者，GPL-2.0-or-later），经 [yzddmr6/xiaomipad-8pro-mainline](https://github.com/yzddmr6/xiaomipad-8pro-mainline) 加入触摸选词处理后取得。目录内保留上游 `COPYING`。Fcitx 5 接管用的用户单元和 `sunuefi-input-method` 也参考该仓库的 `device/text-input`。
+
+## 移植来源署名
+
+下表补记 PR #40–#45 合入时从其他仓库或上游移植、改写的实现及其来源。来源取自各补丁头部的 `Link:`/`Origin:`、`series.json` 的 `upstream.url`、源文件注释和 PR 描述；作者取自来源提交的署名。这些 PR 已经合入，提交历史不再改写。
+
+| PR | 本仓库中的实现 | 来源 |
+| --- | --- | --- |
+| [#40](https://github.com/slwyts/Project-SunUEFI/pull/40) | GNOME kimpanel 扩展（含触摸选词） | [wengxt/gnome-shell-extension-kimpanel](https://github.com/wengxt/gnome-shell-extension-kimpanel) `b1e7718f445666cbe4e19ead8422f316e8cb3e39`（Weng Xuetian 及贡献者），经 [yzddmr6/xiaomipad-8pro-mainline](https://github.com/yzddmr6/xiaomipad-8pro-mainline) 加入触摸选词后取得 |
+| #40 | Fcitx 5 自动接管的用户单元和输入法选择脚本 | 参考 [yzddmr6/xiaomipad-8pro-mainline](https://github.com/yzddmr6/xiaomipad-8pro-mainline) 的 `device/text-input`（yzddmr6） |
+| #40 | GNOME Shell 锁屏后睡眠前完成锁屏的补丁 | [yzddmr6/xiaomipad-8pro-mainline 的 screenshield-lock-before-sleep.patch](https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/main/ubuntu/gnome-shell/screenshield-lock-before-sleep.patch)（yzddmr6） |
+| #40 | GNOME Shell 锁屏已显示时立即回复 `Lock` | 回移上游 [GNOME Shell !4511](https://gitlab.gnome.org/GNOME/gnome-shell/-/merge_requests/4511)，提交 [`671460fa`](https://gitlab.gnome.org/GNOME/gnome-shell/-/commit/671460fa22fae6b9aa01910362e582162a403eca)（Johan Walles） |
+| #40 | IBus 1.5.34 切换输入法时的释放后使用崩溃 | 回移上游 [ibus `14ec1665`](https://github.com/ibus/ibus/commit/14ec1665333d74cc696453e4ba12bc10840dabd1)（Jianfei Guo） |
+| [#41](https://github.com/slwyts/Project-SunUEFI/pull/41) | `0749` WLAN_EN 最小关断时间 | [yzddmr6/linux-sm8750 `8438ccc1`](https://github.com/yzddmr6/linux-sm8750/commit/8438ccc19e96b1e986197228004ce494d0b9db5f)（yzddmr6） |
+| #41 | `0750` ath12k 重新上电前经 PCI Root Port 断电 | [yzddmr6/linux-sm8750 `4f029a55`](https://github.com/yzddmr6/linux-sm8750/commit/4f029a554bc360fa7b3582b4fd7cd32ee334d722)（yzddmr6） |
+| #41 | `0751` Peach 固件不进入异步 SBS | [yzddmr6/linux-sm8750 `658c139d`](https://github.com/yzddmr6/linux-sm8750/commit/658c139dd9f3f51acd019545febb65f7a7956be2)、[`871edd7f`](https://github.com/yzddmr6/linux-sm8750/commit/871edd7f936ee77440e9b83aef9edeb95a5c5e21)（yzddmr6） |
+| #41 | `0752` 读取 GPU 时间戳前先初始化 GPU | [yzddmr6/linux-sm8750 `d57ea49b`](https://github.com/yzddmr6/linux-sm8750/commit/d57ea49bf80e258ef7aa3099a5ff3d7d92fde481)（JohnTheFarm3r），最初来自 [JohnTheFarm3r/erhai-linux `9e318a0c`](https://github.com/JohnTheFarm3r/erhai-linux/commit/9e318a0c73575bbb0310769d9afa359d49e6a6cc) |
+| #41 | `0753` 释放未执行 VM_BIND 作业的 BO 引用 | [yzddmr6/linux-sm8750 `3243edba`](https://github.com/yzddmr6/linux-sm8750/commit/3243edba81c5131fba1b3acf490f76ab2187f0e2)（yzddmr6） |
+| #41 | `0754` DP 避免重复重训并允许 OOB HPD 重试 | [yzddmr6/linux-sm8750 `a968f7ab`](https://github.com/yzddmr6/linux-sm8750/commit/a968f7ab1813bf31494c41fddf2b2d5110e48902)（Colin） |
+| #41 | `0755` 离开 DP Alt Mode 时上报 HPD 断开 | [yzddmr6/linux-sm8750 `e160fff3`](https://github.com/yzddmr6/linux-sm8750/commit/e160fff3c74bb4b24ea77082b3020d4380dd9ca1)（Joonhoe Kim） |
+| #41 | `0756` UCSI 注销时清除通知状态 | [yzddmr6/linux-sm8750 `6ac75898`](https://github.com/yzddmr6/linux-sm8750/commit/6ac7589899533c7288f692ad8bd193b86ef53c04)（yzddmr6） |
+| #41 | `0757` QMP Combo 在 DP 上下电前后重放 Type-C 状态 | [yzddmr6/linux-sm8750 `c58736b7`](https://github.com/yzddmr6/linux-sm8750/commit/c58736b7ccb7981e2f5b82dde697f180b7ebcbf5)（yzddmr6） |
+| #41 | `0758` DP 链路速率上限 HBR2 | [yzddmr6/linux-sm8750 的 sm8750-xiaomi-piano.dts](https://github.com/yzddmr6/linux-sm8750/blob/e87020348141086978e542fcd9661fbf4359e82a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts) |
+| #41 | 国际版 WLAN 板文件选择脚本 | 改写自 [yzddmr6/xiaomipad-8pro-mainline 的 piano-wlan-region](https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/main/packaging/piano-device-support/usr/libexec/piano/piano-wlan-region)（yzddmr6） |
+| [#42](https://github.com/slwyts/Project-SunUEFI/pull/42) | WOA ACPI 表的 MMIO、GSI 和 SMMU Stream ID | 从 `vendor/piano/dtb/piano.dtb` 取得，并对照 [xiaomi-pad-8-pro-development/WOA-Driver-Piano](https://github.com/xiaomi-pad-8-pro-development/WOA-Driver-Piano) 核对 |
+| #42 | WinPE 离线驱动注册脚本 | 封装 WOA-Driver-Piano 的 `scripts/register_touch_drv.ps1` 和 `register_wcn7860_drv.ps1` |
+| [#43](https://github.com/slwyts/Project-SunUEFI/pull/43) | UniXNU 载荷启动链 | 参考 [xiaomi-pad-8-pro-development/android_device_xiaomi_piano-uefi](https://github.com/xiaomi-pad-8-pro-development/android_device_xiaomi_piano-uefi) 的 [`780ef6b`](https://github.com/xiaomi-pad-8-pro-development/android_device_xiaomi_piano-uefi/commit/780ef6b)、[`e6c156f`](https://github.com/xiaomi-pad-8-pro-development/android_device_xiaomi_piano-uefi/commit/e6c156f)、[`5b0ddb7`](https://github.com/xiaomi-pad-8-pro-development/android_device_xiaomi_piano-uefi/commit/5b0ddb7)（MUHAMMAD ALIF DANIEL BIN MOHD HAIRUL HEZZELIN）；UniXNU BootShim 同时参考 [UniXNU/uefi-sheng](https://github.com/UniXNU/uefi-sheng) |
+| #43 | 免重启 `AndroidBoot.efi` | 移植自同一仓库的 [`bc10ac4`](https://github.com/xiaomi-pad-8-pro-development/android_device_xiaomi_piano-uefi/commit/bc10ac4)，触屏 SMMU 清理针对 [`79995a2`](https://github.com/xiaomi-pad-8-pro-development/android_device_xiaomi_piano-uefi/commit/79995a2) 记录的问题 |
+| [#44](https://github.com/slwyts/Project-SunUEFI/pull/44) | `piano_mca` 可选充电阈值 | 基于 [yzddmr6/linux-sm8750-piano](https://github.com/yzddmr6/linux-sm8750-piano) 的 `drivers/power/supply/xiaomi_mca.c` 阈值控制（yzddmr6） |
+| #44 | Gunyah 的 sysusers 组、udev 权限和 `memlock` 限制 | 改写自 [yzddmr6/xiaomipad-8pro-mainline 的 piano-device-support](https://github.com/yzddmr6/xiaomipad-8pro-mainline/tree/main/packaging/piano-device-support)（yzddmr6），`memlock` 改为 `unlimited` |
+| #44 | Waydroid 内核前置配置 | 未记录外部来源 |
+| [#45](https://github.com/slwyts/Project-SunUEFI/pull/45) | 内核基线升级到 Linux 7.3.10 | 跟进 [Linux stable v7.3.10](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=ea5adf2e9e933a41805de530979d773340ee0cc0)，未移植其他设备仓库的实现 |
