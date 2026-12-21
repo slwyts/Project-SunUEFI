@@ -106,7 +106,7 @@ Debian sid 更新后，官方源可能不再提供对应的旧版服务端和库
 
 Nyarch 和 SteamOS 各自重建完整的 PipeWire 拆包，使用对应发行版的音频依赖，
 并用同一批 libcamera 归档构建相机插件。标准 V4L2 模块由 Arch 的
-`libpipewire` 或 SteamOS 的 `pipewire` 提供，pacman 升级时移除旧
+`libpipewire` 提供，pacman 升级时移除旧
 `pipewire-v4l2-source` 及加载配置。补丁处理格式枚举与首选格式、运行中 caps、
 缓冲池锁顺序、借用 MemPtr 的复制，以及录像持有的 V4L2 复制帧；
 模块选择与缓冲管理见[相机接口](../hardware/camera-controls.md#帧时间戳与错误)。

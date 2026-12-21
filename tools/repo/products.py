@@ -10,7 +10,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-from publish import (KERNEL_META_PACKAGES, KERNEL_META_VERSION, PACMAN_V4L2_LEGACY,
+from publish import (KERNEL_META_PACKAGES, KERNEL_META_VERSION, PACMAN_V4L2_LEGACY, PACMAN_V4L2_OWNERS,
                      REPOSITORIES, ROOT, Store, check_kernel_epoch, pacman_metadata,
                      prepare_pacman_v4l2_withdrawal, prepare_publication, sha, upload_publication)
 from retention import History
@@ -197,7 +197,7 @@ def publish_products(batches, key, output, store, *, publication_id=None):
     if 'sunuefi-steamos' in publications and 'sunuefi' in publications:
         valve = publications['sunuefi-steamos']
         names, _ = pacman_metadata(valve.output / 'sunuefi-steamos.db')
-        if 'pipewire' in names and PACMAN_V4L2_LEGACY not in names:
+        if PACMAN_V4L2_OWNERS['sunuefi-steamos'] in names and PACMAN_V4L2_LEGACY not in names:
             common, _ = pacman_metadata(publications['sunuefi'].output / 'sunuefi.db')
             if PACMAN_V4L2_LEGACY in common:
                 raise ValueError('The shared index still offers the old Arch V4L2 plugin to SteamOS')
