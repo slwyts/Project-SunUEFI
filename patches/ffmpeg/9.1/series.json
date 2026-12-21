@@ -2,15 +2,22 @@
   "schema_version": 1,
   "component": "ffmpeg-v4l2m2m",
   "upstream_version": "9.1",
-  "local_revision": "sunuefi7",
-  "targets": ["debian-gnome", "debian-kde", "nyarch-gnome", "arch-denial"],
+  "local_revision": "sunuefi8",
+  "targets": [
+    "debian-gnome",
+    "debian-kde",
+    "nyarch-gnome",
+    "arch-denial"
+  ],
   "source": {
     "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
     "filename": "ffmpeg-9.1.tar.xz",
     "size": 12557532,
     "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
   },
-  "pacman_makedepends": ["spirv-headers"],
+  "pacman_makedepends": [
+    "spirv-headers"
+  ],
   "series": [
     {
       "path": "../../../linux/bsp/patches/ffmpeg/0001-avformat-first-dts-for-chromium.patch",
@@ -67,6 +74,17 @@
       "path": "../9.0.2/0010-matroska-write-late-h26x-codec-private.patch",
       "sha256": "ef26f34e8ced07ec3384f65960928bca3796f35dfbf4081ecc9a432fe72a9974",
       "license": "LGPL-2.1-or-later; retain upstream file notices"
+    },
+    {
+      "path": "0011-avutil-vulkan-headers-1.4.370.patch",
+      "sha256": "4fd5c5fb31905ae78d1c0928ec7243e83afe9e4ceeb79979d8cde64e70c67853",
+      "license": "LGPL-2.1-or-later; retain upstream file notices",
+      "upstream": {
+        "status": "merged",
+        "url": "https://git.ffmpeg.org/gitweb/ffmpeg.git/commit/8538c65284488a4d6fb16e1a2f1624269b98e7bc",
+        "commit": "8538c65284488a4d6fb16e1a2f1624269b98e7bc",
+        "drop_when": "The selected FFmpeg release names VK_KHR_portability_subset by string instead of the macro removed from Vulkan-Headers 1.4.370."
+      }
     }
   ]
 }

@@ -1,22 +1,18 @@
 --- a/PKGBUILD
 +++ b/PKGBUILD
-@@ -14,23 +14,25 @@
-   pipewire-ffado
+@@ -18,7 +18,6 @@
    pipewire-jack-client
-   pipewire-jack
+   pipewire-libcamera
+   pipewire-netjack2
 -  pipewire-onnx
-+  pipewire-netjack2
    pipewire-pulse
    pipewire-roc
-   gst-plugin-pipewire
-   pipewire-zeroconf
-   pipewire-v4l2
-   pipewire-x11-bell
-+  pipewire-system-services
+   pipewire-system-services
+@@ -30,13 +29,14 @@
    pipewire-session-manager
    pulse-native-provider
  )
--pkgver=1.6.7
+-pkgver=1.6.9
 -pkgrel=1
 +pkgver=@VERSION@
 +pkgrel=@RELEASE@
@@ -30,8 +26,8 @@
  makedepends=(
    alsa-lib
    avahi
-@@ -38,13 +40,12 @@
-   dbus
+@@ -45,13 +45,12 @@
+   dconf
    doxygen
    fftw
 -  git
@@ -46,7 +42,7 @@
    libcanberra
    libebur128
    libfdk-aac
-@@ -62,50 +63,69 @@
+@@ -69,44 +68,55 @@
    libxfixes
    lilv
    meson
@@ -74,8 +70,10 @@
  )
 -source=(
 -  "git+https://gitlab.freedesktop.org/pipewire/pipewire.git#tag=$pkgver"
+-  pipewire-sysusers.conf
 -)
--b2sums=('3f78ea22d5cd5ed949b678cfe3d0565e35bc82b36363699f848d81989d7ceea69928d8ea7f759f350e59f332550a5228fced2b2edef8fd2d2dc82569e698861b')
+-b2sums=('85867001aac9e81a015eb042bc4766cbb6c1755a809d4fdbd838bf5433596648d222f5afb88c9a06786c76901f32a270c6cf5499fa7e2f29890357293fd5d6f7'
+-        'ea19c2cd60b7b9773b48b2a044c764fbec260ec356d4a0f66a31737015dad5f1509145bf97094988fc2ea55282e98d52df4448a80e46b9e3c2fef57345b87846')
 +source=(@SOURCES@)
 +sha256sums=(@CHECKSUMS@)
  
@@ -102,15 +100,14 @@
 +    -D libcamera=enabled
 +    -D libffado=enabled
      -D libjack-path=/usr/lib
--    -D man=enabled
-+    -D man=disabled
+     -D man=enabled
 +    -D onnxruntime=disabled
      -D rlimits-install=false
 +    -D roc=enabled
      -D selinux=disabled
      -D session-managers=[]
      -D snap=disabled
-+    -D systemd-system-service=enabled
+@@ -114,8 +124,13 @@
      -D udevrulesdir=/usr/lib/udev/rules.d
    )
  
@@ -126,35 +123,16 @@
  }
  
  check() {
-@@ -133,9 +153,9 @@
-   depends=(
-     "libpipewire=$epoch:$pkgver-$pkgrel" lib$_pwname.so
-     dbus libdbus-1.so
-+    gcc-libs
-     glib2 libglib-2.0.so
-     glibc
--    libgcc
-     ncurses libncursesw.so
-     readline libreadline.so
-     systemd-libs libsystemd.so libudev.so
-@@ -149,19 +169,22 @@
-     'pipewire-jack-client: PipeWire as JACK client'
+@@ -158,7 +173,6 @@
      'pipewire-jack: JACK replacement'
      'pipewire-libcamera: Libcamera support'
+     'pipewire-netjack2: netJACK2 support'
 -    'pipewire-onnx: ONNX filter support'
-+    'pipewire-netjack2: netJACK2 support'
      'pipewire-pulse: PulseAudio replacement'
      'pipewire-roc: ROC streaming'
      'pipewire-session-manager: Session manager'
-+    'pipewire-system-services: System daemon'
-     'pipewire-v4l2: V4L2 interceptor'
-     'pipewire-x11-bell: X11 bell'
-     'pipewire-zeroconf: Zeroconf support'
-     'realtime-privileges: realtime privileges with rt module'
-     'rtkit: realtime privileges with rtkit module'
+@@ -171,7 +185,7 @@
    )
-+  conflicts=(pipewire-v4l2-source)
-+  replaces=(pipewire-v4l2-source)
    install=pipewire.install
  
 -  meson install -C build --destdir "$pkgdir"
@@ -162,119 +140,25 @@
  
    (
      cd "$pkgdir"
-@@ -184,8 +207,6 @@
- 
-     _pick libcamera usr/lib/$_spaname/libcamera
- 
--    _pick onnx usr/lib/$_spaname/filter-graph/libspa-filter-graph-plugin-onnx.so
--
-     _pick audio usr/bin/pipewire-{aes67,avb}
-     _pick audio usr/bin/pw-{cat,loopback,mididump,midi2play,midi2record,sysex}
-     _pick audio usr/bin/pw-{dsd,enc,midi,}play
-@@ -197,7 +218,6 @@
-     _pick audio usr/lib/$_pwname/libpipewire-module-fallback-sink.so
-     _pick audio usr/lib/$_pwname/libpipewire-module-filter-chain*.so
-     _pick audio usr/lib/$_pwname/libpipewire-module-loopback.so
--    _pick audio usr/lib/$_pwname/libpipewire-module-netjack2*.so
-     _pick audio usr/lib/$_pwname/libpipewire-module-parametric-equalizer.so
-     _pick audio usr/lib/$_pwname/libpipewire-module-pipe-tunnel.so
-     _pick audio usr/lib/$_pwname/libpipewire-module-protocol-simple.so
-@@ -206,67 +226,42 @@
-     _pick audio usr/lib/$_spaname/{aec,alsa,audio*,avb,bluez5,filter-graph}
-     _pick audio usr/lib/systemd/user/filter-chain.service
-     _pick audio usr/share/alsa
--    _pick audio usr/share/man/man1/pw-{cat,loopback,mididump}.1
--    _pick audio usr/share/man/man1/spa-{acp-tool,resample}.1
--    _pick audio usr/share/man/man5/pipewire-filter-chain.conf.5
--    _pick audio usr/share/man/man7/libpipewire-module-avb.7
--    _pick audio usr/share/man/man7/libpipewire-module-echo-cancel.7
--    _pick audio usr/share/man/man7/libpipewire-module-fallback-sink.7
--    _pick audio usr/share/man/man7/libpipewire-module-filter-chain*.7
--    _pick audio usr/share/man/man7/libpipewire-module-loopback.7
--    _pick audio usr/share/man/man7/libpipewire-module-netjack2*.7
--    _pick audio usr/share/man/man7/libpipewire-module-parametric-equalizer.7
--    _pick audio usr/share/man/man7/libpipewire-module-pipe-tunnel.7
--    _pick audio usr/share/man/man7/libpipewire-module-protocol-simple.7
--    _pick audio usr/share/man/man7/libpipewire-module-rtp-{sap,sink,source}.7
--    _pick audio usr/share/man/man7/libpipewire-module-vban*.7
-     _pick audio usr/share/pipewire/filter-chain*
-     _pick audio usr/share/pipewire/pipewire-{aes67,avb}.conf
-     _pick audio usr/share/$_spaname/bluez5
- 
-     _pick ffado usr/lib/$_pwname/libpipewire-module-ffado*.so
--    _pick ffado usr/share/man/man7/libpipewire-module-ffado-driver.7
- 
-     _pick jack-client usr/lib/$_pwname/libpipewire-module-jack{-tunnel,dbus-detect}.so
-     _pick jack-client usr/lib/$_spaname/jack
--    _pick jack-client usr/share/man/man7/libpipewire-module-jack{-tunnel,dbus-detect}.7
- 
-     _pick jack usr/bin/pw-jack
-     _pick jack usr/include/jack
-     _pick jack usr/lib/libjack*
-     _pick jack usr/lib/pkgconfig/jack*.pc
--    _pick jack usr/share/man/man1/pw-jack.1
--    _pick jack usr/share/man/man5/pipewire-jack.conf.5
-     _pick jack usr/share/pipewire/jack.conf
- 
-+    _pick netjack2 usr/lib/$_pwname/libpipewire-module-netjack2*.so
-+
-     _pick pulse usr/bin/pipewire-pulse
-     _pick pulse usr/lib/$_pwname/libpipewire-module-protocol-pulse.so
-     _pick pulse usr/lib/$_pwname/libpipewire-module-pulse-tunnel.so
-     _pick pulse usr/lib/systemd/user/pipewire-pulse.*
-     _pick pulse usr/share/glib-2.0/schemas/org.freedesktop.pulseaudio.gschema.xml
--    _pick pulse usr/share/man/man1/pipewire-pulse.1
--    _pick pulse usr/share/man/man5/pipewire-pulse.conf.5
--    _pick pulse usr/share/man/man7/libpipewire-module-{protocol-pulse,pulse-tunnel}.7
--    _pick pulse usr/share/man/man7/pipewire-pulse*.7
--    _pick pulse usr/share/pipewire/pipewire-pulse.conf
- 
-     _pick roc usr/lib/$_pwname/libpipewire-module-roc*.so
--    _pick roc usr/share/man/man7/libpipewire-module-roc-{sink,source}.7
+@@ -181,8 +195,6 @@
  
      _pick gst usr/lib/gstreamer-1.0
  
-     _pick zeroconf usr/lib/$_pwname/libpipewire-module-{raop,zeroconf}-*.so
-     _pick zeroconf usr/lib/$_pwname/libpipewire-module-rtp-session.so
-     _pick zeroconf usr/lib/$_pwname/libpipewire-module-snapcast-discover.so
--    _pick zeroconf usr/share/man/man7/libpipewire-module-{raop,zeroconf}-*.7
--    _pick zeroconf usr/share/man/man7/libpipewire-module-rtp-session.7
--    _pick zeroconf usr/share/man/man7/libpipewire-module-snapcast-discover.7
- 
-     _pick v4l2 usr/bin/pw-v4l2 usr/lib/$_pwname/v4l2
--    _pick v4l2 usr/share/man/man1/pw-v4l2.1
- 
-     _pick x11-bell usr/lib/$_pwname/libpipewire-module-x11-bell.so
--    _pick x11-bell usr/share/man/man7/libpipewire-module-x11-bell.7
-+
-+    _pick system usr/lib/systemd/system/pipewire*.{service,socket}
- 
-     # directories for overrides
-     mkdir -p etc/pipewire/{client-rt,client,minimal,pipewire}.conf.d
-@@ -278,8 +273,8 @@
- package_libpipewire() {
-   pkgdesc+=" - client library"
-   depends=(
-+    gcc-libs
-     glibc
--    libgcc
+-    _pick onnx usr/lib/$_spaname/filter-graph/libspa-filter-graph-plugin-onnx.so
+-
+     _pick audio usr/bin/pipewire-aes67
+     _pick audio usr/bin/pw-{cat,loopback,mididump,midi2play,midi2record,sysex}
+     _pick audio usr/bin/pw-{dsd,enc,midi,}play
+@@ -300,6 +312,8 @@
+     systemd-libs libsystemd.so libudev.so
    )
    provides=(lib$_pwname.so)
++  conflicts=(pipewire-v4l2-source)
++  replaces=('@V4L2_REPLACES@')
  
-@@ -307,10 +302,10 @@
-   pkgdesc+=" - Libcamera support"
-   depends=(
-     glibc
--    libcamera libcamera-base.so libcamera.so
-+    'libcamera=@LIBCAMERA_VERSION@' libcamera-base.so libcamera.so
-     libgcc
-     libstdc++
--    pipewire
-+    "pipewire=$epoch:$pkgver-$pkgrel"
-   )
+   mv lib/* "$pkgdir"
  
-   mv libcamera/* "$pkgdir"
-@@ -323,17 +318,18 @@
+@@ -332,7 +346,8 @@
    depends=(
      "libpipewire=$epoch:$pkgver-$pkgrel" lib$_pwname.so
      "pipewire=$epoch:$pkgver-$pkgrel"
@@ -284,18 +168,7 @@
      alsa-lib libasound.so
      bluez-libs libbluetooth.so
      dbus libdbus-1.so
-     fftw libfftw3f.so
-+    gcc-libs
-     glib2 libg{lib,object,io}-2.0.so
-     glibc
-     libebur128
-     libfdk-aac libfdk-aac.so
-     libfreeaptx libfreeaptx.so
--    libgcc
-     liblc3 liblc3.so
-     libldac libldacBT_enc.so
-     libmysofa libmysofa.so
-@@ -343,9 +339,9 @@
+@@ -352,9 +367,9 @@
      lilv liblilv-0.so
      opus libopus.so
      sbc libsbc.so
@@ -307,58 +180,33 @@
    )
    provides=(
      ladspa-host
-@@ -453,20 +449,35 @@
-   install -Dt "$pkgdir/usr/share/licenses/$pkgname" -m644 pipewire/COPYING
- }
- 
--package_pipewire-onnx() {
--  pkgdesc+=" - ONNX filter support"
-+package_pipewire-netjack2() {
-+  pkgdesc+=" - netJACK2 support"
+@@ -460,7 +475,7 @@
    depends=(
--    "pipewire-audio=$epoch:$pkgver-$pkgrel"
-+    "libpipewire=$epoch:$pkgver-$pkgrel" lib$_pwname.so
      "pipewire=$epoch:$pkgver-$pkgrel"
      glibc
--    onnxruntime
-+    opus libopus.so
+-    libcamera libcamera-base.so libcamera.so
++    'libcamera=@LIBCAMERA_VERSION@' libcamera-base.so libcamera.so
+     libgcc
+     libstdc++
    )
+@@ -484,20 +499,6 @@
  
--  mv onnx/* "$pkgdir"
-+  mv netjack2/* "$pkgdir"
- 
-   install -Dt "$pkgdir/usr/share/licenses/$pkgname" -m644 pipewire/COPYING
+   install -Dm644 pipewire/COPYING -t "$pkgdir/usr/share/licenses/$pkgname"
  }
+-
+-package_pipewire-onnx() {
+-  pkgdesc+=" - ONNX filter support"
+-  depends=(
+-    "pipewire-audio=$epoch:$pkgver-$pkgrel"
+-    "pipewire=$epoch:$pkgver-$pkgrel"
+-    glibc
+-    onnxruntime
+-  )
+-
+-  mv onnx/* "$pkgdir"
+-
+-  install -Dm644 pipewire/COPYING -t "$pkgdir/usr/share/licenses/$pkgname"
+-}
  
-+package_pipewire-system-services() {
-+  pkgdesc+=" - System services"
-+  depends=(
-+    "pipewire-pulse=$epoch:$pkgver-$pkgrel"
-+    "pipewire=$epoch:$pkgver-$pkgrel"
-+  )
-+
-+  mv system/* "$pkgdir"
-+
-+  install -Dm644 pipewire-sysusers.conf \
-+    "$pkgdir/usr/lib/sysusers.d/pipewire.conf"
-+
-+  install -Dt "$pkgdir/usr/share/licenses/$pkgname" -m644 pipewire/COPYING
-+}
-+
  package_pipewire-pulse() {
    pkgdesc+=" - PulseAudio replacement"
-   depends=(
-@@ -476,11 +487,12 @@
-     avahi libavahi-{client,common}.so
-     dbus libdbus-1.so
-     dconf
-+    gcc-libs
-     glib2 libg{lib,object,io}-2.0.so
-     glibc
--    libgcc
-     libpulse libpulse.so
-     pipewire-session-manager
-+    systemd-libs libsystemd.so
-   )
-   provides=(pulse-native-provider)
-   conflicts=(pulseaudio)

@@ -462,7 +462,7 @@ class RepoPublishTests(unittest.TestCase):
         old_steam_db = self.store.objects[valve_prefix + valve + '.db']
         libpipewire = self.pacman('1:1.6.11', 'libpipewire',
                                   replaces=(legacy + '>=1:1.6.11-1',), conflicts=(legacy,))
-        pipewire = self.pacman('1:1.6.8', 'pipewire', replaces=(legacy,), conflicts=(legacy,))
+        pipewire = self.pacman('1:1.6.9', 'libpipewire', replaces=(legacy,), conflicts=(legacy,))
         inputs = {base: {libpipewire: repo.sha(libpipewire)}, valve: {pipewire: repo.sha(pipewire)}}
         keyring = self.root / 'config/keys/sunuefi-archive-keyring.gpg'
         checked = []
@@ -493,7 +493,7 @@ class RepoPublishTests(unittest.TestCase):
                                         / (base + '.db')).read_bytes())
         with patch.object(products, 'verify_public', side_effect=verify_indexes):
             products.publish_products(inputs, self.key, self.root / 'resumed', self.store)
-        self.assertEqual(checked, [(base, ['linux-piano']), (valve, ['pipewire']),
+        self.assertEqual(checked, [(base, ['linux-piano']), (valve, ['libpipewire']),
                                    (base, ['libpipewire', 'linux-piano'])])
         self.assertEqual(self.store.objects[common_prefix + old_arch.name], old_arch.read_bytes())
         self.assertEqual(self.store.objects[common_prefix + 'by-hash/SHA256/' +
