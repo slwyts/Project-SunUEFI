@@ -24,7 +24,7 @@
     },
     {
       "file": "0001-power-refresh-keyboard-backlight-after-hotplug.patch",
-      "sha256": "2bded9f122530cba11a9dc6fccdc804612b105d985a27bdbd5cbb1e31125dffd",
+      "sha256": "11018c6692dcc096c0bc0df8a9dc75ff1d9989d8e00d810651726a97a67fe9bb",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebeae40ca2d837a11cd431c2e46b5",

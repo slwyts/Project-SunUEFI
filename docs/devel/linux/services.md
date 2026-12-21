@@ -48,8 +48,11 @@ Arch 系成品的 mkinitcpio 配置明确收录键盘模块，以便在没有连
 Debian sid 使用发行版 UPower，不再重建旧版 daemon。签名源码中的
 `up-enumerator-udev.c` 已枚举 LED 插拔；`up-daemon.c` 更新组合键盘对象，
 保持原 `/org/freedesktop/UPower/KbdBacklight` 接口。Debian 和 Nyarch 的 GSD
-共用 51.0 补丁，通过该标准接口异步刷新亮度与范围，取消过期请求，保留
-亮度为零的状态，不增加硬件服务。SteamOS 同样使用发行版 UPower。
+共用 51 系列补丁。GSD 在启动、键盘背光设备插拔和 UPower 重连时异步读取
+亮度和上限，取消过期请求。日常调光直接使用亮度信号或写入成功的值。
+读取暂时失败时保留上次有效状态。亮度调到零时仍保留调节档位。最后一个
+键盘背光设备移除或 UPower 离线时，GSD 报告 `Brightness=-1`、`Steps=0`。
+SteamOS 同样使用发行版 UPower。
 
 相机服务在用户会话开始前创建 V4L2 loopback 节点，并发送 systemd 就绪通知；只有应用请求视频时才启动采集。相机驱动由硬件别名自动探测，`CAMERA_START=0` 禁用图像服务。升级时一起更新 unit 和 helper。
 

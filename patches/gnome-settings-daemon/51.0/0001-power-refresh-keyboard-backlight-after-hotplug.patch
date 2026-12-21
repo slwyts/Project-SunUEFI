@@ -1,46 +1,55 @@
 From: Cryolitia PukNgae <cryolitia@gmail.com>
 Subject: [PATCH] power: refresh keyboard backlight capabilities after hotplug
 
-Refresh the existing UPower keyboard interface after device, name-owner and
-brightness notifications. Cancel stale asynchronous replies and preserve the
-requested brightness, including zero. Unavailable keyboards expose -1 and no
-brightness steps. Do not add keyboard properties to the screen interface.
+Refresh the UPower keyboard range at startup, on keyboard backlight
+hotplug and when UPower returns. Use brightness signals and successful
+writes directly, including zero. Keep the last valid state on transient
+read failures and discard stale replies. Report -1 and no steps when
+the backlight disappears.
 
 Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebeae40ca2d837a11cd431c2e46b5
 ---
 --- a/plugins/power/gsd-power-manager.c
 +++ b/plugins/power/gsd-power-manager.c
-@@ -169,6 +169,7 @@
+@@ -169,6 +169,8 @@
  
          /* Keyboard */
          GDBusProxy              *upower_kbd_proxy;
 +        GCancellable            *kbd_refresh_cancellable;
++        gint                     kbd_pending_brightness;
          gint                     kbd_brightness_now;
          gint                     kbd_brightness_max;
          gint                     kbd_brightness_old;
-@@ -317,16 +318,21 @@
+@@ -317,9 +319,16 @@
          return FALSE;
  }
  
-+static void kbd_backlight_refresh (GsdPowerManager *manager, const gchar *source);
++static void kbd_backlight_refresh (GsdPowerManager *manager);
 +
  static void
  engine_device_added_cb (UpClient *client, UpDevice *device, GsdPowerManager *manager)
  {
++        if (g_str_has_prefix (up_device_get_object_path (device), UPOWER_DBUS_PATH_KBDBACKLIGHT "/")) {
++                kbd_backlight_refresh (manager);
++                return;
++        }
++
          engine_device_add (manager, device);
-+        kbd_backlight_refresh (manager, NULL);
  }
  
- static void
+@@ -327,6 +336,11 @@
  engine_device_removed_cb (UpClient *client, const char *object_path, GsdPowerManager *manager)
  {
          guint i;
 +
-+        kbd_backlight_refresh (manager, NULL);
++        if (g_str_has_prefix (object_path, UPOWER_DBUS_PATH_KBDBACKLIGHT "/")) {
++                kbd_backlight_refresh (manager);
++                return;
++        }
  
          for (i = 0; i < manager->devices_array->len; i++) {
                  UpDevice *device = g_ptr_array_index (manager->devices_array, i);
-@@ -1515,12 +1521,15 @@
+@@ -1519,12 +1533,15 @@
  {
          GVariant *retval;
  
@@ -59,15 +68,16 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
          /* update h/w value */
          retval = g_dbus_proxy_call_sync (manager->upower_kbd_proxy,
                                           "SetBrightness",
-@@ -1534,6 +1543,7 @@
+@@ -1538,6 +1555,8 @@
  
          /* save new value */
          manager->kbd_brightness_now = value;
-+        kbd_backlight_refresh (manager, NULL);
++        if (manager->kbd_refresh_cancellable != NULL)
++                manager->kbd_pending_brightness = value;
          g_variant_unref (retval);
          return TRUE;
  }
-@@ -1752,6 +1762,29 @@
+@@ -1756,6 +1775,29 @@
          return NULL;
  }
  
@@ -97,7 +107,7 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
  static void
  backlight_iface_emit_changed (GsdPowerManager *manager,
                                const char      *interface_name,
-@@ -1765,8 +1798,12 @@
+@@ -1769,8 +1811,12 @@
          if (connection == NULL)
                  return;
  
@@ -112,7 +122,7 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
          g_dbus_connection_emit_signal (connection,
                                         NULL,
                                         GSD_POWER_DBUS_PATH,
-@@ -1796,7 +1833,7 @@
+@@ -1800,7 +1846,7 @@
          gint max;
          gint now;
  
@@ -121,7 +131,7 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
                  return TRUE;
  
          now = manager->kbd_brightness_now;
-@@ -1825,7 +1862,7 @@
+@@ -1829,7 +1875,7 @@
                              gpointer     user_data)
  {
          GsdPowerManager *manager = GSD_POWER_MANAGER (user_data);
@@ -130,20 +140,38 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
          const gchar *source;
  
          if (g_strcmp0 (signal_name, "BrightnessChangedWithSource") != 0)
-@@ -1839,11 +1876,7 @@
+@@ -1843,11 +1889,26 @@
          if (g_strcmp0 (source, "external") == 0)
                  return;
  
--        manager->kbd_brightness_now = brightness;
++        if (brightness < 0)
++                return;
++
++        /* A hotplug may have changed the range. Keep the newer value
++         * until we know which maximum to use for the percentage. */
++        if (manager->kbd_refresh_cancellable != NULL) {
++                manager->kbd_pending_brightness = brightness;
++                return;
++        }
++
++        if (brightness > manager->kbd_brightness_max) {
++                kbd_backlight_refresh (manager);
++                return;
++        }
++        if (manager->kbd_brightness_max == 0)
++                return;
++
+         manager->kbd_brightness_now = brightness;
 -        percentage = ABS_TO_PERCENTAGE (0,
 -                                        manager->kbd_brightness_max,
 -                                        manager->kbd_brightness_now);
 -        backlight_iface_emit_changed (manager, GSD_POWER_DBUS_INTERFACE_KEYBOARD, percentage, source);
-+        kbd_backlight_refresh (manager, source);
++        backlight_iface_emit_changed (manager, GSD_POWER_DBUS_INTERFACE_KEYBOARD,
++                                      kbd_backlight_get_percentage (manager), source);
  }
  
  static gboolean
-@@ -1923,7 +1956,7 @@
+@@ -1927,7 +1988,7 @@
                  disable_monitors (manager);
  
                  /* only toggle keyboard if present and not already toggled */
@@ -152,7 +180,7 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
                      manager->kbd_brightness_old == -1) {
                          if (upower_kbd_toggle (manager, &error) < 0) {
                                  g_warning ("failed to turn the kbd backlight off: %s",
-@@ -1960,7 +1993,7 @@
+@@ -1964,7 +2025,7 @@
                  shell_brightness_set_dimming (manager, FALSE);
  
                  /* only toggle keyboard if present and already toggled off */
@@ -161,7 +189,7 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
                      manager->kbd_brightness_old != -1) {
                          if (upower_kbd_toggle (manager, &error) < 0) {
                                  g_warning ("failed to turn the kbd backlight on: %s",
-@@ -2509,114 +2542,166 @@
+@@ -2513,114 +2574,167 @@
          update_active_power_profile (manager);
  }
  
@@ -196,44 +224,55 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
 -                goto out;
 -        }
 -
-+typedef struct {
-+        gint maximum;
-+        gchar *source;
-+} KbdBacklightRefresh;
-+
-+static void
-+kbd_backlight_refresh_free (gpointer data)
-+{
-+        KbdBacklightRefresh *refresh = data;
-+
-+        g_free (refresh->source);
-+        g_free (refresh);
-+}
-+
 +static void
 +kbd_backlight_update (GsdPowerManager *manager,
 +                      gint maximum,
-+                      gint brightness,
-+                      const gchar *source)
++                      gint brightness)
 +{
-+        if (maximum <= 0 || brightness < 0 || brightness > maximum) {
-+                maximum = 0;
-+                brightness = -1;
++        if (manager->kbd_brightness_max == maximum &&
++            manager->kbd_brightness_now == brightness)
++                return;
++
++        if (manager->kbd_brightness_max != maximum) {
 +                manager->kbd_brightness_old = -1;
 +                manager->kbd_brightness_pre_dim = -1;
 +        }
 +
-+        if (maximum != manager->kbd_brightness_max || maximum <= 0)
-+                source = NULL;
-+
-+        if (source == NULL && manager->kbd_brightness_max == maximum &&
-+            manager->kbd_brightness_now == brightness)
-+                return;
-+
 +        manager->kbd_brightness_max = maximum;
 +        manager->kbd_brightness_now = brightness;
 +        backlight_iface_emit_changed (manager, GSD_POWER_DBUS_INTERFACE_KEYBOARD,
-+                                      kbd_backlight_get_percentage (manager), source);
++                                      kbd_backlight_get_percentage (manager), NULL);
++}
++
++static gboolean
++kbd_backlight_read_finish (GTask        *task,
++                           GObject      *source,
++                           GAsyncResult *res,
++                           gint         *value)
++{
++        GsdPowerManager *manager = g_task_get_source_object (task);
++        g_autoptr(GVariant) reply = NULL;
++        g_autoptr(GError) error = NULL;
++
++        reply = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), res, &error);
++        if (g_task_return_error_if_cancelled (task))
++                return FALSE;
++
++        if (reply != NULL) {
++                g_variant_get (reply, "(i)", value);
++                return TRUE;
++        }
++
++        g_clear_object (&manager->kbd_refresh_cancellable);
++        /* UPower may unexport the composite object on last removal.
++         * A transient read error says nothing about availability. */
++        if (g_error_matches (error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD) ||
++            g_error_matches (error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_OBJECT))
++                kbd_backlight_update (manager, 0, -1);
++        else
++                g_debug ("Could not refresh keyboard backlight: %s", error->message);
++        g_task_return_boolean (task, FALSE);
++        return FALSE;
 +}
 +
 +static void
@@ -243,21 +282,18 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
 +{
 +        g_autoptr(GTask) task = user_data;
 +        GsdPowerManager *manager = g_task_get_source_object (task);
-+        KbdBacklightRefresh *refresh = g_task_get_task_data (task);
-+        g_autoptr(GVariant) reply = NULL;
++        gint maximum = GPOINTER_TO_INT (g_task_get_task_data (task));
 +        gint brightness;
 +
-+        reply = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), res, NULL);
-+        if (g_task_return_error_if_cancelled (task))
++        if (!kbd_backlight_read_finish (task, source, res, &brightness))
 +                return;
 +
-+        if (reply != NULL) {
-+                g_variant_get (reply, "(i)", &brightness);
-+                kbd_backlight_update (manager, refresh->maximum, brightness, refresh->source);
-+        } else {
-+                kbd_backlight_update (manager, 0, -1, refresh->source);
-+        }
-+        g_task_return_boolean (task, reply != NULL);
++        g_clear_object (&manager->kbd_refresh_cancellable);
++        if (manager->kbd_pending_brightness >= 0 && manager->kbd_pending_brightness <= maximum)
++                brightness = manager->kbd_pending_brightness;
++        if (brightness >= 0 && brightness <= maximum)
++                kbd_backlight_update (manager, maximum, brightness);
++        g_task_return_boolean (task, TRUE);
 +}
 +
 +static void
@@ -267,37 +303,32 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
 +{
 +        g_autoptr(GTask) task = user_data;
 +        GsdPowerManager *manager = g_task_get_source_object (task);
-+        KbdBacklightRefresh *refresh = g_task_get_task_data (task);
-+        g_autoptr(GVariant) reply = NULL;
-+        GCancellable *cancellable;
-+        gint maximum = 0;
++        gint maximum;
 +
-+        reply = g_dbus_proxy_call_finish (G_DBUS_PROXY (source), res, NULL);
-+        if (g_task_return_error_if_cancelled (task))
++        if (!kbd_backlight_read_finish (task, source, res, &maximum))
 +                return;
 +
-+        if (reply != NULL)
-+                g_variant_get (reply, "(i)", &maximum);
 +        if (maximum <= 0) {
-+                kbd_backlight_update (manager, 0, -1, refresh->source);
-+                g_task_return_boolean (task, reply != NULL);
++                g_clear_object (&manager->kbd_refresh_cancellable);
++                /* Older UPower keeps the object with a zero maximum. */
++                if (maximum == 0)
++                        kbd_backlight_update (manager, 0, -1);
++                g_task_return_boolean (task, TRUE);
 +                return;
 +        }
 +
-+        refresh->maximum = maximum;
-+        cancellable = g_task_get_cancellable (task);
++        g_task_set_task_data (task, GINT_TO_POINTER (maximum), NULL);
 +        g_dbus_proxy_call (G_DBUS_PROXY (source), "GetBrightness", NULL,
 +                           G_DBUS_CALL_FLAGS_NONE, -1,
-+                           cancellable,
++                           manager->kbd_refresh_cancellable,
 +                           kbd_backlight_brightness_ready_cb, g_steal_pointer (&task));
 +}
 +
 +static void
-+kbd_backlight_refresh (GsdPowerManager *manager, const gchar *source)
++kbd_backlight_refresh (GsdPowerManager *manager)
 +{
 +        g_autoptr(GTask) task = NULL;
 +        g_autofree gchar *owner = NULL;
-+        KbdBacklightRefresh *refresh;
 +
 +        if (manager->upower_kbd_proxy == NULL)
 +                return;
@@ -308,16 +339,14 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
 +
 +        owner = g_dbus_proxy_get_name_owner (manager->upower_kbd_proxy);
 +        if (owner == NULL) {
-+                kbd_backlight_update (manager, 0, -1, NULL);
++                kbd_backlight_update (manager, 0, -1);
 +                return;
 +        }
 +
 +        /* A new event supersedes both replies from the previous refresh. */
 +        manager->kbd_refresh_cancellable = g_cancellable_new ();
 +        task = g_task_new (manager, manager->kbd_refresh_cancellable, NULL, NULL);
-+        refresh = g_new0 (KbdBacklightRefresh, 1);
-+        refresh->source = g_strdup (source);
-+        g_task_set_task_data (task, refresh, kbd_backlight_refresh_free);
++        manager->kbd_pending_brightness = -1;
 +        g_dbus_proxy_call (manager->upower_kbd_proxy, "GetMaxBrightness", NULL,
 +                           G_DBUS_CALL_FLAGS_NONE, -1,
 +                           manager->kbd_refresh_cancellable,
@@ -329,7 +358,7 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
 +                                  GParamSpec *pspec,
 +                                  GsdPowerManager *manager)
 +{
-+        kbd_backlight_refresh (manager, NULL);
++        kbd_backlight_refresh (manager);
 +}
 +
 +static void
@@ -431,11 +460,11 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
 +                          G_CALLBACK (upower_kbd_proxy_signal_cb), manager);
 +        g_signal_connect (manager->upower_kbd_proxy, "notify::g-name-owner",
 +                          G_CALLBACK (upower_kbd_name_owner_changed_cb), manager);
-+        kbd_backlight_refresh (manager, "initial value");
++        kbd_backlight_refresh (manager);
  }
  
  static void
-@@ -3299,15 +3384,16 @@
+@@ -3313,15 +3427,16 @@
  
          /* connect to UPower for keyboard backlight control */
          manager->kbd_brightness_now = -1;
@@ -454,7 +483,7 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
  
          manager->shell_brightness_proxy =
                  g_dbus_proxy_new_for_bus_sync (G_BUS_TYPE_SESSION,
-@@ -3360,6 +3446,9 @@
+@@ -3374,6 +3489,9 @@
          ca_context *ca_context;
  
          g_debug ("Stopping power manager");
@@ -464,9 +493,13 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
          g_clear_handle_id (&manager->ambient_profile_update_id, g_source_remove);
          g_clear_pointer (&manager->ambient_profile, gsd_ambient_profile_free);
  
-@@ -3525,9 +3614,7 @@
-         if (manager->upower_kbd_proxy &&
-                    g_strcmp0 (interface_name, GSD_POWER_DBUS_INTERFACE_KEYBOARD) == 0) {
+@@ -3536,12 +3654,9 @@
+         gint32 value;
+
+
+-        if (manager->upower_kbd_proxy &&
+-                   g_strcmp0 (interface_name, GSD_POWER_DBUS_INTERFACE_KEYBOARD) == 0) {
++        if (g_strcmp0 (interface_name, GSD_POWER_DBUS_INTERFACE_KEYBOARD) == 0) {
                  if (g_strcmp0 (property_name, "Brightness") == 0) {
 -                        value = ABS_TO_PERCENTAGE (0,
 -                                                   manager->kbd_brightness_max,
@@ -475,7 +508,7 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
                          retval =  g_variant_new_int32 (value);
                  } else if (g_strcmp0 (property_name, "Steps") == 0) {
                          value = backlight_get_n_steps (manager);
-@@ -3586,6 +3673,11 @@
+@@ -3600,6 +3715,11 @@
          }
  
          if (g_strcmp0 (interface_name, GSD_POWER_DBUS_INTERFACE_KEYBOARD) == 0) {
@@ -487,3 +520,23 @@ Source: https://github.com/Cryolitia-Forks/Project-SunUEFI/commit/f46280a0e01ebe
                  g_variant_get (value, "i", &brightness_value);
                  brightness_value = PERCENTAGE_TO_ABS (0, manager->kbd_brightness_max,
                                                        brightness_value);
+--- a/plugins/power/test.py
++++ b/plugins/power/test.py
+@@ -947,14 +947,9 @@
+             'org.gnome.SettingsDaemon.Power', '/org/gnome/SettingsDaemon/Power')
+         obj_gsd_power_kbd_props = dbus.Interface(obj_gsd_power_kbd, dbus.PROPERTIES_IFACE)
+
+-        # Will return -1 if gsd-power crashed, and an exception if the code caught the problem
+-        with self.assertRaises(dbus.DBusException) as exc:
+-            kbd_brightness = obj_gsd_power_kbd_props.Get('org.gnome.SettingsDaemon.Power.Keyboard', 'Brightness')
+-
+-            # We should not have arrived here, if we did then the test failed, let's print this to help debugging
+-            print('Got keyboard brightness: {}'.format(kbd_brightness))
+-
+-        self.assertEqual(exc.exception.get_dbus_message(), 'Failed to get property Brightness on interface org.gnome.SettingsDaemon.Power.Keyboard')
++        interface = 'org.gnome.SettingsDaemon.Power.Keyboard'
++        self.assertEqual(obj_gsd_power_kbd_props.Get(interface, 'Brightness'), -1)
++        self.assertEqual(obj_gsd_power_kbd_props.Get(interface, 'Steps'), 0)
+
+     def test_inhibitor_idletime(self):
+         ''' https://bugzilla.gnome.org/show_bug.cgi?id=705942 '''
