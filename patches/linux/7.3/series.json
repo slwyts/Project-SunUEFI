@@ -11,8 +11,8 @@
   "kernel_version": "7.3.10",
   "base_commit": "ea5adf2e9e933a41805de530979d773340ee0cc0",
   "base_tree": "3885360b34e5b55697408e8e8b7227adde310ed4",
-  "target_tree": "d9cb0b2283c63647b2e42cca6e1b4406b90aae5a",
-  "original_target_commit": "6cef268ef7443ad9f44c4222f6878ae511beb502",
+  "target_tree": "b3ed786b876ff68eb0ffa1ed711519ebf41191ed",
+  "original_target_commit": "4cb8bd81c7c50f641a90f689c3b06cfc1519a43b",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7111,10 +7111,10 @@
         "url": "https://github.com/yzddmr6/linux-sm8750-piano",
         "drop_when": "Drop when the target kernel includes the single-pump Piano thermal exit and re-entry policy."
       },
-      "sha256": "cd350f234d387667f3be0299562d83bf85d31f83dc10cc3d60dbd49cdd13c090",
+      "sha256": "ef52261d03832e05656ba694c29deea1f02a8b1c7104819bd6aab63f0c59ec66",
       "original_parent": "f28b3913e02eb97fb4e8aa1b382bc010a80c1d89",
-      "original_commit": "179fcf0f9f5f254a32dba0895fafab0c4d77a49d",
-      "tree": "c8bb8b743e5f2940d8610b9fca22dd608e79053a"
+      "original_commit": "743748e65de4327cdacc6660e45701155b21f03c",
+      "tree": "cd7c3a7e98763df139a31aacb1cbfa6ad875ded1"
     },
     {
       "file": "0762-LOCAL-power-mca-buck-aicl.patch",
@@ -7125,9 +7125,9 @@
         "drop_when": "Drop when the target kernel includes Piano firmware AICL restarts for buck profile changes."
       },
       "sha256": "a7231b5276e4a34455d2b692016d22be3d7e14257232dd280e40c6aaf7c7a730",
-      "original_parent": "179fcf0f9f5f254a32dba0895fafab0c4d77a49d",
-      "original_commit": "d06109dd5227746ccad019710b7a5458a54d3c8a",
-      "tree": "9ef6257188e29d548575710030d471dd6eb37393"
+      "original_parent": "743748e65de4327cdacc6660e45701155b21f03c",
+      "original_commit": "c1269abdc27d8a8d70344a0a71637bb2216a7161",
+      "tree": "bbef724e6d762ec77e411d67719111b8ca2f29c1"
     },
     {
       "file": "0763-LOCAL-soc-qcom-pmic-pdcharger-ulog-notify.patch",
@@ -7138,9 +7138,9 @@
         "drop_when": "Drop when the target kernel includes PMIC PDCharger unsolicited log notifications."
       },
       "sha256": "f9bf5e4eeb055c40f7a837a73e945b27f5763231d2b8fb2984410aa203ae94ce",
-      "original_parent": "d06109dd5227746ccad019710b7a5458a54d3c8a",
-      "original_commit": "6cef268ef7443ad9f44c4222f6878ae511beb502",
-      "tree": "d9cb0b2283c63647b2e42cca6e1b4406b90aae5a"
+      "original_parent": "c1269abdc27d8a8d70344a0a71637bb2216a7161",
+      "original_commit": "4cb8bd81c7c50f641a90f689c3b06cfc1519a43b",
+      "tree": "b3ed786b876ff68eb0ffa1ed711519ebf41191ed"
     }
   ],
   "provenance": {
