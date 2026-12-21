@@ -503,7 +503,7 @@ APT 先上传 SHA512 和 SHA256 的 `by-hash` 索引，再更新 `InRelease`。
 下次发布从这份签名索引继续。
 产品构建先核对 pacman 新索引选中的包名、版本和 SHA-256，再上传索引。
 如果索引已选中更新的版本，发布会停止；用高于已发布版本的包重新构建。
-Arch 的 `libpipewire` 和 SteamOS 的 `pipewire` 负责替换各自的旧
+Arch 和 SteamOS 的 `libpipewire` 负责替换各自的旧
 `pipewire-v4l2-source`。旧插件从相应仓库的当前索引移除；
 旧归档和已签名的索引仍可用于回退。
 同一上游内核版本的新 ABI 必须推进 `abi_epoch`，避免摘要的字母顺序决定升级方向。
