@@ -118,12 +118,12 @@ class ArchPipeWirePackagesTests(unittest.TestCase):
     def test_steamos_keeps_the_valve_v4l2_owner_and_audio_dependencies(self):
         policy = pipewire_arch.policy('steamos')
         audio, webrtc = policy['spandsp']['soname'], policy['webrtc_soname']
-        version, abi = '1:1.6.8-5.4', '0.8'
+        version, abi = '1:1.6.9-1.1', '0.8'
         expected = pipewire_arch.REQUIRED | {'pipewire-audio', 'pipewire-netjack2'}
         plugin = 'pipewire-v4l2-source'
-        self.archive('pipewire', version, conflicts=[plugin], replaces=[plugin],
-                     files=[pipewire_arch.V4L2_MODULE])
-        self.archive('libpipewire', version, files=[pipewire_arch.VALVE_SPA_LIBRARY])
+        self.archive('pipewire', version)
+        self.archive('libpipewire', version, conflicts=[plugin], replaces=[plugin],
+                     files=[pipewire_arch.VALVE_SPA_LIBRARY, pipewire_arch.V4L2_MODULE])
         self.archive('gst-plugin-pipewire', version)
         self.archive('pipewire-netjack2', version)
         self.archive('pipewire-libcamera', version,

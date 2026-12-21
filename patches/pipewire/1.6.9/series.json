@@ -3,9 +3,14 @@
   "version": "1.6.9",
   "targets": [
     "debian-gnome",
-    "debian-kde"
+    "debian-kde",
+    "steamos"
   ],
   "source": {
+    "url": "https://codeload.github.com/PipeWire/pipewire/tar.gz/refs/tags/1.6.9",
+    "sha256": "dbc3624cf71215c26a22fc98f6f71f7b8599f5f6b415eab4a5c90ca96c170c7c"
+  },
+  "debian_source": {
     "url": "https://deb.debian.org/debian/pool/main/p/pipewire/pipewire_1.6.9.orig.tar.gz",
     "sha256": "a0012db8aaca4448fd205035e07d264235e4a4fe50713085fc4a6899e738a298"
   },
@@ -105,7 +110,11 @@
         "status": "downstream",
         "url": "https://wiki.debian.org/PackageTransition",
         "drop_when": "Supported Debian installations no longer have the standalone SunUEFI pipewire-v4l2-source with exact stock PipeWire dependencies."
-      }
+      },
+      "targets": [
+        "debian-gnome",
+        "debian-kde"
+      ]
     },
     {
       "file": "0011-libcamera-0.8-camera-location.patch",

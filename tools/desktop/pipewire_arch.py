@@ -18,7 +18,7 @@ CONFIG = ROOT / 'config/pipewire.json'
 RECIPE_DIR = ROOT / 'linux/desktops/common/pipewire'
 REQUIRED = {'pipewire', 'libpipewire', 'pipewire-libcamera', 'gst-plugin-pipewire'}
 V4L2_PACKAGE = 'pipewire-v4l2-source'
-V4L2_OWNER = {'arch': 'libpipewire', 'steamos': 'pipewire'}
+V4L2_OWNER = {'arch': 'libpipewire', 'steamos': 'libpipewire'}
 V4L2_MODULE = 'usr/lib/spa-0.2/v4l2/libspa-v4l2.so'
 VALVE_SPA_LIBRARY = 'usr/lib/spa-0.2/libspa.so'
 
