@@ -1,0 +1,293 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Mon, 21 Dec 2026 23:16:51 +0800
+Subject: [PATCH] power: supply: piano_mca: Keep verified PPS available at warm
+ limits
+
+Piano's high-load skin policy can step from 3.6 A to 2 A and then
+700 mA. Stopping at every reduction and requiring 2.5 A to open
+the pump prevents direct charging throughout the 2 A plateau.
+
+Follow the single-pump cp_switch_pmic_th and open_path_th settings
+in the Piano DT and the entry and exit checks in Xiaomi quickchg.
+Let a verified PPS session with authenticated, healthy gauges start
+at 1.5 A. Use 600 mA for opening its 2:1 pump. Retain the initial
+safety margin for other sources and for degraded batteries.
+
+Tighten 2:1 pump protection in the same skin poll when possible.
+If the pump is within its old target and the cells already comply,
+allow a single 100 mV reduction under existing protection before
+rechecking the new trip point. Otherwise pause for a new attempt.
+Keep faults latched and explicit cooling and user limits synchronous.
+
+OpenAI Codex analyzed the stock checks, wrote the patch and message
+and ran arm64 KUnit including skin derating and re-entry. With the
+same driver on Piano, setting the pack limit to 1499 mA stopped
+the pump, 1500 mA reopened it, 700 mA returned to buck and 2000 mA
+reopened it again without reconnecting the cable.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/piano_mca.c      | 74 ++++++++++++++++++++---
+ drivers/power/supply/piano_mca_test.c | 86 +++++++++++++++++++++++++++
+ 2 files changed, 153 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
+index b38ad3d0ff..b01cbaf8c6 100644
+--- a/drivers/power/supply/piano_mca.c
++++ b/drivers/power/supply/piano_mca.c
+@@ -488,6 +488,8 @@ static const struct piano_mca_jeita piano_mca_jeita[] = {
+ /* Stock SC8541 bus OCP is 7000 mA. */
+ #define MCA_CP_BUSOCP_MAX_MA	7000
+ #define MCA_CP_OPEN_IBUS_MA	500	/* the stage counts as running above */
++#define MCA_CP_PPS_OPEN_MA	600	/* open_path_th[1] */
++#define MCA_CP_SWITCH_PMIC_MA	1500	/* cp_switch_pmic_th */
+ #define MCA_CP_OPEN_TRIES	10
+ #define MCA_CP_LOW_IBUS_MA	300	/* leaves when below for MCA_CP_LOW_POLLS */
+ #define MCA_CP_TRIP_IBUS_MA	500	/* leaves at once this far above the target */
+@@ -699,7 +701,8 @@ struct piano_mca {
+ 	u32 cp_ibus_ma;		/* bus current target */
+ 	u32 cp_ibus_hot;	/* the target as lowered for the stage temperature */
+ 	u32 cp_ibat_trip;	/* battery current limit the trip checks against */
+-	u32 cp_start_ibat_ma;	/* budget used for the initial bus protection */
++	u32 cp_start_ibat_ma;	/* budget used for the current bus protection */
++	bool cp_derating;	/* one falling PPS request before tightening BUSOCP */
+ 	/* Time of the last QC sample at or above the previous limit. */
+ 	unsigned long cp_trip_at;
+ 	unsigned long pps_rise_at;
+@@ -3737,13 +3740,26 @@ static u32 piano_mca_pps_pump_limit(struct piano_mca *mca,
+ 	return min3(clamp(cp_ibus_max, 500U, (u32)MCA_CP_IBUS_MAX_MA), source, budget);
+ }
+ 
++static bool piano_mca_pps_low_current(struct piano_mca *mca, bool verified)
++{
++	return verified && mca->battery_authentic && !mca->battery_alert &&
++	       (mca->real_type == MCA_TYPE_PD_PPS || mca->real_type == MCA_TYPE_PD_VERIFY);
++}
++
++static u32 piano_mca_cp_open_ma(struct piano_mca *mca)
++{
++	if (mca->cp_ratio == 1)
++		return MCA_CP_BYPASS_OPEN_MA;
++	return mca->cp_verified ? MCA_CP_PPS_OPEN_MA : MCA_CP_OPEN_IBUS_MA;
++}
++
+ /* Called from the poll at 9 V on the buck charger, or right after the auth */
+ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generation)
+ {
+ 	struct piano_mca_cp_limits limits;
+ 	struct piano_mca_qc_limits qc = {};
+ 	bool is_qc = piano_mca_is_qc_cp(mca->real_type);
+-	bool verified;
++	bool verified, low_current;
+ 	int vbat, ibat, tcool, twarm, ret;
+ 	u32 start_mv, ma, open_ma;
+ 	u32 ratio = 2, min_mv = MCA_CP_PPS_MIN_MV, max_mv = 0;
+@@ -3778,7 +3794,9 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+ 	verified = !is_qc && piano_mca_adapter_verified(mca);
+ 	if (!is_qc && !verified)
+ 		limits.ma = piano_mca_third_pps_current(limits.ma);
+-	if (limits.ma < MCA_CP_BUCK_MA + 4 * MCA_CP_OPEN_IBUS_MA ||
++	low_current = piano_mca_pps_low_current(mca, verified);
++	if (limits.ma < MCA_CP_SWITCH_PMIC_MA ||
++	    (!low_current && limits.ma < MCA_CP_BUCK_MA + 4 * MCA_CP_OPEN_IBUS_MA) ||
+ 	    piano_mca_normal_voltage_stop(mca, vbat, limits.fv_mv) ||
+ 	    vbat < MCA_CP_VBAT_MIN_MV || vbat >= limits.cv_mv ||
+ 	    !piano_mca_cp_entry_allowed(mca, vbat, &limits) ||
+@@ -3836,8 +3854,8 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+ 	} else {
+ 		mca->cp_ibus_ma = piano_mca_pps_pump_limit(mca, &limits);
+ 	}
+-	open_ma = ratio == 1 ? MCA_CP_BYPASS_OPEN_MA : MCA_CP_OPEN_IBUS_MA;
+-	if (mca->cp_ibus_ma < 2 * open_ma) {
++	open_ma = piano_mca_cp_open_ma(mca);
++	if (mca->cp_ibus_ma < (low_current ? open_ma : 2 * open_ma)) {
+ 		mca->cp = MCA_CP_DONE;
+ 		return;
+ 	}
+@@ -3868,6 +3886,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+ 	mca->cp_mv = 0;
+ 	mca->pps_rise_at = 0;
+ 	mca->pps_fall_at = 0;
++	mca->cp_derating = false;
+ 	piano_mca_qc_clear(mca);
+ 	mca->cp_polls = 0;
+ 	mca->cp_low = 0;
+@@ -4078,7 +4097,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+ 	struct piano_mca_cp_limits limits;
+ 	bool is_qc = piano_mca_is_qc_cp(mca->cp_real_type);
+ 	u32 ratio = mca->cp_ratio;
+-	u32 open_ma = ratio == 1 ? MCA_CP_BYPASS_OPEN_MA : MCA_CP_OPEN_IBUS_MA;
++	u32 open_ma = piano_mca_cp_open_ma(mca);
+ 	int vbat, ibat, tcool, twarm, vbus_uv, ibus_ua, tdie, on, ibus;
+ 	int bus_max, margin, old_icl = mca->icl_set_ma;
+ 	int ibat_max, target, ibus_all, verifying;
+@@ -4159,7 +4178,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+ 		}
+ 		return;
+ 	}
+-	if (limits.ma < MCA_CP_BUCK_MA + 2 * MCA_CP_OPEN_IBUS_MA) {
++	if (limits.ma < MCA_CP_SWITCH_PMIC_MA) {
+ 		piano_mca_cp_pause(mca, "charge current limit");
+ 		return;
+ 	}
+@@ -4293,6 +4312,42 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+ 		piano_mca_cp_stop(mca, "bus current too high");
+ 		return;
+ 	}
++	/*
++	 * At the 44 C skin transition a 2:1 pump drawing 1.56 A can
++	 * still be supplying mostly system load. If the cells already
++	 * meet the lower budget, give the pump one step to settle
++	 * under its existing protection before tightening BUSOCP.
++	 */
++	if (limits.ma < mca->cp_start_ibat_ma && mca->cp_ratio == 2 &&
++	    piano_mca_pps_low_current(mca, mca->cp_verified)) {
++		u32 pump = piano_mca_pps_pump_limit(mca, &limits);
++
++		if (pump >= open_ma && ibus > (int)pump + MCA_CP_TRIP_IBUS_MA &&
++		    mca->cp == MCA_CP_ON && !mca->cp_derating &&
++		    ibus <= (int)mca->cp_ibus_hot && ibat <= ibat_max &&
++		    mca->fcc_set_ma <= ibat_max && vbat < limits.cv_mv &&
++		    mv > ratio * vbat + MCA_CP_CV_MAX_STEP_MV) {
++			mca->cp_derating = true;
++			if (piano_mca_cp_request(mca, mv - MCA_CP_CV_MAX_STEP_MV))
++				piano_mca_cp_stop_io(mca, "thermal voltage step failed");
++			return;
++		}
++		if (pump < open_ma || ibus > (int)pump + MCA_CP_TRIP_IBUS_MA ||
++		    ibat > ibat_max + MCA_CP_TRIP_IBAT_MA) {
++			piano_mca_cp_pause(mca, "lower direct charging limit");
++			return;
++		}
++		if (pump < mca->cp_ibus_ma) {
++			if (piano_mca_cp_set_busocp(mca, pump + MCA_CP_BUSOCP_MARGIN_MA)) {
++				piano_mca_cp_stop_io(mca, "bus protection update failed");
++				return;
++			}
++			mca->cp_ibus_ma = pump;
++			mca->cp_ibus_hot = min(mca->cp_ibus_hot, pump);
++		}
++		mca->cp_start_ibat_ma = limits.ma;
++	}
++	mca->cp_derating = false;
+ 	if (ibat > (int)mca->cp_ibat_trip + MCA_CP_TRIP_IBAT_MA) {
+ 		piano_mca_cp_stop(mca, "battery current too high");
+ 		return;
+@@ -5053,6 +5108,11 @@ static int piano_mca_update_skin(struct piano_mca *mca)
+ 		mca->skin_sample_at = jiffies;
+ 		mca->skin_limit_ma = piano_mca_skin_current(mca, temp);
+ 	}
++	/* The same poll checks both currents and tightens BUSOCP in cp_step. */
++	if (mca->cp == MCA_CP_ON && mca->cp_ratio == 2 &&
++	    piano_mca_pps_low_current(mca, mca->cp_verified) &&
++	    piano_mca_charge_limit(mca) >= MCA_CP_SWITCH_PMIC_MA)
++		return 0;
+ 	if (piano_mca_charge_limit(mca) < old_ma)
+ 		return piano_mca_update_charge_limit(mca, old_ma);
+ 	return 0;
+diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
+index 8d23abbc0f..32001ce417 100644
+--- a/drivers/power/supply/piano_mca_test.c
++++ b/drivers/power/supply/piano_mca_test.c
+@@ -4142,6 +4142,89 @@ static void piano_mca_pps_compensation_test(struct kunit *test)
+ 	KUNIT_EXPECT_EQ(test, piano_mca_pps_compensation(&f->mca, &limits), 0);
+ }
+ 
++static void piano_mca_pps_switch_threshold_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	struct piano_mca *mca = &f->mca;
++
++	KUNIT_ASSERT_EQ(test, piano_mca_source_prepare(test), 0);
++	piano_mca_test_verified_pps(f);
++	mca->charge_limit_ua = 1499000;
++	piano_mca_cp_step(mca);
++	KUNIT_ASSERT_FALSE(test, f->cp_enabled);
++	KUNIT_EXPECT_TRUE(test, mca->cp_retry);
++	mca->hv = MCA_HV_ON;
++	piano_mca_cp_try_start(mca, f->remote_generation);
++	KUNIT_EXPECT_FALSE(test, piano_mca_cp_active(mca));
++	mca->charge_limit_ua = 1500000;
++	piano_mca_cp_try_start(mca, f->remote_generation);
++	KUNIT_ASSERT_EQ(test, mca->cp, MCA_CP_OPENING);
++	KUNIT_EXPECT_EQ(test, mca->cp_ibus_ma, 800U);
++	f->cp_current_ua = 600000;
++	piano_mca_cp_step(mca);
++	piano_mca_cp_step(mca);
++	KUNIT_ASSERT_EQ(test, mca->cp, MCA_CP_ON);
++	mca->charge_limit_ua = 700000;
++	piano_mca_cp_step(mca);
++	KUNIT_EXPECT_FALSE(test, f->cp_enabled);
++	KUNIT_EXPECT_TRUE(test, mca->cp_retry);
++}
++
++static void piano_mca_pps_skin_derate_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	struct piano_mca *mca = &f->mca;
++	int i;
++
++	piano_mca_skin_limits_prepare(test);
++	KUNIT_ASSERT_EQ(test, piano_mca_update_skin(mca), 0);
++	KUNIT_ASSERT_EQ(test, piano_mca_test_start_cp(test), 0);
++	piano_mca_test_verified_pps(f);
++	mca->cp_start_ibat_ma = 3600;
++	mca->cp_ibus_ma = mca->cp_ibus_hot = 1850;
++	for (i = 0; i < ARRAY_SIZE(f->skin_input); i++)
++		f->skin_input[i].temp_mc = 45000;
++	f->cp_current_ua = 1560000;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_ASSERT_EQ(test, mca->cp, MCA_CP_ON);
++	KUNIT_EXPECT_EQ(test, mca->cp_mv, 7900U);
++	f->cp_current_ua = 1100000;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_ASSERT_EQ(test, mca->skin_limit_ma, 2000U);
++	KUNIT_ASSERT_EQ(test, mca->cp, MCA_CP_ON);
++	KUNIT_EXPECT_EQ(test, mca->cp_start_ibat_ma, 2000U);
++	KUNIT_EXPECT_EQ(test, f->cp_busocp_ma, 2050U);
++	KUNIT_EXPECT_EQ(test, f->last_stop_event, 0U);
++	for (i = 0; i < ARRAY_SIZE(f->skin_input); i++)
++		f->skin_input[i].temp_mc = 47000;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_ASSERT_EQ(test, mca->skin_limit_ma, 700U);
++	KUNIT_EXPECT_FALSE(test, f->cp_enabled);
++	KUNIT_EXPECT_TRUE(test, mca->cp_retry);
++}
++
++static void piano_mca_pps_derate_reopens_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++
++	KUNIT_ASSERT_EQ(test, piano_mca_source_prepare(test), 0);
++	piano_mca_test_verified_pps(f);
++	f->mca.charge_limit_ua = 2000000;
++	f->mca.cp_start_ibat_ma = 3600;
++	f->mca.cp_ibus_ma = f->mca.cp_ibus_hot = 1850;
++	f->cp_current_ua = 1700000;
++	piano_mca_cp_step(&f->mca);
++	KUNIT_ASSERT_EQ(test, f->mca.cp, MCA_CP_ON);
++	KUNIT_EXPECT_EQ(test, f->mca.cp_mv, 7900U);
++	piano_mca_cp_step(&f->mca);
++	KUNIT_EXPECT_FALSE(test, f->cp_enabled);
++	KUNIT_EXPECT_TRUE(test, f->mca.cp_retry);
++	f->mca.hv = MCA_HV_ON;
++	piano_mca_cp_try_start(&f->mca, f->remote_generation);
++	KUNIT_ASSERT_EQ(test, f->mca.cp, MCA_CP_OPENING);
++	KUNIT_EXPECT_EQ(test, f->cp_busocp_ma, 2050U);
++}
++
+ static void piano_mca_pps_bypass_regulation_test(struct kunit *test)
+ {
+ 	struct piano_mca_test *f = test->priv;
+@@ -5247,6 +5330,9 @@ static struct kunit_case piano_mca_test_cases[] = {
+ 	KUNIT_CASE(piano_mca_pps_load_changes_test),
+ 	KUNIT_CASE(piano_mca_pps_step_time_test),
+ 	KUNIT_CASE(piano_mca_pps_compensation_test),
++	KUNIT_CASE(piano_mca_pps_switch_threshold_test),
++	KUNIT_CASE(piano_mca_pps_skin_derate_test),
++	KUNIT_CASE(piano_mca_pps_derate_reopens_test),
+ 	KUNIT_CASE(piano_mca_pps_bypass_regulation_test),
+ 	KUNIT_CASE(piano_mca_pps_bypass_stop_failure_test),
+ 	KUNIT_CASE(piano_mca_pps_mode_failure_blocks_source_test),

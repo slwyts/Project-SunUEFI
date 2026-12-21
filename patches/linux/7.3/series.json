@@ -11,8 +11,8 @@
   "kernel_version": "7.3.10",
   "base_commit": "ea5adf2e9e933a41805de530979d773340ee0cc0",
   "base_tree": "3885360b34e5b55697408e8e8b7227adde310ed4",
-  "target_tree": "7f25500896f2a63b759f4ea9e917bdc4a4c374ac",
-  "original_target_commit": "b93f4f46556cc760263575b8842b22dd4a0b322b",
+  "target_tree": "d9cb0b2283c63647b2e42cca6e1b4406b90aae5a",
+  "original_target_commit": "6cef268ef7443ad9f44c4222f6878ae511beb502",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7089,6 +7089,58 @@
       "original_parent": "16f87378ed7c98ee84629f1c7030c8170fe9ae31",
       "original_commit": "b93f4f46556cc760263575b8842b22dd4a0b322b",
       "tree": "7f25500896f2a63b759f4ea9e917bdc4a4c374ac"
+    },
+    {
+      "file": "0760-LOCAL-power-mca-pps-load-regulation.patch",
+      "committer_date": "2026-12-21T23:16:51+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750-piano",
+        "drop_when": "Drop when the target kernel includes Piano PPS regulation using total input and instantaneous pack current."
+      },
+      "sha256": "1e5c82b084a5969d23d2ddaabbd93d473c7534cbba7bcd210ac15024333911ff",
+      "original_parent": "b93f4f46556cc760263575b8842b22dd4a0b322b",
+      "original_commit": "f28b3913e02eb97fb4e8aa1b382bc010a80c1d89",
+      "tree": "daa7d823c87e838f431dd8922479137d07624ce9"
+    },
+    {
+      "file": "0761-LOCAL-power-mca-pps-thermal-switch.patch",
+      "committer_date": "2026-12-21T23:16:51+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750-piano",
+        "drop_when": "Drop when the target kernel includes the single-pump Piano thermal exit and re-entry policy."
+      },
+      "sha256": "cd350f234d387667f3be0299562d83bf85d31f83dc10cc3d60dbd49cdd13c090",
+      "original_parent": "f28b3913e02eb97fb4e8aa1b382bc010a80c1d89",
+      "original_commit": "179fcf0f9f5f254a32dba0895fafab0c4d77a49d",
+      "tree": "c8bb8b743e5f2940d8610b9fca22dd608e79053a"
+    },
+    {
+      "file": "0762-LOCAL-power-mca-buck-aicl.patch",
+      "committer_date": "2026-12-21T23:16:51+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750-piano",
+        "drop_when": "Drop when the target kernel includes Piano firmware AICL restarts for buck profile changes."
+      },
+      "sha256": "a7231b5276e4a34455d2b692016d22be3d7e14257232dd280e40c6aaf7c7a730",
+      "original_parent": "179fcf0f9f5f254a32dba0895fafab0c4d77a49d",
+      "original_commit": "d06109dd5227746ccad019710b7a5458a54d3c8a",
+      "tree": "9ef6257188e29d548575710030d471dd6eb37393"
+    },
+    {
+      "file": "0763-LOCAL-soc-qcom-pmic-pdcharger-ulog-notify.patch",
+      "committer_date": "2026-12-21T23:16:51+08:00",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/linux-sm8750-piano",
+        "drop_when": "Drop when the target kernel includes PMIC PDCharger unsolicited log notifications."
+      },
+      "sha256": "f9bf5e4eeb055c40f7a837a73e945b27f5763231d2b8fb2984410aa203ae94ce",
+      "original_parent": "d06109dd5227746ccad019710b7a5458a54d3c8a",
+      "original_commit": "6cef268ef7443ad9f44c4222f6878ae511beb502",
+      "tree": "d9cb0b2283c63647b2e42cca6e1b4406b90aae5a"
     }
   ],
   "provenance": {

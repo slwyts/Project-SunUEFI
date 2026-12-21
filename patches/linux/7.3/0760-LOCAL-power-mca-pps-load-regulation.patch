@@ -1,0 +1,517 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Mon, 21 Dec 2026 23:16:51 +0800
+Subject: [PATCH] power: supply: piano_mca: Regulate PPS from both input paths
+ and cells
+
+Under load on the Xiaomi Pad 8 Pro the PMIC and SC8541 both supply
+the system. Subtracting programmed PMIC charge current from a pack
+target cannot tell how much input the two paths actually draw. The
+averaged gauge current also lags load release by several control cycles.
+
+Use both input ADCs and the sum of the signed instantaneous cell
+currents while regulating PPS. Match Xiaomi's quickchg regulation
+in Global OS3.0.304 and OS4.0.1 and the Piano ibus_compensation and
+div_delta_ibat tables. Only an authenticated PPS source gets the
+fixed 300 mA (2:1) or 600 mA (1:1) allowance before the last CV
+phase. A discharge never increases this allowance.
+
+Keep APDO, PMIC share, die, cell and pump protection independent.
+Limit voltage steps by available input margin. Space single steps
+after the first fall without suppressing PPS refreshes or delaying
+a safety stop. Keep averaged readings for buck termination and QC.
+
+OpenAI Codex compared the vendor modules and DT, wrote this change
+and message and tested the driver in arm64 KUnit and on Piano. At
+a 2 A pack limit two load pulses reversed cell current without
+dropping the pump. KUnit covers both bus thresholds, stale averages,
+time guards, last CV and a failed gauge read.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/piano_mca.c      | 155 ++++++++++++++++++--------
+ drivers/power/supply/piano_mca_test.c | 104 ++++++++++++++++-
+ 2 files changed, 206 insertions(+), 53 deletions(-)
+
+diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
+index 92ba061e4d..b38ad3d0ff 100644
+--- a/drivers/power/supply/piano_mca.c
++++ b/drivers/power/supply/piano_mca.c
+@@ -332,7 +332,8 @@ MODULE_PARM_DESC(mipps_auth,
+  * source is detached.  The stage also turns itself off if it is not kicked
+  * for 3 s, and its bus over-current protection is set 1 A above the target.
+  */
+-#define MCA_CP_POLL_MS		500
++#define MCA_CP_OPEN_MS		500
++#define MCA_CP_POLL_MS		700
+ #define MCA_CP_VBAT_MIN_MV	3500
+ #define MCA_CP_VBAT_MAX_MV	4500
+ #define MCA_CP_IBAT_MAX_MA	8000
+@@ -441,8 +442,8 @@ static const struct piano_mca_jeita piano_mca_jeita[] = {
+ #define MCA_CP_DELTA_MV		300	/* stock div_delta_volt */
+ #define MCA_CP_STEP_MV		40	/* stock open path step */
+ /*
+- * Regulation step, the PPS resolution: one step moves the bus current by
+- * about 140 mA, so it is held between the target and MCA_CP_BAND_MA below.
++ * A 20 mV PPS step changes bus current by about 140 mA. The 200 mA
++ * battery dead band scales with the conversion ratio on the input side.
+  */
+ #define MCA_CP_REG_STEP_MV	20
+ #define MCA_CP_REG_STEP_MA	140
+@@ -479,6 +480,7 @@ static const struct piano_mca_jeita piano_mca_jeita[] = {
+ #define MCA_CP_THIRD_IBUS_MA	4100
+ #define MCA_CP_THIRD_VBUS_MV	11000
+ #define MCA_CP_THIRD_IBAT_MA	8000
++#define MCA_CP_PPS_RESERVE_MA	200
+ #define MCA_CP_THIRD_DELTA_MA	200
+ #define MCA_CP_DTPT_REDUCE_MA	200
+ /* bus over-current protection of the stage, above the target */
+@@ -490,10 +492,7 @@ static const struct piano_mca_jeita piano_mca_jeita[] = {
+ #define MCA_CP_LOW_IBUS_MA	300	/* leaves when below for MCA_CP_LOW_POLLS */
+ #define MCA_CP_TRIP_IBUS_MA	500	/* leaves at once this far above the target */
+ #define MCA_CP_TRIP_IBAT_MA	1000
+-/*
+- * A lowered battery limit trips only this long after the stage reached
+- * its lowered target: the gauges average over 10-15 s
+- */
++/* QC uses the gauges' 10-15 s averages after a limit reduction. */
+ #define MCA_CP_TRIP_GRACE_MS	30000
+ #define MCA_CP_LOW_POLLS	6
+ #define MCA_CP_LOG_POLLS	20
+@@ -701,8 +700,10 @@ struct piano_mca {
+ 	u32 cp_ibus_hot;	/* the target as lowered for the stage temperature */
+ 	u32 cp_ibat_trip;	/* battery current limit the trip checks against */
+ 	u32 cp_start_ibat_ma;	/* budget used for the initial bus protection */
+-	/* jiffies when the limit was last that high, or the stage above target */
++	/* Time of the last QC sample at or above the previous limit. */
+ 	unsigned long cp_trip_at;
++	unsigned long pps_rise_at;
++	unsigned long pps_fall_at;
+ 	u32 cp_profile;		/* temperature pair + 1; zero until first sample */
+ 	u32 cp_stage;		/* even: CC, odd: CV; advances within a profile */
+ 	bool cp_cold, cp_hot;	/* temperature-stop recovery hysteresis */
+@@ -2519,10 +2520,11 @@ static int piano_mca_battery_alert(struct piano_mca *mca)
+ }
+ 
+ /*
+- * Both fuel gauges: the higher cell voltage (mV), the sum of the average
++ * Both fuel gauges: the higher cell voltage (mV), the sum of the signed
+  * currents (mA, positive while charging), and both temperature extremes (degC).
+  */
+-static int piano_mca_gauges(int *vbat_mv, int *ibat_ma, int *tcool, int *twarm)
++static int piano_mca_gauges(enum power_supply_property prop, int *vbat_mv,
++			    int *ibat_ma, int *tcool, int *twarm)
+ {
+ 	union power_supply_propval v, i, t;
+ 	struct power_supply *psy;
+@@ -2537,7 +2539,7 @@ static int piano_mca_gauges(int *vbat_mv, int *ibat_ma, int *tcool, int *twarm)
+ 		if (!psy)
+ 			return -ENODEV;
+ 		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &v);
+-		ret = ret ?: power_supply_get_property(psy, POWER_SUPPLY_PROP_CURRENT_AVG, &i);
++		ret = ret ?: power_supply_get_property(psy, prop, &i);
+ 		ret = ret ?: power_supply_get_property(psy, POWER_SUPPLY_PROP_TEMP, &t);
+ 		power_supply_put(psy);
+ 		if (ret)
+@@ -2555,10 +2557,15 @@ static int piano_mca_gauges(int *vbat_mv, int *ibat_ma, int *tcool, int *twarm)
+ static int piano_mca_cp_gauges(struct piano_mca *mca, int *vbat, int *ibat,
+ 			       int *tcool, int *twarm)
+ {
++	enum power_supply_property prop = POWER_SUPPLY_PROP_CURRENT_AVG;
+ 	__le32 pack;
+ 	int ret, temp, direction;
+ 
+-	ret = piano_mca_gauges(vbat, ibat, tcool, twarm);
++	/* Buck termination and the QC trend filter still use averaged samples. */
++	if ((mca->cp == MCA_CP_ON || mca->cp == MCA_CP_OPENING) &&
++	    !piano_mca_is_qc_cp(mca->cp_real_type))
++		prop = POWER_SUPPLY_PROP_CURRENT_NOW;
++	ret = piano_mca_gauges(prop, vbat, ibat, tcool, twarm);
+ 	ret = ret ?: piano_mca_battery_alert(mca);
+ 	ret = ret ?: piano_mca_read(mca, MCA_PROP_PACK_TBAT, &pack, sizeof(pack));
+ 	if (ret)
+@@ -3416,13 +3423,19 @@ static int piano_mca_cp_request(struct piano_mca *mca, u32 mv)
+ 		return ret;
+ 	}
+ 	/* Stock sends every regulation request, including an unchanged target. */
+-
+ 	ret = piano_mca_write_u32_session(mca, MCA_PROP_PPS_SELECT,
+ 					  piano_mca_pps_word(mv, mca->cp_ma),
+ 					  mca->cp_generation,
+ 					  mca->cp_connection_generation);
+-	if (!ret)
++	if (!ret) {
++		if (mca->cp == MCA_CP_ON && mv != mca->cp_mv) {
++			if (mv > mca->cp_mv)
++				mca->pps_rise_at = jiffies ?: 1;
++			else
++				mca->pps_fall_at = jiffies ?: 1;
++		}
+ 		mca->cp_mv = mv;
++	}
+ 	return ret;
+ }
+ 
+@@ -3703,6 +3716,27 @@ static bool piano_mca_cp_after_auth(struct piano_mca *mca)
+ 	return piano_mca_adapter_verified(mca);
+ }
+ 
++/* Piano ibus_compensation is fixed, independent of the discharge current. */
++static int piano_mca_pps_compensation(struct piano_mca *mca,
++				      const struct piano_mca_cp_limits *limits)
++{
++	if (!mca->cp_verified || (mca->cp_real_type != MCA_TYPE_PD_PPS &&
++				  mca->cp_real_type != MCA_TYPE_PD_VERIFY) ||
++	    (limits->last && (mca->cp_stage & 1)))
++		return 0;
++	return mca->cp_ratio == 1 ? 600 : 300;
++}
++
++static u32 piano_mca_pps_pump_limit(struct piano_mca *mca,
++				    const struct piano_mca_cp_limits *limits)
++{
++	u32 budget = (limits->ma - MCA_CP_BUCK_MA) / mca->cp_ratio;
++	u32 source = mca->cp_ma - MCA_CP_BUCK_MA - MCA_CP_PPS_RESERVE_MA;
++
++	budget += piano_mca_pps_compensation(mca, limits);
++	return min3(clamp(cp_ibus_max, 500U, (u32)MCA_CP_IBUS_MAX_MA), source, budget);
++}
++
+ /* Called from the poll at 9 V on the buck charger, or right after the auth */
+ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generation)
+ {
+@@ -3711,7 +3745,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+ 	bool is_qc = piano_mca_is_qc_cp(mca->real_type);
+ 	bool verified;
+ 	int vbat, ibat, tcool, twarm, ret;
+-	u32 start_mv, ma, src_ma, open_ma;
++	u32 start_mv, ma, open_ma;
+ 	u32 ratio = 2, min_mv = MCA_CP_PPS_MIN_MV, max_mv = 0;
+ 
+ 	if (piano_mca_charge_stopped(mca) || mca->cp_errors >= MCA_CP_MAX_ERRORS)
+@@ -3800,11 +3834,7 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+ 		mca->cp_ibus_ma = min3(clamp(cp_ibus_max, 500U, (u32)MCA_CP_IBUS_MAX_MA),
+ 					qc.max_ibus_ma, limits.ma / 2);
+ 	} else {
+-		src_ma = mca->cp_ma;
+-		src_ma -= min_t(u32, src_ma, MCA_CP_BUCK_MA + 200);
+-		mca->cp_ibus_ma = min(clamp(cp_ibus_max, 500U, (u32)MCA_CP_IBUS_MAX_MA),
+-				      src_ma);
+-		mca->cp_ibus_ma = min(mca->cp_ibus_ma, (limits.ma - MCA_CP_BUCK_MA) / ratio);
++		mca->cp_ibus_ma = piano_mca_pps_pump_limit(mca, &limits);
+ 	}
+ 	open_ma = ratio == 1 ? MCA_CP_BYPASS_OPEN_MA : MCA_CP_OPEN_IBUS_MA;
+ 	if (mca->cp_ibus_ma < 2 * open_ma) {
+@@ -3836,6 +3866,8 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+ 	}
+ 
+ 	mca->cp_mv = 0;
++	mca->pps_rise_at = 0;
++	mca->pps_fall_at = 0;
+ 	piano_mca_qc_clear(mca);
+ 	mca->cp_polls = 0;
+ 	mca->cp_low = 0;
+@@ -4025,6 +4057,21 @@ static int piano_mca_sample_cell_current(struct piano_mca *mca)
+ 	return 0;
+ }
+ 
++/*
++ * After the first reversal, space single steps as in quickchg. A skipped
++ * step still refreshes the PPS request. Never defer a protection trip.
++ */
++static u32 piano_mca_pps_filter(struct piano_mca *mca, u32 mv, unsigned long now)
++{
++	if (!mca->pps_fall_at || abs((int)mv - (int)mca->cp_mv) != MCA_CP_REG_STEP_MV)
++		return mv;
++	if (time_before(now, mca->pps_fall_at + HZ) ||
++	    (mv > mca->cp_mv && mca->pps_rise_at &&
++	     time_before(now, mca->pps_rise_at + 2 * HZ)))
++		return mca->cp_mv;
++	return mv;
++}
++
+ /* One step of direct charging, every MCA_CP_POLL_MS */
+ static void piano_mca_cp_step(struct piano_mca *mca)
+ {
+@@ -4032,7 +4079,8 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+ 	bool is_qc = piano_mca_is_qc_cp(mca->cp_real_type);
+ 	u32 ratio = mca->cp_ratio;
+ 	u32 open_ma = ratio == 1 ? MCA_CP_BYPASS_OPEN_MA : MCA_CP_OPEN_IBUS_MA;
+-	int vbat, ibat, tcool, twarm, vbus_uv, ibus_ua, tdie, on, ibus, over;
++	int vbat, ibat, tcool, twarm, vbus_uv, ibus_ua, tdie, on, ibus;
++	int bus_max, margin, old_icl = mca->icl_set_ma;
+ 	int ibat_max, target, ibus_all, verifying;
+ 	u32 mv = mca->cp_mv;
+ 	u32 vstep;
+@@ -4187,8 +4235,8 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+ 	} else {
+ 		mca->cp_taper_at = 0;
+ 	}
+-	/* a lowered limit is regulated down to before it trips */
+-	if (ibat_max >= (int)mca->cp_ibat_trip) {
++	/* Only QC needs time for the averaged current to settle. */
++	if (!is_qc || ibat_max >= (int)mca->cp_ibat_trip) {
+ 		mca->cp_ibat_trip = ibat_max;
+ 		mca->cp_trip_at = jiffies;
+ 	} else if (time_after(jiffies, mca->cp_trip_at +
+@@ -4287,9 +4335,18 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+ 		return;
+ 	}
+ 
++	if (ibus_ua < 0 || mca->ibus_ua < 0) {
++		piano_mca_cp_stop(mca, "invalid input current");
++		return;
++	}
++	ibus_all = ibus + mca->ibus_ua / 1000;
++	bus_max = min((int)(limits.ma / ratio) + piano_mca_pps_compensation(mca, &limits),
++		      (int)mca->cp_ma - MCA_CP_PPS_RESERVE_MA);
++
+ 	if (mca->cp == MCA_CP_OPENING) {
+ 		if (ibus < open_ma) {
+-			mv += MCA_CP_STEP_MV;
++			if (ibus_all < bus_max && ibat < ibat_max && vbat < limits.cv_mv)
++				mv += MCA_CP_STEP_MV;
+ 		} else {
+ 			dev_info(mca->dev, "direct charging at %u mV: bus %d mV %d mA, battery %d mV %d mA\n",
+ 				 mca->cp_mv, vbus_uv / 1000, ibus,
+@@ -4308,7 +4365,6 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+ 		}
+ 
+ 		/* only from a source that feeds both at that bus current */
+-		ibus_all = ibus + mca->ibus_ua / 1000;
+ 		par = !mca->cp_ffc && ibat_max > MCA_CP_PAR_IBAT_MA &&
+ 		      mca->cp_ma >=
+ 				MCA_CP_PAR_IBUS_MA + MCA_CP_PAR_ICL_MA + 200 &&
+@@ -4365,37 +4421,39 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+ 			dev_info(mca->dev, "buck charger at %u mA%s\n",
+ 				 mca->fcc_set_ma, par ? " in parallel" : "");
+ 		}
+-		/* what the source gives, less the buck charger's input */
+-		target = min(target, (int)mca->cp_ma - 200 -
+-			     mca->icl_set_ma);
+ 		/*
+-		 * The stage gives the battery ratio times its bus current,
+-		 * next to the buck charger's share.  The gauges average over
+-		 * 10-15 s, so the battery limit is held through the stage's
+-		 * own reading and theirs only trims it slowly, once they
+-		 * have caught up with a lowered limit.
++		 * Keep a separate pump ceiling for its die temperature and
++		 * the APDO share reserved for the PMIC. Both input ADCs see
++		 * system load, whereas the gauges see only net cell current.
+ 		 */
+-		target = min(target, (ibat_max - (int)mca->fcc_set_ma) / (int)ratio);
+-
+-		over = ibus - target;
++		target = min(target, (int)mca->cp_ma - MCA_CP_PPS_RESERVE_MA -
++			     mca->icl_set_ma);
++		margin = min(target - ibus, bus_max - ibus_all);
+ 		vstep = piano_mca_pps_vstep(mca, &limits, vbat, ibat, tcool);
+-		if (vbat >= limits.cv_mv)
++		if (vbat >= limits.cv_mv) {
+ 			mv -= clamp_t(u32, 2 * ratio * (vbat - limits.cv_mv),
+ 				      MCA_CP_REG_STEP_MV, MCA_CP_CV_MAX_STEP_MV);
+-		else if (over > 0)
+-			mv -= vstep;
+-		else if (ibat > ibat_max && mca->cp_ibat_trip <= ibat_max)
++		} else if (margin < 0 || ibat > ibat_max) {
++			if (ibat <= ibat_max)
++				vstep = min_t(u32, vstep,
++					      DIV_ROUND_UP(-margin, MCA_CP_REG_STEP_MA) *
++					      MCA_CP_REG_STEP_MV);
+ 			mv -= vstep;
+-		else if (ibus + MCA_CP_BAND_MA < target &&
+-			 ibat + MCA_CP_BAND_MA < ibat_max)
+-			mv += vbat < (int)limits.cv_mv - 10 ? vstep : MCA_CP_REG_STEP_MV;
+-		/* the gauges catch up with a lowered limit only from here */
+-		if (over > MCA_CP_BAND_MA)
+-			mca->cp_trip_at = jiffies;
++		} else if (margin > MCA_CP_BAND_MA / (int)ratio &&
++			   ibat + MCA_CP_BAND_MA < ibat_max &&
++			   old_icl == mca->icl_set_ma && mv == mca->cp_mv) {
++			/* A large discharge alone must not cause a large step. */
++			if (vbat >= (int)limits.cv_mv - 10)
++				vstep = MCA_CP_REG_STEP_MV;
++			mv += min_t(u32, vstep, max(1, margin / MCA_CP_REG_STEP_MA) *
++				    MCA_CP_REG_STEP_MV);
++		}
++		if (vbat < limits.cv_mv && old_icl == mca->icl_set_ma)
++			mv = piano_mca_pps_filter(mca, mv, jiffies);
+ 
+ 		if (++mca->cp_polls % MCA_CP_LOG_POLLS == 0)
+ 			dev_info(mca->dev, "direct charging at %u mV: bus %d mV %d/%d mA, battery %d mV %d/%d mA %d degC, stage %d.%d degC\n",
+-				 mca->cp_mv, vbus_uv / 1000, ibus, target,
++				 mca->cp_mv, vbus_uv / 1000, ibus_all, bus_max,
+ 				 vbat, ibat, ibat_max, twarm,
+ 				 tdie / 10, tdie % 10);
+ 	}
+@@ -4783,7 +4841,8 @@ static void piano_mca_poll(struct work_struct *work)
+ 
+ 		if (piano_mca_cp_active(mca))
+ 			interval = min(interval, piano_mca_is_qc_cp(mca->cp_real_type) ?
+-				       MCA_QC_POLL_MS : MCA_CP_POLL_MS);
++				       MCA_QC_POLL_MS : mca->cp == MCA_CP_OPENING ?
++				       MCA_CP_OPEN_MS : MCA_CP_POLL_MS);
+ 		if (mca->normal_term_count)
+ 			interval = min(interval, MCA_NORMAL_TERM_POLL_MS);
+ 		queue_delayed_work(system_freezable_wq, &mca->poll,
+diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
+index bb70e3c7af..8d23abbc0f 100644
+--- a/drivers/power/supply/piano_mca_test.c
++++ b/drivers/power/supply/piano_mca_test.c
+@@ -128,6 +128,7 @@ struct piano_mca_test {
+ 	unsigned int cp_mode_writes, last_cp_mode_event;
+ 	struct piano_mca_test_gauge gauge[2];
+ 	u32 vbus_uv;
++	u32 ibus_ua;
+ 	u32 real_type;
+ 	u32 charge_status;
+ 	unsigned int charge_status_failures;
+@@ -452,6 +453,9 @@ static int piano_mca_test_send(struct pmic_glink_client *client, void *data,
+ 		case MCA_PROP_ICL:
+ 			put_unaligned_le32(fixture->icl_ma, response.data);
+ 			break;
++		case MCA_PROP_BUS_CURR:
++			put_unaligned_le32(fixture->ibus_ua, response.data);
++			break;
+ 		case MCA_PROP_BUS_VOLT:
+ 			fixture->bus_reads++;
+ 			put_unaligned_le32(fixture->vbus_uv, response.data);
+@@ -977,7 +981,8 @@ static void piano_mca_uses_average_battery_current_test(struct kunit *test)
+ 	fixture->gauge[0].current_ua = -100000;
+ 	fixture->gauge[1].current_ua = 300000;
+ 
+-	KUNIT_ASSERT_EQ(test, piano_mca_gauges(&vbat, &ibat, &tcool, &twarm), 0);
++	KUNIT_ASSERT_EQ(test, piano_mca_gauges(POWER_SUPPLY_PROP_CURRENT_AVG,
++					     &vbat, &ibat, &tcool, &twarm), 0);
+ 	KUNIT_EXPECT_EQ(test, ibat, 200);
+ }
+ 
+@@ -4051,6 +4056,92 @@ static void piano_mca_pps_conversion_selection_test(struct kunit *test)
+ 		&lo, &hi, &ratio), 0U);
+ }
+ 
++static void piano_mca_test_verified_pps(struct piano_mca_test *f)
++{
++	mipps_auth = true;
++	f->mca.real_type = f->real_type = MCA_TYPE_PD_PPS;
++	f->mca.cp_real_type = f->real_type;
++	f->mca.auth_ok = true;
++	f->mca.auth_generation = f->remote_generation;
++	f->pd_verified = 1;
++	f->mca.cp_verified = true;
++}
++
++static void piano_mca_pps_load_changes_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	struct piano_mca *mca = &f->mca;
++	u32 mv;
++
++	KUNIT_ASSERT_EQ(test, piano_mca_source_prepare(test), 0);
++	piano_mca_test_verified_pps(f);
++	mca->charge_limit_ua = 2000000;
++	mca->cp_start_ibat_ma = 2000;
++	mca->cp_ibus_ma = mca->cp_ibus_hot = 1050;
++	f->cp_current_ua = 850000;
++	f->ibus_ua = 350000;
++	f->gauge[0].current_now_ua = -1800000;
++	f->gauge[1].current_now_ua = -1200000;
++	mv = mca->cp_mv;
++	/* At 1.2 A total, discharge alone must not raise the voltage. */
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_ASSERT_EQ(test, mca->cp, MCA_CP_ON);
++	KUNIT_EXPECT_EQ(test, mca->cp_mv, mv);
++	f->ibus_ua = 340000;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, mca->cp_mv, mv + 20);
++	f->ibus_ua = 450000;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, mca->cp_mv, mv + 20);
++	f->ibus_ua = 460000;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_LT(test, mca->cp_mv, mv + 20);
++
++	/* On load release the averaged gauges still report a discharge. */
++	f->gauge[0].current_ua = f->gauge[1].current_ua = -800000;
++	f->gauge[0].current_now_ua = 1100000;
++	f->gauge[1].current_now_ua = 1000000;
++	f->ibus_ua = 200000;
++	mca->pps_fall_at = jiffies - HZ;
++	mv = mca->cp_mv;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, mca->cp_mv, mv - 20);
++	f->gauge[1].current_now_error = -EIO;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_FALSE(test, f->cp_enabled);
++}
++
++static void piano_mca_pps_step_time_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	struct piano_mca *mca = &f->mca;
++	unsigned long now = 10 * HZ;
++
++	mca->cp_mv = 8000;
++	mca->pps_rise_at = now;
++	KUNIT_EXPECT_EQ(test, piano_mca_pps_filter(mca, 8020, now), 8020U);
++	mca->pps_fall_at = now;
++	KUNIT_EXPECT_EQ(test, piano_mca_pps_filter(mca, 7980, now + HZ - 1), 8000U);
++	KUNIT_EXPECT_EQ(test, piano_mca_pps_filter(mca, 7980, now + HZ), 7980U);
++	KUNIT_EXPECT_EQ(test, piano_mca_pps_filter(mca, 8020, now + HZ), 8000U);
++	KUNIT_EXPECT_EQ(test, piano_mca_pps_filter(mca, 8020, now + 2 * HZ), 8020U);
++	KUNIT_EXPECT_EQ(test, piano_mca_pps_filter(mca, 7960, now), 7960U);
++}
++
++static void piano_mca_pps_compensation_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	struct piano_mca_cp_limits limits = { .ma = 3600, .last = true };
++
++	KUNIT_EXPECT_EQ(test, piano_mca_pps_compensation(&f->mca, &limits), 0);
++	piano_mca_test_verified_pps(f);
++	KUNIT_EXPECT_EQ(test, piano_mca_pps_compensation(&f->mca, &limits), 300);
++	f->mca.cp_ratio = 1;
++	KUNIT_EXPECT_EQ(test, piano_mca_pps_compensation(&f->mca, &limits), 600);
++	f->mca.cp_stage = 1;
++	KUNIT_EXPECT_EQ(test, piano_mca_pps_compensation(&f->mca, &limits), 0);
++}
++
+ static void piano_mca_pps_bypass_regulation_test(struct kunit *test)
+ {
+ 	struct piano_mca_test *f = test->priv;
+@@ -4072,8 +4163,8 @@ static void piano_mca_pps_bypass_regulation_test(struct kunit *test)
+ 	KUNIT_EXPECT_EQ(test, f->mca.cp_ratio, 1U);
+ 	KUNIT_EXPECT_EQ(test, f->cp_charge_type, POWER_SUPPLY_CHARGE_TYPE_BYPASS);
+ 	KUNIT_EXPECT_EQ(test, f->mca.cp_start_ibat_ma, 4500U);
+-	KUNIT_EXPECT_EQ(test, f->mca.cp_ibus_ma, 4000U);
+-	KUNIT_EXPECT_EQ(test, f->cp_busocp_ma, 5000U);
++	KUNIT_EXPECT_EQ(test, f->mca.cp_ibus_ma, 4600U);
++	KUNIT_EXPECT_EQ(test, f->cp_busocp_ma, 5600U);
+ 	KUNIT_EXPECT_EQ(test, f->mca.cp_mv, 4100U);
+ 	KUNIT_EXPECT_LT(test, f->last_cp_mode_event, f->last_pps_event);
+ 	KUNIT_ASSERT_EQ(test, piano_mca_cp_request(&f->mca, 5900), 0);
+@@ -4091,11 +4182,11 @@ static void piano_mca_pps_bypass_regulation_test(struct kunit *test)
+ 	KUNIT_ASSERT_EQ(test, f->mca.cp, MCA_CP_ON);
+ 	f->cp_current_ua = 3900000;
+ 	for (i = 0; i < ARRAY_SIZE(f->gauge); i++)
+-		f->gauge[i].current_ua = 2250000;
++		f->gauge[i].current_now_ua = 2250000;
+ 	mode_writes = f->cp_mode_writes;
+ 	piano_mca_cp_step(&f->mca);
+ 	KUNIT_EXPECT_EQ(test, f->mca.cp_mv, 4100U);
+-	f->cp_current_ua = 4100000;
++	f->cp_current_ua = 4700000;
+ 	piano_mca_cp_step(&f->mca);
+ 	KUNIT_EXPECT_EQ(test, f->mca.cp_mv, 4080U);
+ 	KUNIT_EXPECT_EQ(test, f->cp_mode_writes, mode_writes);
+@@ -5153,6 +5244,9 @@ static struct kunit_case piano_mca_test_cases[] = {
+ 	KUNIT_CASE(piano_mca_inhibit_does_not_create_full_test),
+ 	KUNIT_CASE(piano_mca_auto_preserves_real_full_test),
+ 	KUNIT_CASE(piano_mca_pps_conversion_selection_test),
++	KUNIT_CASE(piano_mca_pps_load_changes_test),
++	KUNIT_CASE(piano_mca_pps_step_time_test),
++	KUNIT_CASE(piano_mca_pps_compensation_test),
+ 	KUNIT_CASE(piano_mca_pps_bypass_regulation_test),
+ 	KUNIT_CASE(piano_mca_pps_bypass_stop_failure_test),
+ 	KUNIT_CASE(piano_mca_pps_mode_failure_blocks_source_test),

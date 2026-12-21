@@ -1,0 +1,299 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Mon, 21 Dec 2026 23:16:51 +0800
+Subject: [PATCH] power: supply: piano_mca: Restart AICL on settled buck
+ changes
+
+A 2500 mA input request can coexist with an effective PMIC limit
+of 1100 mA. Keep automatic input current limiting in control of
+the actual draw and let it probe again on buck profile changes.
+
+Use the one-byte 0x2014 command from qcom_subpmic_set_restart_aicl
+in the Piano charger proxy. Follow the Global OS3.0.304 buck monitor
+when changing input current, charge current or voltage profile.
+Wait for a settled supply and successful policy writes. For an
+unchanged profile, allow one more probe if input falls below 150 mA
+while charging with at least 500 mA available. A smaller hardware
+limit by itself is not a fault. Never override the AICL threshold.
+
+OpenAI Codex traced the vendor calls, wrote the change and message
+and ran arm64 KUnit and a Piano module test. Tests cover request
+ordering, unchanged limits, low draw, inhibition and stale sessions.
+On the tablet, leaving PPS for a 9 V buck profile showed the actual
+limit ramping back up after the new request.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/power/supply/piano_mca.c      | 74 ++++++++++++++++++++++++++-
+ drivers/power/supply/piano_mca_test.c | 73 ++++++++++++++++++++++++++
+ 2 files changed, 145 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
+index b01cbaf8c6..76e9864ccc 100644
+--- a/drivers/power/supply/piano_mca.c
++++ b/drivers/power/supply/piano_mca.c
+@@ -74,6 +74,7 @@
+ #define MCA_PROP_PACK_TBAT	0x202a	/* degC */
+ #define MCA_PROP_BOOST_ENABLE	0x200f
+ #define MCA_PROP_BOOST_VOLTAGE	0x2010
++#define MCA_PROP_RESTART_AICL	0x2014	/* u8, ask the PMIC to probe again */
+ #define MCA_PROP_BUS_VOLT	0x20002	/* uV */
+ #define MCA_PROP_BUS_CURR	0x20004	/* uA */
+ #define MCA_PROP_REAL_TYPE	0x2000c	/* enum mca_real_type */
+@@ -670,6 +671,10 @@ struct piano_mca {
+ 	int icl_ma;
+ 	u32 real_type;
+ 	int icl_set_ma;		/* last limit written by charge_policy, 0 if none */
++	int aicl_icl_ma;
++	int aicl_fcc_ma;
++	bool aicl_hv;
++	bool aicl_low;
+ 	int fcc_set_ma;		/* last current written by charge_current, 0 if none */
+ 	u32 fcc_full;		/* charger-type current fcc_set_ma was derived from */
+ 	unsigned long fcc_raise_at;	/* jiffies before which it is not raised */
+@@ -1284,6 +1289,8 @@ static bool piano_mca_is_qc_cp(u32 real_type)
+ 	return real_type == MCA_TYPE_HVDCP_3_B || real_type == MCA_TYPE_HVDCP_3P5;
+ }
+ 
++static bool piano_mca_charge_stopped(struct piano_mca *mca);
++
+ static bool piano_mca_write_allowed(struct piano_mca *mca, u32 prop,
+ 				    const void *data, size_t len)
+ {
+@@ -1305,6 +1312,13 @@ static bool piano_mca_write_allowed(struct piano_mca *mca, u32 prop,
+ 		return len == sizeof(u32) &&
+ 		       (val == 0x11388 || val == 0x11450 || val == 0x1157c ||
+ 			val == 0x11770 || val == 0x11964);
++	case MCA_PROP_RESTART_AICL:
++		return charge_policy && charge_current && cp_charge &&
++		       len == sizeof(u8) && *(const u8 *)data == 1 &&
++		       mca->online && mca->fcc_set_ma > 0 &&
++		       piano_mca_charge_limit(mca) && !piano_mca_charge_stopped(mca) &&
++		       !mca->normal_full && !mca->pmic_pause_pending &&
++		       (mca->cp == MCA_CP_OFF || mca->cp == MCA_CP_DONE);
+ 	case MCA_PROP_ICL:
+ 		return len == sizeof(u32) &&
+ 		       val >= MCA_ICL_MIN_MA && val <= MCA_ICL_HV_MAX_MA;
+@@ -1937,6 +1951,7 @@ static u32 piano_mca_pd_5v_ma(struct piano_mca *mca, unsigned int generation,
+  */
+ static void piano_mca_reset_icl(struct piano_mca *mca)
+ {
++	mca->aicl_icl_ma = 0;
+ 	if (!piano_mca_write_u32(mca, MCA_PROP_ICL, MCA_ICL_MIN_MA))
+ 		mca->icl_set_ma = 0;
+ }
+@@ -2426,6 +2441,56 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
+ 				 unsigned int generation,
+ 				 unsigned int connection);
+ 
++/*
++ * Stock buckchg restarts automatic input current limiting when the
++ * operating point changes. A lower measured limit alone may be a valid
++ * response to cable drop. Never force a higher limit or lower the AICL
++ * threshold. Allow one extra probe per low-current episode.
++ */
++static void piano_mca_buck_aicl(struct piano_mca *mca, unsigned int generation,
++				 unsigned int connection)
++{
++	bool high = mca->hv == MCA_HV_ON;
++	bool low = mca->ibus_ua >= 0 && mca->ibus_ua < 150000;
++	__le32 status;
++	u8 restart = 1;
++	int ret;
++
++	if (!piano_mca_write_allowed(mca, MCA_PROP_RESTART_AICL, &restart, sizeof(restart)) ||
++	    mca->icl_set_ma < 500 || mca->hv == MCA_HV_REQUESTED ||
++	    (high ? mca->vbus_uv < MCA_HV_VBUS_MIN_UV || mca->vbus_uv > MCA_HV_VBUS_MAX_UV :
++		    mca->vbus_uv >= MCA_HV_VBUS_5V_MAX_UV)) {
++		mca->aicl_icl_ma = 0;
++		return;
++	}
++
++	if (!low)
++		mca->aicl_low = false;
++	if (mca->aicl_icl_ma == mca->icl_set_ma && mca->aicl_fcc_ma == mca->fcc_set_ma &&
++	    mca->aicl_hv == high) {
++		if (!low || mca->aicl_low || mca->icl_ma < 500)
++			return;
++		ret = piano_mca_xfer(mca, MCA_OP_READ, MCA_PROP_CHARGE_STATUS,
++				     &status, sizeof(status), generation, connection);
++		if (ret || (le32_to_cpu(status) > 4 && le32_to_cpu(status) != 8))
++			return;
++	}
++
++	/* An unacknowledged restart may already have reached the PMIC. */
++	mca->aicl_icl_ma = mca->icl_set_ma;
++	mca->aicl_fcc_ma = mca->fcc_set_ma;
++	mca->aicl_hv = high;
++	mca->aicl_low = low;
++	ret = piano_mca_write_session(mca, MCA_PROP_RESTART_AICL, &restart, sizeof(restart),
++				      generation, connection);
++	if (ret)
++		dev_warn_ratelimited(mca->dev, "cannot restart input current detection: %d\n",
++				     ret);
++	else
++		dev_dbg(mca->dev, "AICL restarted at %d mV, ICL %d mA, FCC %d mA, input %d uA\n",
++			mca->vbus_uv / 1000, mca->icl_set_ma, mca->fcc_set_ma, mca->ibus_ua);
++}
++
+ static void piano_mca_apply_input_policy(struct piano_mca *mca,
+ 					unsigned int generation,
+ 					unsigned int connection)
+@@ -2451,8 +2516,10 @@ static void piano_mca_apply_input_policy(struct piano_mca *mca,
+ 	if (mca->hv == MCA_HV_BLOCKED && mca->vbus_uv > MCA_HV_VBUS_5V_MAX_UV)
+ 		target = min_t(u32, target, max(mca->icl_set_ma, MCA_ICL_MIN_MA));
+ 
+-	if (target == mca->icl_set_ma && mca->polled_generation == generation)
++	if (target == mca->icl_set_ma && mca->polled_generation == generation) {
++		piano_mca_buck_aicl(mca, generation, connection);
+ 		return;
++	}
+ 
+ 	ret = piano_mca_write_u32_session(mca, MCA_PROP_ICL, target,
+ 					  generation, connection);
+@@ -2466,6 +2533,7 @@ static void piano_mca_apply_input_policy(struct piano_mca *mca,
+ 		 piano_mca_type_name(mca->real_type) ?: "Unknown", target,
+ 		 hv_ma ? "9 V" : "5 V");
+ 	mca->icl_set_ma = target;
++	piano_mca_buck_aicl(mca, generation, connection);
+ }
+ 
+ static void piano_mca_apply_policy(struct piano_mca *mca, unsigned int generation,
+@@ -2592,7 +2660,6 @@ static int piano_mca_cp_gauges(struct piano_mca *mca, int *vbat, int *ibat,
+ static bool piano_mca_adapter_verified(struct piano_mca *mca);
+ static bool piano_mca_cp_active(struct piano_mca *mca);
+ static int piano_mca_normal_raw_soc(int *soc);
+-static bool piano_mca_charge_stopped(struct piano_mca *mca);
+ static void piano_mca_charge_limit_poll(struct piano_mca *mca);
+ static void piano_mca_limit_detach(struct piano_mca *mca);
+ static void piano_mca_limit_attach(struct piano_mca *mca);
+@@ -3092,6 +3159,7 @@ static int piano_mca_normal_pause(struct piano_mca *mca,
+ 	fcc_ret = piano_mca_write_u32_session(mca, MCA_PROP_FCC, 0,
+ 					      generation, connection);
+ 	mca->fcc_set_ma = 0;
++	mca->aicl_icl_ma = 0;
+ 	mca->pmic_pause_pending = ret || fcc_ret;
+ 	return ret ?: fcc_ret;
+ }
+@@ -4554,6 +4622,7 @@ static int piano_mca_sync_connection(struct piano_mca *mca)
+ 	mca->fcc_set_ma = 0;
+ 	mca->online = false;
+ 	mca->polled_connection_generation = connection;
++	mca->aicl_icl_ma = 0;
+ 	return 0;
+ }
+ 
+@@ -4695,6 +4764,7 @@ static void piano_mca_poll(struct work_struct *work)
+ 		mca->mipps_attempted = false;
+ 		piano_mca_qc_clear(mca);
+ 		mca->polled_generation = generation;
++		mca->aicl_icl_ma = 0;
+ 	}
+ 	if (piano_mca_sync_connection(mca))
+ 		goto requeue;
+diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
+index 32001ce417..0dfc419fd9 100644
+--- a/drivers/power/supply/piano_mca_test.c
++++ b/drivers/power/supply/piano_mca_test.c
+@@ -131,6 +131,8 @@ struct piano_mca_test {
+ 	u32 ibus_ua;
+ 	u32 real_type;
+ 	u32 charge_status;
++	unsigned int aicl_restarts;
++	unsigned int last_aicl_event;
+ 	unsigned int charge_status_failures;
+ 	int pack_temp;
+ 	int pack_read_failures;
+@@ -334,6 +336,11 @@ static int piano_mca_test_send(struct pmic_glink_client *client, void *data,
+ 			}
+ 			fixture->verify_process = 0;
+ 		}
++	} else if (write && property == MCA_PROP_RESTART_AICL) {
++		if (value != 1)
++			return -EINVAL;
++		fixture->aicl_restarts++;
++		fixture->last_aicl_event = ++fixture->events;
+ 	} else if (write && property == MCA_PROP_ICL) {
+ 		fixture->icl_writes++;
+ 		if (fixture->icl_write_failures) {
+@@ -4225,6 +4232,70 @@ static void piano_mca_pps_derate_reopens_test(struct kunit *test)
+ 	KUNIT_EXPECT_EQ(test, f->cp_busocp_ma, 2050U);
+ }
+ 
++static void piano_mca_buck_aicl_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	struct piano_mca *mca = &f->mca;
++
++	KUNIT_ASSERT_EQ(test, piano_mca_api_prepare(test), 0);
++	f->only_5v = true;
++	f->ibus_ua = 1091000;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, f->aicl_restarts, 1U);
++	KUNIT_EXPECT_GT(test, f->last_aicl_event, f->last_icl_event);
++	KUNIT_EXPECT_GT(test, f->last_aicl_event, f->last_fcc_event);
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, f->aicl_restarts, 1U);
++	mca->charge_limit_ua = 700000;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, f->aicl_restarts, 2U);
++	f->ibus_ua = 150000;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, f->aicl_restarts, 2U);
++	f->ibus_ua = 149999;
++	f->charge_status = 7;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, f->aicl_restarts, 2U);
++	f->charge_status = 3;
++	piano_mca_poll(&mca->poll.work);
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, f->aicl_restarts, 3U);
++	f->ibus_ua = 150000;
++	piano_mca_poll(&mca->poll.work);
++	f->ibus_ua = 100000;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, f->aicl_restarts, 4U);
++	mca->charge_limit_ua = 0;
++	piano_mca_poll(&mca->poll.work);
++	KUNIT_EXPECT_EQ(test, f->aicl_restarts, 4U);
++}
++
++static void piano_mca_aicl_session_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	struct piano_mca *mca = &f->mca;
++	u32 wide = 1;
++	u8 restart;
++
++	KUNIT_ASSERT_EQ(test, piano_mca_api_prepare(test), 0);
++	KUNIT_EXPECT_FALSE(test, piano_mca_write_allowed(mca, MCA_PROP_RESTART_AICL,
++							 &wide, sizeof(wide)));
++	restart = 0;
++	KUNIT_EXPECT_FALSE(test, piano_mca_write_allowed(mca, MCA_PROP_RESTART_AICL,
++							 &restart, sizeof(restart)));
++	mca->hv = MCA_HV_REQUESTED;
++	piano_mca_buck_aicl(mca, f->remote_generation, 0);
++	mca->hv = MCA_HV_ON;
++	piano_mca_buck_aicl(mca, f->remote_generation, 0);
++	mca->vbus_uv = 9000000;
++	mca->connector_blocked = true;
++	piano_mca_buck_aicl(mca, f->remote_generation, 0);
++	mca->connector_blocked = false;
++	atomic_inc(&mca->connection_generation);
++	piano_mca_buck_aicl(mca, f->remote_generation, 0);
++	KUNIT_EXPECT_EQ(test, f->aicl_restarts, 0U);
++}
++
+ static void piano_mca_pps_bypass_regulation_test(struct kunit *test)
+ {
+ 	struct piano_mca_test *f = test->priv;
+@@ -5333,6 +5404,8 @@ static struct kunit_case piano_mca_test_cases[] = {
+ 	KUNIT_CASE(piano_mca_pps_switch_threshold_test),
+ 	KUNIT_CASE(piano_mca_pps_skin_derate_test),
+ 	KUNIT_CASE(piano_mca_pps_derate_reopens_test),
++	KUNIT_CASE(piano_mca_buck_aicl_test),
++	KUNIT_CASE(piano_mca_aicl_session_test),
+ 	KUNIT_CASE(piano_mca_pps_bypass_regulation_test),
+ 	KUNIT_CASE(piano_mca_pps_bypass_stop_failure_test),
+ 	KUNIT_CASE(piano_mca_pps_mode_failure_blocks_source_test),

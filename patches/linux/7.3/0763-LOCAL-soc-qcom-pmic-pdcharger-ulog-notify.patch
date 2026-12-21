@@ -1,0 +1,142 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Mon, 21 Dec 2026 23:16:51 +0800
+Subject: [PATCH] soc: qcom: pmic_pdcharger_ulog: Trace unsolicited charger
+ events
+
+The ADSP firmware on the Xiaomi Pad 8 Pro sends a 256-byte log
+payload with opcode 0x53 on PMIC_LOGS_ADSP_APPS. These reports include
+USB input voltage faults and charging state changes. The ULOG driver
+currently reports an unknown opcode and discards the event. Polling
+the battery and input current can miss a brief change in charger state.
+
+Check the header and validate the notification's owner, type and
+size before passing the text to the existing tracepoint. Keep the
+periodic request tied to 0x18 responses. Notifications do not rely
+on the delayed work or the driver data being set up. Skip splitting
+lines when tracing is off and rate-limit diagnostics for bad frames.
+
+The wire format was checked against Xiaomi's HyperOS 4.0.6 ADSP
+firmware and the stock charger-ulog-glink module. The arm64 object
+builds with W=1. A host test exercised the actual callback and text
+parser under ASan and UBSan with the tracing and workqueue calls
+stubbed out. On Piano, tracing captured USBIN collapse and voltage
+fault messages during startup and adapter negotiation.
+
+OpenAI Codex analyzed the firmware, wrote the code and commit
+message, and ran the build and callback checks.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/soc/qcom/pmic_pdcharger_ulog.c | 55 ++++++++++++++++----------
+ 1 file changed, 34 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/soc/qcom/pmic_pdcharger_ulog.c b/drivers/soc/qcom/pmic_pdcharger_ulog.c
+index 06cd9c4411..ce43538ed0 100644
+--- a/drivers/soc/qcom/pmic_pdcharger_ulog.c
++++ b/drivers/soc/qcom/pmic_pdcharger_ulog.c
+@@ -19,10 +19,12 @@
+ 
+ #define GET_CHG_ULOG_REQ		0x18
+ #define SET_CHG_ULOG_PROP_REQ		0x19
++#define CHG_ULOG_NOTIFY			0x53
+ 
+ #define LOG_DEFAULT_TIME_MS		1000
+ 
+ #define MAX_ULOG_SIZE			8192
++#define ULOG_NOTIFY_SIZE		256
+ 
+ struct pmic_pdcharger_ulog_hdr {
+ 	__le32 owner;
+@@ -40,11 +42,6 @@ struct get_ulog_req_msg {
+ 	u32				log_size;
+ };
+ 
+-struct get_ulog_resp_msg {
+-	struct pmic_pdcharger_ulog_hdr	hdr;
+-	u8				buf[MAX_ULOG_SIZE];
+-};
+-
+ static int pmic_pdcharger_ulog_write_async(struct pmic_pdcharger_ulog *pg, void *data, size_t len)
+ {
+ 	return rpmsg_send(pg->rpdev->ept, data, len);
+@@ -77,25 +74,18 @@ static void pmic_pdcharger_ulog_work(struct work_struct *work)
+ 	}
+ }
+ 
+-static void pmic_pdcharger_ulog_handle_message(struct pmic_pdcharger_ulog *pg,
+-					       struct get_ulog_resp_msg *resp_msg,
+-					       size_t len)
++static void pmic_pdcharger_ulog_handle_message(char *buf, size_t len)
+ {
+-	char *token, *buf = resp_msg->buf;
++	char *token;
+ 
+-	if (len != sizeof(*resp_msg)) {
+-		dev_err(&pg->rpdev->dev, "Expected data length: %zu, received: %zu\n",
+-			sizeof(*resp_msg), len);
++	if (!trace_pmic_pdcharger_ulog_msg_enabled())
+ 		return;
+-	}
+ 
+-	buf[MAX_ULOG_SIZE - 1] = '\0';
++	buf[len - 1] = '\0';
+ 
+-	do {
+-		token = strsep((char **)&buf, "\n");
+-		if (token && strlen(token))
++	while ((token = strsep(&buf, "\n")))
++		if (*token)
+ 			trace_pmic_pdcharger_ulog_msg(token);
+-	} while (token);
+ }
+ 
+ static int pmic_pdcharger_ulog_rpmsg_callback(struct rpmsg_device *rpdev, void *data,
+@@ -103,20 +93,43 @@ static int pmic_pdcharger_ulog_rpmsg_callback(struct rpmsg_device *rpdev, void *
+ {
+ 	struct pmic_pdcharger_ulog *pg = dev_get_drvdata(&rpdev->dev);
+ 	struct pmic_pdcharger_ulog_hdr *hdr = data;
++	size_t payload_size;
+ 	u32 opcode;
+ 
++	if (len < (int)sizeof(*hdr))
++		return 0;
++
+ 	opcode = le32_to_cpu(hdr->opcode);
+ 
+ 	switch (opcode) {
+ 	case GET_CHG_ULOG_REQ:
++		if (!pg)
++			return 0;
++
+ 		schedule_delayed_work(&pg->ulog_work, msecs_to_jiffies(LOG_DEFAULT_TIME_MS));
+-		pmic_pdcharger_ulog_handle_message(pg, data, len);
++		payload_size = MAX_ULOG_SIZE;
+ 		break;
+-	default:
+-		dev_err(&pg->rpdev->dev, "Unknown opcode %u\n", opcode);
++	case CHG_ULOG_NOTIFY:
++		/* These messages arrive independently of the periodic log request. */
++		if (le32_to_cpu(hdr->owner) != MSG_OWNER_CHG_ULOG ||
++		    le32_to_cpu(hdr->type) != MSG_TYPE_REQ_RESP)
++			return 0;
++
++		payload_size = ULOG_NOTIFY_SIZE;
+ 		break;
++	default:
++		dev_err_ratelimited(&rpdev->dev, "Unknown opcode %u\n", opcode);
++		return 0;
+ 	}
+ 
++	if (len != sizeof(*hdr) + payload_size) {
++		dev_err_ratelimited(&rpdev->dev, "Expected data length: %zu, received: %d\n",
++				    sizeof(*hdr) + payload_size, len);
++		return 0;
++	}
++
++	pmic_pdcharger_ulog_handle_message(data + sizeof(*hdr), payload_size);
++
+ 	return 0;
+ }
+ 
