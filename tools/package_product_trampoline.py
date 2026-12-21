@@ -63,7 +63,9 @@ def build_selector(output):
     environment = {**os.environ, 'LD_LIBRARY_PATH': str(toolroot / 'lib') +
                    (':' + os.environ['LD_LIBRARY_PATH'] if os.environ.get('LD_LIBRARY_PATH') else '')}
     inc = ROOT / 'upstream/Mu-Silicium/Mu_Basecore/MdePkg/Include'
-    sources = [ROOT / 'uefi/handoff/bootselect' / name for name in ('Entry.S', 'BootSelect.c', 'BootRequest.c', 'EarlyTrace.c', 'EarlySplash.c', 'EarlyKeys.c', 'EarlyMmio.S')]
+    sources = [ROOT / 'uefi/handoff/bootselect' / name for name in (
+        'Entry.S', 'BootSelect.c', 'BootRequest.c', 'AndroidConsole.c',
+        'EarlyTrace.c', 'EarlySplash.c', 'EarlyKeys.c', 'EarlyMmio.S')]
     sources.append(ROOT / 'uefi/components/product-support/Library/ProductBootManagerLib/ProductSplash.c')
     trace_id=digest(b''.join(path.read_bytes() for path in sources))[:16]
     objects = []

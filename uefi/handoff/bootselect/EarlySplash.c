@@ -19,9 +19,6 @@ void *memcpy(void *Target,const void *Source,unsigned long Bytes) {
   return Target;
 }
 
-#define FRAME_BASE 0xFC800000ULL
-#define FRAME_WIDTH 3200U
-#define FRAME_HEIGHT 2136U
 #define KEY_HINT_Y 1880U
 #define BUTTON_X 700U
 #define BUTTON_WIDTH 1800U
@@ -187,7 +184,7 @@ STATIC VOID DrawKeys(int HaveKeys,BOOLEAN Clear) {
   if(HaveKeys)Text("POWER  CONFIRM     THIS CHOICE IS FOR THIS BOOT ONLY",192,2010,5,Clear?WHITE:0x848A94);
 }
 
-unsigned PianoEarlyChoose(unsigned DefaultTarget,int KeysAllowed) {
+unsigned PianoEarlyChoose(unsigned DefaultTarget,int KeysAllowed,const PIANO_ANDROID_BOOT *Android) {
   if(!CanDraw())return DefaultTarget;
   UINT64 Frequency=PianoEarlyFrequency();
   if(Frequency<1000000 || Frequency>2000000000ULL) {
@@ -248,8 +245,12 @@ unsigned PianoEarlyChoose(unsigned DefaultTarget,int KeysAllowed) {
     }
     __asm__ volatile("yield");
   }
-  // Leave a visible handoff message. No later native display driver is used
-  // on Android; the original GKI sees the exact ABL register/DTB/initrd tuple.
+  // Keep the picker visible until we know the Android console is available.
+  if (!Selected && Android && PianoAndroidConsole(Android)) {
+    Rect(0,0,FRAME_WIDTH,FRAME_HEIGHT,0);
+    FlushFrame();
+    return Selected;
+  }
   Text(COUNTDOWN_PREFIX "  SECONDS",700,1710,8,WHITE);
   Rect(700+(sizeof(COUNTDOWN_PREFIX)-1)*6*8,1710,40,56,WHITE);
   Rect(700,1805,1800,8,WHITE);

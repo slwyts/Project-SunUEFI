@@ -68,7 +68,9 @@ class BootSelectTests(unittest.TestCase):
 #include "BootSelect.h"
 void PianoBootSelectTrace(unsigned S,uint64_t B,uint64_t D){(void)S;(void)B;(void)D;}
 unsigned Picker[3];
-unsigned PianoEarlyChoose(unsigned Target, int KeysAllowed) {
+unsigned char *VideoArg;
+unsigned PianoEarlyChoose(unsigned Target, int KeysAllowed, const PIANO_ANDROID_BOOT *Android) {
+    VideoArg = Android ? Android->VideoArg : NULL;
     ++Picker[0];
     Picker[1] = Target;
     Picker[2] = KeysAllowed;
@@ -81,6 +83,7 @@ unsigned PianoEarlyChoose(unsigned Target, int KeysAllowed) {
         cls.lib = ctypes.CDLL(str(cls.base / 'parser.so'))
         cls.lib.PianoBootSelectParseFdt.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
         cls.picker = (ctypes.c_uint * 3).in_dll(cls.lib, 'Picker')
+        cls.video_arg = ctypes.c_void_p.in_dll(cls.lib, 'VideoArg')
         cls.lib.PianoBootSelectMetadataValid.argtypes = [ctypes.POINTER(Meta), ctypes.c_uint64]
         cls.lib.PianoBootSelectRecoveryLayout.argtypes = [ctypes.POINTER(Meta)] + [ctypes.c_uint64] * 6
         cls.lib.PianoBootSelectEntry.argtypes = [ctypes.POINTER(Meta), ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint64]
@@ -141,11 +144,13 @@ unsigned PianoEarlyChoose(unsigned Target, int KeysAllowed) {
                 struct.pack_into('<I', record, 36, zlib.crc32(record))
                 return bytes(record)
 
-            def check_entry(data, target, keys=None):
+            def check_entry(data, target, keys=None, video=None):
                 ctypes.memmove(tree, data, len(data))
                 self.picker[0] = 0
+                self.video_arg.value = None
                 self.assertEqual(self.lib.PianoBootSelectEntry(ctypes.byref(m), tree, base, 0x4000), target)
                 self.assertEqual(ctypes.string_at(tree, len(data)), data)
+                self.assertEqual(self.video_arg.value, tree + data.index(video) if video else None)
                 if keys is None:
                     self.assertEqual(self.picker[0], 0)
                 else:
@@ -154,6 +159,15 @@ unsigned PianoEarlyChoose(unsigned Target, int KeysAllowed) {
             ctypes.memmove(base+0x2000, page(0, 0), 64);ctypes.memmove(base+0x3000, page(0, 0), 64)
             for stock_mode in ('normal', 'recovery'):
                 check_entry(dtb(('bootmonitor.bootmode='+stock_mode+'\0').encode()), 0)
+            video = b'video=vfb:640x400,bpp=32,memsize=3072000'
+            args = video + b' console=ttynull bootmonitor.bootmode=normal'
+            check_entry(dtb(args + b'\0', splash=SPLASH), 0, keys=0, video=video)
+            for conflict in (b'keep_bootcon', b'keep-bootcon', b'x\vkeep_bootcon',
+                             b'earlycon=uart', b'console=tty0', b'bootmonitor.bootmode=recovery', video):
+                with self.subTest(conflict=conflict):
+                    check_entry(dtb(args + b' ' + conflict + b'\0', splash=SPLASH), 0, keys=0)
+            check_entry(dtb(args.replace(b'normal', b'recovery') + b'\0', splash=SPLASH), 0, keys=0)
+            check_entry(dtb(args.replace(b'normal', b'poweroff_cg') + b'\0', splash=SPLASH), 0)
             # Normal mode still follows the highest valid persistent request.
             data = dtb(b'bootmonitor.bootmode=normal\0')
             ctypes.memmove(base+0x3000, page(1, 3), 64)

@@ -56,8 +56,22 @@ NEXT 请求页前处理原厂 Recovery：默认交还原厂 GKI，保留 ABL 的
 
 合体 BOOT 保留原厂 GKI 在入口位置，在其 `image_size` 工作区之后放请求页、
 选择器、独立栈、BootShim、产品 FD 和带摘要的 APP。选择 Android 后，选择器
-直接跳到原厂 code1 所指的 `primary_entry`，不修改代码页，保留 DTB、initrd、
+直接跳到原厂 code1 所指的 `primary_entry`，保留代码页、设备树地址、initrd、
 x0–x3、SP 和 DAIF。选择 UEFI 后进入 BootShim，固件通过固定的交接记录找到 APP。
+
+### Android 早期内核日志
+
+在小米平板 8 Pro 上，从选择器直接启动 Android 时，支持 EFI 早期控制台的
+原厂内核可以全屏显示启动日志。选择器从内存中解析 Android 15 GKI 6.6 的
+`kallsyms`，核对内核入口、镜像范围、控制台和唯一的 `screen_info` 数据对象。
+它把帧缓冲参数写入该对象，将设备树启动参数中闲置的 `video=vfb:…` 原位替换为
+`earlycon=efifb,ram`，保持设备树长度不变。这两处改动只在本次启动的内存中生效。
+
+内核沿用原有日志级别和 3200×2136 帧缓冲，从屏幕底部向上滚动。
+原厂 `ttynull` 接管后日志停止更新，最后一屏保留到 Android 重绘。选择器不会
+在跳入内核后继续写屏。无法识别内核、已有早期控制台参数或启动参数不匹配时，
+仍显示 `STARTING ANDROID`。Recovery、关机充电和从 UEFI 菜单启动 Android
+均保留原厂内核参数。
 
 ## 历史定位记录（2026-10-07）
 
