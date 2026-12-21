@@ -1,6 +1,8 @@
 """Check the native FFmpeg source and package cache selection."""
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -94,6 +96,37 @@ class ArchFFmpegTests(unittest.TestCase):
             options.return_value = ['--enable-shared']
             self.assertFalse(ffmpeg.is_current(output, output))
 
+
+    def test_rebuilt_pkgrel_survives_the_distribution_pkgrel_reset(self):
+        def rebuilt(package):
+            _, series = ffmpeg.source_series(package)
+            release = package.split(':')[-1].rsplit('-', 1)[1]
+            major, _, rebuild = release.partition('.')
+            return series['upstream_version'], ffmpeg.rebuilt_release(major, rebuild, series)
+
+        def compare(left, right):
+            return int(subprocess.check_output(['vercmp', left, right], text=True))
+
+        with patch.dict(os.environ, {'SUNUEFI_OVERLAY_RELEASE': '49304061561.1'}):
+            # Published rebuild of SteamOS 2:9.0.1-4 with the 9.0.2 series.
+            version, release = rebuilt('2:9.0.1-4')
+            published = '2:' + version + '-' + ffmpeg.overlay_release.pacman_release(release)
+        with patch.dict(os.environ, {'SUNUEFI_OVERLAY_RELEASE': '50711611182.1'}):
+            # SteamOS now ships 2:9.0.2-1, which restarted pkgrel at 1.
+            version, release = rebuilt('2:9.0.2-1')
+            current = '2:' + version + '-' + ffmpeg.overlay_release.pacman_release(release)
+            # An installed release above the local revision is still followed.
+            self.assertEqual(rebuilt('2:9.1-9')[1], '9.1')
+        self.assertEqual(published, '2:9.0.2-7.2000000000493040615610000000001')
+        self.assertEqual(current, '2:9.0.2-7.2000000000507116111820000000001')
+        self.assertGreater(compare(current, published), 0)
+        # The rebuild stays newer than the installed distribution package.
+        self.assertGreater(compare(current, '2:9.0.2-1'), 0)
+        # Without the floor the same rebuild fell back to 1.2 and was rejected.
+        self.assertLess(compare('2:9.0.2-1.2000000000507116111820000000001',
+                                '2:9.0.2-4.2000000000493040615610000000001'), 0)
+        with self.assertRaisesRegex(ValueError, 'local revision'):
+            ffmpeg.rebuilt_release('1', '', {'local_revision': 'local7'})
 
 if __name__ == '__main__':
     unittest.main()

@@ -119,6 +119,27 @@ def is_current(output, root):
         return False
 
 
+LOCAL_REVISION = re.compile(r'sunuefi([1-9][0-9]*)')
+
+
+def rebuilt_release(major, rebuild, series):
+    """Keep the rebuilt pkgrel from dropping when the distribution resets pkgrel.
+
+    The pkgrel follows the installed package release. A series may replace an
+    older installed FFmpeg, and the release it inherits then belongs to that
+    older upstream version. Once the distribution ships the series version
+    itself, it may restart pkgrel at 1, so the rebuilt package keeps the series
+    version but gets a lower pkgrel than the published rebuild. Never go below
+    the series local revision, which only grows, and stay above the installed
+    release so the rebuild still upgrades the installed package.
+    """
+    revision = LOCAL_REVISION.fullmatch(series['local_revision'])
+    if not revision:
+        raise ValueError('Unsupported FFmpeg local revision: ' + series['local_revision'])
+    major = str(max(int(major), int(revision[1])))
+    return major + '.' + str(int(rebuild or '0') + 1)
+
+
 def package_recipe(version, epoch, pkgrel, options, deps, provides, *, qt_faststart):
     quote_array = lambda values: '(' + ' '.join(shlex.quote(v) for v in values) + ')'
     build_tools = "  make tools/qt-faststart\n" if qt_faststart else ""
@@ -157,7 +178,7 @@ def build(root, output, resume=False):
     if not re.fullmatch(r'\d+(?:\.\d+)?', release):
         raise ValueError('Unsupported pacman package release: ' + release)
     major, _, rebuild = release.partition('.')
-    pkgrel = overlay_release.pacman_release(major + '.' + str(int(rebuild or '0') + 1))
+    pkgrel = overlay_release.pacman_release(rebuilt_release(major, rebuild, series))
     epoch = package_version.split(':')[0] if ':' in package_version else '0'
     output.mkdir(parents=True, exist_ok=resume)
     provenance = (json.loads((output / 'source/SOURCE.json').read_text())
