@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Derive the Debian sid desktop recipe without altering the upstream tree."""
 from pathlib import Path
+import shlex
 import copy
 import json
 import shutil
@@ -159,6 +160,17 @@ def prepare(public, output, desktop):
         text = text.replace(old, 'ln -sf /usr/lib/systemd/system/sddm.service "$ROOTFS/etc/systemd/system/display-manager.service"')
         name = {'kde': 'Plasma', 'denial': 'Denial'}[desktop]
         text = text.replace('desktop=gnome', f'desktop={desktop}').replace('GNOME autologin', f'{name} autologin')
+    prefix = 'chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive '
+    install_desktop = prefix + ('apt-get install -y --install-recommends "${PKGS[@]}"' if desktop in ('gnome', 'kde')
+                                else 'apt-get install -y --no-install-recommends "${PKGS[@]}"')
+    if text.count(install_desktop) != 1:
+        raise ValueError('Derived Debian desktop package installation changed')
+    helper = Path(__file__).resolve().with_name('debian_onnxruntime_providers.py')
+    # sid can keep an ABI library whose exact dependency the archive no longer
+    # ships; restore that dependency from a signed snapshot before installing.
+    text = text.replace(install_desktop,
+                        'python3 ' + shlex.quote(str(helper)) + ' --rootfs "$ROOTFS"\n'
+                        + install_desktop)
     script.write_text(text)
     return destination
 
