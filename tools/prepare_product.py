@@ -43,7 +43,9 @@ SOURCE_NAMES=(
     'PianoPogoReport.c','PianoPogoInput.c','PianoPogoI2c.c','PianoGeniI2cPio.c','PianoUsbHostPci.c',
 )
 PRODUCT_COMPONENTS={
-    'board-identity':('PianoBluetoothAddress.c','PianoBluetoothAddress.h'),
+    'board-identity':('PianoBluetoothAddress.c','PianoBluetoothAddress.h',
+                      'PianoFactoryNvmem.c','PianoFactoryNvmem.h',
+                      'PianoSpeakerCalibration.c','PianoSpeakerCalibration.h'),
     'rtc':('PianoRtcOffset.c','PianoRtcOffset.h'),
     'nv':('PianoNvFile.c','PianoNvFile.h'),
     'reset':('PianoReset.c','PianoReset.h'),

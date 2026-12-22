@@ -28,6 +28,8 @@ class LateHandoffTests(unittest.TestCase):
     str(ROOT/'tests/native/PianoDeviceTreeFixupTest.c'),str(ROOT/'tests/native/PianoLinuxFdtHost.c'),
      str(ROOT/'uefi/core/display/PianoPanelSelection.c'),str(ROOT/'uefi/components/product-handoff/PianoDeviceTreeFixup.c'),
      str(ROOT/'uefi/components/board-identity/PianoBluetoothAddress.c'),
+     str(ROOT/'uefi/components/board-identity/PianoFactoryNvmem.c'),
+     str(ROOT/'uefi/components/board-identity/PianoSpeakerCalibration.c'),
      '-I'+str(ROOT/'uefi/components/rtc'),str(ROOT/'uefi/components/rtc/PianoRtcOffset.c')]
    command +=[str(fdt/name)for name in ('fdt.c','fdt_ro.c','fdt_rw.c','fdt_wip.c','fdt_sw.c','fdt_check.c','fdt_empty_tree.c')]
    subprocess.run(command+['-o',str(exe)],check=True,timeout=60)
@@ -152,6 +154,8 @@ class LateHandoffTests(unittest.TestCase):
    combined +=['-I'+str(ROOT/'uefi/components/board-identity'),
       '-I'+str(ROOT/'upstream/Mu-Silicium/Silicon/Qualcomm/QcomPkg/Include'),
       str(ROOT/'uefi/components/board-identity/PianoBluetoothAddress.c'),
+      str(ROOT/'uefi/components/board-identity/PianoFactoryNvmem.c'),
+      str(ROOT/'uefi/components/board-identity/PianoSpeakerCalibration.c'),
       '-I'+str(ROOT/'uefi/components/rtc'),str(ROOT/'uefi/components/rtc/PianoRtcOffset.c')]
    combined +=['-ffunction-sections','-fdata-sections','-Wl,--gc-sections',str(ROOT/'uefi/core/product/PianoProductBootObjects.c'),str(ROOT/'uefi/components/os-boot/PianoLinuxEfiSession.c'),str(ROOT/'uefi/core/display/PianoPanelSelection.c'),str(ROOT/'tests/native/PianoLinuxFdtHost.c')]
    combined +=[str(fdt/name)for name in ('fdt.c','fdt_ro.c','fdt_rw.c','fdt_wip.c','fdt_sw.c','fdt_check.c','fdt_empty_tree.c')]

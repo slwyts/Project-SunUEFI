@@ -3,6 +3,7 @@
 #include "PianoPanelSelection.h"
 #include "PianoBluetoothAddress.h"
 #include "PianoRtcOffset.h"
+#include "PianoSpeakerCalibration.h"
 #include "PianoProductBootObjects.h"
 #include "PianoProductMemory.h"
 #include "PianoFastbootDownloadBlob.h"
@@ -187,6 +188,7 @@ EFI_STATUS PianoRawLinuxPrepare(PIANO_PRODUCT_OWNERS *O,EFI_HANDLE Image,EFI_HAN
  FdtSetProp(Tree,Chosen,"bootargs",Cmdline,(INT32)AsciiStrLen(Cmdline)+1))return EFI_COMPROMISED_DATA;
  STATIC CONST CHAR8 *Drop[]={"kaslr-seed","rng-seed","linux,uefi-system-table","linux,uefi-mmap-start","linux,uefi-mmap-size","linux,uefi-mmap-desc-size","linux,uefi-mmap-desc-ver"};
  for(UINTN I=0;I<ARRAY_SIZE(Drop);++I){INT32 D=FdtDelProp(Tree,Chosen,Drop[I]);if(D&&D!=-1)return EFI_COMPROMISED_DATA;}
+ PianoSpeakerCalibrationApplyDtb(Tree,Capacity);
  if(FdtPack(Tree))return EFI_COMPROMISED_DATA;R.DtbBytes=FdtTotalSize(Tree);
  E=PianoProductMemoryValidateDtb(Tree,R.DtbBytes);if(E!=EFI_SUCCESS)return E;
  if(!Hash((VOID *)(UINTN)Address,(UINTN)R.KernelBytes,Sha)||CompareMem(Sha,R.KernelSha,32)||

@@ -13,6 +13,8 @@ class OsBootJointTests(unittest.TestCase):
    cmd += [str(fdt/name)for name in('fdt.c','fdt_ro.c','fdt_rw.c','fdt_wip.c','fdt_sw.c','fdt_check.c','fdt_empty_tree.c')]+['-lcrypto','-o',str(exe)]
    cmd += ['-I'+str(ROOT/'uefi/components/board-identity'),str(ROOT/'uefi/components/board-identity/PianoBluetoothAddress.c'),
            '-I'+str(ROOT/'upstream/Mu-Silicium/Silicon/Qualcomm/QcomPkg/Include'),
+           str(ROOT/'uefi/components/board-identity/PianoFactoryNvmem.c'),
+           str(ROOT/'uefi/components/board-identity/PianoSpeakerCalibration.c'),
            '-I'+str(ROOT/'uefi/components/rtc'),str(ROOT/'uefi/components/rtc/PianoRtcOffset.c')]
    build=subprocess.run(cmd,capture_output=True,text=True);self.assertEqual(build.returncode,0,build.stdout+build.stderr)
    for case in range(5):

@@ -21,13 +21,16 @@ class RtcOffsetTests(unittest.TestCase):
                        '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
                        '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
                        '-I' + str(include), '-I' + str(include / arch), '-I' + str(fdt),
+                       '-I' + str(ROOT / 'uefi/components/board-identity'),
+                       str(ROOT / 'uefi/components/board-identity/PianoFactoryNvmem.c'),
+                       str(ROOT / 'uefi/components/board-identity/PianoSpeakerCalibration.c'),
                        str(ROOT / 'tests/native/PianoRtcOffsetTest.c'),
                        str(ROOT / 'tests/native/PianoLinuxFdtHost.c')]
             command += [str(fdt / name) for name in (
                 'fdt.c', 'fdt_ro.c', 'fdt_rw.c', 'fdt_wip.c', 'fdt_sw.c',
                 'fdt_check.c', 'fdt_empty_tree.c')]
             subprocess.run(command + ['-o', str(exe)], check=True, timeout=60)
-            for case in range(10):
+            for case in range(25):
                 with self.subTest(case=case):
                     subprocess.run([str(exe), str(case)], check=True, timeout=10,
                                    env={**os.environ, 'UBSAN_OPTIONS': 'halt_on_error=1'})

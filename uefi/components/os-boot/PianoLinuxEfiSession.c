@@ -3,6 +3,7 @@
 #include "../../core/display/PianoPanelSelection.h"
 #include <PianoBluetoothAddress.h>
 #include <PianoRtcOffset.h>
+#include <PianoSpeakerCalibration.h>
 #include "../../core/product/PianoProductBootObjects.h"
 #include <Guid/Fdt.h>
 #include <Guid/LinuxEfiInitrdMedia.h>
@@ -135,6 +136,7 @@ EFI_STATUS PianoLinuxEfiSessionRun(PIANO_LINUX_EFI_SESSION*S,CONST PIANO_LINUX_E
  CHAR8 Ascii[2048];UINTN Chars=0;while(Chars<ARRAY_SIZE(Ascii)-1&&E->CommandLine[Chars]){if(E->CommandLine[Chars]>127){Status=EFI_UNSUPPORTED;goto Done;}Ascii[Chars]=(CHAR8)E->CommandLine[Chars];++Chars;}if(E->CommandLine[Chars]){Status=EFI_BAD_BUFFER_SIZE;goto Done;}Ascii[Chars]=0;
  if(FdtSetProp(S->FdtCopy,Chosen,"bootargs",Ascii,(INT32)Chars+1)){Status=EFI_COMPROMISED_DATA;goto Done;}
  S->OptionsBytes=(UINT32)((Chars+1)*sizeof(CHAR16));Status=Exact(B->AllocatePool(EfiLoaderData,S->OptionsBytes,&S->OptionsCopy));Alive(S);if(Status!=EFI_SUCCESS)goto Done;if(!S->OptionsCopy){S->Retained=TRUE;Status=EFI_COMPROMISED_DATA;goto Done;}CopyMem(S->OptionsCopy,E->CommandLine,S->OptionsBytes);
+ PianoSpeakerCalibrationApplyDtb(S->FdtCopy,S->FdtCapacity);
  Status=Exact(E->CheckMemory(E->Context,S->FdtCopy,FdtTotalSize(S->FdtCopy),&S->Memory));Alive(S);if(Status!=EFI_SUCCESS)goto Done;
  if(S->Memory.Revision!=1||S->Memory.Status!=EFI_SUCCESS||!S->Memory.BootEpoch||S->Memory.DramBytes!=E->ExpectedDramBytes||!S->Memory.NormalBytes||S->Memory.UnresolvedReservations||!S->Memory.FullDdr||!S->Memory.FixedReservations||!S->Memory.DynamicReservations||!S->Memory.RuntimeRegions||!S->Memory.CacheVerified||!S->Memory.OwnershipVerified){Status=EFI_NOT_READY;goto Done;}
  if(S->SourceMemory.BootEpoch&&(S->SourceMemory.BootEpoch!=S->Memory.BootEpoch||

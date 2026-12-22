@@ -3,6 +3,7 @@
 #include <PianoPanelSelection.h>
 #include <PianoBluetoothAddress.h>
 #include <PianoRtcOffset.h>
+#include <PianoSpeakerCalibration.h>
 #include <PianoProductBootObjects.h>
 #include <PianoProductMemory.h>
 #include <Guid/Fdt.h>
@@ -79,6 +80,7 @@ STATIC EFI_STATUS EFIAPI Fixup(EFI_DT_FIXUP_PROTOCOL *This,VOID *Tree,UINTN *Buf
       INT32 R=FdtDelProp(Tree,Chosen,Drop[I]);
       if(R&&R!=-FDT_ERR_NOTFOUND)return FixupResult("chosen-cleanup",EFI_COMPROMISED_DATA);
     }
+    PianoSpeakerCalibrationApplyDtb(Tree,Capacity);
     if(FdtPack(Tree))return FixupResult("pack",EFI_COMPROMISED_DATA);
   }
 
