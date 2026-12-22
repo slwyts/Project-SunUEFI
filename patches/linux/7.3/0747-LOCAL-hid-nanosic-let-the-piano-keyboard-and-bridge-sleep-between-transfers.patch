@@ -18,6 +18,13 @@ one second after activity while blanked. Sample the data interrupt
 line before I2C transfers and recover a stalled controller through
 the existing RAM firmware loader.
 
+A closed cover can keep sending touchpad reports every 15 ms even
+after acknowledging the screen-off command. GPIO97 then aborts CPU
+freeze. Let the lid switch disable the touchpad while the keyboard
+is still awake, even if the panel has already blanked. Drain pending
+input work before blocking commands for suspend. Leave a sleeping
+keyboard alone and replay the lid state on wake.
+
 Use the separate wake line for system wake, but deliver the first
 input report directly through HID. The wake line can pulse multiple
 times for one key and on a firmware restart. The I2C core manages
@@ -25,7 +32,9 @@ wake on the primary IRQ. Keep the existing behaviour for Sheng and
 device trees without the ready GPIO.
 
 Build with W=1 and check idle GPIO levels, I2C activity, keyboard and
-touchpad input, display blanking and system sleep on Piano.
+touchpad input, display blanking and system sleep on Piano. Keep
+the lid closed across an RTC wake and check for a second deep
+suspend using the CX and DDR sleep counters.
 
 OpenAI Codex assisted with the implementation, source comparisons,
 commit message and ARM64 validation.
@@ -36,11 +45,11 @@ Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
  drivers/hid/Kconfig              |   1 +
- drivers/hid/hid-nanosic-wn8030.c | 345 ++++++++++++++++++++++++++++++-
- 2 files changed, 335 insertions(+), 11 deletions(-)
+ drivers/hid/hid-nanosic-wn8030.c | 354 ++++++++++++++++++++++++++++++-
+ 2 files changed, 344 insertions(+), 11 deletions(-)
 
 diff --git a/drivers/hid/Kconfig b/drivers/hid/Kconfig
-index 69cb1ae74..6caef5d64 100644
+index 69cb1ae74c..6caef5d642 100644
 --- a/drivers/hid/Kconfig
 +++ b/drivers/hid/Kconfig
 @@ -868,6 +868,7 @@ config HID_MULTITOUCH
@@ -52,7 +61,7 @@ index 69cb1ae74..6caef5d64 100644
  	help
  	  Say Y here if you want to enable support for the Nanosic WN8030 MCU
 diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
-index 7dd48ddeb..d4b5324b5 100644
+index cefac72f3f..8f5db47cdd 100644
 --- a/drivers/hid/hid-nanosic-wn8030.c
 +++ b/drivers/hid/hid-nanosic-wn8030.c
 @@ -11,16 +11,19 @@
@@ -102,7 +111,7 @@ index 7dd48ddeb..d4b5324b5 100644
  	struct gpio_desc *status_gpio;
  	struct gpio_desc *sleep_gpio;
  	struct gpio_desc *reset_gpio;
-@@ -676,10 +692,85 @@ static inline u8 nanosic_wn8030_checksum8(const u8 *data, int size)
+@@ -676,10 +692,91 @@ static inline u8 nanosic_wn8030_checksum8(const u8 *data, int size)
  	return checksum;
  }
  
@@ -155,12 +164,18 @@ index 7dd48ddeb..d4b5324b5 100644
 +		if (cmd && nanosic->suspended && cmd[6] != 0x25)
 +			return -EHOSTDOWN;
 +
-+		/* State changes are replayed on wake. Do not wake a sleeping
-+		 * keyboard for a late LED or touchpad update.
-+		 */
-+		if (cmd && (cmd[6] == 0x23 || cmd[6] == 0x2e || cmd[6] == 0x21) &&
-+		    (nanosic->panel_off || nanosic->keyboard_asleep))
-+			return 0;
++		if (cmd && (cmd[6] == 0x23 || cmd[6] == 0x2e || cmd[6] == 0x21)) {
++			bool lid_disable = cmd[6] == 0x21 && !cmd[8] &&
++					   READ_ONCE(nanosic->lid_closed);
++
++			/*
++			 * Blanking alone does not stop touchpad reports. Let
++			 * the lid switch disable an awake touchpad even after
++			 * blanking. Replay other settings when the cover wakes.
++			 */
++			if (nanosic->keyboard_asleep || (nanosic->panel_off && !lid_disable))
++				return 0;
++		}
 +
 +		ret = pm_runtime_resume_and_get(nanosic->dev);
 +		if (ret < 0)
@@ -190,7 +205,7 @@ index 7dd48ddeb..d4b5324b5 100644
  }
  
  static int nanosic_wn8030_set_indicator_led(struct nanosic_wn8030 *nanosic, u8 state)
-@@ -1092,6 +1183,20 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+@@ -1092,6 +1189,20 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
  	if (len < 12 || p[2] != 0x38 || p[3] != 0x80)
  		return;
  
@@ -211,7 +226,7 @@ index 7dd48ddeb..d4b5324b5 100644
  	/* WN8012(KB) -> HOST, keyboard accelerometer. */
  	if (p[4] == 0x64 &&
  	    p[5] == 0x06) {
-@@ -1111,6 +1216,10 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+@@ -1111,6 +1222,10 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
  		if (((p[9] & 0x3) == 0x3) && !nanosic->keyboard_attached) {
  			bool input_enabled = READ_ONCE(nanosic->input_enabled);
  
@@ -222,7 +237,7 @@ index 7dd48ddeb..d4b5324b5 100644
  			/* Caps LED state saved between reconnects by WN8030 */
  			nanosic_wn8030_set_caps_led(nanosic, false);
  			nanosic_wn8030_set_touchpad(nanosic, input_enabled);
-@@ -1127,7 +1236,9 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+@@ -1127,7 +1242,9 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
  				nanosic_wn8030_set_indicator_led(nanosic, 0xF3);
  			}
  			nanosic_wn8030_sync_kbd_backlight(nanosic);
@@ -233,7 +248,7 @@ index 7dd48ddeb..d4b5324b5 100644
  			notify_plugin = true;
  			plugin_attached = true;
  		} else if (!(p[9] & nanosic->variant->disconnect_mask) &&
-@@ -1314,21 +1425,21 @@ static irqreturn_t nanosic_wn8030_handler(int irq, void *data)
+@@ -1314,21 +1431,21 @@ static irqreturn_t nanosic_wn8030_handler(int irq, void *data)
  	/* Sheng reports wake-up separately. Piano may already have a report
  	 * queued: read it so the data-ready line can fall before the next IRQ.
  	 */
@@ -258,7 +273,7 @@ index 7dd48ddeb..d4b5324b5 100644
  		return IRQ_HANDLED;
  
  	off = 3;
-@@ -1626,7 +1737,6 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
+@@ -1626,7 +1743,6 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
  		      !READ_ONCE(nanosic->lid_closed) &&
  		      !READ_ONCE(nanosic->tablet_mode);
  	u8 caps_led;
@@ -266,7 +281,7 @@ index 7dd48ddeb..d4b5324b5 100644
  	int ret;
  
  	ret = nanosic_wn8030_update_led_devices(nanosic);
-@@ -1635,7 +1745,6 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
+@@ -1635,7 +1751,6 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
  
  	mutex_lock(&nanosic->conn_mutex);
  	caps_led = READ_ONCE(nanosic->capslock_enabled) ? 0xFD : 0xFC;
@@ -274,7 +289,7 @@ index 7dd48ddeb..d4b5324b5 100644
  	if (enable != READ_ONCE(nanosic->input_enabled)) {
  		WRITE_ONCE(nanosic->input_enabled, enable);
  		if (!enable)
-@@ -1648,7 +1757,7 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
+@@ -1648,7 +1763,7 @@ static void nanosic_wn8030_input_state_work(struct work_struct *work)
  	nanosic_wn8030_set_touchpad(nanosic, enable);
  	if (enable) {
  		nanosic_wn8030_set_indicator_led(nanosic, caps_led);
@@ -283,7 +298,7 @@ index 7dd48ddeb..d4b5324b5 100644
  	} else {
  		nanosic_wn8030_set_indicator_led(nanosic, 0xFC);
  		nanosic_wn8030_set_indicator_led(nanosic, 0xF3);
-@@ -1934,6 +2043,144 @@ static const struct file_operations nanosic_auth_fops = {
+@@ -1934,6 +2049,144 @@ static const struct file_operations nanosic_auth_fops = {
  	.write = nanosic_auth_write,
  };
  
@@ -428,7 +443,7 @@ index 7dd48ddeb..d4b5324b5 100644
  static int nanosic_wn8030_probe(struct i2c_client *client)
  {
  	struct nanosic_wn8030 *nanosic;
-@@ -1962,6 +2209,13 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+@@ -1962,6 +2215,13 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
  		return dev_err_probe(nanosic->dev, PTR_ERR(nanosic->status_gpio),
  				     "failed to get status gpio\n");
  
@@ -442,7 +457,7 @@ index 7dd48ddeb..d4b5324b5 100644
  	nanosic->sleep_gpio = devm_gpiod_get(nanosic->dev, "sleep",
  					     nanosic->variant->reset_ms ?
  					     GPIOD_OUT_HIGH : GPIOD_OUT_LOW);
-@@ -1987,6 +2241,8 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+@@ -1987,6 +2247,8 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
  		goto err;
  	}
  
@@ -451,7 +466,7 @@ index 7dd48ddeb..d4b5324b5 100644
  	mutex_init(&nanosic->conn_mutex);
  
  	dev_set_drvdata(nanosic->dev, nanosic);
-@@ -2075,11 +2331,16 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+@@ -2075,11 +2337,16 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
  		goto err_misc;
  	}
  
@@ -468,7 +483,7 @@ index 7dd48ddeb..d4b5324b5 100644
  		ret = dev_err_probe(nanosic->dev, ret, "failed to request irq %d\n", client->irq);
  		goto err_input;
  	}
-@@ -2105,6 +2366,9 @@ static void nanosic_wn8030_remove(struct i2c_client *client)
+@@ -2105,6 +2372,9 @@ static void nanosic_wn8030_remove(struct i2c_client *client)
  	struct nanosic_wn8030 *nanosic = i2c_get_clientdata(client);
  
  	disable_irq(nanosic->client->irq);
@@ -478,7 +493,7 @@ index 7dd48ddeb..d4b5324b5 100644
  	input_unregister_handler(&nanosic->hall_handler);
  	disable_delayed_work_sync(&nanosic->wake_worker);
  	disable_work_sync(&nanosic->input_state_work);
-@@ -2125,6 +2389,23 @@ static int nanosic_wn8030_resume(struct device *dev)
+@@ -2125,6 +2395,23 @@ static int nanosic_wn8030_resume(struct device *dev)
  	struct nanosic_wn8030 *nanosic = dev_get_drvdata(dev);
  	int ret;
  
@@ -502,7 +517,7 @@ index 7dd48ddeb..d4b5324b5 100644
  	enable_irq(nanosic->client->irq);
  
  	gpiod_set_value_cansleep(nanosic->sleep_gpio, 0);
-@@ -2157,6 +2438,45 @@ static int nanosic_wn8030_resume(struct device *dev)
+@@ -2157,6 +2444,48 @@ static int nanosic_wn8030_resume(struct device *dev)
  static int nanosic_wn8030_suspend(struct device *dev)
  {
  	struct nanosic_wn8030 *nanosic = dev_get_drvdata(dev);
@@ -515,6 +530,9 @@ index 7dd48ddeb..d4b5324b5 100644
 +				return ret;
 +			nanosic->wake_armed = true;
 +		}
++
++		/* Finish the lid switch work while touchpad commands can still run. */
++		flush_work(&nanosic->input_state_work);
 +
 +		scoped_guard(mutex, &nanosic->io_mutex)
 +			WRITE_ONCE(nanosic->suspended, true);
@@ -548,7 +566,7 @@ index 7dd48ddeb..d4b5324b5 100644
  
  	WRITE_ONCE(nanosic->suspended, true);
  	disable_irq(nanosic->client->irq);
-@@ -2169,7 +2489,10 @@ static int nanosic_wn8030_suspend(struct device *dev)
+@@ -2169,7 +2498,10 @@ static int nanosic_wn8030_suspend(struct device *dev)
  	return 0;
  }
  
@@ -560,7 +578,7 @@ index 7dd48ddeb..d4b5324b5 100644
  
  static const struct nanosic_wn8030_variant nanosic_wn8030_sheng = {
  	.kbd_rdesc = hid_keyboard_descriptor,
-@@ -2219,7 +2542,7 @@ static struct i2c_driver nanosic_wn8030_driver = {
+@@ -2219,7 +2551,7 @@ static struct i2c_driver nanosic_wn8030_driver = {
  	.driver	= {
  		.name = "nanosic_wn8030",
  		.of_match_table = of_match_ptr(nanosic_wn8030_of_match),
@@ -569,5 +587,3 @@ index 7dd48ddeb..d4b5324b5 100644
  	},
  	.probe = nanosic_wn8030_probe,
  	.remove = nanosic_wn8030_remove,
--- 
-2.56.1

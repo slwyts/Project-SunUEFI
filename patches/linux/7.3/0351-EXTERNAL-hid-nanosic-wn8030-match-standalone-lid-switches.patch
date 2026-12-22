@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: yzddmr6 <46088090+yzddmr6@users.noreply.github.com>
+Date: Sat, 7 Nov 2026 17:43:35 +0800
+Subject: [PATCH] HID: nanosic-wn8030: match standalone lid switches
+
+Piano reports SW_LID through gpio-keys without SW_TABLET_MODE on that
+input device. Requiring both capabilities prevented the cover policy
+from receiving any lid events. Match SW_LID alone. A combined hall
+device still matches and its tablet-mode events remain supported.
+
+(cherry picked from commit 1cca070836d261de670175e4b59b9a7fee660790)
+
+Backport only the driver change. The source tree's WN8030 KUnit bus
+and test suite are absent here. On Piano, check that gpio-keys has a
+nanosic-hall-state handler, closing the lid stops touchpad reports
+and opening it restores input.
+
+OpenAI Codex assisted with diagnosis, backporting, the commit message
+and ARM64 validation.
+
+Link: https://github.com/yzddmr6/linux-sm8750/commit/ca7fc8185c81908da165ee16c77db6326be4fbe6
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ drivers/hid/hid-nanosic-wn8030.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
+index 86ed4059e9..cfe376c27a 100644
+--- a/drivers/hid/hid-nanosic-wn8030.c
++++ b/drivers/hid/hid-nanosic-wn8030.c
+@@ -1634,8 +1634,8 @@ static const struct input_device_id nanosic_wn8030_hall_ids[] = {
+ 		.flags = INPUT_DEVICE_ID_MATCH_EVBIT |
+ 			 INPUT_DEVICE_ID_MATCH_SWBIT,
+ 		.evbit = { [BIT_WORD(EV_SW)] = BIT_MASK(EV_SW) },
+-		.swbit = { [BIT_WORD(SW_LID)] = BIT_MASK(SW_LID) |
+-						BIT_MASK(SW_TABLET_MODE) },
++		/* Piano's gpio-keys lid does not also report tablet mode. */
++		.swbit = { [BIT_WORD(SW_LID)] = BIT_MASK(SW_LID) },
+ 	},
+ 	{ }
+ };
