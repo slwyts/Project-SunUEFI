@@ -138,7 +138,7 @@ def local_firmware_payload(source, manifest_path, description):
     return manifest, rows
 
 
-def topology_payload(speaker_acdb=None):
+def topology_payload(speaker_acdb=None, speaker_dax=None):
     from build_piano_runtime_helpers import build_topology, repository
 
     policy = read_json(ROOT / 'config/release.json')['audio_topology']
@@ -153,7 +153,8 @@ def topology_payload(speaker_acdb=None):
     env.pop('M4PATH', None)
     with tempfile.TemporaryDirectory(prefix='sunuefi-topology-') as directory:
         work = Path(directory)
-        topology = build_topology(*checkouts, work, env=env, speaker_acdb=speaker_acdb)
+        topology = build_topology(*checkouts, work, env=env, speaker_acdb=speaker_acdb,
+                                  speaker_dax=speaker_dax)
         data = topology.read_bytes()
         name = FIRMWARE_ROOT + topology.relative_to(work).as_posix()
     expected = policy['sha256'] if speaker_acdb is None else policy['speaker_dap']['sha256']
@@ -165,7 +166,9 @@ def topology_payload(speaker_acdb=None):
     if speaker_acdb is not None:
         source['speaker_calibration'] = {
             'source': policy['speaker_dap']['source'],
+            'foursemi_source': str(Path(policy['speaker_dap']['source']).with_name('piano-foursemi.m4')),
             'acdb_sha256': sha(speaker_acdb.read_bytes()),
+            'dax_sha256': sha(speaker_dax.read_bytes()),
         }
     return source, [({'path': name, 'type': 'file', 'mode': '0644', 'sha256': expected}, data)]
 
@@ -176,10 +179,10 @@ def topology_copyright(source):
                         for record in source['repositories'].values())
     calibration = ''
     if 'speaker_calibration' in source:
-        calibration = ('The DAP parameters use the original Xiaomi ACDB supplied at build time and the\n'
-                       "stereo speaker matrix from the original Android dax-default.xml.\n"
+        calibration = ('FourSemi and Dolby DAP parameters are derived from the original Xiaomi\n'
+                       'Mi_acdb_cal.acdb and dax-default.xml files supplied at build time.\n'
                        'The BSD-3-Clause license below applies to the topology source.\n\n')
-    return ('AudioReach topology for Xiaomi Pad 8 Pro, licensed BSD-3-Clause.\n'
+    return ('AudioReach topology source for Xiaomi Pad 8 Pro, licensed BSD-3-Clause.\n'
             f'SunUEFI source: {source["source"]}\n'
             f'Upstream layout and macros:\n{sources}\n\n'
             + calibration
@@ -282,7 +285,7 @@ def inspect_stock_firmware(args, suite, package, source):
 
 
 def inspect_audio_topology(args, suite):
-    source, rows = topology_payload(args.speaker_acdb)
+    source, rows = topology_payload(args.speaker_acdb, args.speaker_dax)
     report = {
         'schema_version': 1,
         'component': 'audio-topology',
@@ -303,8 +306,10 @@ def inspect_audio_topology(args, suite):
 
 
 def inspect(args):
+    require((args.speaker_acdb is None) == (args.speaker_dax is None),
+            'Supply --speaker-acdb and --speaker-dax together')
     require(args.speaker_acdb is None or args.audio_topology,
-            '--speaker-acdb requires --audio-topology')
+            '--speaker-acdb and --speaker-dax require --audio-topology')
     firmware = next(((package, source)
                   for package, (component, _) in STOCK_FIRMWARE.items()
                   if (source := getattr(args, component.replace('-', '_'))) is not None), None)
@@ -744,7 +749,9 @@ def parser():
     component.add_argument('--audio-topology', action='store_true',
                            help='Build the AudioReach topology package from the fixed sources')
     ap.add_argument('--speaker-acdb', type=Path, metavar='MI_ACDB',
-                    help='Include original Piano speaker DAP tuning in the audio topology')
+                    help='Use the original Piano FourSemi and Dolby calibration with --speaker-dax')
+    ap.add_argument('--speaker-dax', type=Path, metavar='DAX_XML',
+                    help='Apply the landscape speaker profile from dax-default.xml with --speaker-acdb')
     component.add_argument('--power-profiles', action='store_true',
                            help='Package the board-specific TuneD profiles and desktop mapping')
     ap.add_argument('--output', type=Path)

@@ -59,14 +59,29 @@ Debian 默认 sid，Ubuntu 默认 noble，Arch Linux ARM 默认 rolling；Deepin
 和压缩版本的归属。未登记的旧文件按上面的迁移方法备份；发行版软件包已有
 同名文件时保留其归属。
 
-本地使用原厂杜比扬声器处理时，给 `./build.sh bsp package --audio-topology`
-加上 `--speaker-acdb /path/to/Mi_acdb_cal.acdb`。构建从匹配的 Piano 原厂 ACDB
-提取 95 项扬声器参数，加入 AudioReach 拓扑的 DAP 模块。立体声矩阵沿用国行和国际版
-`odm/etc/dolby/dax-default.xml` 的 `speaker` 模式 1，让左右声道分别送到同侧的两只扬声器。
-配套内核在播放准备时
-分批发送完整参数，最后启用处理。ALSA UCM 仍提供同一个扬声器，DAP 路径接收
-48 kHz 立体声并向 TDM 输出四路。普通拓扑没有这条路径时，UCM 使用原有四声道
-PCM。该配置适用于本地打包，原厂调音数据随输入提供。
+使用原厂调音前，先更新 SunUEFI 和 Linux 内核。固件需要提供本机的
+[`foursemi-re25` 扬声器校准](../../docs/devel/linux/kernel.md#扬声器保护和反馈)。
+缺少这项校准时，配套内核会拒绝启动原厂调音通路。可重新安装公开的
+`piano-audio-topology` 包并重启，恢复普通四声道外放。
+
+从同一份小米平板 8 Pro 固件的 `odm/etc` 目录
+取出 `acdbdata/Mi/Mi_acdb_cal.acdb` 和 `dolby/dax-default.xml`。例如，把
+`odm` 放在 `build/` 下后，运行以下命令生成 Debian 包。
+
+```sh
+./build.sh bsp package --audio-topology --format deb --output build/speaker-package \
+  --speaker-acdb build/odm/etc/acdbdata/Mi/Mi_acdb_cal.acdb \
+  --speaker-dax build/odm/etc/dolby/dax-default.xml
+```
+
+构建时从 ACDB 提取 FourSemi 保护、反馈和 Dolby DAP 参数，再按原厂横屏播放时
+使用的 `speaker_spatializer_90` 和配置 4 设置四路 20 段均衡、动态压缩、高通、
+复数均衡系数和立体声矩阵。左右声道各送到同侧的两只扬声器。配套内核在播放
+准备时分批发送 95 项 DAP 参数，最后启用处理。原厂四路复数均衡系数的虚部
+均为零，保留原始系数即可。此拓扑固定使用横屏配置，所有应用共用一套调音。
+
+ALSA UCM 对外提供一个扬声器。DAP 路径接收 48 kHz 立体声并向 TDM 输出四路。
+公开包不包含原厂调音数据，使用四声道 PCM。
 
 ## 设备固件包
 

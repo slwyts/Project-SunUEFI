@@ -596,6 +596,13 @@ class BspPackageTests(unittest.TestCase):
                     bsp.build(args)
                 self.assertFalse(args.output.exists())
 
+    def test_local_speaker_tuning_needs_both_stock_files_and_the_topology(self):
+        for option in ('--speaker-acdb', '--speaker-dax'):
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, 'together'):
+                bsp.build(self.args('inspect', '--audio-topology', option, 'file'))
+        with self.assertRaisesRegex(ValueError, 'require --audio-topology'):
+            bsp.build(self.args('inspect', '--speaker-acdb', 'acdb', '--speaker-dax', 'xml'))
+
     @unittest.skipUnless(TOPOLOGY_TOOLS and TOPOLOGY_SOURCES and shutil.which('dpkg-deb'),
                          'pinned AudioReach sources and Debian build tools required')
     def test_real_audio_topology_deb_contains_only_pinned_topology_and_license(self):

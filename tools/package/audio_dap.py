@@ -4,8 +4,8 @@ from hashlib import sha256
 import re
 import struct
 
+from .audio_tuning import DAP_OUTPUT_MODE, apply_tuning
 
-DAP_OUTPUT_MODE = 0x000108de
 RX_SUBGRAPH = 0xb0000002
 TX_SUBGRAPH = 0xb00000d5
 
@@ -186,17 +186,17 @@ def _write_foursemi(chunks, destination):
     _write_config(destination / "speaker-fsm_tx-config.bin", 0x6055, feedback)
 
 
-def write_calibration(source, destination, policy):
+def write_calibration(source, destination, policy, speaker_dax):
     data = source.read_bytes()
     if sha256(data).hexdigest() not in policy["acdb_sha256"]:
         raise ValueError("Expected the original Piano Mi_acdb_cal.acdb from a supported HyperOS release")
+    xml = speaker_dax.read_bytes()
+    if sha256(xml).hexdigest() != policy["dax_sha256"]:
+        raise ValueError("Expected the original Piano dax-default.xml from a supported HyperOS release")
     chunks = _chunks(data)
     params = _speaker_params(chunks)
+    apply_tuning(params, xml)
     _write_foursemi(chunks, destination.parent)
-    # Android applies the speaker profile after loading ACDB. The mode 1
-    # payload carries two input rows; the remaining coefficient slots are zero.
-    stereo = struct.pack("<2I8i", 1, 4, *policy["stereo_matrix"])
-    params[DAP_OUTPUT_MODE] = stereo.ljust(len(params[DAP_OUTPUT_MODE]), b"\0")
     _write_config(destination, policy["instance"], params)
 
 
