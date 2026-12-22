@@ -39,6 +39,7 @@ _TUNING = {
 }
 
 _PROFILE = {
+    0x10742: "advanced-headphone-virtualizer-rendering-config",
     0x10746: "reverb-suppression-amount",
     0x108e5: "mi-ieq-steering-enable",
     0x108e6: "mi-dv-leveler-steering-enable",
@@ -89,6 +90,20 @@ def _bands(data, path, columns):
     return [_integer(band.get(key, "")) for key in columns for band in bands]
 
 
+def _speaker_matrix(data):
+    # Mode 15 mixes twelve virtual channels into four physical outputs,
+    # including when the stream feeding DAP is stereo.
+    rows = _one(data, "output-mode/mix_matrix").findall("element")
+    matrices = [row.get("value") for row in rows if row.get("value", "").startswith("15,")]
+    if len(matrices) != 1:
+        raise ValueError("Expected one Dolby mode 15 speaker matrix")
+    matrix = list(map(int, matrices[0].split(",")))
+    if len(matrix) != 50 or matrix[1] != 48:
+        raise ValueError("Expected 48 Dolby mode 15 coefficients")
+    # The XML counts coefficients. DAP counts output channels.
+    return [15, len(_CHANNELS), *matrix[2:]]
+
+
 def apply_tuning(params, xml_bytes):
     """Apply the XML speaker profile in place, preserving ACDB enable order."""
     root = ET.fromstring(xml_bytes)
@@ -100,20 +115,15 @@ def apply_tuning(params, xml_bytes):
     profile = _one(root, "profile[@id='4']/data")
     speaker = _one(profile, "endpoint_type[@id='speaker']")
 
-    # XML mode 1 stores the coefficient count. DAP expects the output
-    # channel count and space for all twelve possible input channels.
-    rows = _one(data, "output-mode/mix_matrix").findall("element")
-    stereo, = [row for row in rows if row.get("value", "").startswith("1,")]
-    matrix = list(map(int, stereo.get("value").split(",")))
-    if matrix[1] != 8 or len(matrix) != 10:
-        raise ValueError("Expected a two-to-four speaker matrix")
-
     # The XML already uses DAP fixed-point units. Each value occupies a
     # signed 32-bit word, including the complex filter's 16-bit coefficients.
     words = {pid: _values(data, name) for pid, name in _TUNING.items()}
     words.update({pid: _values(profile, name) for pid, name in _PROFILE.items()})
     words.update({pid: _values(speaker, name) for pid, name in _SPEAKER.items()})
-    words[DAP_OUTPUT_MODE] = [1, 4, *matrix[2:], *([0] * 40)]
+    if (tuning.get("mono_device") != "false" or _values(speaker, "virtualizer-enable") != [1]
+            or words[0x10747] != [3]):
+        raise ValueError("Dolby mode 15 requires speaker virtualization in mode 3")
+    words[DAP_OUTPUT_MODE] = _speaker_matrix(data)
 
     # VirtualBassEnableTranslator clears the mode when this profile disables
     # virtual bass. The global virtual bass type (VBON) stays at its ACDB value.

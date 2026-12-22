@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "component": "piano-device-config",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "source": {
     "url": "https://github.com/blu-sharky/debian-piano.git",
     "commit": "25babfe3ff5d8ddee98b1e0ea88152d69a0c01b1"
@@ -241,10 +241,24 @@
       "mode": "0644",
       "uid": 0,
       "gid": 0,
-      "sha256": "34d0ead0f47cac49d7c87c3a26f955630d114f0ddbb94a83f49f713389ba0485",
+      "sha256": "0cad97e66e53289ee668b8c0e45ae53011bcc5f8f5741b3ac39f5867efcb1d1a",
       "source": "linux/bsp/common/etc/wireplumber/wireplumber.conf.d/50-piano-audio.conf",
       "source_component": "Project SunUEFI",
-      "source_sha256": "34d0ead0f47cac49d7c87c3a26f955630d114f0ddbb94a83f49f713389ba0485",
+      "source_sha256": "0cad97e66e53289ee668b8c0e45ae53011bcc5f8f5741b3ac39f5867efcb1d1a",
+      "source_git_mode": "100644",
+      "license": "MIT"
+    },
+    {
+      "group": "common",
+      "path": "usr/share/wireplumber/scripts/dap-playback-level.lua",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "sha256": "c4bdff107bf6e02179bd6fcf2288fb2cf44a54724116872e0b194b168bcd4d67",
+      "source": "linux/bsp/common/usr/share/wireplumber/scripts/dap-playback-level.lua",
+      "source_component": "Project SunUEFI",
+      "source_sha256": "c4bdff107bf6e02179bd6fcf2288fb2cf44a54724116872e0b194b168bcd4d67",
       "source_git_mode": "100644",
       "license": "MIT"
     },

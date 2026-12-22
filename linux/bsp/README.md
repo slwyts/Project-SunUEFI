@@ -23,7 +23,7 @@ Goodix 的设备访问和状态目录由 `piano-device-config` 的 fprintd 配�
 
 UCM 提供一个扬声器和一个麦克风。普通四声道拓扑由 PipeWire 的 `simple` 混音
 把左右声道各送到同侧两只扬声器。使用[原厂调音拓扑](#音频拓扑包)时，Dolby DAP
-完成这一步。麦克风使用单声道 PCM，由 DMIC2 和 DEC0 采集，默认数字增益为
+将立体声渲染为四路外放。麦克风使用单声道 PCM，由 DMIC2 和 DEC0 采集，默认数字增益为
 +40 dB（`VA_DEC0 Volume=124`）。Debian、Nyarch 和 SteamOS 共用这份 UCM，
 由 `piano-device-config` 安装，补丁见
 [`0001-ucm-piano-microphone-and-speakers.patch`](patches/0001-ucm-piano-microphone-and-speakers.patch)。
@@ -81,9 +81,15 @@ Debian 默认 sid，Ubuntu 默认 noble，Arch Linux ARM 默认 rolling；Deepin
 
 构建时从 ACDB 提取 FourSemi 保护、反馈和 Dolby DAP 参数，再按原厂横屏播放时
 使用的 `speaker_spatializer_90` 和配置 4 设置四路 20 段均衡、动态压缩、高通、
-复数均衡系数和立体声矩阵。左右声道各送到同侧的两只扬声器。配套内核在播放
-准备时分批发送 95 项 DAP 参数，最后启用处理。原厂四路复数均衡系数的虚部
-均为零，保留原始系数即可。此拓扑固定使用横屏配置，所有应用共用一套调音。
+复数均衡系数和 HVRC 渲染参数。即使输入是双声道，原厂也使用模式 15 的
+48 个系数，将 12 路内部信号混合为四路外放。配套内核在播放准备时分批发送
+95 项 DAP 参数。此拓扑固定使用横屏配置，所有应用共用一套调音。
+
+WirePlumber 通过 PipeWire 的 `api.alsa.bind-ctls` 绑定 `DAP Playback Level`。
+它将直连扬声器的各条播放流左右声道音量与对应的输出音量相乘，选取当前
+最大值并换算为 1/16 dB。静音时保留上一次非零值。PipeWire 负责调整 PCM
+音量，DAP 用这个值调整处理效果。直接使用 ALSA 播放时没有会话音量信息，
+沿用最近一次设置，首次设置前使用 ACDB 初值。
 
 DAP 路径接收 48 kHz 立体声并向 TDM 输出四路。内核识别到配对的 FourSemi
 保护和反馈模块时，`amixer -c Pro info` 的 `Components` 中会出现

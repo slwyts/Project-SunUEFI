@@ -1,0 +1,373 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 22 Dec 2026 19:33:22 +0800
+Subject: [PATCH] ASoC: qdsp6: Track the speaker playback level in Dolby DAP
+
+The DAP module on Xiaomi Pad 8 Pro uses the effective playback level
+for its processing. The static calibration alone leaves it at a single
+level even when the PCM mixer changes volume.
+
+Expose a signed Q4 dB reference on protected speaker cards with a
+single DAP instance. Update the private topology parameters for the
+next prepare and send changes to a configured DSP graph under the
+graph lifetime lock. Bypass only DAP below the factory threshold.
+Leave PCM gain and the independent protection and VI modules alone.
+
+The existing AudioReach gain control attenuates samples and cannot
+represent this reference. Compare the control with stock Android DAP
+readback while varying playback volume, then close and reopen the PCM.
+
+Codex assisted with the implementation, analysis of stock audio
+parameters, arm64 module build and on-device verification.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ sound/soc/qcom/qdsp6/Makefile     |   2 +-
+ sound/soc/qcom/qdsp6/audioreach.c |  54 ++++++++-----
+ sound/soc/qcom/qdsp6/dap.c        | 128 ++++++++++++++++++++++++++++++
+ sound/soc/qcom/qdsp6/foursemi.c   |   2 +-
+ sound/soc/qcom/qdsp6/q6apm.h      |   7 +-
+ sound/soc/qcom/qdsp6/topology.c   |  18 ++++-
+ 6 files changed, 184 insertions(+), 27 deletions(-)
+ create mode 100644 sound/soc/qcom/qdsp6/dap.c
+
+diff --git a/sound/soc/qcom/qdsp6/Makefile b/sound/soc/qcom/qdsp6/Makefile
+index 9835679a06..698626e73a 100644
+--- a/sound/soc/qcom/qdsp6/Makefile
++++ b/sound/soc/qcom/qdsp6/Makefile
+@@ -1,6 +1,6 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ snd-q6dsp-common-y := q6dsp-common.o q6dsp-lpass-ports.o q6dsp-lpass-clocks.o
+-snd-q6apm-y := q6apm.o audioreach.o topology.o foursemi.o
++snd-q6apm-y := q6apm.o audioreach.o topology.o foursemi.o dap.o
+ 
+ obj-$(CONFIG_SND_SOC_QDSP6_COMMON) += snd-q6dsp-common.o
+ obj-$(CONFIG_SND_SOC_QDSP6_CORE) += q6core.o
+diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
+index 7491df561f..139295b678 100644
+--- a/sound/soc/qcom/qdsp6/audioreach.c
++++ b/sound/soc/qcom/qdsp6/audioreach.c
+@@ -894,7 +894,7 @@ static int audioreach_gapless_set_media_format(struct q6apm_graph *graph,
+ 					 EARLY_EOS_DELAY_MS);
+ }
+ 
+-int audioreach_send_module_config(struct q6apm_graph *graph, const void *data, size_t size)
++int audioreach_send_module_config(struct q6apm *apm, const void *data, size_t size)
+ {
+ 	void *p;
+ 
+@@ -906,7 +906,27 @@ int audioreach_send_module_config(struct q6apm_graph *graph, const void *data, s
+ 
+ 	memcpy(p, data, size);
+ 
+-	return q6apm_send_cmd_sync(graph->apm, pkt, 0);
++	return q6apm_send_cmd_sync(apm, pkt, 0);
++}
++
++int audioreach_param_size(const struct audioreach_module *mod, const void *data, size_t size)
++{
++	const struct apm_module_param_data *param = data;
++	size_t payload, record;
++
++	if (size < sizeof(*param) ||
++	    get_unaligned_le32(&param->module_instance_id) != mod->instance_id ||
++	    get_unaligned_le32(&param->error_code))
++		return -EINVAL;
++
++	payload = get_unaligned_le32(&param->param_size);
++	if (payload > size - sizeof(*param))
++		return -EINVAL;
++	record = sizeof(*param) + ALIGN(payload, 8);
++	if (record > size || record > INT_MAX)
++		return -EINVAL;
++
++	return record;
+ }
+ 
+ /* Keep each parameter intact and send batches that fit the GLINK intents. */
+@@ -925,23 +945,13 @@ static int audioreach_set_module_config(struct q6apm_graph *graph,
+ 	data = (const u8 *)module->data->data;
+ 	size = le32_to_cpu(module->data->size);
+ 	while (offset < size) {
+-		const struct apm_module_param_data *param = (const void *)(data + offset);
+-		size_t record, payload;
+-
+-		if (size - offset < sizeof(*param) ||
+-		    get_unaligned_le32(&param->module_instance_id) != module->instance_id)
+-			return -EINVAL;
+-
+-		payload = get_unaligned_le32(&param->param_size);
+-		if (payload > size - offset - sizeof(*param))
+-			return -EINVAL;
+-		record = sizeof(*param) + ALIGN(payload, 8);
+-		if (record > size - offset || get_unaligned_le32(&param->error_code))
+-			return -EINVAL;
++		int record = audioreach_param_size(module, data + offset, size - offset);
+ 
++		if (record < 0)
++			return record;
+ 		if (record > APM_CFG_BATCH_MAX) {
+ 			if (batch) {
+-				ret = audioreach_send_module_config(graph, data + offset - batch,
++				ret = audioreach_send_module_config(graph->apm, data + offset - batch,
+ 								    batch);
+ 				if (ret)
+ 					return ret;
+@@ -954,7 +964,7 @@ static int audioreach_set_module_config(struct q6apm_graph *graph,
+ 			continue;
+ 		}
+ 		if (batch + record > APM_CFG_BATCH_MAX) {
+-			ret = audioreach_send_module_config(graph, data + offset - batch, batch);
++			ret = audioreach_send_module_config(graph->apm, data + offset - batch, batch);
+ 			if (ret)
+ 				return ret;
+ 			batch = 0;
+@@ -963,7 +973,7 @@ static int audioreach_set_module_config(struct q6apm_graph *graph,
+ 		batch += record;
+ 	}
+ 
+-	return batch ? audioreach_send_module_config(graph, data + size - batch, batch) : 0;
++	return batch ? audioreach_send_module_config(graph->apm, data + size - batch, batch) : 0;
+ }
+ 
+ static int audioreach_mfc_set_media_format(struct q6apm_graph *graph,
+@@ -1683,7 +1693,7 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+ 		rc = audioreach_display_port_set_media_format(graph, module, cfg);
+ 		break;
+ 	case  MODULE_ID_SMECNS_V2:
+-		rc = audioreach_send_module_config(graph, module->data->data,
++		rc = audioreach_send_module_config(graph->apm, module->data->data,
+ 						  le32_to_cpu(module->data->size));
+ 		break;
+ 	case MODULE_ID_FOURSEMI_TX:
+@@ -1693,7 +1703,11 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+ 			rc = foursemi_calibrate(graph, module);
+ 		break;
+ 	case MODULE_ID_DOLBY_DAP:
+-		rc = audioreach_set_module_config(graph, module);
++		scoped_guard(mutex, &graph->apm->graph_lock) {
++			rc = audioreach_set_module_config(graph, module);
++			graph->ar_graph->dap_ready = !rc;
++			graph->ar_graph->dap_retry = false;
++		}
+ 		if (!rc)
+ 			dev_dbg(graph->dev, "Dolby DAP instance %#x calibrated\n",
+ 				module->instance_id);
+diff --git a/sound/soc/qcom/qdsp6/dap.c b/sound/soc/qcom/qdsp6/dap.c
+new file mode 100644
+index 0000000000..55438d342c
+--- /dev/null
++++ b/sound/soc/qcom/qdsp6/dap.c
+@@ -0,0 +1,128 @@
++// SPDX-License-Identifier: GPL-2.0
++/* Dolby DAP playback level for AudioReach speaker graphs. */
++#include <linux/unaligned.h>
++#include <sound/control.h>
++#include "q6apm.h"
++
++#define DAP_PREGAIN		0x00010728
++#define DAP_LEVEL_MIN		(-130 * 16)
++#define DAP_BYPASS_LEVEL	(-831)
++
++struct dap_param {
++	struct apm_module_param_data header;
++	__le32 value;
++	u32 padding;
++};
++
++struct dap_control {
++	int graph_id;
++	struct dap_param *level;
++	struct dap_param *enable;
++};
++
++static int dap_level_info(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_info *info)
++{
++	info->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
++	info->count = 1;
++	info->value.integer.min = DAP_LEVEL_MIN;
++	info->value.integer.max = 0;
++	return 0;
++}
++
++static int dap_level_get(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *value)
++{
++	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
++	struct q6apm *apm = snd_soc_component_get_drvdata(component);
++	struct dap_control *ctl = (void *)kcontrol->private_value;
++
++	guard(mutex)(&apm->graph_lock);
++	value->value.integer.value[0] = (s32)le32_to_cpu(ctl->level->value);
++	return 0;
++}
++
++static int dap_level_put(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *value)
++{
++	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
++	struct q6apm *apm = snd_soc_component_get_drvdata(component);
++	struct dap_control *ctl = (void *)kcontrol->private_value;
++	long level = value->value.integer.value[0];
++	struct audioreach_graph *graph;
++	struct dap_param params[2];
++	bool enable = level > DAP_BYPASS_LEVEL;
++	int n = 0, ret;
++
++	if (level < DAP_LEVEL_MIN || level > 0)
++		return -EINVAL;
++
++	guard(mutex)(&apm->graph_lock);
++	graph = idr_find(&apm->graph_idr, ctl->graph_id);
++	if (graph && graph->dap_ready) {
++		/* After an error the DSP may have accepted only part of a batch. */
++		if (graph->dap_retry || enable != le32_to_cpu(ctl->enable->value)) {
++			params[n] = *ctl->enable;
++			params[n++].value = cpu_to_le32(enable);
++		}
++		if (!n && (s32)le32_to_cpu(ctl->level->value) == level)
++			return 0;
++		params[n] = *ctl->level;
++		params[n++].value = cpu_to_le32(level);
++		ret = audioreach_send_module_config(apm, params, n * sizeof(*params));
++		graph->dap_retry = ret != 0;
++		if (ret)
++			return ret;
++	} else if ((s32)le32_to_cpu(ctl->level->value) == level) {
++		return 0;
++	}
++
++	/* The topology owns a private copy, replayed in order on every prepare. */
++	ctl->level->value = cpu_to_le32(level);
++	ctl->enable->value = cpu_to_le32(enable);
++	return 1;
++}
++
++int audioreach_dap_add_control(struct snd_soc_component *component,
++			       struct audioreach_module *mod)
++{
++	struct snd_kcontrol_new control = {
++		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
++		.name = "DAP Playback Level",
++		.info = dap_level_info,
++		.get = dap_level_get,
++		.put = dap_level_put,
++	};
++	struct dap_control *ctl;
++	size_t size, offset = 0;
++	u8 *data;
++
++	if (!mod->data)
++		return 0;
++	ctl = devm_kzalloc(component->dev, sizeof(*ctl), GFP_KERNEL);
++	if (!ctl)
++		return -ENOMEM;
++	ctl->graph_id = mod->container->sub_graph->info->id;
++	data = (u8 *)mod->data->data;
++	size = le32_to_cpu(mod->data->size);
++	while (offset < size) {
++		struct dap_param *param = (void *)(data + offset);
++		int len = audioreach_param_size(mod, data + offset, size - offset);
++
++		if (len < 0)
++			return len;
++		if (get_unaligned_le32(&param->header.param_size) == sizeof(__le32)) {
++			switch (get_unaligned_le32(&param->header.param_id)) {
++			case DAP_PREGAIN:
++				ctl->level = param;
++				break;
++			case PARAM_ID_MODULE_ENABLE:
++				ctl->enable = param;
++				break;
++			}
++		}
++		offset += len;
++	}
++
++	if (!ctl->level || !ctl->enable || !le32_to_cpu(ctl->enable->value))
++		return 0;
++	control.private_value = (unsigned long)ctl;
++	return snd_soc_add_component_controls(component, &control, 1);
++}
+diff --git a/sound/soc/qcom/qdsp6/foursemi.c b/sound/soc/qcom/qdsp6/foursemi.c
+index ac1643fa51..75df3c7332 100644
+--- a/sound/soc/qcom/qdsp6/foursemi.c
++++ b/sound/soc/qcom/qdsp6/foursemi.c
+@@ -53,7 +53,7 @@ static int foursemi_set(struct q6apm_graph *graph, u32 iid, u32 pid,
+ 		return -EINVAL;
+ 
+ 	memcpy(param.data, payload, size);
+-	return audioreach_send_module_config(graph, &param,
++	return audioreach_send_module_config(graph->apm, &param,
+ 					     sizeof(param.header) + ALIGN(size, 8));
+ }
+ 
+diff --git a/sound/soc/qcom/qdsp6/q6apm.h b/sound/soc/qcom/qdsp6/q6apm.h
+index 5a8981817f..909f80e801 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.h
++++ b/sound/soc/qcom/qdsp6/q6apm.h
+@@ -101,6 +101,8 @@ struct audioreach_graph {
+ 	uint32_t id;
+ 	int state;
+ 	int start_count;
++	bool dap_ready;
++	bool dap_retry;
+ 	/* Cached Graph data */
+ 	void *graph;
+ 	struct kref refcount;
+@@ -131,7 +133,10 @@ struct q6apm_graph {
+ 	u32 battery_interval_ms;
+ };
+ 
+-int audioreach_send_module_config(struct q6apm_graph *graph, const void *data, size_t size);
++int audioreach_param_size(const struct audioreach_module *mod, const void *data, size_t size);
++int audioreach_dap_add_control(struct snd_soc_component *component,
++			       struct audioreach_module *mod);
++int audioreach_send_module_config(struct q6apm *apm, const void *data, size_t size);
+ int foursemi_calibrate(struct q6apm_graph *graph, const struct audioreach_module *module);
+ 
+ /* Graph Operations */
+diff --git a/sound/soc/qcom/qdsp6/topology.c b/sound/soc/qcom/qdsp6/topology.c
+index 429b6947f3..b31623af2c 100644
+--- a/sound/soc/qcom/qdsp6/topology.c
++++ b/sound/soc/qcom/qdsp6/topology.c
+@@ -1213,14 +1213,19 @@ static int audioreach_tplg_complete(struct snd_soc_component *component)
+ {
+ 	struct q6apm *apm = dev_get_drvdata(component->dev);
+ 	struct audioreach_graph_info *info;
+-	struct audioreach_module *mod;
++	struct audioreach_module *mod, *dap = NULL;
+ 	bool protection = false;
+-	int id;
++	int id, ret, num_dap = 0;
+ 
+ 	/* A VI control link must be opened with both ends in the same graph. */
+ 	idr_for_each_entry(&apm->modules_idr, mod, id) {
+ 		u32 *iid;
+ 
++		if (mod->module_id == MODULE_ID_DOLBY_DAP) {
++			dap = mod;
++			num_dap++;
++			continue;
++		}
+ 		if (mod->module_id != MODULE_ID_FOURSEMI_RX &&
+ 		    mod->module_id != MODULE_ID_FOURSEMI_TX)
+ 			continue;
+@@ -1238,8 +1243,13 @@ static int audioreach_tplg_complete(struct snd_soc_component *component)
+ 			protection = true;
+ 	}
+ 
+-	if (protection)
+-		return snd_component_add(component->card->snd_card, "spk-prot:foursemi");
++	if (protection) {
++		ret = snd_component_add(component->card->snd_card, "spk-prot:foursemi");
++		if (ret < 0)
++			return ret;
++		if (num_dap == 1)
++			return audioreach_dap_add_control(component, dap);
++	}
+ 
+ 	return 0;
+ }
+-- 
+2.56.1
+

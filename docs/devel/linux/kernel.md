@@ -244,6 +244,12 @@ SoC 温区和 GPU 降温映射来自 `sm8750.dtsi` 的 `thermal-zones`。
 或回读不符时停止准备这条播放通路。驱动还向 DSP 发送初始电池温度和电压，
 再按 DSP 返回的间隔和电压变化阈值更新，原厂配置为 2 秒和 9999 µV。
 
+当拓扑中只有一个 Dolby DAP 实例并且具备成对的 FourSemi 模块时，驱动提供
+`DAP Playback Level` 控件。它接收混音器传来的有效播放电平，单位为 1/16 dB。
+电平降至 −831 或以下时旁路 DAP，回升至 −830 或以上时恢复处理，FourSemi
+保护与反馈保持运行。驱动在同一把图锁下更新 DSP 和内存中的校准副本，
+播放设备重新打开时沿用最近一次成功设置的电平和开关状态。
+
 ### 游戏手柄
 
 [`piano-gamepad.config`](../../../linux/configs/piano-gamepad.config) 为四个

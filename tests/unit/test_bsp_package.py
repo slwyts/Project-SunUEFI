@@ -47,6 +47,7 @@ class BspPackageTests(unittest.TestCase):
         for name in report['payload_files']:
             self.assertFalse(any(token in name for token in ('fstab', 'ssh', 'machine-id', 'gdm3', '80-drivers', 'libinput')))
         self.assertIn('etc/wireplumber/wireplumber.conf.d/50-piano-audio.conf', report['payload_files'])
+        self.assertIn('usr/share/wireplumber/scripts/dap-playback-level.lua', report['payload_files'])
         self.assertNotIn('etc/wireplumber/wireplumber.conf.d/50-piano-camera.conf', report['payload_files'])
         self.assertIn(DMA_HEAP_RULE, report['payload_files'])
         self.assertIn(FPRINTD_DROP_IN, report['payload_files'])

@@ -137,7 +137,7 @@
       ],
       "dax_url": "https://raw.githubusercontent.com/xiaomi-pad-8-pro-development/android_vendor_xiaomi_piano/500ef49e7022628c14d925d2087080513bdf6eb8/proprietary/odm/etc/dolby/dax-default.xml",
       "dax_sha256": "032cde72350b629a14fcde016647d904a46b57a308e615139365ff3637f8e41f",
-      "sha256": "9ba758113b1eef76eee49b5226f49b9554fec451066ac39c9f46da30bcea002c"
+      "sha256": "c5b48f2638038234fdfde6f6ecdd4cf13f7d9850301a0e50dde1978968c3043b"
     }
   }
 }

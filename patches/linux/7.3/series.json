@@ -11,8 +11,8 @@
   "kernel_version": "7.3.10",
   "base_commit": "ea5adf2e9e933a41805de530979d773340ee0cc0",
   "base_tree": "3885360b34e5b55697408e8e8b7227adde310ed4",
-  "target_tree": "95f6cafe3a91ca480e73025407bb7636871be50c",
-  "original_target_commit": "4dcb6b5e926787360a4c1836bd65ae494387323b",
+  "target_tree": "5638e7dba5f2a1b073b45ec98bee48e56601d819",
+  "original_target_commit": "22c6e7548763da1a777f3d67f34ec4c9dba86015",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7218,6 +7218,19 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "AudioReach applies FourSemi calibration, runs VI feedback with playback and updates battery voltage."
+      }
+    },
+    {
+      "file": "0769-LOCAL-ASoC-qdsp6-dap-playback-level.patch",
+      "sha256": "ba3bd0ea67ba0ea41966ed2cb9cffe0dba0547853a6e54a19b9ad4fb6d2068a2",
+      "original_commit": "22c6e7548763da1a777f3d67f34ec4c9dba86015",
+      "original_parent": "4dcb6b5e926787360a4c1836bd65ae494387323b",
+      "committer_date": "2026-12-22T19:33:22+08:00",
+      "tree": "5638e7dba5f2a1b073b45ec98bee48e56601d819",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "AudioReach synchronizes DAP playback level and low-level bypass with the PCM mixer."
       }
     }
   ],
