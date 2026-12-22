@@ -1,0 +1,62 @@
+# SunUEFI product strings for SimpleInit. The English message IDs come from
+# config/simpleinit.static.uefi.cfg, tools/prepare_product_ui.py and
+# piano_bootmenu.c. tools/prepare_simpleinit.py merges this file before the
+# upstream catalog, so these translations take precedence.
+msgid ""
+msgstr ""
+"Project-Id-Version: SunUEFI simple-init\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Boot Linux"
+msgstr "启动 Linux"
+
+msgid "Boot from file"
+msgstr "从文件启动"
+
+msgid "Boot Android"
+msgstr "启动Android"
+
+msgid "Firmware settings"
+msgstr "固件设置"
+
+msgid "File manager"
+msgstr "文件管理器"
+
+msgid "Tools"
+msgstr "工具"
+
+msgid "UEFI boot entries"
+msgstr "UEFI 启动项"
+
+msgid "Restart"
+msgstr "重启"
+
+msgid "Power and restart"
+msgstr "电源与重启"
+
+msgid "Power off"
+msgstr "关机"
+
+msgid "Normal restart"
+msgstr "普通重启"
+
+msgid "Restart to Recovery"
+msgstr "重启到 Recovery"
+
+msgid "Restart to Bootloader"
+msgstr "重启到 Bootloader"
+
+msgid "Restart to EDL (9008)"
+msgstr "重启到 EDL（9008）"
+
+msgid "Boot Windows"
+msgstr "启动 Windows"
+
+msgid "Restart failed, please try again."
+msgstr "未能重启，请稍后重试。"
+
+msgid "Please select an EFI boot file (.efi)."
+msgstr "请选择 EFI 启动文件（.efi）。"

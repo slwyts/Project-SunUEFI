@@ -47,7 +47,7 @@ static bool select_boot_file(bool ok, const char **paths, uint16_t count, void *
     if (selected) {
         size_t bytes = strlen(paths[0]);
         if (bytes < 4 || bytes >= sizeof(selected_file) || strcasecmp(paths[0] + bytes - 4, ".efi")) {
-            msgbox_alert("请选择 EFI 启动文件（.efi）。");
+            msgbox_alert("Please select an EFI boot file (.efi).");
             free((void *)paths);
             return true;
         }
@@ -61,7 +61,7 @@ static bool select_boot_file(bool ok, const char **paths, uint16_t count, void *
 
 static void pick_boot_file(void *unused) {
     (void)unused;
-    struct filepicker *picker = filepicker_create(select_boot_file, "从文件启动");
+    struct filepicker *picker = filepicker_create(select_boot_file, "Boot from file");
     filepicker_set_max_item(picker, 1);
 }
 

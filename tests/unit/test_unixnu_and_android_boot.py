@@ -102,7 +102,7 @@ class UnixnuAndAndroidBootTests(unittest.TestCase):
         cfg = (ROOT / 'config/simpleinit.static.uefi.cfg').read_text()
         self.assertIn('boot.configs.android {', cfg)
         block = cfg.split('boot.configs.android {', 1)[1].split('}', 1)[0]
-        self.assertIn('desc = "启动Android"', block)
+        self.assertIn('desc = "Boot Android"', block)
         self.assertIn('order = 45', block)
         self.assertIn('boot.default = "linux"', cfg)
         self.assertNotIn('boot.default = "android"', cfg)

@@ -23,6 +23,7 @@ SimpleInit 提供触摸尺寸的图形菜单；TianoCore 设置页面使用 UEFI
 * `uefi/components/product-support/Library/ConsoleScale/`：缩放和中文翻译。
 * `tools/prepare_product_console.py`、`tools/prepare_product_ui.py`：在构建副本生成字形并接入 GraphicsConsole。
 * `tools/prepare_gui_profile.py`：默认语言。
+* `uefi/components/simple-init/piano_language.c`、`uefi/components/simple-init/zh_CN.po`：SimpleInit 读取界面语言和产品文字的中文翻译。
 * `uefi/core/PianoKeys.c`：标准按键设备与映射。
 
 合体 BOOT 的实机检查确认四倍字号、常用菜单中文、音量键移动、电源键确认
@@ -241,14 +242,20 @@ UKI 内含内核、initramfs、DTB 和参数，systemd-stub 调用 Linux EFI stu
 任何文件：目录由固件创建，修改后的设置由 SimpleInit 自动保存。
 静态配置里的默认值不会整份复制到用户文件。
 
-默认中文、横屏、DPI 600，开启动画；菜单显示后无操作五秒自动启动，
+菜单语言取自 UEFI 变量 `PlatformLang`：`zh-CN` 显示中文，其他值显示英文，
+读不到该变量时显示中文。在固件设置首页的“显示语言”中更改，新语言与其他
+UEFI 变量一起保存在 persist；从固件设置返回时 SimpleInit 重新启动并再次读取。
+
+默认横屏、DPI 600，开启动画；菜单显示后无操作五秒自动启动，
 按键、触摸或滚动取消自动启动。“启动 Linux”排在
 第一项并默认选中；Windows 沿用扫描 `EFI/Microsoft/Boot/bootmgfw.efi`
 的方式发现。菜单保留从文件启动、固件设置、UEFI Shell、文件管理器和
 通用工具。菜单内的 Linux、设置、Shell 与重启动作交给同一个驻留核心处理，
 不会为每个页面重新创建 USB 或存储服务。
 
-菜单顺序使用 `boot.configs.<入口>.order` 整数。
+菜单顺序使用 `boot.configs.<入口>.order` 整数。入口的 `desc` 是英文 gettext
+消息 ID，中文翻译在 `uefi/components/simple-init/zh_CN.po`，构建时排在上游
+SimpleInit 中文目录之前合并。
 `tools/prepare_simpleinit.py` 负责配置与保存路径，
 `tools/prepare_product_ui.py` 负责动作分发和上游 EFI 文件扫描适配。
 文件系统 URL 使用完整设备路径，查找对应 SimpleFileSystem，不把父磁盘

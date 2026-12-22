@@ -58,6 +58,32 @@ def prepare_filesystem(si):
     path.write_text(text)
 
 
+def prepare_language(root, si):
+    """Take the product language from PlatformLang, the only language setting.
+
+    Returning from UiApp starts SimpleInit again, so a new choice applies then.
+    """
+    main_c = si / 'src/main/uefimain.c'
+    text = main_c.read_text()
+    old = '\tchar*lang=confd_get_string("language",NULL);\n\tif(lang)lang_set(lang);\n'
+    new = ('#if defined(PIANO_PRODUCT_GUI_PUMP) && PIANO_PRODUCT_GUI_PUMP\n'
+           '\tlang_set(piano_platform_language());\n#else\n' + old + '#endif\n')
+    anchor = 'int main_retval=0;'
+    if new not in text:
+        if text.count(old) != 1 or text.count(anchor) != 1:
+            raise ValueError('Unexpected SimpleInit language initialization')
+        text = text.replace(old, new)
+        text = text.replace(anchor, 'extern const char*piano_platform_language(void);\n' + anchor)
+        main_c.write_text(text)
+    main_inf = si / 'src/main/SimpleInitMain.inf'
+    text = main_inf.read_text()
+    if 'piano_language.c' not in text:
+        text = text.replace('[Sources]\n', '[Sources]\n  piano_language.c\n')
+        text = text.replace('[LibraryClasses]\n', '[LibraryClasses]\n  UefiRuntimeServicesTableLib\n')
+        main_inf.write_text(text)
+    shutil.copyfile(root / 'uefi/components/simple-init/piano_language.c', si / 'src/main/piano_language.c')
+
+
 def prepare_defaults(root, si):
     """Load built-in defaults before external static/user configuration."""
     main_c = si / 'src/main/uefimain.c'
@@ -195,7 +221,11 @@ def main():
     for lang in ('zh_CN',):
         directory = si / f'root/usr/share/locale/{lang}/LC_MESSAGES'
         directory.mkdir(parents=True, exist_ok=True)
-        subprocess.run(['msgfmt', '-o', str(directory / 'simple-init.mo'), str(si / f'po/{lang}.po')], check=True)
+        # Product menu labels are English message IDs. Their translations come
+        # first so they also replace upstream entries with the same ID.
+        catalog = subprocess.run(['msgcat', '--use-first', str(root / f'uefi/components/simple-init/{lang}.po'),
+                                  str(si / f'po/{lang}.po')], check=True, capture_output=True).stdout
+        subprocess.run(['msgfmt', '-o', str(directory / 'simple-init.mo'), '-'], input=catalog, check=True)
     config_c = prepare_defaults(root, si)
     prepare_filesystem(si)
     main_c = si / 'src/main/uefimain.c'
@@ -237,6 +267,7 @@ def main():
         text=text.replace('[LibraryClasses]\n','[LibraryClasses]\n  LodePNG\n')
     main_inf.write_text(text)
     shutil.copyfile(root / 'uefi/core/boot/PianoSnapshot.c', si / 'src/main/PianoSnapshot.c')
+    prepare_language(root, si)
     # Keep real key-event diagnostics reproducible instead of relying on a
     # one-off edit to the upstream checkout. Merely locating ConSplitter's
     # virtual keyboard does not demonstrate a working physical button.
@@ -366,7 +397,8 @@ def main():
     fonts = {'noto': {'source': str(source_font), 'sha256': hashlib.sha256(target_font.read_bytes()).hexdigest()},
              'fontawesome': {'version': '5.15.4', 'sha256': hashlib.sha256(icons.read_bytes()).hexdigest()}}
     owned_paths = (main_c,config_c,static_config,si/'root/etc/simpleinit.static.uefi.cfg',
-                    exit_c,main_inf,si/'src/main/PianoSnapshot.c',keyboard,menu,touch,
+                    exit_c,main_inf,si/'src/main/PianoSnapshot.c',si/'src/main/piano_language.c',
+                    root/'uefi/components/simple-init/zh_CN.po',keyboard,menu,touch,
                     si/'src/filesystem/volume/uefi.c',si/'src/filesystem/layer/uefi.c',si/'src/confd/file.c',
                     touch.parent/'PianoTouchInput.h',si/'src/gui/drivers/uefi_pointer.c',gui_inf,drivers,compat_inf,
                    si/'libs/compatible/PianoQuadFloatCompat.c',arm,linux_inf,inc)

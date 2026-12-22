@@ -30,7 +30,7 @@ Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（
 | UEFI 存储 | 提供标准 BlockIO 读写和 ESP 文件访问。扫描只读取 GPT，不自动写盘；明确的刷写请求只操作指定目标 |
 | 交接与退出 | 启动 Linux 前清理 USB、UFS、时钟与 SMMU，无法确认安全时拒绝交接 |
 | 显示 | 合体 BOOT 进入 UEFI 后可显示菜单；延后原厂 ClockDxe 的 CESTA/media 和 DCD 启动初始化，保留继承的显示状态。见[显示定位](devel/boot/uefi-display.md) |
-| 菜单 / Setup / Shell | SimpleInit 菜单、TianoCore 中文设置页面与四倍字号可用；音量键移动、电源键确认、双音量键返回可用，见[设置页面](devel/boot/uefi-console.md)；Shell 尚未完成实机验证 |
+| 菜单 / Setup / Shell | SimpleInit 菜单、TianoCore 设置页面与四倍字号可用，默认中文，可在固件设置中改为英文；音量键移动、电源键确认、双音量键返回可用，见[设置页面](devel/boot/uefi-console.md)；Shell 尚未完成实机验证 |
 | Piano 触屏、键盘、USB Host | UEFI 触屏与官方磁吸键盘在菜单和固件设置页中可用；触控板及 USB 主机还需设备操作确认，菜单保留音量键与电源键 |
 | 免重启回 Android（`AndroidBoot.efi`） | 已合入 UEFI 产品包，支持从 UEFI 菜单免重启返回 ABL 已加载的原厂 Android 内核，退出前先停用触屏/键盘/SMMU 与 TrustZone 监听；需实机验证（见[UniXNU 与免重启 Android](devel/boot/unixnu-and-android-boot.md)） |
 | UniXNU 载荷启动链（`UNIXNU=1`） | 已提供条件构建接入（`PianoPayloadDxe`、`BootShim` 与 DSC/FDF `UNIXNU` 开关），默认构建不受影响；需外部 UniXNU 包与实机验证 |
