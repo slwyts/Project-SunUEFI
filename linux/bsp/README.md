@@ -91,6 +91,11 @@ WirePlumber 通过 PipeWire 的 `api.alsa.bind-ctls` 绑定 `DAP Playback Level`
 音量，DAP 用这个值调整处理效果。直接使用 ALSA 播放时没有会话音量信息，
 沿用最近一次设置，首次设置前使用 ACDB 初值。
 
+PipeWire 1.6.12 在写入绑定的 ALSA 控件后会重新协商播放格式。最后一条
+播放流退出时，WirePlumber 让内置扬声器立即关闭 PCM，避免下一次播放时
+对仍在运行的设备重新设置格式。下次打开时，驱动重新校验四路电阻并恢复
+最近一次设置的 DAP 电平。
+
 DAP 路径接收 48 kHz 立体声并向 TDM 输出四路。内核识别到配对的 FourSemi
 保护和反馈模块时，`amixer -c Pro info` 的 `Components` 中会出现
 `spk-prot:foursemi`。UCM 仅在这条通路上把四颗功放设为 243（−4.5 dB）。
