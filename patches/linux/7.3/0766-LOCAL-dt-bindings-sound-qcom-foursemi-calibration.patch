@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 22 Dec 2026 17:50:27 +0800
+Subject: [PATCH] dt-bindings: sound: qcom: Describe FourSemi speaker
+ calibration
+
+Piano firmware passes the four factory speaker resistances in a
+read-only reserved memory cell. Describe the provider and the LPASS
+backend consuming the resistances when it sets up speaker protection.
+
+Codex assisted with the bindings and compared them with the firmware
+device tree fixup and the factory calibration format.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ Documentation/devicetree/bindings/nvmem/rmem.yaml   |  1 +
+ .../bindings/sound/qcom,q6apm-lpass-dais.yaml       | 13 +++++++++++++
+ 2 files changed, 14 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/nvmem/rmem.yaml b/Documentation/devicetree/bindings/nvmem/rmem.yaml
+index d70ea29211..077c021f91 100644
+--- a/Documentation/devicetree/bindings/nvmem/rmem.yaml
++++ b/Documentation/devicetree/bindings/nvmem/rmem.yaml
+@@ -20,6 +20,7 @@ properties:
+           - raspberrypi,bootloader-config
+           - raspberrypi,bootloader-public-key
+           - xiaomi,piano-rtc-offset
++          - xiaomi,piano-speaker-calibration
+       - const: nvmem-rmem
+ 
+   reg:
+diff --git a/Documentation/devicetree/bindings/sound/qcom,q6apm-lpass-dais.yaml b/Documentation/devicetree/bindings/sound/qcom,q6apm-lpass-dais.yaml
+index 4878c424ef..74ee9e52e9 100644
+--- a/Documentation/devicetree/bindings/sound/qcom,q6apm-lpass-dais.yaml
++++ b/Documentation/devicetree/bindings/sound/qcom,q6apm-lpass-dais.yaml
+@@ -27,6 +27,19 @@ properties:
+   '#size-cells':
+     const: 0
+ 
++  nvmem-cells:
++    maxItems: 1
++    description:
++      Factory speaker resistances at 25 degrees Celsius in DSP channel order.
++      Xiaomi Piano supplies four little-endian 32-bit values in Q12 ohms.
++
++  nvmem-cell-names:
++    const: foursemi-re25
++
++dependencies:
++  nvmem-cells: [nvmem-cell-names]
++  nvmem-cell-names: [nvmem-cells]
++
+ # Digital Audio Interfaces
+ patternProperties:
+   '^dai@[0-9a-f]+$':

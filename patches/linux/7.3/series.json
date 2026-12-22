@@ -11,8 +11,8 @@
   "kernel_version": "7.3.10",
   "base_commit": "ea5adf2e9e933a41805de530979d773340ee0cc0",
   "base_tree": "3885360b34e5b55697408e8e8b7227adde310ed4",
-  "target_tree": "e3dad21f64319b231aea7eee93d185097d0e790c",
-  "original_target_commit": "75c1e4cdd1aebcd43cba215196756a7f8328b22c",
+  "target_tree": "95f6cafe3a91ca480e73025407bb7636871be50c",
+  "original_target_commit": "4dcb6b5e926787360a4c1836bd65ae494387323b",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -4227,7 +4227,7 @@
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI/commit/cc2d1c459735db0e1962239b5959fc02527ac4fa",
-        "drop_when": "The accepted Piano charger applies the factory 30 mV ordinary PMIC compensation only at measured 48\u201354 C, while leaving JEITA stop and recovery thresholds and authenticated FFC compensation unchanged."
+        "drop_when": "The accepted Piano charger applies the factory 30 mV ordinary PMIC compensation only at measured 48–54 C, while leaving JEITA stop and recovery thresholds and authenticated FFC compensation unchanged."
       }
     },
     {
@@ -7154,6 +7154,71 @@
       "original_parent": "02797d1cc9320de9f4a6f0ae7db69609a5c8db55",
       "original_commit": "75c1e4cdd1aebcd43cba215196756a7f8328b22c",
       "tree": "e3dad21f64319b231aea7eee93d185097d0e790c"
+    },
+    {
+      "file": "0764-LOCAL-ASoC-qdsp6-map-large-config.patch",
+      "sha256": "3c063c7d4a58967e694be00120f0f1576f91bc4fc3a55325f8516769ca970279",
+      "original_commit": "f320e4e3b22e4f9693a6daf0571221bf77882a9c",
+      "original_parent": "75c1e4cdd1aebcd43cba215196756a7f8328b22c",
+      "committer_date": "2026-12-22T17:30:15+08:00",
+      "tree": "fd571ac127685940c06ea7d7160be341b751a05f",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "AudioReach supports separate shared-memory SET_CFG transfers for large calibration records."
+      }
+    },
+    {
+      "file": "0765-LOCAL-ASoC-qdsp6-open-multiple-containers.patch",
+      "sha256": "797da39358ae5602404e2a6f0a5e5f6f3361edde9ffef671c7ca4bbe8e67d8d8",
+      "original_commit": "6974a670d5823ce54beb8259c901bd33a0233b28",
+      "original_parent": "f320e4e3b22e4f9693a6daf0571221bf77882a9c",
+      "committer_date": "2026-12-22T17:30:29+08:00",
+      "tree": "8f1b44b6b541fc9cfbf23ce679dd130926ba97ec",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "AudioReach accounts for multi-container lists once and propagates graph open failures."
+      }
+    },
+    {
+      "file": "0766-LOCAL-dt-bindings-sound-qcom-foursemi-calibration.patch",
+      "sha256": "f217d17536cc46ed752db3bced2052dfa227b93cf870d6c677fdd0f1942779cf",
+      "original_commit": "aa403907903f1d730781d815fffb591ee5e0b3bb",
+      "original_parent": "6974a670d5823ce54beb8259c901bd33a0233b28",
+      "committer_date": "2026-12-22T17:50:27+08:00",
+      "tree": "5d08e3a1fd92bfb47606cab2e8365cfc0e9eff89",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "The bindings describe the Piano bootloader calibration cell and LPASS consumer."
+      }
+    },
+    {
+      "file": "0767-LOCAL-ASoC-qdsp6-get-config.patch",
+      "sha256": "beb95d921cebb8e318dd4bc4f5a7eacc8a32e56696e95465b8541181dfa642df",
+      "original_commit": "7668fc0a0fc0c2310789f2efa597703e21c338bd",
+      "original_parent": "aa403907903f1d730781d815fffb591ee5e0b3bb",
+      "committer_date": "2026-12-22T17:52:08+08:00",
+      "tree": "3db35bfbf037eeaf93c29b72aac5cf5f946c83b1",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "AudioReach supports checked in-band module parameter readback."
+      }
+    },
+    {
+      "file": "0768-LOCAL-ASoC-qdsp6-foursemi-speaker-protection.patch",
+      "sha256": "194f8b7997beba5ec11ad1d05a60bb54d4abfa946f8db87b96a4016a6c7957f9",
+      "original_commit": "4dcb6b5e926787360a4c1836bd65ae494387323b",
+      "original_parent": "7668fc0a0fc0c2310789f2efa597703e21c338bd",
+      "committer_date": "2026-12-22T17:54:32+08:00",
+      "tree": "95f6cafe3a91ca480e73025407bb7636871be50c",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "AudioReach applies FourSemi calibration, runs VI feedback with playback and updates battery voltage."
+      }
     }
   ],
   "provenance": {

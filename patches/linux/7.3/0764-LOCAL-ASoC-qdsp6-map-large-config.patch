@@ -1,0 +1,322 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 22 Dec 2026 17:30:15 +0800
+Subject: [PATCH] ASoC: qdsp6: Map large AudioReach configuration records out
+ of band
+
+A single FourSemi speaker calibration exceeds the GLINK intent size.
+Map it in the audio DMA domain without disturbing PCM mappings and
+match each response to its transaction. Keep the mapping until the
+DSP has acknowledged the unmap, including after a timeout.
+
+Codex assisted with implementation and verification. Build the APM
+module with the Piano arm64 kernel configuration.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ sound/soc/qcom/qdsp6/q6apm.c | 224 +++++++++++++++++++++++++++++++++++
+ sound/soc/qcom/qdsp6/q6apm.h |  14 +++
+ 2 files changed, 238 insertions(+)
+
+diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
+index a1cc5df7f8..d1b66af331 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.c
++++ b/sound/soc/qcom/qdsp6/q6apm.c
+@@ -3,12 +3,14 @@
+ 
+ #include <dt-bindings/soc/qcom,gpr.h>
+ #include <linux/delay.h>
++#include <linux/dma-mapping.h>
+ #include <linux/jiffies.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/sched.h>
++#include <linux/sizes.h>
+ #include <linux/slab.h>
+ #include <linux/soc/qcom/apr.h>
+ #include <linux/wait.h>
+@@ -243,6 +245,220 @@ int q6apm_graph_media_format_shmem(struct q6apm_graph *graph,
+ }
+ EXPORT_SYMBOL_GPL(q6apm_graph_media_format_shmem);
+ 
++/*
++ * The PCM and position buffer mappings must stay valid during SET_CFG.
++ * Give configuration transfers their own token range and DMA allocation.
++ * Only one transfer may be in flight per APM, under apm->lock.
++ */
++#define APM_CFG_TOKEN	BIT(31)
++
++static int q6apm_config_response(struct q6apm *apm, const struct gpr_resp_pkt *data)
++{
++	struct q6apm_config *cfg = &apm->config;
++	const struct apm_cmd_rsp_shared_mem_map_regions *map = data->payload;
++	const struct gpr_ibasic_rsp_result_t *result = data->payload;
++
++	/* Match the request before reading its opcode. */
++	if (data->hdr.token != smp_load_acquire(&cfg->pending))
++		return 0;
++
++	switch (data->hdr.opcode) {
++	case APM_CMD_RSP_SHARED_MEM_MAP_REGIONS:
++		if (cfg->opcode != APM_CMD_SHARED_MEM_MAP_REGIONS ||
++		    data->payload_size < (int)sizeof(*map) || !map->mem_map_handle)
++			return -EINVAL;
++		cfg->handle = map->mem_map_handle;
++		cfg->status = 0;
++		break;
++	case GPR_BASIC_RSP_RESULT:
++		if (data->payload_size < (int)sizeof(*result) || result->opcode != cfg->opcode)
++			return -EINVAL;
++		/* A successful map must return a handle in a dedicated response. */
++		if (!result->status && result->opcode == APM_CMD_SHARED_MEM_MAP_REGIONS)
++			return 0;
++		if (!result->status && result->opcode == APM_CMD_SHARED_MEM_UNMAP_REGIONS)
++			cfg->handle = 0;
++		cfg->status = result->status;
++		break;
++	default:
++		return 0;
++	}
++
++	/* Publish the map handle and status before waking the sender. */
++	smp_store_release(&cfg->pending, 0);
++	wake_up(&apm->wait);
++	return 0;
++}
++
++static int q6apm_config_cmd(struct q6apm *apm, u32 opcode, const void *payload, size_t size)
++{
++	static atomic_t serial = ATOMIC_INIT(0);
++	struct q6apm_config *cfg = &apm->config;
++	u32 token = APM_CFG_TOKEN | atomic_inc_return(&serial);
++	struct gpr_pkt *pkt __free(kfree) =
++		audioreach_alloc_apm_pkt(size, opcode, token, apm->gdev->svc_id);
++	int ret;
++
++	if (IS_ERR(pkt))
++		return PTR_ERR(pkt);
++
++	memcpy(pkt->payload, payload, size);
++	cfg->opcode = opcode;
++	/* The response callback uses this token to acquire the opcode. */
++	smp_store_release(&cfg->pending, token);
++	ret = gpr_send_pkt(apm->gdev, pkt);
++	if (ret < 0) {
++		WRITE_ONCE(cfg->pending, 0);
++		return ret;
++	}
++
++	/* Acquire the callback result before inspecting the handle or status. */
++	if (!wait_event_timeout(apm->wait, !smp_load_acquire(&cfg->pending), 5 * HZ)) {
++		dev_err(apm->dev, "APM config command %#x timed out, retaining DMA buffer\n",
++			opcode);
++		return -ETIMEDOUT;
++	}
++	if (cfg->status) {
++		dev_err(apm->dev, "APM config command %#x failed: %#x\n", opcode, cfg->status);
++		return -EIO;
++	}
++	return 0;
++}
++
++static int q6apm_release_config(struct q6apm *apm)
++{
++	struct q6apm_config *cfg = &apm->config;
++	struct apm_cmd_shared_mem_unmap_regions unmap;
++	int ret;
++
++	/* A late reply allows the next request or card removal to finish cleanup. */
++	if (smp_load_acquire(&cfg->pending))
++		return -EBUSY;
++	if (!cfg->area)
++		return 0;
++
++	if (cfg->handle) {
++		unmap.mem_map_handle = cfg->handle;
++		ret = q6apm_config_cmd(apm, APM_CMD_SHARED_MEM_UNMAP_REGIONS,
++				       &unmap, sizeof(unmap));
++		if (ret)
++			return ret;
++	}
++
++	dma_free_coherent(cfg->dev, cfg->bytes, cfg->area, cfg->dma);
++	cfg->area = NULL;
++	put_device(cfg->dev);
++	cfg->dev = NULL;
++	return 0;
++}
++
++static int q6apm_map_config(struct q6apm *apm, size_t size, struct apm_cmd_header *cmd)
++{
++	struct q6apm_config *cfg = &apm->config;
++	struct device_node *np __free(device_node) =
++		of_get_compatible_child(apm->dev->of_node, "qcom,q6apm-dais");
++	struct {
++		struct apm_cmd_shared_mem_map_regions hdr;
++		struct apm_shared_map_region_payload region;
++	} map = {
++		.hdr.mem_pool_id = APM_MEMORY_MAP_SHMEM8_4K_POOL,
++		.hdr.num_regions = 1,
++	};
++	struct of_phandle_args args;
++	struct device *dev;
++	int ret;
++
++	/* Even backend graphs must use the front end's audio DMA domain and SID. */
++	if (!np)
++		return -ENODEV;
++	ret = of_parse_phandle_with_args(np, "iommus", "#iommu-cells", 0, &args);
++	if (ret)
++		return ret;
++	of_node_put(args.np);
++	if (!args.args_count)
++		return -EINVAL;
++	dev = device_find_child(apm->dev, np, device_match_of_node);
++	if (!dev || !device_iommu_mapped(dev)) {
++		put_device(dev);
++		return -ENODEV;
++	}
++
++	cfg->bytes = ALIGN(size, SZ_4K);
++	cfg->area = dma_alloc_coherent(dev, cfg->bytes, &cfg->dma, GFP_KERNEL);
++	if (!cfg->area) {
++		put_device(dev);
++		return -ENOMEM;
++	}
++	cfg->dev = dev;
++	if (!IS_ALIGNED(cfg->dma, SZ_4K) || cfg->dma > DMA_BIT_MASK(32) - (cfg->bytes - 1))
++		return -ERANGE;
++
++	map.region.shm_addr_lsw = lower_32_bits(cfg->dma);
++	map.region.shm_addr_msw = args.args[0] & 0xf;
++	map.region.mem_size_bytes = cfg->bytes;
++	ret = q6apm_config_cmd(apm, APM_CMD_SHARED_MEM_MAP_REGIONS, &map, sizeof(map));
++	if (ret)
++		return ret;
++
++	cmd->payload_address_lsw = map.region.shm_addr_lsw;
++	cmd->payload_address_msw = map.region.shm_addr_msw;
++	cmd->mem_map_handle = cfg->handle;
++	cmd->payload_size = size;
++	return 0;
++}
++
++/* Out-of-band SET_CFG also reports a status for each parameter. */
++static int q6apm_config_status(struct q6apm *apm, size_t size)
++{
++	const struct apm_module_param_data *param;
++	size_t off = 0, len;
++
++	dma_rmb();
++	while (off < size) {
++		if (sizeof(*param) > size - off)
++			return -EBADMSG;
++		param = apm->config.area + off;
++		len = param->param_size;
++		if (len > size - off - sizeof(*param))
++			return -EBADMSG;
++		if (param->error_code) {
++			dev_err(apm->dev, "APM parameter %#x on %#x failed: %#x\n",
++				param->param_id, param->module_instance_id, param->error_code);
++			return -EIO;
++		}
++		off += sizeof(*param) + ALIGN(len, 8);
++	}
++	return 0;
++}
++
++int q6apm_set_large_config(struct q6apm_graph *graph, const void *data, size_t size)
++{
++	struct q6apm *apm = graph->apm;
++	struct apm_cmd_header cmd;
++	int ret, cleanup;
++
++	if (!data || size < APM_MODULE_PARAM_DATA_SIZE || !IS_ALIGNED(size, 4) ||
++	    size > U32_MAX - (SZ_4K - 1))
++		return -EINVAL;
++
++	guard(mutex)(&apm->lock);
++	ret = q6apm_release_config(apm);
++	if (ret)
++		return ret;
++
++	ret = q6apm_map_config(apm, size, &cmd);
++	if (!ret) {
++		memcpy(apm->config.area, data, size);
++		dma_wmb();
++		ret = q6apm_config_cmd(apm, APM_CMD_SET_CFG, &cmd, sizeof(cmd));
++		if (!ret)
++			ret = q6apm_config_status(apm, size);
++	}
++
++	cleanup = q6apm_release_config(apm);
++	return ret ?: cleanup;
++}
++
+ static int __q6apm_map_memory_fixed_region(struct device *dev, unsigned int graph_id,
+ 					   phys_addr_t phys, size_t sz, bool is_pos_buf)
+ {
+@@ -899,6 +1115,11 @@ static void q6apm_audio_remove(struct snd_soc_component *component)
+ 		__q6apm_unmap_memory_fixed_region(apm, id, true);
+ 	}
+ 
++	mutex_lock(&apm->lock);
++	if (q6apm_release_config(apm))
++		dev_err(apm->dev, "Cannot confirm APM config release, retaining DMA buffer\n");
++	mutex_unlock(&apm->lock);
++
+ 	/* remove topology */
+ 	snd_soc_tplg_component_remove(component);
+ }
+@@ -991,6 +1212,9 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
+ 	if (!apm)
+ 		return 0;
+ 
++	if (hdr->token & APM_CFG_TOKEN)
++		return q6apm_config_response(apm, data);
++
+ 	result = data->payload;
+ 
+ 	switch (hdr->opcode) {
+diff --git a/sound/soc/qcom/qdsp6/q6apm.h b/sound/soc/qcom/qdsp6/q6apm.h
+index 5cb51ca491..e57c1f94d5 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.h
++++ b/sound/soc/qcom/qdsp6/q6apm.h
+@@ -50,6 +50,17 @@
+ #define APM_LAST_BUFFER_FLAG			BIT(30)
+ #define NO_TIMESTAMP				0xFF00
+ 
++struct q6apm_config {
++	struct device *dev;
++	void *area;
++	dma_addr_t dma;
++	size_t bytes;
++	u32 handle;
++	u32 pending;
++	u32 opcode;
++	u32 status;
++};
++
+ struct q6apm {
+ 	struct device *dev;
+ 	gpr_port_t *port;
+@@ -68,6 +79,7 @@ struct q6apm {
+ 	struct idr sub_graphs_idr;
+ 	struct idr containers_idr;
+ 	struct idr modules_idr;
++	struct q6apm_config config;
+ };
+ 
+ struct audio_buffer {
+@@ -133,6 +145,8 @@ int q6apm_read(struct q6apm_graph *graph);
+ int q6apm_write_async(struct q6apm_graph *graph, uint32_t len, uint32_t msw_ts,
+ 		      uint32_t lsw_ts, uint32_t wflags);
+ 
++int q6apm_set_large_config(struct q6apm_graph *graph, const void *data, size_t size);
++
+ /* Memory Map related */
+ int q6apm_map_memory_fixed_region(struct device *dev,
+ 			     unsigned int graph_id, phys_addr_t phys,

@@ -132,7 +132,8 @@
       "acdb_url": "https://raw.githubusercontent.com/xiaomi-pad-8-pro-development/android_vendor_xiaomi_piano/500ef49e7022628c14d925d2087080513bdf6eb8/proprietary/odm/etc/acdbdata/Mi/Mi_acdb_cal.acdb",
       "acdb_sha256": [
         "de8eee82f8340f627ca7f5aa679656a200efb0fc341f6e0c5cd46795027db52f",
-        "25665816b72648d0a3951ed09aa52b33a9d34ded00c2e9747c342011a6079953"
+        "25665816b72648d0a3951ed09aa52b33a9d34ded00c2e9747c342011a6079953",
+        "5071fd45700147a77878b45047d65fb4ffa11cf46a18623a77be00d2f4c58f5f"
       ],
       "stereo_matrix": [
         16384,
@@ -144,7 +145,7 @@
         0,
         16384
       ],
-      "sha256": "6bb72a83662b5ee383c9f4649f9f811003929f6de3a94bd10d9a7ce0e4efc8e6"
+      "sha256": "d57ab9b99b0b2560861a43ea677271e36056cf826405728af2e3f2e310f084f1"
     }
   }
 }

@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 22 Dec 2026 17:52:08 +0800
+Subject: [PATCH] ASoC: qdsp6: Read back small AudioReach module parameters
+
+Use the APM configuration token to distinguish in-band GET_CFG
+responses from graph commands and delayed replies. Keep responses
+in APM-owned storage and check the instance, parameter, length and
+status before handing data to the caller.
+
+Codex assisted with the implementation and arm64 playback tests.
+Read back the four speaker resistances and battery monitor settings
+on Xiaomi Piano and compare them with the factory values.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ sound/soc/qcom/qdsp6/q6apm.c | 51 ++++++++++++++++++++++++++++++++++--
+ sound/soc/qcom/qdsp6/q6apm.h |  3 +++
+ 2 files changed, 52 insertions(+), 2 deletions(-)
+
+diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
+index d1c3fa33be..bfae384bbd 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.c
++++ b/sound/soc/qcom/qdsp6/q6apm.c
+@@ -265,6 +265,15 @@ static int q6apm_config_response(struct q6apm *apm, const struct gpr_resp_pkt *d
+ 		return 0;
+ 
+ 	switch (data->hdr.opcode) {
++	case APM_CMD_RSP_GET_CFG:
++		if (cfg->opcode != APM_CMD_GET_CFG ||
++		    data->payload_size < (int)sizeof(u32) ||
++		    data->payload_size > (int)sizeof(cfg->reply))
++			return -EINVAL;
++		memcpy(cfg->reply, data->payload, data->payload_size);
++		cfg->reply_size = data->payload_size;
++		cfg->status = cfg->reply[0];
++		break;
+ 	case APM_CMD_RSP_SHARED_MEM_MAP_REGIONS:
+ 		if (cfg->opcode != APM_CMD_SHARED_MEM_MAP_REGIONS ||
+ 		    data->payload_size < (int)sizeof(*map) || !map->mem_map_handle)
+@@ -275,8 +284,9 @@ static int q6apm_config_response(struct q6apm *apm, const struct gpr_resp_pkt *d
+ 	case GPR_BASIC_RSP_RESULT:
+ 		if (data->payload_size < (int)sizeof(*result) || result->opcode != cfg->opcode)
+ 			return -EINVAL;
+-		/* A successful map must return a handle in a dedicated response. */
+-		if (!result->status && result->opcode == APM_CMD_SHARED_MEM_MAP_REGIONS)
++		/* Both commands return their data in dedicated responses. */
++		if (!result->status && (result->opcode == APM_CMD_SHARED_MEM_MAP_REGIONS ||
++					result->opcode == APM_CMD_GET_CFG))
+ 			return 0;
+ 		if (!result->status && result->opcode == APM_CMD_SHARED_MEM_UNMAP_REGIONS)
+ 			cfg->handle = 0;
+@@ -327,6 +337,43 @@ static int q6apm_config_cmd(struct q6apm *apm, u32 opcode, const void *payload,
+ 	return 0;
+ }
+ 
++int q6apm_get_config(struct q6apm_graph *graph, u32 iid, u32 pid, void *payload, size_t size)
++{
++	struct q6apm *apm = graph->apm;
++	struct q6apm_config *cfg = &apm->config;
++	const struct apm_module_param_data *response = (void *)&cfg->reply[1];
++	struct {
++		struct apm_cmd_header hdr;
++		struct apm_module_param_data param;
++		u8 data[];
++	} *req __free(kfree) = NULL;
++	int ret;
++
++	if (size > sizeof(cfg->reply) - sizeof(*response) - sizeof(u32))
++		return -EINVAL;
++	req = kzalloc_flex(*req, data, ALIGN(size, 8));
++	if (!req)
++		return -ENOMEM;
++	req->hdr.payload_size = sizeof(req->param) + ALIGN(size, 8);
++	req->param.module_instance_id = iid;
++	req->param.param_id = pid;
++	req->param.param_size = size;
++
++	guard(mutex)(&apm->lock);
++	if (smp_load_acquire(&cfg->pending))
++		return -EBUSY;
++	cfg->reply_size = 0;
++	ret = q6apm_config_cmd(apm, APM_CMD_GET_CFG, req, sizeof(*req) + ALIGN(size, 8));
++	if (ret)
++		return ret;
++	if (cfg->reply_size < sizeof(u32) + sizeof(*response) + size ||
++	    response->module_instance_id != iid || response->param_id != pid ||
++	    response->param_size != size || response->error_code)
++		return -EBADMSG;
++	memcpy(payload, response + 1, size);
++	return 0;
++}
++
+ static int q6apm_release_config(struct q6apm *apm)
+ {
+ 	struct q6apm_config *cfg = &apm->config;
+diff --git a/sound/soc/qcom/qdsp6/q6apm.h b/sound/soc/qcom/qdsp6/q6apm.h
+index 4dc59c7159..344a7dc8be 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.h
++++ b/sound/soc/qcom/qdsp6/q6apm.h
+@@ -57,6 +57,8 @@ struct q6apm_config {
+ 	size_t bytes;
+ 	u32 handle;
+ 	u32 pending;
++	u32 reply[16];
++	size_t reply_size;
+ 	u32 opcode;
+ 	u32 status;
+ };
+@@ -145,6 +147,7 @@ int q6apm_read(struct q6apm_graph *graph);
+ int q6apm_write_async(struct q6apm_graph *graph, uint32_t len, uint32_t msw_ts,
+ 		      uint32_t lsw_ts, uint32_t wflags);
+ 
++int q6apm_get_config(struct q6apm_graph *graph, u32 iid, u32 pid, void *payload, size_t size);
+ int q6apm_set_large_config(struct q6apm_graph *graph, const void *data, size_t size);
+ 
+ /* Memory Map related */

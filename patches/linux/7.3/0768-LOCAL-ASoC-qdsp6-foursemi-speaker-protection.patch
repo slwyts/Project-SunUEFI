@@ -1,0 +1,525 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 22 Dec 2026 17:54:32 +0800
+Subject: [PATCH] ASoC: qdsp6: Configure FourSemi speaker protection and VI
+ feedback
+
+The four Piano amplifiers share a TDM clock with a four-channel
+voltage and current feedback path. Open both subgraphs together and
+connect the two FourSemi control ports using the link properties
+from the stock Piano ACDB. Keep the feedback off the capture PCMs.
+
+Apply static calibration from topology, mapping records that exceed
+the in-band limit. Read the four factory resistances through NVMEM
+and verify that the DSP accepted each one before allowing playback.
+Pass battery temperature and voltage at startup and use the interval
+and voltage step returned by the DSP until the graph stops.
+
+Advertise the paired modules as a card component so UCM can keep a
+lower gain on older kernels and unprotected topologies.
+
+Codex assisted with implementation and arm64 playback tests. Check
+the readback against the stock Android PAL calibration, play tones
+through DAP and record from the internal microphone concurrently.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ sound/soc/qcom/qdsp6/Makefile     |   2 +-
+ sound/soc/qcom/qdsp6/audioreach.c |  86 ++++++++++++--
+ sound/soc/qcom/qdsp6/audioreach.h |   8 ++
+ sound/soc/qcom/qdsp6/foursemi.c   | 179 ++++++++++++++++++++++++++++++
+ sound/soc/qcom/qdsp6/q6apm.c      |   7 ++
+ sound/soc/qcom/qdsp6/q6apm.h      |   8 ++
+ sound/soc/qcom/qdsp6/topology.c   |  31 +++++-
+ 7 files changed, 307 insertions(+), 14 deletions(-)
+ create mode 100644 sound/soc/qcom/qdsp6/foursemi.c
+
+diff --git a/sound/soc/qcom/qdsp6/Makefile b/sound/soc/qcom/qdsp6/Makefile
+index 67267304e7..9835679a06 100644
+--- a/sound/soc/qcom/qdsp6/Makefile
++++ b/sound/soc/qcom/qdsp6/Makefile
+@@ -1,6 +1,6 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ snd-q6dsp-common-y := q6dsp-common.o q6dsp-lpass-ports.o q6dsp-lpass-clocks.o
+-snd-q6apm-y := q6apm.o audioreach.o topology.o
++snd-q6apm-y := q6apm.o audioreach.o topology.o foursemi.o
+ 
+ obj-$(CONFIG_SND_SOC_QDSP6_COMMON) += snd-q6dsp-common.o
+ obj-$(CONFIG_SND_SOC_QDSP6_CORE) += q6core.o
+diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
+index af20174139..7491df561f 100644
+--- a/sound/soc/qcom/qdsp6/audioreach.c
++++ b/sound/soc/qcom/qdsp6/audioreach.c
+@@ -501,6 +501,42 @@ static void audioreach_populate_graph(struct q6apm *apm,
+ 	}
+ }
+ 
++/* The VI subgraph sends feedback through a control port, not a PCM edge. */
++struct apm_vi_link {
++	struct apm_module_param_data param;
++	u32 count;
++	u32 tx_instance;
++	u32 tx_port;
++	u32 rx_instance;
++	u32 rx_port;
++	u32 num_props;
++	struct apm_prop_data intents;
++	u32 num_intents;
++	u32 intent;
++	struct apm_prop_data mode;
++	u32 mode_value;
++} __packed;
++
++static void audioreach_populate_vi_link(struct apm_vi_link *link, u32 tx, u32 rx)
++{
++	link->param.module_instance_id = APM_MODULE_INSTANCE_ID;
++	link->param.param_id = APM_PARAM_ID_MODULE_CTRL_LINK_CFG;
++	link->param.param_size = sizeof(*link) - sizeof(link->param);
++	link->count = 1;
++	link->tx_instance = tx;
++	link->tx_port = BIT(31);
++	link->rx_instance = rx;
++	link->rx_port = BIT(31);
++	link->num_props = 2;
++	link->intents.prop_id = APM_MODULE_PROP_ID_CTRL_LINK_INTENT_LIST;
++	link->intents.prop_size = sizeof(u32) * 2;
++	link->num_intents = 1;
++	link->intent = APM_VI_FEEDBACK_INTENT;
++	link->mode.prop_id = APM_CTRL_LINK_MODE;
++	link->mode.prop_size = sizeof(u32);
++	link->mode_value = 1;
++}
++
+ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+ 				 const struct audioreach_graph_info *info)
+ {
+@@ -554,6 +590,8 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+ 	mc_sz =	APM_MOD_CONN_PSIZE(mcon, num_connections);
+ 
+ 	payload_size = sg_sz + cont_sz + ml_sz + mp_sz + mc_sz;
++	if (info->vi_tx)
++		payload_size += ALIGN(sizeof(struct apm_vi_link), 8);
+ 	pkt = audioreach_alloc_apm_cmd_pkt(payload_size, APM_CMD_GRAPH_OPEN, 0);
+ 	if (IS_ERR(pkt))
+ 		return pkt;
+@@ -604,6 +642,8 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+ 	param_data->param_size = mc_sz - APM_MODULE_PARAM_DATA_SIZE;
+ 	params.mod_conn_list_data->num_connections = num_connections;
+ 	p += mc_sz;
++	if (info->vi_tx)
++		audioreach_populate_vi_link(p, info->vi_tx, info->vi_rx);
+ 
+ 	audioreach_populate_graph(apm, info, &params, sg_list, num_sub_graphs);
+ 
+@@ -854,8 +894,7 @@ static int audioreach_gapless_set_media_format(struct q6apm_graph *graph,
+ 					 EARLY_EOS_DELAY_MS);
+ }
+ 
+-static int audioreach_send_module_config(struct q6apm_graph *graph,
+-					const void *data, size_t size)
++int audioreach_send_module_config(struct q6apm_graph *graph, const void *data, size_t size)
+ {
+ 	void *p;
+ 
+@@ -871,10 +910,10 @@ static int audioreach_send_module_config(struct q6apm_graph *graph,
+ }
+ 
+ /* Keep each parameter intact and send batches that fit the GLINK intents. */
+-#define DAP_CFG_BATCH_MAX 3072
++#define APM_CFG_BATCH_MAX 3072
+ 
+-static int audioreach_set_dap_config(struct q6apm_graph *graph,
+-				     const struct audioreach_module *module)
++static int audioreach_set_module_config(struct q6apm_graph *graph,
++					const struct audioreach_module *module)
+ {
+ 	const u8 *data;
+ 	size_t size, offset = 0, batch = 0;
+@@ -897,10 +936,24 @@ static int audioreach_set_dap_config(struct q6apm_graph *graph,
+ 		if (payload > size - offset - sizeof(*param))
+ 			return -EINVAL;
+ 		record = sizeof(*param) + ALIGN(payload, 8);
+-		if (record > size - offset || record > DAP_CFG_BATCH_MAX)
++		if (record > size - offset || get_unaligned_le32(&param->error_code))
+ 			return -EINVAL;
+ 
+-		if (batch + record > DAP_CFG_BATCH_MAX) {
++		if (record > APM_CFG_BATCH_MAX) {
++			if (batch) {
++				ret = audioreach_send_module_config(graph, data + offset - batch,
++								    batch);
++				if (ret)
++					return ret;
++				batch = 0;
++			}
++			ret = q6apm_set_large_config(graph, data + offset, record);
++			if (ret)
++				return ret;
++			offset += record;
++			continue;
++		}
++		if (batch + record > APM_CFG_BATCH_MAX) {
+ 			ret = audioreach_send_module_config(graph, data + offset - batch, batch);
+ 			if (ret)
+ 				return ret;
+@@ -910,7 +963,7 @@ static int audioreach_set_dap_config(struct q6apm_graph *graph,
+ 		batch += record;
+ 	}
+ 
+-	return audioreach_send_module_config(graph, data + size - batch, batch);
++	return batch ? audioreach_send_module_config(graph, data + size - batch, batch) : 0;
+ }
+ 
+ static int audioreach_mfc_set_media_format(struct q6apm_graph *graph,
+@@ -1633,11 +1686,15 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+ 		rc = audioreach_send_module_config(graph, module->data->data,
+ 						  le32_to_cpu(module->data->size));
+ 		break;
++	case MODULE_ID_FOURSEMI_TX:
++	case MODULE_ID_FOURSEMI_RX:
++		rc = audioreach_set_module_config(graph, module);
++		if (!rc && module->module_id == MODULE_ID_FOURSEMI_RX)
++			rc = foursemi_calibrate(graph, module);
++		break;
+ 	case MODULE_ID_DOLBY_DAP:
+-		rc = audioreach_set_dap_config(graph, module);
+-		if (rc)
+-			dev_err(graph->dev, "Dolby DAP calibration failed: %d\n", rc);
+-		else
++		rc = audioreach_set_module_config(graph, module);
++		if (!rc)
+ 			dev_dbg(graph->dev, "Dolby DAP instance %#x calibrated\n",
+ 				module->instance_id);
+ 		break;
+@@ -1686,12 +1743,17 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+ 	case MODULE_ID_TDM_SOURCE:
+ 	case MODULE_ID_TDM_SINK:
+ 		rc = audioreach_tdm_set_media_format(graph, module, cfg);
++		if (!rc && module->data)
++			rc = audioreach_set_module_config(graph, module);
+ 		break;
+ 
+ 	default:
+ 		rc = 0;
+ 	}
+ 
++	if (rc)
++		dev_err(graph->dev, "Module %#x instance %#x configuration failed: %d\n",
++			module->module_id, module->instance_id, rc);
+ 	return rc;
+ }
+ EXPORT_SYMBOL_GPL(audioreach_set_media_format);
+diff --git a/sound/soc/qcom/qdsp6/audioreach.h b/sound/soc/qcom/qdsp6/audioreach.h
+index c34639a47c..0d9da80558 100644
+--- a/sound/soc/qcom/qdsp6/audioreach.h
++++ b/sound/soc/qcom/qdsp6/audioreach.h
+@@ -37,6 +37,8 @@ struct q6apm_graph;
+ #define MODULE_ID_DISPLAY_PORT_SINK	0x07001069
+ #define MODULE_ID_SPEAKER_PROTECTION	0x070010E2
+ #define MODULE_ID_SPEAKER_PROTECTION_VI	0x070010E3
++#define MODULE_ID_FOURSEMI_TX		0x10001110
++#define MODULE_ID_FOURSEMI_RX		0x10001111
+ #define MODULE_ID_DOLBY_DAP		0x100108DB
+ #define MODULE_ID_OPUS_DEC		0x07001174
+ #define MODULE_ID_AUDIO_IF_SINK		0x0700117C
+@@ -161,6 +163,10 @@ struct apm_module_prop_cfg {
+ 	uint32_t num_props;
+ } __packed;
+ 
++#define APM_CTRL_LINK_MODE			0x0800136f
++#define APM_VI_FEEDBACK_INTENT			0x08001231
++#define APM_PARAM_ID_MODULE_CTRL_LINK_CFG	0x08001061
++#define APM_MODULE_PROP_ID_CTRL_LINK_INTENT_LIST	0x08001062
+ #define APM_PARAM_ID_MODULE_CONN		0x08001004
+ 
+ struct apm_param_id_module_conn {
+@@ -919,6 +925,8 @@ struct audioreach_graph_info {
+ 	uint32_t num_sub_graphs;
+ 	struct list_head sg_list;
+ 	bool is_push_pull_mode;
++	u32 vi_tx;
++	u32 vi_rx;
+ 	/* DPCM connection from FE Graph to BE graph */
+ 	uint32_t src_mod_inst_id;
+ 	uint32_t src_mod_op_port_id;
+diff --git a/sound/soc/qcom/qdsp6/foursemi.c b/sound/soc/qcom/qdsp6/foursemi.c
+new file mode 100644
+index 0000000000..ac1643fa51
+--- /dev/null
++++ b/sound/soc/qcom/qdsp6/foursemi.c
+@@ -0,0 +1,179 @@
++// SPDX-License-Identifier: GPL-2.0
++/* FourSemi loudspeaker calibration and battery monitoring for AudioReach. */
++#include <linux/nvmem-consumer.h>
++#include <linux/power_supply.h>
++#include <linux/unaligned.h>
++#include "q6apm.h"
++
++#define FSM_RE25	0x10001fa7
++#define FSM_BATTERY	0x10001fb5
++#define FSM_BSG_CFG	0x10001fb6
++
++struct fsm_calibration {
++	u16 version;
++	u16 count;
++	struct {
++		u16 trim;
++		u16 channel;
++		u32 re25;
++	} speaker[4];
++};
++
++struct fsm_bsg_config {
++	u32 voltage_mode;
++	u32 voltage_enabled;
++	u32 interval_ms;
++	u32 voltage_step_uv;
++	u32 temperature_mode;
++	u32 temperature_enabled;
++	u32 temperature_interval_ms;
++	u32 temperature_step;
++};
++
++struct fsm_battery {
++	u32 voltage_source;
++	u32 voltage_uv;
++	u32 temperature_source;
++	s32 temperature;
++};
++
++static int foursemi_set(struct q6apm_graph *graph, u32 iid, u32 pid,
++			const void *payload, size_t size)
++{
++	struct {
++		struct apm_module_param_data header;
++		u8 data[ALIGN(sizeof(struct fsm_calibration), 8)];
++	} param = {
++		.header.module_instance_id = iid,
++		.header.param_id = pid,
++		.header.param_size = size,
++	};
++
++	if (size > sizeof(param.data))
++		return -EINVAL;
++
++	memcpy(param.data, payload, size);
++	return audioreach_send_module_config(graph, &param,
++					     sizeof(param.header) + ALIGN(size, 8));
++}
++
++static int foursemi_battery(struct q6apm_graph *graph, bool initial)
++{
++#if IS_REACHABLE(CONFIG_POWER_SUPPLY)
++	struct fsm_battery data = { .voltage_source = 1 };
++	union power_supply_propval val;
++	struct power_supply *bat;
++	int ret;
++
++	bat = power_supply_get_by_name("battery");
++	if (!bat)
++		return -ENODEV;
++	ret = power_supply_get_property(bat, POWER_SUPPLY_PROP_VOLTAGE_NOW, &val);
++	if (ret)
++		goto put;
++	data.voltage_uv = val.intval;
++	if (initial) {
++		ret = power_supply_get_property(bat, POWER_SUPPLY_PROP_TEMP, &val);
++		if (ret)
++			goto put;
++		/* The DSP uses the initial temperature and then monitors voltage. */
++		data.temperature_source = 3;
++		data.temperature = val.intval;
++	}
++	if (initial || abs((int)data.voltage_uv - graph->last_uv) >= graph->voltage_step_uv) {
++		ret = foursemi_set(graph, graph->speaker_iid, FSM_BATTERY, &data, sizeof(data));
++		if (!ret)
++			graph->last_uv = data.voltage_uv;
++	}
++put:
++	power_supply_put(bat);
++	return ret;
++#else
++	return -EOPNOTSUPP;
++#endif
++}
++
++static void foursemi_monitor(struct work_struct *work)
++{
++	struct q6apm_graph *graph = container_of(to_delayed_work(work),
++						struct q6apm_graph, battery_work);
++	int ret;
++
++	ret = foursemi_battery(graph, false);
++	if (ret)
++		dev_warn_ratelimited(graph->dev, "Cannot update battery voltage: %d\n", ret);
++	schedule_delayed_work(&graph->battery_work, msecs_to_jiffies(graph->battery_interval_ms));
++}
++
++static int foursemi_read_re25(struct device *dev, struct fsm_calibration *cal)
++{
++	struct nvmem_cell *cell;
++	void *data __free(kfree) = NULL;
++	size_t size;
++	int i;
++
++	cell = nvmem_cell_get(dev, "foursemi-re25");
++	if (IS_ERR(cell))
++		return PTR_ERR(cell);
++	data = nvmem_cell_read(cell, &size);
++	nvmem_cell_put(cell);
++	if (IS_ERR(data))
++		return PTR_ERR(no_free_ptr(data));
++
++	if (size != sizeof(u32) * ARRAY_SIZE(cal->speaker))
++		return -EINVAL;
++
++	/* Piano stores four Q12 resistances in DSP order, valid from 6.4 to 8.9 ohm. */
++	cal->count = ARRAY_SIZE(cal->speaker);
++	for (i = 0; i < cal->count; i++) {
++		u32 re = get_unaligned_le32(data + i * sizeof(u32));
++
++		if (re < 26215 || re > 36454)
++			return -ERANGE;
++		cal->speaker[i].re25 = re;
++	}
++
++	return 0;
++}
++
++int foursemi_calibrate(struct q6apm_graph *graph, const struct audioreach_module *module)
++{
++	struct fsm_calibration data = {}, check = {};
++	u32 iid = module->instance_id;
++	struct fsm_bsg_config cfg;
++	int i, ret;
++
++	ret = foursemi_read_re25(graph->dev, &data);
++	if (ret)
++		return dev_err_probe(graph->dev, ret, "Cannot read foursemi-re25 calibration\n");
++	ret = foursemi_set(graph, iid, FSM_RE25, &data, sizeof(data));
++	if (ret)
++		return ret;
++
++	/* The DSP may accept a second RE25 command without applying it. */
++	ret = q6apm_get_config(graph, iid, FSM_RE25, &check, sizeof(check));
++	if (ret)
++		return ret;
++	if (check.count != data.count)
++		return -EINVAL;
++	for (i = 0; i < data.count; i++) {
++		if (check.speaker[i].re25 != data.speaker[i].re25)
++			return -EIO;
++		dev_dbg(graph->dev, "Speaker %d RE25 %u (Q12)\n", i, check.speaker[i].re25);
++	}
++	ret = q6apm_get_config(graph, iid, FSM_BSG_CFG, &cfg, sizeof(cfg));
++	if (ret)
++		return ret;
++
++	if (cfg.voltage_mode != 1 || cfg.voltage_enabled != 1 ||
++	    cfg.interval_ms < 100 || cfg.interval_ms > 60000 ||
++	    cfg.temperature_enabled)
++		return -EINVAL;
++
++	graph->voltage_step_uv = cfg.voltage_step_uv;
++	graph->battery_interval_ms = cfg.interval_ms;
++	if (!graph->speaker_iid)
++		INIT_DELAYED_WORK(&graph->battery_work, foursemi_monitor);
++	graph->speaker_iid = iid;
++	return foursemi_battery(graph, true);
++}
+diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
+index bfae384bbd..7dd81bef75 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.c
++++ b/sound/soc/qcom/qdsp6/q6apm.c
+@@ -1091,6 +1091,8 @@ int q6apm_graph_close(struct q6apm_graph *graph)
+ {
+ 	struct audioreach_graph *ar_graph = graph->ar_graph;
+ 
++	if (graph->speaker_iid)
++		cancel_delayed_work_sync(&graph->battery_work);
+ 	graph->ar_graph = NULL;
+ 	kref_put_mutex(&ar_graph->refcount, q6apm_put_audioreach_graph,
+ 		       &ar_graph->apm->graph_lock);
+@@ -1119,6 +1121,9 @@ int q6apm_graph_start(struct q6apm_graph *graph)
+ 	}
+ 
+ 	ar_graph->start_count++;
++	if (graph->speaker_iid)
++		schedule_delayed_work(&graph->battery_work,
++				      msecs_to_jiffies(graph->battery_interval_ms));
+ 
+ 	return 0;
+ }
+@@ -1128,6 +1133,8 @@ int q6apm_graph_stop(struct q6apm_graph *graph)
+ {
+ 	struct audioreach_graph *ar_graph = graph->ar_graph;
+ 
++	if (graph->speaker_iid)
++		cancel_delayed_work_sync(&graph->battery_work);
+ 	if (ar_graph->start_count == 0)
+ 		return 0;
+ 
+diff --git a/sound/soc/qcom/qdsp6/q6apm.h b/sound/soc/qcom/qdsp6/q6apm.h
+index 344a7dc8be..5a8981817f 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.h
++++ b/sound/soc/qcom/qdsp6/q6apm.h
+@@ -124,8 +124,16 @@ struct q6apm_graph {
+ 	struct mutex lock;
+ 	struct audioreach_graph *ar_graph;
+ 	struct audioreach_graph_info *info;
++	struct delayed_work battery_work;
++	u32 speaker_iid;
++	int last_uv;
++	u32 voltage_step_uv;
++	u32 battery_interval_ms;
+ };
+ 
++int audioreach_send_module_config(struct q6apm_graph *graph, const void *data, size_t size);
++int foursemi_calibrate(struct q6apm_graph *graph, const struct audioreach_module *module);
++
+ /* Graph Operations */
+ struct q6apm_graph *q6apm_graph_open(struct device *dev, q6apm_cb cb,
+ 				     void *priv, int graph_id, int dir);
+diff --git a/sound/soc/qcom/qdsp6/topology.c b/sound/soc/qcom/qdsp6/topology.c
+index 80da3fbb0b..429b6947f3 100644
+--- a/sound/soc/qcom/qdsp6/topology.c
++++ b/sound/soc/qcom/qdsp6/topology.c
+@@ -1211,7 +1211,36 @@ static int audioreach_route_unload(struct snd_soc_component *scomp,
+ 
+ static int audioreach_tplg_complete(struct snd_soc_component *component)
+ {
+-	/* TBD */
++	struct q6apm *apm = dev_get_drvdata(component->dev);
++	struct audioreach_graph_info *info;
++	struct audioreach_module *mod;
++	bool protection = false;
++	int id;
++
++	/* A VI control link must be opened with both ends in the same graph. */
++	idr_for_each_entry(&apm->modules_idr, mod, id) {
++		u32 *iid;
++
++		if (mod->module_id != MODULE_ID_FOURSEMI_RX &&
++		    mod->module_id != MODULE_ID_FOURSEMI_TX)
++			continue;
++		info = mod->container->sub_graph->info;
++		iid = mod->module_id == MODULE_ID_FOURSEMI_TX ? &info->vi_tx : &info->vi_rx;
++		if (*iid || !mod->data || !mod->data->size)
++			return -EINVAL;
++		*iid = mod->instance_id;
++	}
++
++	idr_for_each_entry(&apm->graph_info_idr, info, id) {
++		if (!!info->vi_rx != !!info->vi_tx)
++			return -EINVAL;
++		if (info->vi_rx)
++			protection = true;
++	}
++
++	if (protection)
++		return snd_component_add(component->card->snd_card, "spk-prot:foursemi");
++
+ 	return 0;
+ }
+ 
