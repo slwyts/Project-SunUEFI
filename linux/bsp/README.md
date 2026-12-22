@@ -23,8 +23,8 @@ Goodix 的设备访问和状态目录由 `piano-device-config` 的 fprintd 配�
 
 UCM 提供一个扬声器和一个麦克风。普通四声道拓扑由 PipeWire 的 `simple` 混音
 把左右声道各送到同侧两只扬声器。使用[原厂调音拓扑](#音频拓扑包)时，Dolby DAP
-将立体声渲染为四路外放。麦克风使用单声道 PCM，由 DMIC2 和 DEC0 采集，默认数字增益为
-+40 dB（`VA_DEC0 Volume=124`）。Debian、Nyarch 和 SteamOS 共用这份 UCM，
+将立体声渲染为四路外放。两只侧边麦克风分别采集左右声道，默认数字增益均为
++6 dB（`VA_DEC0 Volume` 和 `VA_DEC1 Volume` 均为 90）。Debian、Nyarch 和 SteamOS 共用这份 UCM，
 由 `piano-device-config` 安装，补丁见
 [`0001-ucm-piano-microphone-and-speakers.patch`](patches/0001-ucm-piano-microphone-and-speakers.patch)。
 
@@ -63,6 +63,10 @@ Debian 默认 sid，Ubuntu 默认 noble，Arch Linux ARM 默认 rolling；Deepin
 用 `bsp inspect --audio-topology --against /absolute/target-root` 检查同名文件
 和压缩版本的归属。未登记的旧文件按上面的迁移方法备份；发行版软件包已有
 同名文件时保留其归属。
+
+升级立体声录音时一并更新内核、`piano-device-config` 和 `piano-audio-topology`。
+公开拓扑提供双声道采集。使用原厂调音拓扑时，构建工具还从 ACDB 提取
+[普通录音的双麦处理、滤波、压缩和降噪参数](../../docs/devel/hardware/audio-clock.md)。
 
 使用原厂调音前，先更新 SunUEFI 和 Linux 内核。固件需要提供本机的
 [`foursemi-re25` 扬声器校准](../../docs/devel/linux/kernel.md#扬声器保护和反馈)。

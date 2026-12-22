@@ -1,4 +1,4 @@
-"""Load the original Piano speaker tuning into the AudioReach topology."""
+"""Load the original Piano speaker and microphone tuning into AudioReach."""
 
 from hashlib import sha256
 import re
@@ -8,6 +8,7 @@ from .audio_tuning import DAP_OUTPUT_MODE, apply_tuning
 
 RX_SUBGRAPH = 0xb0000002
 TX_SUBGRAPH = 0xb00000d5
+MIC_SUBGRAPH = 0xb00001bd
 
 
 def _words(data, offset, count):
@@ -48,7 +49,7 @@ def _tagged_instance(chunks, speaker, tag, module_id):
     return instance
 
 
-def _default_params(chunks, speaker, source_instance):
+def _default_params(chunks, subgraph_id, source_instance):
     subgraphs = chunks[b"CSLU"]
     count, = _words(subgraphs, 0, 1)
     offset = 4
@@ -56,7 +57,7 @@ def _default_params(chunks, speaker, source_instance):
     for _ in range(count):
         subgraph, tables = _words(subgraphs, offset, 2)
         offset += 8
-        if subgraph == speaker:
+        if subgraph == subgraph_id:
             for index in range(tables):
                 keys, table = _words(subgraphs, offset + 8 * index, 2)
                 if _words(chunks[b"CAKT"], keys, 1) == (0,):
@@ -65,7 +66,7 @@ def _default_params(chunks, speaker, source_instance):
     default, = defaults
     keys, variants, definition, lookup = _words(chunks[b"CDLU"], default, 4)
     if keys != 0 or variants != 1:
-        raise ValueError("Unexpected default speaker calibration table")
+        raise ValueError("Unexpected default ACDB calibration table")
 
     pool = chunks[b"POOL"]
     count, = _words(chunks[b"CDDE"], definition, 1)
@@ -80,7 +81,7 @@ def _default_params(chunks, speaker, source_instance):
         length, = _words(pool, pointer, 1)
         payload = pool[pointer + 4:pointer + 4 + length]
         if not payload or len(payload) != length or param in params:
-            raise ValueError("Invalid speaker parameter")
+            raise ValueError("Invalid ACDB parameter")
         params[param] = payload
     return params
 
@@ -97,18 +98,14 @@ def _speaker_params(chunks):
     return params
 
 
-def _check_control_links(chunks, rx, tx):
-    # Each stock graph variant names both control ports and the VI intent.
-    # AudioReach opens both subgraphs together and needs this link only once.
-    link = struct.pack("<16I", 1, 0x08001061, 52, 1, tx, 0x80000000, rx, 0x80000000,
-                       2, 0x08001062, 8, 1, 0x08001231, 0x0800136f, 4, 1)
+def _subgraphs(chunks):
     graphs, pool = chunks[b"GKVL"], chunks[b"POOL"]
-    seen = set()
     offset = 0
     while offset < len(graphs):
         keys, rows = _words(graphs, offset, 2)
         offset += 8
         for _ in range(rows):
+            values = _words(graphs, offset, keys)
             offset += 4 * (keys + 2)
             base, = _words(graphs, offset - 4, 1)
             size, count = _words(pool, base, 2)
@@ -116,13 +113,23 @@ def _check_control_links(chunks, rx, tx):
             for _ in range(count):
                 subgraph, length = _words(pool, start, 2)
                 end = start + 8 + length
-                if subgraph in (RX_SUBGRAPH, TX_SUBGRAPH):
-                    if pool[start + 8:end].count(link) != 1:
-                        raise ValueError("Invalid FourSemi control link")
-                    seen.add(subgraph)
+                yield values, subgraph, pool[start + 8:end]
                 start = end
             if start != base + 4 + size or start > len(pool):
                 raise ValueError("Invalid ACDB graph data")
+
+
+def _check_control_links(chunks, rx, tx):
+    # Each stock graph variant names both control ports and the VI intent.
+    # AudioReach opens both subgraphs together and needs this link only once.
+    link = struct.pack("<16I", 1, 0x08001061, 52, 1, tx, 0x80000000, rx, 0x80000000,
+                       2, 0x08001062, 8, 1, 0x08001231, 0x0800136f, 4, 1)
+    seen = set()
+    for _, subgraph, data in _subgraphs(chunks):
+        if subgraph in (RX_SUBGRAPH, TX_SUBGRAPH):
+            if data.count(link) != 1:
+                raise ValueError("Invalid FourSemi control link")
+            seen.add(subgraph)
     if seen != {RX_SUBGRAPH, TX_SUBGRAPH}:
         raise ValueError("Missing FourSemi subgraph")
 
@@ -186,6 +193,107 @@ def _write_foursemi(chunks, destination):
     _write_config(destination / "speaker-fsm_tx-config.bin", 0x6055, feedback)
 
 
+def _microphone_instances(chunks):
+    # Speaker mic, first instance, dual-ADC processing, PCM recording.
+    recording = (0xa3000001, 1, 0xad000200, 0xb1000001)
+    matches = [data for values, subgraph, data in _subgraphs(chunks)
+               if values == recording and subgraph == MIC_SUBGRAPH]
+    if len(matches) != 1:
+        raise ValueError("Expected one dual-ADC microphone graph")
+    graph = matches[0]
+    driver_size, = _words(graph, 0, 1)
+    size, = _words(graph, 4 + driver_size, 1)
+    offset = 8 + driver_size
+    if offset + size != len(graph):
+        raise ValueError("Invalid microphone graph size")
+    params = {}
+    while offset < len(graph):
+        instance, param, length = _words(graph, offset, 3)
+        if instance != 1 or param in params or length % 4 or offset + 12 + length > len(graph):
+            raise ValueError("Invalid microphone graph parameter")
+        params[param] = _words(graph, offset + 12, length // 4)
+        offset += 12 + (length + 7) // 8 * 8
+    if offset != len(graph) or not params.get(0x08001002) or not params.get(0x08001004):
+        raise ValueError("Missing microphone modules or connections")
+
+    # ACDB groups the modules by container. Connections define signal flow.
+    modules = params[0x08001002]
+    offset = 1
+    instances = {}
+    for _ in range(modules[0]):
+        subgraph, _, count = modules[offset:offset + 3]
+        if subgraph != MIC_SUBGRAPH:
+            raise ValueError("Unexpected microphone container")
+        offset += 3
+        for _ in range(count):
+            module, instance = modules[offset:offset + 2]
+            if module in instances or instance in instances.values():
+                raise ValueError("Duplicate microphone module")
+            instances[module] = instance
+            offset += 2
+
+    # The stock logger, disabled gain and fan-out to concurrent clients
+    # do not alter the samples on the single Linux capture route.
+    route = (0x07001015, 0x1000a020, 0x0700101a, 0x07001002,
+             0x07001014, 0x07001017, 0x1000a600, 0x07001011)
+    if offset != len(modules) or set(instances) != set(route):
+        raise ValueError("Unexpected microphone processing modules")
+    edges = params[0x08001004]
+    expected = {(instances[a], 1, instances[b], 2) for a, b in zip(route, route[1:])}
+    if (edges[0] != len(expected) or len(edges) != 1 + 4 * edges[0]
+            or {edges[i:i + 4] for i in range(1, len(edges), 4)} != expected):
+        raise ValueError("Unexpected microphone signal path")
+    if params.get(0x08001061) != (1, instances[0x1000a020], 0x80000001,
+                                  instances[0x1000a600], 0x80000000,
+                                  2, 0x08001062, 8, 1, 0x1000a04e, 0x0800136f, 4, 1):
+        raise ValueError("Invalid ADC switch to recorder NS control link")
+    return instances
+
+
+def _write_microphone(chunks, destination):
+    instances = _microphone_instances(chunks)
+
+    def calibration(module):
+        return _default_params(chunks, MIC_SUBGRAPH, instances[module])
+
+    # The MFC follows the 48 kHz codec clock and supplies FL/FR at 24 bits.
+    if calibration(0x07001015).get(0x08001024) != struct.pack("<I4H", 0xffffffff, 24, 2, 1, 2):
+        raise ValueError("Expected 24-bit stereo input to the ADC switch")
+    if calibration(0x07001002).get(0x08001026) != bytes(4):
+        raise ValueError("Unexpected active microphone gain stage")
+
+    def enabled(module, enable, sizes):
+        params = calibration(module)
+        if params.pop(enable, None) != struct.pack("<I", 1):
+            raise ValueError(f"Disabled microphone module {module:#x}")
+        if {key: len(value) for key, value in params.items()} != sizes:
+            raise ValueError(f"Invalid microphone calibration for module {module:#x}")
+        # Configure coefficients and channel masks before enabling processing.
+        params[enable] = struct.pack("<I", 1)
+        return params
+
+    adc = enabled(0x1000a020, 0x1000a000, {
+        0x1000a001: 12, 0x1000a002: 12, 0x1000a003: 20, 0x1000a004: 2,
+        0x1000a005: 2064, 0x1000a006: 4, 0x1000a007: 4, 0x1000a009: 4, 0x1000a00a: 4,
+    })
+    iir = enabled(0x07001014, 0x08001026, {0x08001020: 16, 0x08001021: 16, 0x08001022: 148})
+    drc = enabled(0x07001017, 0x08001026, {0x08001028: 128, 0x08001029: 48})
+    ns = enabled(0x1000a600, 0x1000a621, {0x1000a622: 4, 0x1000a623: 4})
+    # One channel group covering both PCM channel IDs 1 and 2.
+    stereo = struct.pack("<3I", 1, 0x6, 0)
+    if (iir[0x08001020] != stereo + struct.pack("<I", 1)
+            or not iir[0x08001021].startswith(stereo) or not iir[0x08001022].startswith(stereo)
+            or not drc[0x08001029].startswith(stereo)):
+        raise ValueError("Expected stereo microphone IIR and compressor calibration")
+    if ns[0x1000a622] != bytes(4) or ns[0x1000a623] != struct.pack("<I", 4):
+        raise ValueError("Expected recorder noise suppression plan 4")
+
+    _write_config(destination / "mic-adc-config.bin", 0x6061, adc)
+    _write_config(destination / "mic-iir-config.bin", 0x6062, iir)
+    _write_config(destination / "mic-drc-config.bin", 0x6063, drc)
+    _write_config(destination / "mic-ns-config.bin", 0x6064, ns)
+
+
 def write_calibration(source, destination, policy, speaker_dax):
     data = source.read_bytes()
     if sha256(data).hexdigest() not in policy["acdb_sha256"]:
@@ -197,6 +305,7 @@ def write_calibration(source, destination, policy, speaker_dax):
     params = _speaker_params(chunks)
     apply_tuning(params, xml)
     _write_foursemi(chunks, destination.parent)
+    _write_microphone(chunks, destination.parent)
     _write_config(destination, policy["instance"], params)
 
 
@@ -211,8 +320,20 @@ def _write_config(destination, instance, params):
     destination.write_bytes(struct.pack("<4I", len(result), 0x01001006, 0, 0) + result)
 
 
-def add_speaker_route(source, include):
+def stereo_capture(source):
+    # The device feeds the DSP at 24 bits. MultiMedia3 provides S16 to applications.
+    for endpoint, fmt in ((b"FRONTEND_DAI_MULTIMEDIA3", b"S16_LE"), (b"VA_CODEC_DMA_TX_0", b"S24_LE")):
+        old = endpoint + b",\n\t`S16_LE', 48000, 48000, 1, 2,"
+        if source.count(old) != 1:
+            raise ValueError(f"AudioReach capture endpoint changed: {endpoint.decode()}")
+        source = source.replace(old, endpoint + b",\n\t`" + fmt + b"', 48000, 48000, 2, 2,")
+    return source
+
+
+def calibrated_routes(source, include):
     routes = (
+        (b"audioreach/subgraph-device-codec-dma-capture.m4", b"piano-capture.m4"),
+        (b"VA_CODEC_DMA_TX_0, device110.logger1", b"VA_CODEC_DMA_TX_0, device110.ns"),
         (b"piano/subgraph-device-tdm-playback.m4",
          str(include.with_name("piano-foursemi.m4")).encode()),
         (b"``SECONDARY_TDM_RX_0'', ``MultiMedia1''",
@@ -222,9 +343,9 @@ def add_speaker_route(source, include):
     )
     for original, updated in routes:
         if source.count(original) != 1:
-            raise ValueError(f"AudioReach speaker mixer changed: {original.decode()}")
+            raise ValueError(f"AudioReach board route changed: {original.decode()}")
         source = source.replace(original, updated)
-    return source + f"\ninclude(`{include}')\n".encode()
+    return b"include(`piano-module.m4')\n" + source + f"\ninclude(`{include}')\n".encode()
 
 
 def route_speaker(topology, instance):

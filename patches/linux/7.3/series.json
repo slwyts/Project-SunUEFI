@@ -11,8 +11,8 @@
   "kernel_version": "7.3.10",
   "base_commit": "ea5adf2e9e933a41805de530979d773340ee0cc0",
   "base_tree": "3885360b34e5b55697408e8e8b7227adde310ed4",
-  "target_tree": "5638e7dba5f2a1b073b45ec98bee48e56601d819",
-  "original_target_commit": "22c6e7548763da1a777f3d67f34ec4c9dba86015",
+  "target_tree": "273fc832075417541a950304e250d42b01d68e17",
+  "original_target_commit": "36e32ff7a7b96fea66ee1168ab892242935eda8d",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7231,6 +7231,45 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "AudioReach synchronizes DAP playback level and low-level bypass with the PCM mixer."
+      }
+    },
+    {
+      "file": "0770-LOCAL-ASoC-qcom-piano-stereo-capture.patch",
+      "sha256": "0cd7007be28b4f530ee5d2b4495df10e7235d844f858e1613b9258cabfc4b2be",
+      "original_commit": "38ed41d4f6459264c4f3f31bd9ddf798576729e8",
+      "original_parent": "22c6e7548763da1a777f3d67f34ec4c9dba86015",
+      "committer_date": "2026-12-22T21:07:21+08:00",
+      "tree": "b02439825349c0a3e30aae2c4cbd773f78252a6f",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Piano uses the two VA decimators at 24 bits for stereo capture."
+      }
+    },
+    {
+      "file": "0771-LOCAL-ASoC-qdsp6-piano-recording.patch",
+      "sha256": "9b12925902363b57016dc05a7d7c803c278e368fe76927261c3931ea56a174ea",
+      "original_commit": "e97f2357d9d5a7ad2782bccfacd78d6acac561c8",
+      "original_parent": "38ed41d4f6459264c4f3f31bd9ddf798576729e8",
+      "committer_date": "2026-12-22T21:07:21+08:00",
+      "tree": "f64fa97109c3c04e8bdf60cfd2e5c86e3c9a0292",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "AudioReach configures the Piano microphone processors and their control link."
+      }
+    },
+    {
+      "file": "0772-LOCAL-ASoC-codecs-lpass-va-restore-cutoff.patch",
+      "sha256": "d7a41da37b38a35d2b0ecdfbdf61c8a56eab3b4dcc33bb64a48b3661a6df755c",
+      "original_commit": "36e32ff7a7b96fea66ee1168ab892242935eda8d",
+      "original_parent": "e97f2357d9d5a7ad2782bccfacd78d6acac561c8",
+      "committer_date": "2026-12-22T21:07:22+08:00",
+      "tree": "273fc832075417541a950304e250d42b01d68e17",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "The VA macro restores each decimator cutoff after the microphone settles."
       }
     }
   ],

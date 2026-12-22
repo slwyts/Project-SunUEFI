@@ -1,0 +1,178 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 22 Dec 2026 21:07:22 +0800
+Subject: [PATCH] ASoC: codecs: lpass-va-macro: Restore the capture cutoff
+ after startup
+
+The VA decimator switches to a 150 Hz high-pass filter while the
+microphone settles. Leaving that setting in place attenuates the
+low end of stereo recordings for the rest of the stream.
+
+Save the previous cutoff per decimator and restore it after 300 ms,
+using the settling interval from the Piano VA driver. For short
+recordings restore it while the path is muted, before its clock is
+stopped. Cancel any outstanding work on component removal.
+
+Codex assisted with implementation, comparison against the vendor
+sequence and arm64 capture tests on Xiaomi Pad 8 Pro.
+
+Link: https://github.com/MiCode/vendor_qcom_opensource_audio-kernel/blob/baeb7389997a6f6074dae31ec26565d6c286986e/asoc/codecs/lpass-cdc/lpass-cdc-va-macro.c
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ sound/soc/codecs/lpass-va-macro.c | 82 ++++++++++++++++++++++---------
+ 1 file changed, 58 insertions(+), 24 deletions(-)
+
+diff --git a/sound/soc/codecs/lpass-va-macro.c b/sound/soc/codecs/lpass-va-macro.c
+index 575b6a81f1..24b6d32b3c 100644
+--- a/sound/soc/codecs/lpass-va-macro.c
++++ b/sound/soc/codecs/lpass-va-macro.c
+@@ -13,6 +13,7 @@
+ #include <linux/pm_runtime.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/workqueue.h>
+ #include <sound/soc.h>
+ #include <sound/soc-dapm.h>
+ #include <sound/tlv.h>
+@@ -202,6 +203,13 @@ enum {
+ 
+ #define VA_NUM_CLKS_MAX		3
+ 
++struct va_hpf {
++	struct delayed_work restore;
++	struct snd_soc_component *component;
++	unsigned int offset;
++	unsigned int cutoff;
++};
++
+ struct va_macro {
+ 	struct device *dev;
+ 	unsigned long active_ch_mask[VA_MACRO_MAX_DAIS];
+@@ -212,6 +220,7 @@ struct va_macro {
+ 	bool runtime_clocks_enabled;
+ 
+ 	int dec_mode[VA_MACRO_NUM_DECIMATORS];
++	struct va_hpf hpf[VA_MACRO_NUM_DECIMATORS];
+ 	struct regmap *regmap;
+ 	struct clk *mclk;
+ 	struct clk *npl;
+@@ -798,6 +807,27 @@ static int va_macro_enable_dmic(struct snd_soc_dapm_widget *w,
+ 	return 0;
+ }
+ 
++static void va_macro_set_hpf(struct va_hpf *hpf, unsigned int cutoff)
++{
++	struct snd_soc_component *comp = hpf->component;
++	unsigned int gate = CDC_VA_TX0_TX_PATH_SEC2 + hpf->offset;
++
++	snd_soc_component_update_bits(comp, CDC_VA_TX0_TX_PATH_CFG0 + hpf->offset,
++				      TX_HPF_CUT_OFF_FREQ_MASK, cutoff);
++	snd_soc_component_update_bits(comp, gate, CDC_VA_TX_HPF_CUTOFF_FREQ_CHANGE_MASK,
++				      CDC_VA_TX_HPF_CUTOFF_FREQ_CHANGE_REQ);
++	/* Allow at least one clock cycle for the filter to latch the cutoff. */
++	usleep_range(1000, 1010);
++	snd_soc_component_update_bits(comp, gate, CDC_VA_TX_HPF_CUTOFF_FREQ_CHANGE_MASK, 0);
++}
++
++static void va_macro_restore_hpf(struct work_struct *work)
++{
++	struct va_hpf *hpf = container_of(to_delayed_work(work), struct va_hpf, restore);
++
++	va_macro_set_hpf(hpf, hpf->cutoff);
++}
++
+ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
+ 			       struct snd_kcontrol *kcontrol, int event)
+ {
+@@ -805,9 +835,9 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
+ 	unsigned int decimator;
+ 	u16 tx_vol_ctl_reg, dec_cfg_reg, hpf_gate_reg;
+ 	u16 tx_gain_ctl_reg;
+-	u8 hpf_cut_off_freq;
+-
+ 	struct va_macro *va = snd_soc_component_get_drvdata(comp);
++	struct va_hpf *hpf = &va->hpf[w->shift];
++	unsigned int startup = FIELD_PREP(TX_HPF_CUT_OFF_FREQ_MASK, CF_MIN_3DB_150HZ);
+ 
+ 	decimator = w->shift;
+ 
+@@ -840,30 +870,15 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
+ 					      CDC_VA_TX_HPF_ZERO_GATE);
+ 
+ 		usleep_range(1000, 1010);
+-		hpf_cut_off_freq = (snd_soc_component_read(comp, dec_cfg_reg) &
+-				    TX_HPF_CUT_OFF_FREQ_MASK) >> 5;
+-
+-		if (hpf_cut_off_freq != CF_MIN_3DB_150HZ) {
+-			snd_soc_component_update_bits(comp, dec_cfg_reg,
+-						      TX_HPF_CUT_OFF_FREQ_MASK,
+-						      CF_MIN_3DB_150HZ << 5);
+-
+-			snd_soc_component_update_bits(comp, hpf_gate_reg,
+-				      CDC_VA_TX_HPF_CUTOFF_FREQ_CHANGE_MASK,
+-				      CDC_VA_TX_HPF_CUTOFF_FREQ_CHANGE_REQ);
+-
+-			/*
+-			 * Minimum 1 clk cycle delay is required as per HW spec
+-			 */
+-			usleep_range(1000, 1010);
+-
+-			snd_soc_component_update_bits(comp,
+-				hpf_gate_reg,
+-				CDC_VA_TX_HPF_CUTOFF_FREQ_CHANGE_MASK,
+-				0x0);
++		/* Use 150 Hz only while the digital microphone settles. */
++		hpf->cutoff = snd_soc_component_read(comp, dec_cfg_reg) &
++			      TX_HPF_CUT_OFF_FREQ_MASK;
++		if (hpf->cutoff != startup) {
++			va_macro_set_hpf(hpf, startup);
++			queue_delayed_work(system_freezable_wq, &hpf->restore,
++					   msecs_to_jiffies(300));
+ 		}
+ 
+-
+ 		usleep_range(1000, 1010);
+ 		snd_soc_component_update_bits(comp, hpf_gate_reg,
+ 					      CDC_VA_TX_HPF_ZERO_GATE_MASK,
+@@ -880,6 +895,8 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
+ 		snd_soc_component_update_bits(comp, tx_vol_ctl_reg,
+ 					      CDC_VA_TX_PATH_PGA_MUTE_EN_MASK,
+ 					      CDC_VA_TX_PATH_PGA_MUTE_EN);
++		if (cancel_delayed_work_sync(&hpf->restore))
++			va_macro_set_hpf(hpf, hpf->cutoff);
+ 		break;
+ 	case SND_SOC_DAPM_POST_PMD:
+ 		/* Disable TX CLK */
+@@ -1420,14 +1437,31 @@ static int va_macro_component_probe(struct snd_soc_component *component)
+ {
+ 	struct va_macro *va = snd_soc_component_get_drvdata(component);
+ 
++	for (int i = 0; i < ARRAY_SIZE(va->hpf); i++) {
++		struct va_hpf *hpf = &va->hpf[i];
++
++		hpf->component = component;
++		hpf->offset = i * VA_MACRO_TX_PATH_OFFSET;
++		INIT_DELAYED_WORK(&hpf->restore, va_macro_restore_hpf);
++	}
++
+ 	snd_soc_component_init_regmap(component, va->regmap);
+ 
+ 	return 0;
+ }
+ 
++static void va_macro_component_remove(struct snd_soc_component *component)
++{
++	struct va_macro *va = snd_soc_component_get_drvdata(component);
++
++	for (int i = 0; i < ARRAY_SIZE(va->hpf); i++)
++		cancel_delayed_work_sync(&va->hpf[i].restore);
++}
++
+ static const struct snd_soc_component_driver va_macro_component_drv = {
+ 	.name = "VA MACRO",
+ 	.probe = va_macro_component_probe,
++	.remove = va_macro_component_remove,
+ 	.controls = va_macro_snd_controls,
+ 	.num_controls = ARRAY_SIZE(va_macro_snd_controls),
+ 	.dapm_widgets = va_macro_dapm_widgets,

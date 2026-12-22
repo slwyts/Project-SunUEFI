@@ -52,7 +52,7 @@ Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（
 | Linux USB 3 | 标准 Type-C 方向和角色切换、5 Gbit/s USB 调试网络 | 首次连接时序继续核对，见[USB Type-C](devel/linux/kernel.md#usb-type-c) |
 | 外接存储 | U 盘、移动硬盘、读卡器可用，FAT32／exFAT／NTFS 读写 | — |
 | 扬声器 | 四路播放、音量调节和睡眠恢复 | — |
-| 麦克风 | 录音、原生单声道 ALSA / PipeWire 输入及睡眠恢复，硬件增益 +40 dB | — |
+| 麦克风 | 两只侧边麦克风提供 48 kHz 立体声录音 | 普通录音的滤波、压缩和降噪需要[原厂调音拓扑](../linux/bsp/README.md#音频拓扑包) |
 | 相机 | 前后预览、录像、自动曝光／对焦／白平衡及首帧恢复，CAMSS/TFE 硬件 ISP | 实现见[相机与闪光灯](devel/hardware/camera-flash.md)，手动接口见[相机控制](devel/hardware/camera-controls.md) |
 | 相机隐私灯 | 摄像头工作时实体绿色指示灯亮起，随视频流和前后摄像头切换启停 | — |
 | 闪光灯 | 两路灯已实测可通过标准 LED 接口常亮、通过 V4L2 控件短闪 | 普通相机应用还不支持自动闪光，见[实现说明](devel/hardware/camera-flash.md) |

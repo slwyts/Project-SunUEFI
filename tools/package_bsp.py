@@ -167,6 +167,8 @@ def topology_payload(speaker_acdb=None, speaker_dax=None):
         source['speaker_calibration'] = {
             'source': policy['speaker_dap']['source'],
             'foursemi_source': str(Path(policy['speaker_dap']['source']).with_name('piano-foursemi.m4')),
+            'capture_source': str(Path(policy['speaker_dap']['source']).with_name('piano-capture.m4')),
+            'module_source': str(Path(policy['speaker_dap']['source']).with_name('piano-module.m4')),
             'acdb_sha256': sha(speaker_acdb.read_bytes()),
             'dax_sha256': sha(speaker_dax.read_bytes()),
         }
@@ -179,7 +181,7 @@ def topology_copyright(source):
                         for record in source['repositories'].values())
     calibration = ''
     if 'speaker_calibration' in source:
-        calibration = ('FourSemi and Dolby DAP parameters are derived from the original Xiaomi\n'
+        calibration = ('Microphone, FourSemi and Dolby DAP parameters come from the original Xiaomi\n'
                        'Mi_acdb_cal.acdb and dax-default.xml files supplied at build time.\n'
                        'The BSD-3-Clause license below applies to the topology source.\n\n')
     return ('AudioReach topology source for Xiaomi Pad 8 Pro, licensed BSD-3-Clause.\n'
@@ -318,7 +320,7 @@ def inspect(args):
             _, manifest = STOCK_FIRMWARE[firmware[0]]
             args.version = read_json(manifest)['rom'].removeprefix('OS')
         else:
-            separate = firmware is not None or args.audio_topology or args.power_profiles
+            separate = firmware is not None or args.power_profiles
             args.version = '0.1.0' if separate else read_json(BSP / 'manifest.json')['version']
     require(re.fullmatch('[0-9][A-Za-z0-9.+]*', args.version), 'Invalid package version')
     profile = read_json(BSP / 'profiles.json')['profiles'][args.target]

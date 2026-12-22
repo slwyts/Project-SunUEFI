@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "component": "piano-device-config",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "source": {
     "url": "https://github.com/blu-sharky/debian-piano.git",
     "commit": "25babfe3ff5d8ddee98b1e0ea88152d69a0c01b1"
@@ -85,17 +85,17 @@
       "mode": "0644",
       "uid": 0,
       "gid": 0,
-      "sha256": "d7850a3e9123d95a01ad9104db81055de1c8915e3e987bcfc43e7dbb8471170c",
+      "sha256": "b4d4f9cd1cfbe30a2ec96b02433987f41f5d2a96f56846c39b0d0ef02665ab1b",
       "source": "rootfs/overlay/usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf",
       "source_sha256": "ed1b91e6f7e4cef76f1f60cfe3dc01d249cfb0267bb983bfc362df8f4f97609c",
       "source_git_mode": "100644",
       "license": "MIT",
       "patch": "patches/0001-ucm-piano-microphone-and-speakers.patch",
-      "patch_sha256": "25fb9178ee62bf472eb0d4a4bf20ca41cf8bd34b7c0d87847a148eb3cec28de7",
+      "patch_sha256": "0dcf50d521974f2c19e8e1eae26a0a497b1a168ff4016548b4943f98f366144e",
       "derived_from": {
-        "path": "patches/linux/7.3/0337-EXTERNAL-asoc-qcom-piano-voice-mono.patch",
-        "patch_id": "ba6a701bf6d5146f200e76a7513a97f266007bda",
-        "scope": "CaptureChannels 1 requires the Piano-specific VA mono FE/BE kernel route"
+        "path": "patches/linux/7.3/0770-LOCAL-ASoC-qcom-piano-stereo-capture.patch",
+        "patch_id": "631f14a94d100e41adec53e9309593f507a9a03e",
+        "scope": "Stereo capture on VA decimators 0 and 1 with a 24-bit backend"
       }
     },
     {
@@ -241,10 +241,10 @@
       "mode": "0644",
       "uid": 0,
       "gid": 0,
-      "sha256": "082e58237b6abb4f7d4e556988d4171d261a73086b59a75034e1823080689bf7",
+      "sha256": "67a754fe89739e2f2f3e9556d48133e9407f9896b9ea9e75935ba618211d1cd7",
       "source": "linux/bsp/common/etc/wireplumber/wireplumber.conf.d/50-piano-audio.conf",
       "source_component": "Project SunUEFI",
-      "source_sha256": "082e58237b6abb4f7d4e556988d4171d261a73086b59a75034e1823080689bf7",
+      "source_sha256": "67a754fe89739e2f2f3e9556d48133e9407f9896b9ea9e75935ba618211d1cd7",
       "source_git_mode": "100644",
       "license": "MIT"
     },

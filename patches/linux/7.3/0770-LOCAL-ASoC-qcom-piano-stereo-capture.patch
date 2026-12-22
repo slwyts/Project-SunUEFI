@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 22 Dec 2026 21:07:21 +0800
+Subject: [PATCH] ASoC: qcom: Keep both Piano microphone channels at 24 bits
+
+The two side microphones feed separate VA decimators. The mono
+backend discards one of them before the recording DSP can run.
+
+Use the normal stereo capture limits, clear the default S16 mask
+and select S24_LE for the Piano VA backend. Keep the PCM on the
+other side of the stream format converter at 48 kHz stereo S16_LE.
+
+Codex assisted with the change, the arm64 build and the test on
+Xiaomi Pad 8 Pro. Attenuating the decimators one at a time left
+only the corresponding PCM channel quiet.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ sound/soc/qcom/qdsp6/q6apm-dai.c | 7 +------
+ sound/soc/qcom/sc8280xp.c        | 7 +++++--
+ 2 files changed, 6 insertions(+), 8 deletions(-)
+
+diff --git a/sound/soc/qcom/qdsp6/q6apm-dai.c b/sound/soc/qcom/qdsp6/q6apm-dai.c
+index d92b734299..f7c41f6119 100644
+--- a/sound/soc/qcom/qdsp6/q6apm-dai.c
++++ b/sound/soc/qcom/qdsp6/q6apm-dai.c
+@@ -398,13 +398,8 @@ static int q6apm_dai_open(struct snd_soc_component *component,
+ 
+ 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
+ 		runtime->hw = q6apm_dai_hardware_playback;
+-	else if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
++	else if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
+ 		runtime->hw = q6apm_dai_hardware_capture;
+-		/* Piano enables one VA decimator; other cards retain their limits. */
+-		if (of_device_is_compatible(soc_prtd->card->dev->of_node,
+-					    "xiaomi,piano-sndcard"))
+-			runtime->hw.channels_min = 1;
+-	}
+ 
+ 	/* Ensure that buffer size is a multiple of period size */
+ 	ret = snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
+diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
+index 7acc303d47..362e9f4241 100644
+--- a/sound/soc/qcom/sc8280xp.c
++++ b/sound/soc/qcom/sc8280xp.c
+@@ -237,8 +237,11 @@ static int sc8280xp_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
+ 	switch (cpu_dai->id) {
+ 	case VA_CODEC_DMA_TX_0:
+ 		if (of_device_is_compatible(rtd->card->dev->of_node,
+-					    "xiaomi,piano-sndcard"))
+-			channels->min = channels->max = 1;
++					    "xiaomi,piano-sndcard")) {
++			/* Preserve the two microphone signals through device processing. */
++			snd_mask_none(fmt);
++			snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S24_LE);
++		}
+ 		break;
+ 	case TX_CODEC_DMA_TX_0:
+ 	case TX_CODEC_DMA_TX_1:

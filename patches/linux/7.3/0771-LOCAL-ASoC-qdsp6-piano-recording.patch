@@ -1,0 +1,204 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 22 Dec 2026 21:07:21 +0800
+Subject: [PATCH] ASoC: qdsp6: Configure stereo microphone processing on Piano
+
+The device capture graph uses a dual ADC processor, a multistage
+IIR filter, a multiband compressor and recorder noise suppression.
+The ADC processor also needs a control link to the suppression
+module, independent of the intervening audio connections.
+
+Reuse the AudioReach topology parameter batches and control link
+encoder. Check that each link has a unique pair of endpoints in one
+graph and preserve the FourSemi feedback port and intent. Propagate
+widget loading failures instead of accepting incomplete parameters.
+
+Codex assisted with ACDB analysis, implementation, arm64 builds and
+tests on Xiaomi Pad 8 Pro. A diagnostic build read back the ADC,
+IIR and compressor enables and noise suppression plan 4 after start.
+
+Assisted-by: LLM
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+---
+ sound/soc/qcom/qdsp6/audioreach.c | 27 +++++++++++++++++++--------
+ sound/soc/qcom/qdsp6/audioreach.h |  7 +++++++
+ sound/soc/qcom/qdsp6/topology.c   | 28 ++++++++++++++++++++--------
+ 3 files changed, 46 insertions(+), 16 deletions(-)
+
+diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
+index 139295b678..88c53f3c7c 100644
+--- a/sound/soc/qcom/qdsp6/audioreach.c
++++ b/sound/soc/qcom/qdsp6/audioreach.c
+@@ -501,8 +501,8 @@ static void audioreach_populate_graph(struct q6apm *apm,
+ 	}
+ }
+ 
+-/* The VI subgraph sends feedback through a control port, not a PCM edge. */
+-struct apm_vi_link {
++/* The control link is independent of the PCM connections. */
++struct apm_ctrl_link {
+ 	struct apm_module_param_data param;
+ 	u32 count;
+ 	u32 tx_instance;
+@@ -517,21 +517,22 @@ struct apm_vi_link {
+ 	u32 mode_value;
+ } __packed;
+ 
+-static void audioreach_populate_vi_link(struct apm_vi_link *link, u32 tx, u32 rx)
++static void audioreach_populate_ctrl_link(struct apm_ctrl_link *link, u32 tx, u32 tx_port,
++					  u32 rx, u32 intent)
+ {
+ 	link->param.module_instance_id = APM_MODULE_INSTANCE_ID;
+ 	link->param.param_id = APM_PARAM_ID_MODULE_CTRL_LINK_CFG;
+ 	link->param.param_size = sizeof(*link) - sizeof(link->param);
+ 	link->count = 1;
+ 	link->tx_instance = tx;
+-	link->tx_port = BIT(31);
++	link->tx_port = tx_port;
+ 	link->rx_instance = rx;
+ 	link->rx_port = BIT(31);
+ 	link->num_props = 2;
+ 	link->intents.prop_id = APM_MODULE_PROP_ID_CTRL_LINK_INTENT_LIST;
+ 	link->intents.prop_size = sizeof(u32) * 2;
+ 	link->num_intents = 1;
+-	link->intent = APM_VI_FEEDBACK_INTENT;
++	link->intent = intent;
+ 	link->mode.prop_id = APM_CTRL_LINK_MODE;
+ 	link->mode.prop_size = sizeof(u32);
+ 	link->mode_value = 1;
+@@ -590,8 +591,8 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+ 	mc_sz =	APM_MOD_CONN_PSIZE(mcon, num_connections);
+ 
+ 	payload_size = sg_sz + cont_sz + ml_sz + mp_sz + mc_sz;
+-	if (info->vi_tx)
+-		payload_size += ALIGN(sizeof(struct apm_vi_link), 8);
++	if (info->vi_tx || info->mic_adc)
++		payload_size += ALIGN(sizeof(struct apm_ctrl_link), 8);
+ 	pkt = audioreach_alloc_apm_cmd_pkt(payload_size, APM_CMD_GRAPH_OPEN, 0);
+ 	if (IS_ERR(pkt))
+ 		return pkt;
+@@ -643,7 +644,11 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+ 	params.mod_conn_list_data->num_connections = num_connections;
+ 	p += mc_sz;
+ 	if (info->vi_tx)
+-		audioreach_populate_vi_link(p, info->vi_tx, info->vi_rx);
++		audioreach_populate_ctrl_link(p, info->vi_tx, BIT(31), info->vi_rx,
++					      APM_VI_FEEDBACK_INTENT);
++	else if (info->mic_adc)
++		audioreach_populate_ctrl_link(p, info->mic_adc, BIT(31) | 1, info->mic_ns,
++					      APM_MI_RECORDER_INTENT);
+ 
+ 	audioreach_populate_graph(apm, info, &params, sg_list, num_sub_graphs);
+ 
+@@ -1696,6 +1701,12 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+ 		rc = audioreach_send_module_config(graph->apm, module->data->data,
+ 						  le32_to_cpu(module->data->size));
+ 		break;
++	case MODULE_ID_MULTI_STAGE_IIR:
++	case MODULE_ID_IIR_MBDRC:
++	case MODULE_ID_MI_ADC_SWITCH:
++	case MODULE_ID_MI_RECORDER_NS:
++		rc = audioreach_set_module_config(graph, module);
++		break;
+ 	case MODULE_ID_FOURSEMI_TX:
+ 	case MODULE_ID_FOURSEMI_RX:
+ 		rc = audioreach_set_module_config(graph, module);
+diff --git a/sound/soc/qcom/qdsp6/audioreach.h b/sound/soc/qcom/qdsp6/audioreach.h
+index 0d9da80558..5ec37b9e66 100644
+--- a/sound/soc/qcom/qdsp6/audioreach.h
++++ b/sound/soc/qcom/qdsp6/audioreach.h
+@@ -25,6 +25,8 @@ struct q6apm_graph;
+ #define MODULE_ID_TDM_SINK		0x0700100E
+ #define MODULE_ID_TDM_SOURCE		0x0700100F
+ #define MODULE_ID_SAL			0x07001010
++#define MODULE_ID_MULTI_STAGE_IIR	0x07001014
++#define MODULE_ID_IIR_MBDRC		0x07001017
+ #define MODULE_ID_MFC			0x07001015
+ #define MODULE_ID_DATA_LOGGING		0x0700101A
+ #define MODULE_ID_AAC_DEC		0x0700101F
+@@ -39,6 +41,8 @@ struct q6apm_graph;
+ #define MODULE_ID_SPEAKER_PROTECTION_VI	0x070010E3
+ #define MODULE_ID_FOURSEMI_TX		0x10001110
+ #define MODULE_ID_FOURSEMI_RX		0x10001111
++#define MODULE_ID_MI_ADC_SWITCH		0x1000A020
++#define MODULE_ID_MI_RECORDER_NS	0x1000A600
+ #define MODULE_ID_DOLBY_DAP		0x100108DB
+ #define MODULE_ID_OPUS_DEC		0x07001174
+ #define MODULE_ID_AUDIO_IF_SINK		0x0700117C
+@@ -164,6 +168,7 @@ struct apm_module_prop_cfg {
+ } __packed;
+ 
+ #define APM_CTRL_LINK_MODE			0x0800136f
++#define APM_MI_RECORDER_INTENT			0x1000A04E
+ #define APM_VI_FEEDBACK_INTENT			0x08001231
+ #define APM_PARAM_ID_MODULE_CTRL_LINK_CFG	0x08001061
+ #define APM_MODULE_PROP_ID_CTRL_LINK_INTENT_LIST	0x08001062
+@@ -927,6 +932,8 @@ struct audioreach_graph_info {
+ 	bool is_push_pull_mode;
+ 	u32 vi_tx;
+ 	u32 vi_rx;
++	u32 mic_adc;
++	u32 mic_ns;
+ 	/* DPCM connection from FE Graph to BE graph */
+ 	uint32_t src_mod_inst_id;
+ 	uint32_t src_mod_op_port_id;
+diff --git a/sound/soc/qcom/qdsp6/topology.c b/sound/soc/qcom/qdsp6/topology.c
+index b31623af2c..95e743d192 100644
+--- a/sound/soc/qcom/qdsp6/topology.c
++++ b/sound/soc/qcom/qdsp6/topology.c
+@@ -1053,8 +1053,7 @@ static int audioreach_widget_ready(struct snd_soc_component *component,
+ 	case snd_soc_dapm_decoder:
+ 	case snd_soc_dapm_encoder:
+ 	case snd_soc_dapm_src:
+-		audioreach_widget_load_enc_dec_cnv(component, index, w, tplg_w);
+-		break;
++		return audioreach_widget_load_enc_dec_cnv(component, index, w, tplg_w);
+ 	case snd_soc_dapm_buffer:
+ 		audioreach_widget_load_buffer(component, index, w, tplg_w);
+ 		break;
+@@ -1217,7 +1216,7 @@ static int audioreach_tplg_complete(struct snd_soc_component *component)
+ 	bool protection = false;
+ 	int id, ret, num_dap = 0;
+ 
+-	/* A VI control link must be opened with both ends in the same graph. */
++	/* Each control link must have both endpoints in the same graph. */
+ 	idr_for_each_entry(&apm->modules_idr, mod, id) {
+ 		u32 *iid;
+ 
+@@ -1226,18 +1225,31 @@ static int audioreach_tplg_complete(struct snd_soc_component *component)
+ 			num_dap++;
+ 			continue;
+ 		}
+-		if (mod->module_id != MODULE_ID_FOURSEMI_RX &&
+-		    mod->module_id != MODULE_ID_FOURSEMI_TX)
+-			continue;
+ 		info = mod->container->sub_graph->info;
+-		iid = mod->module_id == MODULE_ID_FOURSEMI_TX ? &info->vi_tx : &info->vi_rx;
++		switch (mod->module_id) {
++		case MODULE_ID_FOURSEMI_TX:
++			iid = &info->vi_tx;
++			break;
++		case MODULE_ID_FOURSEMI_RX:
++			iid = &info->vi_rx;
++			break;
++		case MODULE_ID_MI_ADC_SWITCH:
++			iid = &info->mic_adc;
++			break;
++		case MODULE_ID_MI_RECORDER_NS:
++			iid = &info->mic_ns;
++			break;
++		default:
++			continue;
++		}
+ 		if (*iid || !mod->data || !mod->data->size)
+ 			return -EINVAL;
+ 		*iid = mod->instance_id;
+ 	}
+ 
+ 	idr_for_each_entry(&apm->graph_info_idr, info, id) {
+-		if (!!info->vi_rx != !!info->vi_tx)
++		if (!!info->vi_rx != !!info->vi_tx || !!info->mic_adc != !!info->mic_ns ||
++		    (info->vi_tx && info->mic_adc))
+ 			return -EINVAL;
+ 		if (info->vi_rx)
+ 			protection = true;

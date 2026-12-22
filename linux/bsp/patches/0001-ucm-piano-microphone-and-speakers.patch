@@ -62,7 +62,7 @@
  	]
  
  	Value {
-@@ -23,20 +63,42 @@
+@@ -23,20 +63,49 @@
  	Comment "Speaker playback"
  
  	Value {
@@ -81,20 +81,27 @@
 -	Include.vadm0e.File "/codecs/qcom-lpass/va-macro/DMIC0EnableSeq.conf"
 -	Include.vadm0d.File "/codecs/qcom-lpass/va-macro/DMIC0DisableSeq.conf"
 +	EnableSequence [
++		# Route the two side microphones to consecutive VA decimators.
 +		cset "name='VA DEC0 MUX' VA_DMIC"
-+		cset "name='VA DMIC MUX0' DMIC2"
++		cset "name='VA DEC1 MUX' VA_DMIC"
++		cset "name='VA DMIC MUX0' DMIC0"
++		cset "name='VA DMIC MUX1' DMIC2"
 +		cset "name='VA_AIF1_CAP Mixer DEC0' 1"
-+		# VA digital gain: -84 + 124 = +40 dB.
-+		cset "name='VA_DEC0 Volume' 124"
++		cset "name='VA_AIF1_CAP Mixer DEC1' 1"
++		cset "name='VA_DEC0 Volume' 90"
++		cset "name='VA_DEC1 Volume' 90"
 +	]
 +	DisableSequence [
-+		cset "name='VA DMIC MUX0' ZERO"
-+		cset "name='VA_DEC0 Volume' 0"
 +		cset "name='VA_AIF1_CAP Mixer DEC0' 0"
++		cset "name='VA_AIF1_CAP Mixer DEC1' 0"
++		cset "name='VA DMIC MUX0' ZERO"
++		cset "name='VA DMIC MUX1' ZERO"
++		cset "name='VA_DEC0 Volume' 0"
++		cset "name='VA_DEC1 Volume' 0"
 +	]
  
  	Value {
-+		CaptureChannels 1
++		CaptureChannels 2
  		CapturePriority 100
  		CapturePCM "hw:${CardId},2"
  	}

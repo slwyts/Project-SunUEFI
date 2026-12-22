@@ -119,8 +119,10 @@ class BspPackageTests(unittest.TestCase):
                     self.assertEqual(patch_id(ROOT / derived['path'], verbatim=True),
                                      (derived['patch_id'],), derived['scope'])
         hifi = self.base / 'rootfs/overlay/usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf'
-        self.assertIn(b"VA DMIC MUX0' DMIC2", hifi.read_bytes())
-        self.assertIn(b'CaptureChannels 1', hifi.read_bytes())
+        self.assertIn(b'CaptureChannels 2', hifi.read_bytes())
+        for decimator, microphone in enumerate((0, 2)):
+            self.assertIn(f"VA DMIC MUX{decimator}' DMIC{microphone}".encode(), hifi.read_bytes())
+            self.assertIn(f"VA_AIF1_CAP Mixer DEC{decimator}' 1".encode(), hifi.read_bytes())
         self.assertIn(b'SpeakerGain 235', hifi.read_bytes())
         self.assertIn(b'Needle "spk-prot:foursemi"', hifi.read_bytes())
         self.assertIn(b'True.Define.SpeakerGain 243', hifi.read_bytes())
@@ -182,7 +184,8 @@ class BspPackageTests(unittest.TestCase):
             self.assertTrue(member.issym())
             self.assertEqual(member.linkname, '../../Qualcomm/sm8750/Xiaomi-Pad-8-Pro/Xiaomi-Pad-8-Pro.conf')
             hifi = archive.extractfile('./usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf').read()
-            self.assertIn(b"VA_DEC0 Volume' 124", hifi)
+            for channel in (0, 1):
+                self.assertIn(f"VA_DEC{channel} Volume' 90".encode(), hifi)
         self.assertIn(hashlib.sha256((work / 'payload.tar').read_bytes()).hexdigest(),
                       recipe.read_text())
 
@@ -618,7 +621,8 @@ class BspPackageTests(unittest.TestCase):
         self.assertEqual(report['component'], 'audio-topology')
         self.assertTrue(report['public_distribution'])
         self.assertFalse(report['conflict_check']['performed'])
-        self.assertEqual(artifact.name, 'piano-audio-topology_0.1.0+sunuefi.10.1_all.deb')
+        version = bsp.read_json(bsp.BSP / 'manifest.json')['version']
+        self.assertEqual(artifact.name, f'piano-audio-topology_{version}+sunuefi.10.1_all.deb')
         self.assertEqual(report['depends'], [])
         name = 'usr/lib/firmware/qcom/sm8750/Xiaomi Pad 8 Pro-tplg.bin'
         self.assertEqual(set(report['payload_files']), {name})

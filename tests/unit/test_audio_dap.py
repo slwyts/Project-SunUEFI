@@ -45,5 +45,35 @@ class SpeakerCalibrationTests(unittest.TestCase):
         self.assertEqual(data[-24:], words(0x6053, 0x11111611, 4, 0, 1, 0))
 
 
+class MicrophoneCalibrationTests(unittest.TestCase):
+    @staticmethod
+    def graph(*, adc_port=0x80000001, drc_output=7):
+        def field(param, payload):
+            return words(1, param, len(payload)) + payload + bytes(-len(payload) % 8)
+
+        # Instance numbers follow the signal path, independent of container order.
+        mic = audio_dap.MIC_SUBGRAPH
+        modules = words(2, mic, 31, 2, 0x07001011, 8, 0x1000a600, 7,
+                        mic, 32, 6, 0x07001015, 1, 0x1000a020, 2, 0x0700101a, 3,
+                        0x07001002, 4, 0x07001014, 5, 0x07001017, 6)
+        path = words(7) + b''.join(words(i, 1, drc_output if i == 6 else i + 1, 2)
+                                   for i in range(1, 8))
+        control = words(1, 2, adc_port, 7, 0x80000000,
+                        2, 0x08001062, 8, 1, 0x1000a04e, 0x0800136f, 4, 1)
+        graph = field(0x08001002, modules) + field(0x08001004, path) + field(0x08001061, control)
+        data = words(0, len(graph)) + graph
+        return {b'GKVL': words(4, 1, 0xa3000001, 1, 0xad000200, 0xb1000001, 0, 0),
+                b'POOL': words(12 + len(data), 1, mic, len(data)) + data}
+
+    def test_noise_suppressor_requires_drc_output_and_adc_control(self):
+        instances = audio_dap._microphone_instances(self.graph())
+        self.assertEqual(instances[0x1000a020], 2)
+        self.assertEqual(instances[0x1000a600], 7)
+        with self.assertRaisesRegex(ValueError, 'signal path'):
+            audio_dap._microphone_instances(self.graph(drc_output=8))
+        with self.assertRaisesRegex(ValueError, 'control link'):
+            audio_dap._microphone_instances(self.graph(adc_port=0x80000000))
+
+
 if __name__ == '__main__':
     unittest.main()
