@@ -246,6 +246,11 @@ UKI 内含内核、initramfs、DTB 和参数，systemd-stub 调用 Linux EFI stu
 读不到该变量时显示中文。在固件设置首页的“显示语言”中更改，新语言与其他
 UEFI 变量一起保存在 persist；从固件设置返回时 SimpleInit 重新启动并再次读取。
 
+启动提示和失败页面使用同一个设置。`PianoProductCore.c` 传入英文文字，
+中文翻译在 `PianoProductBootLog.c` 的 `mMessages` 表中。核心在恢复 UEFI 变量后
+读取语言，每次离开菜单时再读一次。变量恢复之前还不知道用户的选择，
+此时出错（例如存储初始化失败）会同时显示中文和英文。
+
 默认横屏、DPI 600，开启动画；菜单显示后无操作五秒自动启动，
 按键、触摸或滚动取消自动启动。“启动 Linux”排在
 第一项并默认选中；Windows 沿用扫描 `EFI/Microsoft/Boot/bootmgfw.efi`

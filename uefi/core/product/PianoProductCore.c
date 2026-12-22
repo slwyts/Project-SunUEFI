@@ -339,20 +339,20 @@ STATIC VOID FailStop(EFI_STATUS Status) {
         mOwners.Report.Retained=TRUE;
     }
     BootLogStage(mBootLogStage,Status);
-    CONST CHAR16 *Detail=mHandoffFailure?mHandoffFailure:L"启动菜单退出失败";
-    if(PianoUsbControllerHostFailed())Detail=L"USB 设备仍在使用，未能安全断开";
+    CONST CHAR16 *Detail=mHandoffFailure?mHandoffFailure:L"Boot menu did not exit";
+    if(PianoUsbControllerHostFailed())Detail=L"USB device still in use, could not disconnect safely";
     else if(mOwners.Report.Retained){
-      if(EFI_ERROR(mOwners.Report.NvStatus)&&mOwners.Report.NvStatus!=EFI_NOT_STARTED)Detail=L"设置未能保存";
-      else if(EFI_ERROR(mOwners.Report.FilesystemsStatus))Detail=L"仍有文件或驱动没有关闭";
-      else if(mOwners.Report.Usb.HostWasActive&&mOwners.Report.Usb.HostStopStatus!=EFI_SUCCESS)Detail=L"USB 设备仍在使用，未能安全断开";
-      else if(EFI_ERROR(mOwners.Report.UsbStatus)&&mOwners.Report.UsbStatus!=EFI_NOT_STARTED)Detail=L"USB 设备仍在使用，未能安全断开";
-      else if(mOwners.Report.Touch.Started&&!mOwners.Report.Touch.Clean)Detail=L"触屏驱动未能安全退出";
-      else if(mOwners.Report.Pogo.Started&&!mOwners.Report.Pogo.Clean)Detail=L"键盘驱动未能安全退出";
-      else Detail=mOwners.Report.Ufs.Failed?L"存储驱动未能安全退出":L"系统交接失败";
-    }else if(!AsciiStrnCmp(mBootLogStage,"UFS",3))Detail=L"存储初始化失败";
-    else if(!AsciiStrCmp(mBootLogStage,"USB"))Detail=L"USB 初始化失败";
-    else if(!AsciiStrCmp(mBootLogStage,"INPUT"))Detail=L"输入初始化失败";
-    else if(!AsciiStrCmp(mBootLogStage,"PAYLOAD"))Detail=L"引导文件不可用";
+      if(EFI_ERROR(mOwners.Report.NvStatus)&&mOwners.Report.NvStatus!=EFI_NOT_STARTED)Detail=L"Settings could not be saved";
+      else if(EFI_ERROR(mOwners.Report.FilesystemsStatus))Detail=L"Some files or drivers are still open";
+      else if(mOwners.Report.Usb.HostWasActive&&mOwners.Report.Usb.HostStopStatus!=EFI_SUCCESS)Detail=L"USB device still in use, could not disconnect safely";
+      else if(EFI_ERROR(mOwners.Report.UsbStatus)&&mOwners.Report.UsbStatus!=EFI_NOT_STARTED)Detail=L"USB device still in use, could not disconnect safely";
+      else if(mOwners.Report.Touch.Started&&!mOwners.Report.Touch.Clean)Detail=L"Touchscreen driver did not stop safely";
+      else if(mOwners.Report.Pogo.Started&&!mOwners.Report.Pogo.Clean)Detail=L"Keyboard driver did not stop safely";
+      else Detail=mOwners.Report.Ufs.Failed?L"Storage driver did not stop safely":L"System handoff failed";
+    }else if(!AsciiStrnCmp(mBootLogStage,"UFS",3))Detail=L"Storage failed to start";
+    else if(!AsciiStrCmp(mBootLogStage,"USB"))Detail=L"USB failed to start";
+    else if(!AsciiStrCmp(mBootLogStage,"INPUT"))Detail=L"Input failed to start";
+    else if(!AsciiStrCmp(mBootLogStage,"PAYLOAD"))Detail=L"Boot files unavailable";
     CHAR16 StorageDetail[112];
     if(!mUfsStarted && !AsciiStrnCmp(mBootLogStage,"UFS",3)){
       CONST CHAR8 *Diagnostic=PianoUfsStartupDiagnostic();
@@ -366,7 +366,7 @@ STATIC VOID FailStop(EFI_STATUS Status) {
     }
     BOOLEAN Reboot=mOwners.Report.RequestedAction==PianoUsbServiceActionReboot ||
       mOwners.Report.RequestedAction==PianoUsbServiceActionContinue;
-    if(BootLogAlive())(VOID)PianoProductBootLogMessage(Reboot?L"未能重启设备":L"未能启动系统",Detail,Status,TRUE);
+    if(BootLogAlive())(VOID)PianoProductBootLogMessage(Reboot?L"Could not restart the device":L"Could not start the system",Detail,Status,TRUE);
   }
   RunFailureDiagnostics();
 #ifdef __aarch64__
@@ -418,8 +418,8 @@ STATIC EFI_STATUS StopInput(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Rep
 STATIC VOID RetireCoreAction(VOID) {
   EFI_STATUS Status=PianoProductOwnersResolveReturnedAction(&mOwners);
   if(Status!=EFI_SUCCESS)FailStop(Status);
-  (VOID)PianoProductBootLogMessage(L"正在交接系统",L"正在保存设置并关闭存储",EFI_SUCCESS,FALSE);
-  mHandoffStage="owners-retire";mHandoffFailure=L"系统资源未能安全退出";
+  (VOID)PianoProductBootLogMessage(L"Handing over to the system",L"Saving settings and closing storage",EFI_SUCCESS,FALSE);
+  mHandoffStage="owners-retire";mHandoffFailure=L"System resources did not stop safely";
   Status=PianoProductOwnersRetire(&mOwners);
   if(Status!=EFI_SUCCESS || !mOwners.Report.Clean)FailStop(Status);
 }
@@ -439,17 +439,17 @@ STATIC EFI_STATUS CompleteCoreAction(EFI_HANDLE Image) {
   }
   if(mOwners.Report.AllowedAction==PianoUsbServiceActionBoot){
     CONST PIANO_RAW_LINUX_REPORT *Raw=NULL;
-    mHandoffStage="linux-prepare";mHandoffFailure=L"Linux 内核或设备树不可用";
+    mHandoffStage="linux-prepare";mHandoffFailure=L"Linux kernel or device tree unavailable";
     Status=PianoRawLinuxPrepare(&mOwners,Image,Image,&Raw);
     if(Status!=EFI_SUCCESS&&BootLogAlive()){
       PIANO_PRODUCT_MEMORY_DIAGNOSTIC Memory;PianoProductMemoryGetDiagnostic(&Memory);
-      if(EFI_ERROR(Memory.CaptureStatus)&&Memory.CaptureStatus!=EFI_NOT_STARTED)mHandoffFailure=L"无法读取本机内存布局";
-      else if(EFI_ERROR(Memory.DtbStatus)&&Memory.DtbStatus!=EFI_NOT_STARTED)mHandoffFailure=L"设备树内存或保留区不匹配";
+      if(EFI_ERROR(Memory.CaptureStatus)&&Memory.CaptureStatus!=EFI_NOT_STARTED)mHandoffFailure=L"Could not read the device memory layout";
+      else if(EFI_ERROR(Memory.DtbStatus)&&Memory.DtbStatus!=EFI_NOT_STARTED)mHandoffFailure=L"Device tree memory or reserved regions do not match";
       DEBUG((DEBUG_ERROR,"PIANO_LINUX_PREPARE_FAILED status=%r memory=%a/%r dtb=%a/%r\n",
         Status,Memory.CaptureStage,Memory.CaptureStatus,Memory.DtbStage,Memory.DtbStatus));
     }
-    if(Status==EFI_SUCCESS){mHandoffStage="linux-arm";mHandoffFailure=L"系统交接检查失败";Status=PianoLateHandoffArmRaw(&mLateHandoff,Image,Raw);}
-    if(Status==EFI_SUCCESS){mHandoffStage="linux-enter";mHandoffFailure=L"无法退出固件服务";Status=PianoRawLinuxEnter(Raw);}
+    if(Status==EFI_SUCCESS){mHandoffStage="linux-arm";mHandoffFailure=L"System handoff check failed";Status=PianoLateHandoffArmRaw(&mLateHandoff,Image,Raw);}
+    if(Status==EFI_SUCCESS){mHandoffStage="linux-enter";mHandoffFailure=L"Could not exit firmware services";Status=PianoRawLinuxEnter(Raw);}
     FailStop(Status==EFI_SUCCESS?EFI_ABORTED:Status);
   }
   FailStop(EFI_UNSUPPORTED);
@@ -548,7 +548,7 @@ STATIC VOID EFIAPI InstalledSystemWatchdogExpired(UINT64 Time) {
   if(BootLogAlive() && !PianoProductDisplayRetained() && !PianoDisplaySmmuRetained() &&
      !PianoFrameBufferMappingRetained() && !PianoDisplayClockRetained() &&
      !PianoProductDisplayOwnerRetained())
-    (VOID)PianoProductBootLogMessage(L"启动超时",L"系统引导程序未响应",EFI_TIMEOUT,TRUE);
+    (VOID)PianoProductBootLogMessage(L"Boot timed out",L"The system boot loader is not responding",EFI_TIMEOUT,TRUE);
 #ifdef __aarch64__
   __asm__ volatile("msr daifset, #15" ::: "memory");
 #endif
@@ -561,7 +561,7 @@ STATIC EFI_STATUS PrepareInstalledSystem(CONST EFI_DEVICE_PATH_PROTOCOL *Path) {
   mLinuxActive=TRUE;
   mEfiImageStage="not-started";
   mEfiImageStatus=EFI_NOT_STARTED;
-  (VOID)PianoProductBootLogMessage(L"正在启动系统",L"请稍候",EFI_SUCCESS,FALSE);
+  (VOID)PianoProductBootLogMessage(L"Starting the system",L"Please wait",EFI_SUCCESS,FALSE);
   return EFI_SUCCESS;
 }
 STATIC VOID FinishInstalledSystemAttempt(EFI_STATUS Status) {
@@ -610,7 +610,7 @@ STATIC EFI_STATUS ReturnToBootMenu(EFI_STATUS Status,CONST CHAR16 *Title,CONST C
   return EFI_NOT_READY;
 }
 STATIC EFI_STATUS StartInstalledLinux(EFI_HANDLE Image){
-  mHandoffStage="linux-boot-manager";mHandoffFailure=L"系统引导程序未能加载或交接";
+  mHandoffStage="linux-boot-manager";mHandoffFailure=L"System boot loader did not load or hand over";
   mEfiImageStage="not-started";mEfiImageStatus=EFI_NOT_STARTED;
   CONST PIANO_BOOT_POLICY_REPORT *Policy=PianoBootPolicyReport();
   PIANO_BOOT_DISPATCH Dispatch={.Selection=Policy->BootSelection,.Number=Policy->BootOptionNumber,
@@ -637,18 +637,18 @@ STATIC EFI_STATUS StartInstalledLinux(EFI_HANDLE Image){
   Status=PianoProductOwnersResolveReturnedAction(&mOwners);
   if(Status==EFI_NOT_READY){
     if(Dispatch.SystemBlocked){
-      if(LinuxStatus==EFI_NOT_READY)return ReturnToBootMenu(LinuxStatus,L"USB 设备仍在使用",L"请拔下 USB 设备后重试");
+      if(LinuxStatus==EFI_NOT_READY)return ReturnToBootMenu(LinuxStatus,L"USB device still in use",L"Unplug the USB device and try again");
       FailStop(LinuxStatus);
     }
     if(Dispatch.Selection==PianoBootAutomatic && !Dispatch.StartedSystem){
       return LinuxStatus==EFI_NOT_FOUND?ReturnToBootMenu(LinuxStatus,NULL,NULL):
-        ReturnToBootMenu(LinuxStatus,L"无法按启动顺序启动",L"已返回菜单，请检查启动项");
+        ReturnToBootMenu(LinuxStatus,L"Could not start from the boot order",L"Back to the menu, please check the boot entries");
     }
     if(mEfiImageStatus!=EFI_SUCCESS&&mEfiImageStatus!=EFI_NOT_STARTED)
-      mHandoffFailure=L"Linux 启动身份检查失败，请更新固件和启动镜像";
-    else if(LinuxStatus==EFI_NOT_FOUND)mHandoffFailure=L"未找到 Linux，请更新启动镜像";
-    else if(LinuxStatus==EFI_TIMEOUT)mHandoffFailure=L"读取 Linux 启动镜像超时";
-    else if(LinuxStatus==EFI_UNSUPPORTED||LinuxStatus==EFI_LOAD_ERROR)mHandoffFailure=L"Linux 启动镜像格式不受支持，请更新镜像";
+      mHandoffFailure=L"Linux boot identity check failed, update the firmware and boot image";
+    else if(LinuxStatus==EFI_NOT_FOUND)mHandoffFailure=L"Linux not found, update the boot image";
+    else if(LinuxStatus==EFI_TIMEOUT)mHandoffFailure=L"Timed out reading the Linux boot image";
+    else if(LinuxStatus==EFI_UNSUPPORTED||LinuxStatus==EFI_LOAD_ERROR)mHandoffFailure=L"Unsupported Linux boot image format, update the image";
     FailStop(LinuxStatus);
   }
   return Status;
@@ -742,6 +742,7 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   mBootLogStage="UFS";
   Status=PianoNvFileStart();
   DEBUG((DEBUG_WARN,"PIANO_NV_FILE_BACKEND status=%r\n",Status));
+  PianoProductBootLogReadLanguage();
   PianoPogoAdvancePower();
   (VOID)PianoBluetoothAddressInitialize();
   (VOID)PianoRtcOffsetInitialize();
@@ -808,7 +809,7 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   Status=PianoDeviceTreeFixupInstall(BootLogAlive,PianoProductMemoryValidateDtb);if(Status!=EFI_SUCCESS)FailStop(Status);
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_LATE_EXIT provider_bound=1 phase=unarmed standard_efi=1\n"));
   CONST UINTN StartupKeysMs=1000;
-  (VOID)PianoProductBootLogMessage(L"正在准备启动",L"Esc：启动选项  F12：固件设置",EFI_SUCCESS,FALSE);
+  (VOID)PianoProductBootLogMessage(L"Preparing to start",L"Esc: boot options  F12: firmware settings",EFI_SUCCESS,FALSE);
   UINT64 WindowStart=NowUs(NULL);
   Status=PianoBootPolicyStartupWindow(StartupKeysMs);
   if(Status!=EFI_SUCCESS)FailStop(Status);
@@ -822,6 +823,8 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   if(mStartupTarget==1)(VOID)PianoProductDisplayCheckpoint("BEFORE SIMPLEINIT",4);
   for(;;) {
     Status=PianoBootPolicyRun();
+    // Firmware settings may have changed PlatformLang.
+    PianoProductBootLogReadLanguage();
     PianoDwc3ServiceReplayStartup();
     if(Status==EFI_END_OF_FILE) {
       CONST PIANO_BOOT_POLICY_REPORT *Policy=PianoBootPolicyReport();
@@ -842,7 +845,7 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
       if(mOwners.Report.RequestedAction==PianoUsbServiceActionBoot){
         EFI_STATUS Host=PianoUsbControllerServiceLeaveHost();
         if(Host==EFI_NOT_READY){
-          (VOID)ReturnToBootMenu(Host,L"USB 设备仍在使用",L"请拔下 USB 设备后重试");
+          (VOID)ReturnToBootMenu(Host,L"USB device still in use",L"Unplug the USB device and try again");
           continue;
         }
         if(Host!=EFI_SUCCESS)FailStop(Host);
