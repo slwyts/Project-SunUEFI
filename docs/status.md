@@ -51,7 +51,7 @@ Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（
 | 蓝牙 | 可用，使用 p81 板级 NVM，已修复连接距离过短；启动时自动读取本机原厂地址 | 原厂地址缺失时提供稳定硬件标识派生方案，见[蓝牙配置](devel/hardware/bluetooth.md) |
 | Linux USB 3 | 标准 Type-C 方向和角色切换、5 Gbit/s USB 调试网络 | 首次连接时序继续核对，见[USB Type-C](devel/linux/kernel.md#usb-type-c) |
 | 外接存储 | U 盘、移动硬盘、读卡器可用，FAT32／exFAT／NTFS 读写 | — |
-| 扬声器 | 四路播放、音量调节和睡眠恢复，沿用原厂功放增益 235 | — |
+| 扬声器 | 四路播放、音量调节和睡眠恢复 | — |
 | 麦克风 | 录音、原生单声道 ALSA / PipeWire 输入及睡眠恢复，硬件增益 +40 dB | — |
 | 相机 | 前后预览、录像、自动曝光／对焦／白平衡及首帧恢复，CAMSS/TFE 硬件 ISP | 实现见[相机与闪光灯](devel/hardware/camera-flash.md)，手动接口见[相机控制](devel/hardware/camera-controls.md) |
 | 相机隐私灯 | 摄像头工作时实体绿色指示灯亮起，随视频流和前后摄像头切换启停 | — |

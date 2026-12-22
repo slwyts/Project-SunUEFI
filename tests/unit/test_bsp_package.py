@@ -120,8 +120,11 @@ class BspPackageTests(unittest.TestCase):
         hifi = self.base / 'rootfs/overlay/usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf'
         self.assertIn(b"VA DMIC MUX0' DMIC2", hifi.read_bytes())
         self.assertIn(b'CaptureChannels 1', hifi.read_bytes())
+        self.assertIn(b'SpeakerGain 235', hifi.read_bytes())
+        self.assertIn(b'Needle "spk-prot:foursemi"', hifi.read_bytes())
+        self.assertIn(b'True.Define.SpeakerGain 243', hifi.read_bytes())
         for position in ('Top Left', 'Top Right', 'Bottom Left', 'Bottom Right'):
-            self.assertIn(f"{position} Amp Volume' 235".encode(), hifi.read_bytes())
+            self.assertIn(f"{position} Amp Volume' ${{var:SpeakerGain}}".encode(), hifi.read_bytes())
 
     def test_dpkg_file_owner_and_unowned_existing_file_conflicts(self):
         root = self.base / 'guest'

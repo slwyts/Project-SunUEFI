@@ -21,7 +21,12 @@ Goodix 的设备访问和状态目录由 `piano-device-config` 的 fprintd 配�
 
 `usr/lib/piano/bluetooth-address.py` 由现有无线初始化脚本运行一次，只为缺少地址的板载控制器读取原厂 persist。原厂地址不可用时使用 SoC 型号与序列号派生稳定地址；已配置的控制器直接跳过。该程序使用标准 Bluetooth MGMT，不增加常驻服务，也不写原厂分区。Python 和挂载工具由发行版配方声明，手工刷写通用 ESP 不再需要预先填写地址。
 
-UCM 打开四路扬声器，PipeWire 的普通立体声流使用标准 `simple` 混音将左右各复制到同侧两只扬声器；日常界面只有一个输出。四路功放沿用原厂增益 235（−7.5 dB）。麦克风使用原生单声道 PCM，DMIC2/DEC0 提供信号，桌面输入为 MONO，默认数字增益为 +40 dB（`VA_DEC0 Volume=124`）。这份配置由 Debian、Nyarch 和 SteamOS 共用，没有额外虚拟音频设备。UCM 差异保存在 `patches/0001-ucm-piano-microphone-and-speakers.patch`，由 `piano-device-config` 安装。
+UCM 提供一个扬声器和一个麦克风。普通四声道拓扑由 PipeWire 的 `simple` 混音
+把左右声道各送到同侧两只扬声器。使用[原厂调音拓扑](#音频拓扑包)时，Dolby DAP
+完成这一步。麦克风使用单声道 PCM，由 DMIC2 和 DEC0 采集，默认数字增益为
++40 dB（`VA_DEC0 Volume=124`）。Debian、Nyarch 和 SteamOS 共用这份 UCM，
+由 `piano-device-config` 安装，补丁见
+[`0001-ucm-piano-microphone-and-speakers.patch`](patches/0001-ucm-piano-microphone-and-speakers.patch)。
 
 不提取桌面/GDM/dconf、账号、machine-id、SSH、软件源、fstab/swapfile/userdata、qbootctl 写槽或固定 USB 地址策略。`80-drivers.rules` 会覆盖 systemd 同名规则并广泛禁止自动加载，因此未纳入；不能把这份配置包当作已经验证的完整 BSP。
 
@@ -80,8 +85,11 @@ Debian 默认 sid，Ubuntu 默认 noble，Arch Linux ARM 默认 rolling；Deepin
 准备时分批发送 95 项 DAP 参数，最后启用处理。原厂四路复数均衡系数的虚部
 均为零，保留原始系数即可。此拓扑固定使用横屏配置，所有应用共用一套调音。
 
-ALSA UCM 对外提供一个扬声器。DAP 路径接收 48 kHz 立体声并向 TDM 输出四路。
-公开包不包含原厂调音数据，使用四声道 PCM。
+DAP 路径接收 48 kHz 立体声并向 TDM 输出四路。内核识别到配对的 FourSemi
+保护和反馈模块时，`amixer -c Pro info` 的 `Components` 中会出现
+`spk-prot:foursemi`。UCM 仅在这条通路上把四颗功放设为 243（−4.5 dB）。
+旧内核或没有保护模块的拓扑沿用 235（−7.5 dB）。公开包不包含原厂调音数据，
+使用四声道 PCM。
 
 ## 设备固件包
 

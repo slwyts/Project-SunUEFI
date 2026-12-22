@@ -1,14 +1,21 @@
 --- a/rootfs/overlay/usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf
 +++ b/rootfs/overlay/usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf
-@@ -5,13 +5,42 @@
- # landscape with the front camera at the top) and a four-channel stream
- # (FL, FR, LS, RS) to all four.
+@@ -1,17 +1,57 @@
+ # Xiaomi Pad 8 Pro (piano): four FourSemi FS19xx amplifiers on the
+ # secondary LPAIF TDM port, digital microphones on the VA macro.
+ #
+-# The sound card maps a stereo stream to the top pair of speakers (seen in
+-# landscape with the front camera at the top) and a four-channel stream
+-# (FL, FR, LS, RS) to all four.
++# The DAP route renders stereo to all four speakers. The plain route
++# accepts four channels directly (FL, FR, LS, RS).
  
 +Define {
 +	SpeakerPcm 0
 +	SpeakerChannels 4
 +	SpeakerRoute MultiMedia1
 +	SpeakerRawPlay 1
++	SpeakerGain 235
 +}
 +
 +If.SpeakerDap {
@@ -17,11 +24,23 @@
 +		Control "name='SECONDARY_TDM_RX_0 Audio Mixer MultiMedia4'"
 +	}
 +
-+	True.Define {
-+		SpeakerPcm 3
-+		SpeakerChannels 2
-+		SpeakerRoute MultiMedia4
-+		SpeakerRawPlay 0
++	True {
++		Define {
++			SpeakerPcm 3
++			SpeakerChannels 2
++			SpeakerRoute MultiMedia4
++			SpeakerRawPlay 0
++		}
++
++		# Use the normal factory gain only with speaker protection.
++		If.FourSemi {
++			Condition {
++				Type String
++				Haystack "${CardComponents}"
++				Needle "spk-prot:foursemi"
++			}
++			True.Define.SpeakerGain 243
++		}
 +	}
 +}
 +
@@ -36,15 +55,14 @@
 +		cset "name='DISPLAY_PORT_RX_0 Audio Mixer MultiMedia2' 1"
  		cset "name='MultiMedia3 Mixer VA_CODEC_DMA_TX_0' 1"
 +		# Set all physical amp caches before PipeWire probes/starts the PCM.
-+		# OEM FSM_Volume is 235 (-7.5 dB) on all four speaker paths.
-+		cset "name='Top Left Amp Volume' 235"
-+		cset "name='Top Right Amp Volume' 235"
-+		cset "name='Bottom Left Amp Volume' 235"
-+		cset "name='Bottom Right Amp Volume' 235"
++		cset "name='Top Left Amp Volume' ${var:SpeakerGain}"
++		cset "name='Top Right Amp Volume' ${var:SpeakerGain}"
++		cset "name='Bottom Left Amp Volume' ${var:SpeakerGain}"
++		cset "name='Bottom Right Amp Volume' ${var:SpeakerGain}"
  	]
  
  	Value {
-@@ -23,20 +52,42 @@
+@@ -23,20 +63,42 @@
  	Comment "Speaker playback"
  
  	Value {

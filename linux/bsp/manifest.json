@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "component": "piano-device-config",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "source": {
     "url": "https://github.com/blu-sharky/debian-piano.git",
     "commit": "25babfe3ff5d8ddee98b1e0ea88152d69a0c01b1"
@@ -85,13 +85,13 @@
       "mode": "0644",
       "uid": 0,
       "gid": 0,
-      "sha256": "d944dcfaebf17e89632e1f9408dd7acb670036aa4dfb68a3a1f5acbee1bff448",
+      "sha256": "d7850a3e9123d95a01ad9104db81055de1c8915e3e987bcfc43e7dbb8471170c",
       "source": "rootfs/overlay/usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf",
       "source_sha256": "ed1b91e6f7e4cef76f1f60cfe3dc01d249cfb0267bb983bfc362df8f4f97609c",
       "source_git_mode": "100644",
       "license": "MIT",
       "patch": "patches/0001-ucm-piano-microphone-and-speakers.patch",
-      "patch_sha256": "580059664918d3620a99f8696b98e94ae21ccff068c5dfc075a51e8d622d7be8",
+      "patch_sha256": "25fb9178ee62bf472eb0d4a4bf20ca41cf8bd34b7c0d87847a148eb3cec28de7",
       "derived_from": {
         "path": "patches/linux/7.3/0337-EXTERNAL-asoc-qcom-piano-voice-mono.patch",
         "patch_id": "ba6a701bf6d5146f200e76a7513a97f266007bda",
