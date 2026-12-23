@@ -380,6 +380,9 @@ for question in ('set boot item \'%s\' (%s) as default?','delete the boot item \
     hook(SI+'src/gui/interface/bootmgr/bootmgr.c',
          '\t\t\t"Are you sure you want to '+question+'",\n\t\t\tsel->cfg.desc[0]?sel->cfg.desc:',
          '\t\t\t"Are you sure you want to '+question+'",\n\t\t\tsel->cfg.desc[0]?_(sel->cfg.desc):')
+# This page changes only the running SimpleInit. PlatformLang belongs to the firmware settings.
+hook(SI+'src/gui/interface/settings/language.c', '\t.title="Language",\n\t.show_app=true,\n',
+     '\t.title="Language",\n\t.show_app=false,\n')
 hook(SI+'src/gui/interface/apps/uefi_shell.c', '#include<Library/UefiLib.h>\n',
      '#include<Library/UefiLib.h>\n#include<Library/PianoProductPumpLib.h>\n')
 hook(SI+'src/gui/interface/apps/uefi_shell.c', '\tif(id==0){\n\t\tMEDIA_FW_VOL_FILEPATH_DEVICE_PATH fn;',

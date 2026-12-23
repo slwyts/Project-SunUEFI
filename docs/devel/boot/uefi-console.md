@@ -22,7 +22,7 @@ SimpleInit 提供触摸尺寸的图形菜单；TianoCore 设置页面使用 UEFI
 
 * `uefi/components/product-support/Library/ConsoleScale/`：缩放和中文翻译。
 * `tools/prepare_product_console.py`、`tools/prepare_product_ui.py`：在构建副本生成字形并接入 GraphicsConsole。
-* `tools/prepare_gui_profile.py`：默认语言。
+* `tools/prepare_gui_profile.py`：默认语言和“显示语言”的选项。
 * `uefi/components/simple-init/piano_language.c`、`uefi/components/simple-init/zh_CN.po`：SimpleInit 读取界面语言和产品文字的中文翻译。
 * `uefi/core/PianoKeys.c`：标准按键设备与映射。
 
@@ -245,6 +245,9 @@ UKI 内含内核、initramfs、DTB 和参数，systemd-stub 调用 Linux EFI stu
 菜单语言取自 UEFI 变量 `PlatformLang`：`zh-CN` 显示中文，其他值显示英文，
 读不到该变量时显示中文。在固件设置首页的“显示语言”中更改，新语言与其他
 UEFI 变量一起保存在 persist；从固件设置返回时 SimpleInit 重新启动并再次读取。
+“显示语言”只有简体中文和英文。SimpleInit 自带的语言页面只影响当次运行，
+不写 `PlatformLang`，所以产品中隐藏了它。旧变量 `Lang` 和 `LangCodes`
+已由 UEFI 规范废弃，固件不再同步它们。
 
 启动提示和失败页面使用同一个设置。`PianoProductCore.c` 传入英文文字，
 中文翻译在 `PianoProductBootLog.c` 的 `mMessages` 表中。核心在恢复 UEFI 变量后
