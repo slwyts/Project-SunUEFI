@@ -14,6 +14,7 @@
 #include "PianoReset.h"
 #include "PianoExt4.h"
 #include "PianoNvFile.h"
+#include "PianoAndroidLanguage.h"
 #include "PianoBluetoothAddress.h"
 #include "PianoRtcOffset.h"
 #include "PianoSpeakerCalibration.h"
@@ -742,6 +743,7 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   mBootLogStage="UFS";
   Status=PianoNvFileStart();
   DEBUG((DEBUG_WARN,"PIANO_NV_FILE_BACKEND status=%r\n",Status));
+  PianoAndroidLanguageImport();
   PianoProductBootLogReadLanguage();
   PianoPogoAdvancePower();
   (VOID)PianoBluetoothAddressInitialize();

@@ -1,6 +1,24 @@
 #!/system/bin/sh
 # These functions also run under host sh with injected key events in tests.
 piano_fail() { ui_print "! $*"; return 1; }
+# The firmware offers Simplified Chinese and English. Android may append script,
+# region or -u- preference subtags. An unset locale keeps the Chinese default.
+piano_language() {
+  locale=${PIANO_LANG:-$(getprop persist.sys.locale)}
+  [ -n "$locale" ] || locale=$(getprop ro.product.locale)
+  case "$locale" in
+    ''|zh|zh-CN|zh-CN-*|zh-SG|zh-SG-*|zh-Hans|zh-Hans-*) echo zh-CN ;;
+    *) echo en-US ;;
+  esac
+}
+# UEFI imports this file when its value changes. It must hold exactly five bytes.
+piano_save_language() (
+  umask 077
+  directory=${1:-/mnt/vendor/persist}/sunuefi
+  mkdir -p "$directory" &&
+    printf %s "$(piano_language)" > "$directory/android-language.new" &&
+    sync && mv -f "$directory/android-language.new" "$directory/android-language"
+)
 piano_read_key() {
   command -v getevent >/dev/null && command -v timeout >/dev/null || return 1
   deadline=$(($(date +%s) + 30))

@@ -8,9 +8,10 @@ if [ -f "$MODPATH/installed-core.json" ]; then
   fi
   exec /system/bin/sh "$MODPATH/manager.sh" "$@"
 fi
+. "$MODPATH/common.sh"
 if [ "$#" = 0 ]; then
-  case "${PIANO_LANG:-$(getprop persist.sys.locale)}" in
-    en*) echo 'SunUEFI Boot Helper'; echo 'Open WebUI on the module card to view or change boot settings.' ;;
+  case "$(piano_language)" in
+    en-US) echo 'SunUEFI Boot Helper'; echo 'Open WebUI on the module card to view or change boot settings.' ;;
     *) echo 'SunUEFI 引导助手'; echo '请点击模块卡片上的“打开 WebUI”查看或更改启动设置。' ;;
   esac
   exit 0
@@ -28,7 +29,6 @@ if [ ! -f "$MODPATH/module-policy.sh" ] || [ ! -x "$MODPATH/bin/piano-boot-repac
   [ "$operation" = status ] && exit 0
   exit 2
 fi
-. "$MODPATH/common.sh"
 . "$MODPATH/module-policy.sh"
 piano_check_payload && piano_current_identity || exit 2
 tool="$MODPATH/bin/piano-boot-repack"

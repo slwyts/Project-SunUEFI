@@ -73,6 +73,7 @@ if [ -f "$MODPATH/installed-core.json" ]; then
       ui_print "早期存储维护未能安装；其他引导功能可继续使用，空间归还暂不可用。"
     fi
   fi
+  piano_save_language || ui_print "未能保存固件界面语言，可在固件设置首页的“显示语言”中更改。"
   ui_print "引导助手已安装。打开模块页面即可选择启动目标。"
   return 0
 fi
