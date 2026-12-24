@@ -29,6 +29,11 @@ BOOLEAN PianoProductDisplayRetained(VOID){return FALSE;}
 CONST CHAR8 *PianoUfsStartupDiagnostic(VOID){return NULL;}
 INTN EFIAPI AsciiStrCmp(CONST CHAR8 *A,CONST CHAR8 *B){return strcmp(A,B);}
 INTN EFIAPI AsciiStrnCmp(CONST CHAR8 *A,CONST CHAR8 *B,UINTN N){return strncmp(A,B,N);}
+VOID *EFIAPI ZeroMem(VOID *D,UINTN N){return memset(D,0,N);}
+EFI_STATUS PianoNvFileSave(BOOLEAN Freeze){(VOID)Freeze;return EFI_NOT_STARTED;}
+EFI_STATUS PianoStorageCloseFilesystems(VOID){return EFI_SUCCESS;}
+EFI_STATUS PianoTouchStop(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){(VOID)Context;(VOID)Report;return EFI_NOT_STARTED;}
+EFI_STATUS PianoPogoStop(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){(VOID)Context;(VOID)Report;return EFI_NOT_STARTED;}
 EFI_STATUS PianoProductDisplayCheckpoint(CONST CHAR8 *Name,UINT32 Stage){(VOID)Name;(VOID)Stage;return EFI_SUCCESS;}
 EFI_STATUS PianoProductBootLogMessage(CONST CHAR16 *Title,CONST CHAR16 *Detail,EFI_STATUS Status,BOOLEAN Failed){
   (VOID)Title;(VOID)Detail;(VOID)Status;(VOID)Failed;assert(!"retained display must not draw failure messages");return EFI_SUCCESS;

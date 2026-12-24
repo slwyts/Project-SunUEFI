@@ -13,6 +13,7 @@
 #include "PianoProductSmem.h"
 #include "PianoReset.h"
 #include "PianoExt4.h"
+#include "PianoStorageIo.h"
 #include "PianoNvFile.h"
 #include "PianoBluetoothAddress.h"
 #include "PianoRtcOffset.h"
@@ -63,6 +64,10 @@ STATIC CONST EFI_GUID mPianoAndroidQuiesceGuid = {
 };
 STATIC EFI_STATUS EFIAPI AndroidPrepareQuiesce(IN PIANO_ANDROID_QUIESCE_PROTOCOL *This) {
   (VOID)This;
+  EFI_STATUS NvStatus = PianoNvFileSave(TRUE);
+  if (EFI_ERROR(NvStatus) && NvStatus != EFI_NOT_STARTED) return NvStatus;
+  EFI_STATUS FsStatus = PianoStorageCloseFilesystems();
+  if (EFI_ERROR(FsStatus)) return FsStatus;
   PIANO_PRODUCT_INPUT_RETIRE_REPORT TouchReport;
   PIANO_PRODUCT_INPUT_RETIRE_REPORT PogoReport;
   ZeroMem(&TouchReport, sizeof(TouchReport));

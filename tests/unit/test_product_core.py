@@ -67,3 +67,6 @@ class ProductCoreTests(unittest.TestCase):
 
     def test_error_screen_keeps_usb_and_retires_owners_before_reset(self):
         self.run_case('error-diagnostics')
+
+    def test_android_handoff_saves_nv_and_closes_filesystems_before_input_stop(self):
+        self.run_case('android-quiesce')

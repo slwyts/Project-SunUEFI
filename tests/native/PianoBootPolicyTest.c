@@ -71,8 +71,9 @@ static EFI_STATUS EFIAPI set_watchdog(UINTN Timeout,UINT64 Code,UINTN Bytes,CHAR
   }
   return EFI_SUCCESS;
 }
+static UINTN nv_saves;
 static CONST CHAR16 file_name[]=L"\\EFI\\Linux\\sunuefi.efi",file_options[]=L"file-options";
-EFI_STATUS PianoNvFileSave(BOOLEAN Freeze){(void)Freeze;return EFI_NOT_STARTED;}
+EFI_STATUS PianoNvFileSave(BOOLEAN Freeze){assert(!Freeze);++nv_saves;return EFI_SUCCESS;}
 BOOLEAN PianoBootOptionIsSimpleInit(CONST EFI_DEVICE_PATH_PROTOCOL *Path){return Path==(VOID *)123;}
 VOID PianoDwc3ServiceReplayStartup(VOID){}
 VOID PianoRawLinuxReplayStable(VOID){}
@@ -242,7 +243,7 @@ EFI_DEVICE_PATH_PROTOCOL *EFIAPI FileDevicePath(EFI_HANDLE Device,CONST CHAR16 *
   file_path=file_case==5?NULL:pool(sizeof(FILEPATH_DEVICE_PATH)+sizeof(file_name)+4);return file_path;
 }
 static EFI_STATUS EFIAPI load(BOOLEAN Policy,EFI_HANDLE Parent,EFI_DEVICE_PATH_PROTOCOL *Path,VOID *Source,UINTN Bytes,EFI_HANDLE *Out){
-  assert(Policy==(scenario>=163) && Parent==(VOID *)555 && tpl==TPL_APPLICATION);++loads;
+  assert(Policy==(scenario>=163 && scenario<=167) && Parent==(VOID *)555 && tpl==TPL_APPLICATION);++loads;
   if(Policy){assert(Path==&boot_path&&!Source&&!Bytes&&!watchdog_armed);}
   else if(file_case){assert(Path&&Path==file_path&&!Source&&!Bytes);if(file_case==2)return EFI_NOT_FOUND;}
   else assert(Bytes==4096);
@@ -253,7 +254,7 @@ static EFI_STATUS EFIAPI load(BOOLEAN Policy,EFI_HANDLE Parent,EFI_DEVICE_PATH_P
 }
 static EFI_STATUS EFIAPI start(EFI_HANDLE Handle,UINTN *Bytes,CHAR16 **Data){
   assert(Handle==(VOID *)400 && image_live && runtime && tpl==TPL_APPLICATION);++starts;*Bytes=0;*Data=NULL;
-  if(scenario>=163){
+  if(scenario>=163 && scenario<=167){
     assert(watchdog_armed&&watchdog_handler==watchdog_expired&&watchdog_registrations==1);
     if(scenario==166){
       for(UINTN I=0;I<16;++I)if(events[I].Live&&events[I].Group)events[I].Notify(&events[I],events[I].Context);
@@ -371,6 +372,8 @@ EFI_STATUS PianoUsbControllerServicePumpApp(UINT32 Reason,UINTN Budget){assert(t
 EFI_STATUS PianoUsbControllerServiceGetStatus(PIANO_DWC3_SERVICE_STATUS *S){
   *S=(PIANO_DWC3_SERVICE_STATUS){.Revision=scenario==47?2:1,.Started=scenario!=14,.Configured=TRUE,.Phase=PianoUsbServiceListening,.BulkActive=scenario==83};
   if(scenario>=153){S->BulkActive=bulk_active;S->Downloading=download_active;S->WorkPending=bulk_active;S->QueuedEvents=bulk_events;}
+  if(scenario==170 || scenario==173){S->Configured=FALSE;}
+  if(scenario==171){S->Started=FALSE;S->Configured=FALSE;S->Phase=PianoUsbServiceOff;S->LastStatus=EFI_TIMEOUT;}
   if(scenario>=135 && scenario<=140){S->Started=FALSE;S->Configured=FALSE;S->Phase=PianoUsbServiceOff;S->LastStatus=EFI_TIMEOUT;}
   if(scenario==140 || (scenario>=141 && scenario<=146)){S->Started=FALSE;S->Configured=FALSE;S->Phase=PianoUsbServiceOff;S->Action=PianoUsbServiceActionFault;S->LastStatus=EFI_TIMEOUT;}
   if(scenario==142){S->Started=TRUE;S->Phase=PianoUsbServiceListening;}
@@ -388,7 +391,7 @@ EFI_STATUS PianoUsbControllerServiceGetStatus(PIANO_DWC3_SERVICE_STATUS *S){
 }
 EFI_STATUS PianoUsbControllerServiceStop(EFI_STATUS Reason,PIANO_USB_SERVICE_RETIRE_REPORT *Report){(void)Reason;(void)Report;++stops;assert(!"UI return must not stop shared USB");return EFI_DEVICE_ERROR;}
 int main(int argc,char **argv){
-  assert(argc==2);scenario=(UINT32)strtoul(argv[1],NULL,10);assert(scenario<=169);
+  assert(argc==2);scenario=(UINT32)strtoul(argv[1],NULL,10);assert(scenario<=173);
   gST=&system_table;if(scenario==151)gST->ConsoleInHandle=(VOID *)201;
   gBS=mmap(NULL,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);assert(gBS!=MAP_FAILED);
   *gBS=(EFI_BOOT_SERVICES){.RaiseTPL=raise,.RestoreTPL=restore,.CreateEventEx=create_ex,.CreateEvent=create,.CloseEvent=close_event,
@@ -418,7 +421,44 @@ int main(int argc,char **argv){
     assert(PianoBootPolicyReport()->Retained && usb_connects==1 && !loads && !starts && !acquires);
     goto Done;
   }
-  if(scenario>=163){
+  if(scenario>=170 && scenario<=173){
+    if(scenario==170){
+      // Unplugged USB (Configured=FALSE) still persists NV variables periodically.
+      window_clock=0;
+      assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_GUI,1000)==EFI_SUCCESS && nv_saves==1);
+      window_clock=500000;
+      assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_GUI,1000)==EFI_SUCCESS && nv_saves==1);
+      window_clock=1000000;
+      assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_GUI,1000)==EFI_SUCCESS && nv_saves==2);
+    }else if(scenario==171){
+      // USB-absent fallback path also persists NV variables periodically.
+      startup_usb_proof.Valid=TRUE;
+      startup_usb_proof.Execution.Kind=PIANO_USB_RETIRE_STARTUP_FAILED_CLEAN;
+      startup_usb_proof.Execution.StartupStatus=EFI_TIMEOUT;
+      assert(PianoBootPolicySetUsbStartupFailure((VOID *)0xabcd,&startup_usb_proof)==EFI_SUCCESS);
+      window_clock=0;
+      assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_GUI,1000)==EFI_SUCCESS && nv_saves==1);
+      window_clock=1000000;
+      assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_GUI,1000)==EFI_SUCCESS && nv_saves==2);
+    }else if(scenario==172){
+      // Active USB bulk transfer or queued events defer background NV saving.
+      bulk_active=TRUE;
+      assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_GUI,1000)==EFI_SUCCESS && nv_saves==0);
+      bulk_active=FALSE;bulk_events=1;
+      assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_GUI,1000)==EFI_SUCCESS && nv_saves==0);
+      bulk_events=0;
+      assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_GUI,1000)==EFI_SUCCESS && nv_saves==1);
+    }else{
+      // Exiting firmware settings flushes NV variables immediately, even within 1s.
+      window_clock=0;
+      assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_GUI,1000)==EFI_SUCCESS && nv_saves==1);
+      assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_SETUP)==EFI_SUCCESS);
+      assert(PianoBootPolicyRun()==EFI_SUCCESS && nv_saves==2);
+    }
+    assert(PianoBootPolicyStop()==EFI_SUCCESS && !stops);
+    goto Done;
+  }
+  if(scenario>=163 && scenario<=167){
     static PIANO_FV_APPLICATION Context;
     if(scenario==166){
       if(!setjmp(stop)){

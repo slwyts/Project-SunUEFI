@@ -52,6 +52,19 @@ STATIC UINT32 Retires,ResetArms;
 STATIC PIANO_USB_SERVICE_ACTION DiagnosticAction;
 STATIC BOOLEAN DiagnosticResetBlocked;
 STATIC CONST CHAR16 *FailureDetail;
+STATIC EFI_STATUS AndroidNvStatus,AndroidFsStatus,AndroidTouchStatus,AndroidPogoStatus;
+STATIC UINT32 AndroidOrder[4],AndroidSteps;
+STATIC BOOLEAN AndroidTesting;
+
+EFI_STATUS PianoNvFileSave(BOOLEAN Freeze){
+  assert(Freeze);
+  if(AndroidTesting){assert(AndroidSteps<ARRAY_SIZE(AndroidOrder));AndroidOrder[AndroidSteps++]=1;}
+  return AndroidNvStatus;
+}
+EFI_STATUS PianoStorageCloseFilesystems(VOID){
+  if(AndroidTesting){assert(AndroidSteps<ARRAY_SIZE(AndroidOrder));AndroidOrder[AndroidSteps++]=2;}
+  return AndroidFsStatus;
+}
 
 STATIC EFI_STATUS EFIAPI Handle(EFI_HANDLE Image,EFI_GUID *Guid,VOID **Interface){
   assert(Guid==&gEfiLoadedImageProtocolGuid);++Handles;
@@ -300,11 +313,23 @@ STATIC VOID PrepareErrorDiagnostics(VOID){
 }
 EFI_STATUS PianoTouchStop(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){
   (VOID)Context;
+  if(AndroidTesting){
+    assert(Report);
+    assert(AndroidSteps<ARRAY_SIZE(AndroidOrder));
+    AndroidOrder[AndroidSteps++]=3;
+    return AndroidTouchStatus;
+  }
   if(Report){Report->Started=Report->Returned=FALSE;Report->Clean=TRUE;Report->Retained=FALSE;Report->Status=EFI_NOT_STARTED;}
   return EFI_NOT_STARTED;
 }
 EFI_STATUS PianoPogoStop(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){
   (VOID)Context;
+  if(AndroidTesting){
+    assert(Report);
+    assert(AndroidSteps<ARRAY_SIZE(AndroidOrder));
+    AndroidOrder[AndroidSteps++]=4;
+    return AndroidPogoStatus;
+  }
   if(Report){Report->Started=Report->Returned=FALSE;Report->Clean=TRUE;Report->Retained=FALSE;Report->Status=EFI_NOT_STARTED;}
   return EFI_NOT_STARTED;
 }
@@ -398,12 +423,34 @@ STATIC VOID ErrorDiagnostics(VOID){
   if(!setjmp(Escape))FailStop(EFI_DEVICE_ERROR);
   assert(Restricts==1&&DiagnosticPumps==3&&DiagnosticResetBlocked&&!Retires&&!ResetReached);
 }
+STATIC VOID AndroidQuiesce(VOID){
+  AndroidTesting=TRUE;
+  AndroidNvStatus=EFI_SUCCESS;AndroidFsStatus=EFI_SUCCESS;
+  AndroidTouchStatus=EFI_SUCCESS;AndroidPogoStatus=EFI_SUCCESS;
+  AndroidSteps=0;memset(AndroidOrder,0,sizeof(AndroidOrder));
+  assert(mAndroidQuiesce.PrepareForAndroid(&mAndroidQuiesce)==EFI_SUCCESS);
+  assert(AndroidSteps==4 && AndroidOrder[0]==1 && AndroidOrder[1]==2 && AndroidOrder[2]==3 && AndroidOrder[3]==4);
+
+  AndroidNvStatus=EFI_NOT_STARTED;AndroidSteps=0;
+  assert(mAndroidQuiesce.PrepareForAndroid(&mAndroidQuiesce)==EFI_SUCCESS);
+  assert(AndroidSteps==4);
+
+  AndroidNvStatus=EFI_DEVICE_ERROR;AndroidSteps=0;
+  assert(mAndroidQuiesce.PrepareForAndroid(&mAndroidQuiesce)==EFI_DEVICE_ERROR);
+  assert(AndroidSteps==1);
+
+  AndroidNvStatus=EFI_SUCCESS;AndroidFsStatus=EFI_DEVICE_ERROR;AndroidSteps=0;
+  assert(mAndroidQuiesce.PrepareForAndroid(&mAndroidQuiesce)==EFI_DEVICE_ERROR);
+  assert(AndroidSteps==2);
+  AndroidTesting=FALSE;
+}
 int main(int Argc,char **Argv){
   assert(Argc==2);
   if(!strcmp(Argv[1],"efi-admission"))EfiAdmission();
   else if(!strcmp(Argv[1],"uki-load-failure"))UkiLoadFailure();
   else if(!strcmp(Argv[1],"boot-fallback"))BootFallback();
   else if(!strcmp(Argv[1],"error-diagnostics"))ErrorDiagnostics();
+  else if(!strcmp(Argv[1],"android-quiesce"))AndroidQuiesce();
   else assert(!"unknown test case");
   puts("Actual resident Core UKI admission and failure diagnostics passed");return 0;
 }

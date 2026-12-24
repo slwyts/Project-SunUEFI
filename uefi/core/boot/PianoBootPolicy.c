@@ -275,6 +275,21 @@ STATIC EFI_STATUS StartupUsbAbsent(VOID) {
     return EFI_COMPROMISED_DATA;
   mReport.Usb=Actual;return EFI_SUCCESS;
 }
+STATIC VOID BackgroundNvSave(VOID) {
+  STATIC BOOLEAN HasSaved;
+  STATIC UINT64 LastNvSave;
+  UINT64 First,Last;
+  UINT64 Now=GetPerformanceCounter();
+  GetPerformanceCounterProperties(&First,&Last);
+  UINT64 Elapsed=First>Last?(LastNvSave>=Now?LastNvSave-Now:Now-LastNvSave):
+    (Now>=LastNvSave?Now-LastNvSave:LastNvSave-Now);
+  if(!HasSaved||GetTimeInNanoSecond(Elapsed)>=1000000000ULL){
+    HasSaved=TRUE;
+    LastNvSave=Now;
+    EFI_STATUS NvSave=PianoNvFileSave(FALSE);
+    if(NvSave!=EFI_SUCCESS&&NvSave!=EFI_NOT_STARTED)DEBUG((DEBUG_WARN,"PIANO_NV_BACKGROUND_SAVE status=%r\n",NvSave));
+  }
+}
 STATIC EFI_STATUS EFIAPI Pump(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT32 Reason,UINTN BudgetUs) {
   if(This!=&mRuntime || !Reason || (Reason&~(PIANO_PRODUCT_PUMP_WAIT_EVENT|PIANO_PRODUCT_PUMP_GUI|PIANO_PRODUCT_PUMP_APP)) || !BudgetUs || BudgetUs>10000)return EFI_INVALID_PARAMETER;
   if(!mAlive)return EFI_ABORTED;
@@ -297,6 +312,7 @@ STATIC EFI_STATUS EFIAPI Pump(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT32 Reason
       if(S==EFI_SUCCESS && mReport.ActiveAction!=PIANO_PRODUCT_ACTION_NONE &&
          UiAction(mReport.PendingAction) &&
          mReport.PendingAction!=mReport.ActiveAction)S=EFI_ABORTED;
+      if(S==EFI_SUCCESS)BackgroundNvSave();
     }
     mReport.Pumping=FALSE;return mReport.LastPump=Exact(S);
   }
@@ -329,14 +345,9 @@ STATIC EFI_STATUS EFIAPI Pump(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT32 Reason
      UiAction(mReport.PendingAction) &&
      mReport.PendingAction!=mReport.ActiveAction)S=EFI_ABORTED; // cooperative UI yield, not EBS/USB shutdown
   // Drain USB first. Never hold off Chapter 9 enumeration or an active bulk
-  // transfer for a variable snapshot. Final saving is still mandatory at exit.
-  if(S==EFI_SUCCESS && mReport.IdleKnown && Actual.Configured && !Actual.BulkActive && !Actual.WorkPending){
-    STATIC UINT64 LastNvSave;UINT64 Now=GetPerformanceCounter();
-    if(!LastNvSave||GetTimeInNanoSecond(Now-LastNvSave)>=1000000000ULL){
-      LastNvSave=Now;EFI_STATUS NvSave=PianoNvFileSave(FALSE);
-      if(NvSave!=EFI_SUCCESS&&NvSave!=EFI_NOT_STARTED)DEBUG((DEBUG_WARN,"PIANO_NV_BACKGROUND_SAVE status=%r\n",NvSave));
-    }
-  }
+  // transfer for a variable snapshot, while still persisting when USB is unplugged.
+  if(S==EFI_SUCCESS && mReport.IdleKnown && !Actual.BulkActive && !Actual.WorkPending && !Actual.QueuedEvents)
+    BackgroundNvSave();
   mReport.Pumping=FALSE;return mReport.LastPump=Exact(S);
 }
 STATIC PIANO_PRODUCT_RUNTIME_PROTOCOL mRuntime={PIANO_PRODUCT_RUNTIME_REVISION,Pump,Alive,Request,Pending,Ack,
@@ -636,6 +647,10 @@ EFI_STATUS PianoBootPolicyRun(VOID) {
     // slice between children, preserving the same DMA/service owner instance.
     EFI_STATUS Service=Pump(&mRuntime,PIANO_PRODUCT_PUMP_APP,1000);
     if(Service!=EFI_SUCCESS && Service!=EFI_NOT_READY && Service!=EFI_ABORTED)return Service;
+    if(Action==PIANO_PRODUCT_ACTION_SETUP && !UsbBulkInProgress()){
+      EFI_STATUS NvSave=PianoNvFileSave(FALSE);
+      if(NvSave!=EFI_SUCCESS&&NvSave!=EFI_NOT_STARTED)DEBUG((DEBUG_WARN,"PIANO_NV_SETUP_SAVE status=%r\n",NvSave));
+    }
     if(Action==PIANO_PRODUCT_ACTION_BOOT_PICKER) {
       Get=QueueStartupDefault();if(Get!=EFI_SUCCESS)return Get;
     } else if(Action==PIANO_PRODUCT_ACTION_SETUP || Action==PIANO_PRODUCT_ACTION_SHELL || Action==PIANO_PRODUCT_ACTION_ANDROID_BOOT) {
