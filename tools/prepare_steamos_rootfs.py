@@ -12,7 +12,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
+
+from build.debian_snapshot import pool_fallback_urls
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,11 +29,32 @@ def digest(path):
 def download(url, path, expected):
     if not path.exists():
         partial = path.with_suffix(path.suffix + '.partial')
-        with urllib.request.urlopen(url, timeout=60) as source, partial.open('wb') as target:
-            shutil.copyfileobj(source, target)
-        if digest(partial) != expected:
-            raise ValueError('Download checksum mismatch: ' + url)
-        partial.replace(path)
+        last_error = None
+        for candidate in pool_fallback_urls(url, ROOT):
+            for attempt in range(3):
+                try:
+                    with urllib.request.urlopen(candidate, timeout=60) as source, partial.open('wb') as target:
+                        shutil.copyfileobj(source, target)
+                    if digest(partial) != expected:
+                        partial.unlink(missing_ok=True)
+                        raise ValueError('Download checksum mismatch: ' + candidate)
+                    partial.replace(path)
+                    last_error = None
+                    break
+                except urllib.error.HTTPError as error:
+                    partial.unlink(missing_ok=True)
+                    last_error = error
+                    if error.code < 500 and error.code != 429:
+                        break
+                except (OSError, urllib.error.URLError) as error:
+                    partial.unlink(missing_ok=True)
+                    last_error = error
+                if attempt < 2:
+                    time.sleep(5 * (attempt + 1))
+            if path.exists():
+                break
+        if not path.exists():
+            raise last_error
     if digest(path) != expected:
         raise ValueError('Cached input checksum mismatch: ' + str(path))
 

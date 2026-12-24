@@ -266,11 +266,14 @@ def verify_original_recipe(work, origin):
 
 def build_sources(root):
     """Add missing build-only components without replacing the target's policy."""
+    from build import debian_snapshot
+
     folder = root / 'etc/apt/sources.list.d'
     folder.mkdir(parents=True, exist_ok=True)
     destination = folder / 'sunuefi-build.sources'
     configured = [root / 'etc/apt/sources.list', *folder.glob('*.list'), *folder.glob('*.sources')]
     enabled = {'deb': set(), 'deb-src': set()}
+    mirror = None
     for path in configured:
         if path == destination or not path.is_file():
             continue
@@ -279,19 +282,29 @@ def build_sources(root):
             for row in controls(text):
                 if row.get('Enabled', 'yes').lower() == 'no' or 'sid' not in row.get('Suites', '').split():
                     continue
+                uris = row.get('URIs', '').split()
+                if mirror is None and uris:
+                    mirror = uris[0]
                 for kind in row.get('Types', '').split():
                     if kind in enabled:
                         enabled[kind].update(row.get('Components', '').split())
         else:
             for line in text.splitlines():
-                match = re.match(r'^\s*(deb(?:-src)?)\s+(?:\[[^]]*\]\s+)?\S+\s+sid\s+([^#]+)', line)
+                match = re.match(r'^\s*(deb(?:-src)?)\s+(?:\[[^]]*\]\s+)?(\S+)\s+sid\s+([^#]+)', line)
                 if match:
-                    enabled[match[1]].update(match[2].split())
+                    if mirror is None:
+                        mirror = match[2]
+                    enabled[match[1]].update(match[3].split())
+    if mirror is None:
+        try:
+            mirror = debian_snapshot.load_debian_config(ROOT).mirror
+        except (OSError, ValueError, KeyError, json.JSONDecodeError):
+            mirror = debian_snapshot.LIVE_MIRROR
     sections = []
     for kind, needed in [('deb-src', {'main', 'contrib'}), ('deb', {'contrib'})]:
         missing = needed - enabled[kind]
         if missing:
-            sections.append(f'Types: {kind}\nURIs: https://deb.debian.org/debian\nSuites: sid\n'
+            sections.append(f'Types: {kind}\nURIs: {mirror}\nSuites: sid\n'
                             'Components: ' + ' '.join(sorted(missing)) + '\n'
                             'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n')
     destination.write_text('\n'.join(sections))

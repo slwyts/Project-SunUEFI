@@ -42,9 +42,9 @@
     "source": "upstream/debian-piano-current",
     "commit": "a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45",
     "suite": "sid",
-    "apt_policy": "mutable-recorded",
-    "snapshot": null,
-    "archive_signature_verification": "upstream debootstrap keyring and APT defaults; never disabled",
+    "apt_policy": "signed-snapshot",
+    "snapshot": "20261224T083628Z",
+    "archive_signature_verification": "upstream debootstrap keyring and APT GPG verification against pinned snapshot.debian.org; never disabled",
     "extra_packages": [
       "systemd-boot-efi",
       "libcanberra-pulse",

@@ -1,0 +1,82 @@
+name: Refresh Debian sid snapshot
+
+on:
+  schedule:
+    # Weekly refresh on Monday 03:00 UTC; opens a PR instead of mutating main.
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        description: Optional explicit UTC timestamp (YYYYMMDDTHHMMSSZ); leave empty for latest
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: refresh-debian-snapshot
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: false
+          fetch-depth: 0
+      - name: Install Debian archive keyring and gpgv
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends debian-archive-keyring gpgv
+      - id: refresh
+        name: Verify and select signed Debian sid snapshot
+        env:
+          REQUESTED_SNAPSHOT: ${{ inputs.snapshot }}
+        run: |
+          python3 tools/build/refresh_debian_snapshot.py \
+            --snapshot "$REQUESTED_SNAPSHOT" \
+            --apply \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Verify Debian snapshot policy tests
+        if: steps.refresh.outputs.changed == 'true'
+        run: |
+          ./build.sh check --group python-all --no-skips \
+            --pattern test_debian_snapshot.py \
+            --pattern test_release_rootfs.py \
+            --pattern test_prepare_debian_desktop.py
+      - name: Open or update snapshot refresh pull request
+        if: steps.refresh.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SNAPSHOT: ${{ steps.refresh.outputs.snapshot }}
+          PREVIOUS: ${{ steps.refresh.outputs.previous }}
+          INRELEASE_DATE: ${{ steps.refresh.outputs.inrelease_date }}
+        run: |
+          branch="chore/refresh-debian-snapshot"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add config/release.json
+          git commit -m "chore(debian): 更新签名快照到 ${SNAPSHOT}"
+          git push --force-with-lease origin "HEAD:$branch"
+          title="chore(debian): 更新 Debian sid 签名快照到 ${SNAPSHOT}"
+          body=$(cat <<EOF
+          自动刷新 \`config/release.json\` 中的 Debian sid 签名快照时间戳。
+
+          - 上一个快照：\`${PREVIOUS:-none}\`
+          - 新快照：\`${SNAPSHOT}\`
+          - \`InRelease\` 签名时间：\`${INRELEASE_DATE}\`
+          - 校验项：\`debian-archive-keyring\` GPG 验签通过、ARM64/all \`Packages.xz\` SHA-256 校验通过、核心引导包与桌面包均存在。
+
+          合并本 PR 后，\`main\` 将切换到新的签名快照并触发完整构建；在此之前不会影响主分支构建与缓存复用。
+          EOF
+          )
+          existing=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')
+          if [[ -n "$existing" ]]; then
+            gh pr edit "$existing" --title "$title" --body "$body"
+          else
+            gh pr create --base main --head "$branch" --title "$title" --body "$body"
+          fi

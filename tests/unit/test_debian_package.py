@@ -306,3 +306,27 @@ class DebianPackageTests(unittest.TestCase):
             (output / '.incomplete').unlink()
             binary.write_bytes(b'changed')
             self.assertIsNone(reusable())
+
+    def test_inrelease_freshness_allows_pinned_snapshot_and_rejects_expired_live(self):
+        from datetime import datetime, timezone
+        from build import debian_snapshot
+
+        snap = debian_snapshot.validate_debian_config({
+            'suite': 'sid',
+            'apt_policy': 'signed-snapshot',
+            'snapshot': '20261224T083628Z',
+        })
+        row = {
+            'Date': 'Thu, 24 Dec 2026 08:15:53 UTC',
+            'Valid-Until': 'Thu, 31 Dec 2026 08:15:53 UTC',
+        }
+        later = datetime(2027, 1, 15, 0, 0, tzinfo=timezone.utc)
+        snap_uri = snap.mirror + '/dists/sid/main/binary-arm64/Packages'
+        live_uri = 'https://deb.debian.org/debian/dists/sid/main/binary-arm64/Packages'
+        self.assertTrue(debian_package.inrelease_is_fresh(row, snap_uri, now=later, archive_config=snap))
+        self.assertFalse(debian_package.inrelease_is_fresh(row, live_uri, now=later, archive_config=snap))
+        expired_at_snap = {
+            'Date': 'Thu, 10 Dec 2026 08:15:53 UTC',
+            'Valid-Until': 'Thu, 17 Dec 2026 08:15:53 UTC',
+        }
+        self.assertFalse(debian_package.inrelease_is_fresh(expired_at_snap, snap_uri, now=later, archive_config=snap))

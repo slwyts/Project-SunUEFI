@@ -15,7 +15,7 @@ import tempfile
 from urllib.parse import unquote
 import urllib.request
 
-from build import overlay_release
+from build import debian_snapshot, overlay_release
 from desktop import package_build
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -93,6 +93,31 @@ def devices(rootfs):
             path.unlink(missing_ok=True)
 
 
+def inrelease_is_fresh(row, uri, *, now=None, archive_config=None):
+    """Check signed InRelease freshness against now or the pinned snapshot timestamp."""
+    now = now or datetime.now(timezone.utc)
+    date = parsedate_to_datetime(row['Date'])
+    if date > now + timedelta(minutes=10):
+        return False
+    valid_until = parsedate_to_datetime(row['Valid-Until']) if 'Valid-Until' in row else None
+    if archive_config is None:
+        try:
+            archive_config = debian_snapshot.load_debian_config(ROOT)
+        except (OSError, ValueError, KeyError, json.JSONDecodeError):
+            archive_config = None
+    if (archive_config is not None and archive_config.is_snapshot and
+            uri.startswith(archive_config.mirror + '/')):
+        snapshot_dt = archive_config.snapshot_time
+        if date > snapshot_dt + timedelta(minutes=10):
+            return False
+        if valid_until is not None and valid_until < snapshot_dt:
+            return False
+        return True
+    if valid_until is not None and valid_until < now:
+        return False
+    return True
+
+
 def signed_records(rootfs, identifier, packages):
     """Verify InRelease and the actual uncompressed index, not a receipt."""
     targets = controls(capture(['chroot', rootfs, 'apt-get', 'indextargets']))
@@ -118,9 +143,7 @@ def signed_records(rootfs, identifier, packages):
         row = controls(verified.stdout)[0]
         if (row.get('Codename'), row.get('Suite'), row.get('Origin')) != ('sid', 'unstable', 'Debian'):
             raise ValueError('InRelease is not Debian sid/unstable')
-        now = datetime.now(timezone.utc)
-        if (parsedate_to_datetime(row['Date']) > now + timedelta(minutes=10) or
-                ('Valid-Until' in row and parsedate_to_datetime(row['Valid-Until']) < now)):
+        if not inrelease_is_fresh(row, target['URI']):
             raise ValueError('The signed sid InRelease is not current; refresh target APT indexes')
         expected = checksum_rows(row, 'SHA256')[target['MetaKey']]
         process = subprocess.Popen(['chroot', str(rootfs), '/usr/lib/apt/apt-helper', 'cat-file', filename],
@@ -415,8 +438,15 @@ def verify_gbm_abi(rootfs, official, installed):
         if cached.is_file() and sha(cached) == official['SHA256']:
             shutil.copy2(cached, archive)
         else:
-            with urllib.request.urlopen('https://deb.debian.org/debian/' + official['Filename'], timeout=60) as reply:
-                data = reply.read(int(official['Size']) + 1)
+            try:
+                mirror = debian_snapshot.load_debian_config(ROOT).mirror
+            except (OSError, ValueError, KeyError, json.JSONDecodeError):
+                mirror = debian_snapshot.LIVE_MIRROR
+            data = debian_snapshot.fetch_bytes(
+                mirror + '/' + official['Filename'],
+                limit=int(official['Size']),
+                timeout=60,
+            )
             if len(data) != int(official['Size']) or hashlib.sha256(data).hexdigest() != official['SHA256']:
                 raise ValueError('The Debian GBM archive differs from its signed index')
             archive.write_bytes(data)

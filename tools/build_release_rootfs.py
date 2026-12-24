@@ -26,7 +26,7 @@ import stage_piano_full_userspace as userspace
 import stage_piano_kernel_modules as modules
 import stage_piano_ram_hardware as hardware
 from assemble_rootfs import product_fstab
-from build import overlay_packages, overlay_release
+from build import debian_snapshot, overlay_packages, overlay_release
 from build.denial import image_manifest
 from package_bsp import POWER_PROFILES_PACKAGE
 from make_kernel_initramfs import make_newc, validate_static_arm64_elf
@@ -93,10 +93,7 @@ def plan(kernel, source, output, runtime_dir=None, kernel_build=None,
     if desktop not in DESKTOPS:
         raise ValueError('Release desktop must be gnome, kde or denial')
     config['debian']['extra_packages'] = desktop_packages(config['debian']['extra_packages'], desktop)
-    if config['debian']['apt_policy'] != 'mutable-recorded' or config['debian']['snapshot'] is not None:
-        raise ValueError('Only signed mutable APT with recorded metadata is implemented; snapshot mode is not configured')
-    if config['debian']['suite'] != 'sid':
-        raise ValueError('The Debian product builds only sid')
+    debian_snapshot.validate_debian_config(config['debian'])
     kernel, source, output = [Path(p).resolve() for p in (kernel, source, output)]
     if packages_only:
         if desktop == 'denial':
@@ -369,18 +366,18 @@ def build_devices(rootfs):
             path.unlink(missing_ok=True)
 
 
-def prepare_package_build_root(output, desktop, run):
+def prepare_package_build_root(output, desktop, run, *, debian_config=None):
     from desktop.debian_package import KEYRING, prepare_build_indexes
 
+    archive = (debian_snapshot.validate_debian_config(debian_config)
+               if debian_config is not None else debian_snapshot.load_debian_config(ROOT))
     rootfs = output / 'rootfs'
     output.mkdir()
     run(['debootstrap', '--arch=arm64', '--variant=minbase', '--components=main',
          '--include=ca-certificates', '--force-check-sig', '--keyring=' + KEYRING,
-         '--foreign', 'sid', rootfs, DEBIAN_MIRROR])
+         '--foreign', 'sid', rootfs, archive.mirror])
     run(['chroot', rootfs, '/debootstrap/debootstrap', '--second-stage'])
-    put(rootfs, 'etc/apt/sources.list',
-        f'deb [signed-by={KEYRING}] {DEBIAN_MIRROR} sid main contrib\n'
-        f'deb-src [signed-by={KEYRING}] {DEBIAN_MIRROR} sid main contrib\n')
+    debian_snapshot.configure_build_apt(rootfs, archive, signed_by=True)
     put(rootfs, 'usr/sbin/policy-rc.d', '#!/bin/sh\nexit 101\n')
     target(rootfs, 'usr/sbin/policy-rc.d').chmod(0o755)
     with build_devices(rootfs), build_resolver(rootfs):
@@ -722,18 +719,21 @@ def gnome_shell_packages(folder, rootfs=None):
             'packages': rows, 'device_verified': False}
 
 
-def fetch_sid(path, limit):
-    request = urllib.request.Request(DEBIAN_MIRROR + '/dists/sid/' + path,
-                                     headers={'User-Agent': 'sunuefi-build'})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        data = response.read(limit + 1)
-    if len(data) > limit:
-        raise ValueError('Debian sid file exceeds its size bound: ' + path)
-    return data
+def active_debian_mirror():
+    try:
+        return debian_snapshot.load_debian_config(ROOT).mirror
+    except (OSError, ValueError, KeyError, json.JSONDecodeError):
+        return DEBIAN_MIRROR
 
 
-def select_sid_packages(index, names):
+def fetch_sid(path, limit, *, mirror=None):
+    base = mirror or active_debian_mirror()
+    return debian_snapshot.fetch_bytes(base + '/dists/sid/' + path, limit=limit, timeout=120)
+
+
+def select_sid_packages(index, names, *, mirror=None):
     """Pick one ARM64 record per package from the signed sid Packages index."""
+    base = mirror or DEBIAN_MIRROR
     records = {}
     for stanza in index.split('\n\n'):
         fields = {}
@@ -749,7 +749,7 @@ def select_sid_packages(index, names):
                 continue
             raise ValueError('The Debian sid index lists ' + name + ' more than once')
         records[name] = {'filename': Path(fields['Filename']).name,
-                         'url': DEBIAN_MIRROR + '/' + fields['Filename'],
+                         'url': base + '/' + fields['Filename'],
                          'version': fields['Version'], 'sha256': fields['SHA256']}
     missing = sorted(set(names) - set(records))
     if missing:
@@ -762,12 +762,13 @@ def signed_sid_packages(names):
 
     The archive prunes earlier uploads, so a fixed URL stops resolving as soon
     as Debian rebuilds a package. Reading the signed index keeps the build on
-    whatever sid currently ships and authenticates the result through the
-    archive signature plus each package's index checksum.
+    whatever sid (or pinned signed snapshot) currently ships and authenticates
+    the result through the archive signature plus each package's index checksum.
     """
     keyring = DEBIAN_KEYRING
     if not keyring.is_file():
         raise ValueError('The build host needs the Debian archive keyring')
+    mirror = active_debian_mirror()
     with tempfile.TemporaryDirectory(prefix='sid-bootstrap-') as folder:
         work = Path(folder)
         (work / 'InRelease').write_bytes(fetch_sid('InRelease', 8 << 20))
@@ -788,7 +789,7 @@ def signed_sid_packages(names):
     data = fetch_sid(index, size)
     if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
         raise ValueError('The Debian sid Packages index differs from its signed Release')
-    return select_sid_packages(lzma.decompress(data).decode(), names)
+    return select_sid_packages(lzma.decompress(data).decode(), names, mirror=mirror)
 
 
 def bootstrap_tools():
@@ -1153,12 +1154,14 @@ def execute(record):
         with log.open('a') as stream:
             return subprocess.run(command, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT, check=True)
     try:
+        debian_archive_cfg = debian_snapshot.validate_debian_config(cfg['debian'])
         if not record.get('resume'):
             if record.get('packages_only'):
-                prepare_package_build_root(out, desktop, run)
+                prepare_package_build_root(out, desktop, run, debian_config=cfg['debian'])
             else:
                 from prepare_debian_desktop import prepare
-                recipe = prepare(public, out.with_name(out.name + '-recipe'), desktop)
+                recipe = prepare(public, out.with_name(out.name + '-recipe'), desktop,
+                                 debian_config=cfg['debian'])
                 run(['unshare', '--mount', '--propagation', 'private', 'bash', recipe / 'scripts/build-rootfs.sh',
                      '--suite', cfg['debian']['suite'], '--output', out])
         if not (out / 'COMPLETE').is_file() or rootfs.stat().st_uid:
@@ -1166,8 +1169,10 @@ def execute(record):
         archive = debian_archive(rootfs, desktop)
         put(rootfs, 'usr/sbin/policy-rc.d', '#!/bin/sh\nexit 101\n'); (rootfs / 'usr/sbin/policy-rc.d').chmod(0o755)
         if record.get('resume') and not record.get('published_packages'):
+            debian_snapshot.configure_build_apt(rootfs, debian_archive_cfg, signed_by=False)
             with build_devices(rootfs), build_resolver(rootfs):
-                run(['chroot', rootfs, 'apt-get', '-o', 'APT::Update::Error-Mode=any', 'update'])
+                run(['chroot', rootfs, 'apt-get', '-o', 'APT::Update::Error-Mode=any',
+                     *debian_archive_cfg.apt_options, 'update'])
                 archive = debian_archive(rootfs, desktop)
                 run(['chroot', rootfs, 'env', 'DEBIAN_FRONTEND=noninteractive',
                      'apt-get', 'upgrade', '-y', '--with-new-pkgs', '--no-remove'])
@@ -1253,6 +1258,9 @@ def execute(record):
             archive = debian_archive(rootfs, desktop)
         boot_request = native_boot_request(rootfs, out)
         sanitize(rootfs, out)
+        # Switch the final end-user image back to live deb.debian.org with
+        # default Valid-Until checks; keep build-time InRelease digests below.
+        debian_snapshot.restore_live_sources(rootfs)
         from package.v4l2loopback import verify_installed
         verify_installed(rootfs, 'debian', m['kernel_release'])
         (rootfs / 'usr/sbin/policy-rc.d').unlink()
@@ -1293,7 +1301,8 @@ def execute(record):
                   'root_policy': 'LABEL=PIANOROOT', 'kernel_release': m['kernel_release'], 'kernel_commit': m['source_commit'],
                   'kernel_manifest_sha256': kernel_hash, 'release_config_sha256': digest(POLICY), 'packages_sha256': digest(out / 'packages.tsv'),
                   'adapters_manifest_sha256': digest(out / 'adapters/manifest.json'), 'runtime_manifest_sha256': digest(bundle / 'manifest.json'),
-                  'apt_policy': cfg['debian']['apt_policy'], 'apt_metadata': metadata,
+                  'apt_policy': cfg['debian']['apt_policy'], 'debian_snapshot': cfg['debian'].get('snapshot'),
+                  'apt_metadata': metadata,
                   'debian_archive': archive, 'debian_suite': cfg['debian']['suite'],
                   'debian_commit': cfg['debian']['commit'],
                   'device_configuration': bsp, 'camera_package': camera_record,

@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
+from build import debian_snapshot
 import prepare_debian_desktop as desktop
 from desktop.power_migration import RETIRED_OVERLAY
 
@@ -132,6 +133,7 @@ chroot "$ROOTFS" systemctl mask sleep.target suspend.target hibernate.target hyb
             (public / 'rootfs/packages.txt').write_text(
                 'gnome-shell\ngnome-terminal\ngnome-system-monitor\n'
                 'pipewire-audio\nlibavcodec61\nfirefox-esr\nqbootctl\n')
+            archive = debian_snapshot.load_debian_config()
             for name in desktop.DESKTOPS:
                 recipe = desktop.prepare(public, folder / name, name)
                 script = recipe / 'scripts/build-rootfs.sh'
@@ -139,8 +141,10 @@ chroot "$ROOTFS" systemctl mask sleep.target suspend.target hibernate.target hyb
                 self.assertNotIn('trixie', text)
                 self.assertNotIn('MESA_DIR', text)
                 self.assertNotIn('obsolete-mesa-pin', text)
-                self.assertIn('deb https://deb.debian.org/debian sid main contrib', text)
-                self.assertIn('deb-src https://deb.debian.org/debian sid main contrib', text)
+                self.assertIn(f'deb {archive.mirror} sid main contrib', text)
+                self.assertIn(f'deb-src {archive.mirror} sid main contrib', text)
+                if archive.is_snapshot:
+                    self.assertIn('Acquire::Check-Valid-Until "false";', text)
                 policy = '--no-install-recommends' if name == 'denial' else '--install-recommends'
                 self.assertIn(f'apt-get install -y {policy} "${{PKGS[@]}}"', text)
                 subprocess.run(['bash', '-n', script], check=True)

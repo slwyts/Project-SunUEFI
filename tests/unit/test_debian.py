@@ -96,7 +96,14 @@ class DebianSourceTests(unittest.TestCase):
             rows = debian.controls(text)
             self.assertEqual({row['Types']: row['Components'] for row in rows},
                              {'deb': 'contrib', 'deb-src': 'contrib'})
+            self.assertTrue(all(row['URIs'] == 'https://deb.debian.org/debian' for row in rows))
             self.assertTrue(all(row['Signed-By'].endswith('debian-archive-keyring.gpg') for row in rows))
+
+            snapshot = 'https://snapshot.debian.org/archive/debian/20261224T083628Z'
+            (root / 'etc/apt/sources.list').write_text(f'deb {snapshot} sid main\n')
+            debian.build_sources(root)
+            rows = debian.controls((root / 'etc/apt/sources.list.d/sunuefi-build.sources').read_text())
+            self.assertTrue(all(row['URIs'] == snapshot for row in rows))
 
     def test_verifier_change_rechecks_signed_sources_without_rewriting_provenance(self):
         with tempfile.TemporaryDirectory() as temporary:

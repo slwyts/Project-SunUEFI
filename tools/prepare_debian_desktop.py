@@ -5,6 +5,9 @@ import copy
 import json
 import shutil
 
+from build.debian_snapshot import (
+    BUILD_APT_CONF, LIVE_HTTP_MIRROR, LIVE_MIRROR, load_debian_config, validate_debian_config,
+)
 from package_bsp import payload, power_profiles_payload
 from desktop.power_migration import RETIRED_OVERLAY
 
@@ -54,34 +57,66 @@ def packaged_overlay_paths():
     return {row['path'] for row, _ in (*rows, *power_profiles_payload())}
 
 
-def sid_recipe(text):
+def sid_recipe(text, archive=None):
     """Replace the fixed source recipe's stable-only APT setup as one operation."""
+    mirror = archive.mirror if archive is not None else LIVE_MIRROR
+    http_mirror = archive.http_mirror if archive is not None else LIVE_HTTP_MIRROR
+    apt_conf_block = ''
+    if archive is not None:
+        apt_conf_block = (
+            '\nmkdir -p "$ROOTFS/etc/apt/apt.conf.d"\n'
+            'cat > "$ROOTFS/' + BUILD_APT_CONF + '" <<\'APTCONF\'\n'
+            + archive.apt_conf_text
+            + 'APTCONF\n'
+        )
     replacements = (
         ('[ "$SUITE" = trixie ] || die \'this desktop profile supports trixie only\'',
          '[ "$SUITE" = sid ] || die \'this desktop profile supports sid only\''),
         ('deb https://deb.debian.org/debian trixie main\n'
          'deb https://deb.debian.org/debian trixie-updates main\n'
          'deb https://security.debian.org/debian-security trixie-security main',
-         'deb https://deb.debian.org/debian sid main contrib\n'
-         'deb-src https://deb.debian.org/debian sid main contrib'),
+         f'deb {mirror} sid main contrib\n'
+         f'deb-src {mirror} sid main contrib'),
         ("printf 'deb http://deb.debian.org/debian trixie main\\n'",
-         "printf 'deb http://deb.debian.org/debian sid main\\n'"),
+         f"printf 'deb {http_mirror} sid main\\n'"),
     )
     for old, replacement in replacements:
         if text.count(old) != 1:
             raise ValueError('Upstream Debian APT setup changed')
         text = text.replace(old, replacement)
+    text = text.replace(
+        'curl -fsI --max-time 30 https://deb.debian.org/debian/ >/dev/null',
+        f'curl -fsIL --retry 3 --max-time 30 {mirror}/dists/sid/InRelease >/dev/null',
+    )
+    text = text.replace(
+        '"$SUITE" "$ROOTFS" https://deb.debian.org/debian',
+        f'"$SUITE" "$ROOTFS" {mirror}',
+    )
+    if apt_conf_block:
+        anchor = 'cat > "$ROOTFS/etc/apt/sources.list" <<EOF\n'
+        if anchor in text:
+            sources_end = text.index('\nEOF\n', text.index(anchor)) + len('\nEOF\n')
+            text = text[:sources_end] + apt_conf_block + text[sources_end:]
+        else:
+            text = text.replace(
+                f'deb-src {mirror} sid main contrib\nEOF',
+                f'deb-src {mirror} sid main contrib\nEOF' + apt_conf_block.rstrip('\n'),
+                1,
+            )
     start = text.index('# Newer userspace from trixie-backports,')
     end = text.index('if [ -n "$USERSPACE_DIR" ]; then', start)
     text = text[:start] + text[end:]
     start = text.index('if [ -n "$MESA_DIR" ]; then')
     end = text.index('# The checkout belongs to the building user;', start)
     text = text[:start] + text[end:]
-    apt_net = '-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30'
+    apt_net = (' '.join(archive.apt_options) if archive is not None else
+               '-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 -o Acquire::http::Pipeline-Depth=0')
     text = text.replace('chroot "$ROOTFS" apt-get update',
                         f'chroot "$ROOTFS" apt-get -o APT::Update::Error-Mode=any {apt_net} update')
     text = text.replace(' -o Dir::Etc::sourceparts=- update',
                         f' -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any {apt_net} update')
+    text = text.replace(' -o Dir::Etc::sourceparts=- install -y ca-certificates',
+                        f' -o Dir::Etc::sourceparts=- {apt_net} install -y ca-certificates')
     text = text.replace('SUITE=trixie ', 'SUITE=sid ')
     text = text.replace('--suite trixie', '--suite sid')
     text = text.replace(" USERSPACE_DIR='' MESA_DIR=''", " USERSPACE_DIR=''")
@@ -109,9 +144,11 @@ def sid_recipe(text):
     return text
 
 
-def prepare(public, output, desktop):
+def prepare(public, output, desktop, *, debian_config=None):
     if desktop not in DESKTOPS:
         raise ValueError('Unsupported Debian desktop')
+    archive = (validate_debian_config(debian_config) if debian_config is not None
+               else load_debian_config())
     destination = output / 'base-recipe'
     (destination / 'scripts').mkdir(parents=True)
     shutil.copy2(public / 'scripts/build-rootfs.sh', destination / 'scripts/build-rootfs.sh')
@@ -144,8 +181,8 @@ def prepare(public, output, desktop):
                                   ['chromium', 'ffmpeg', 'mesa-vulkan-drivers']))
     package_file.write_text('\n'.join(packages) + '\n')
     script = destination / 'scripts/build-rootfs.sh'
-    text = sid_recipe(script.read_text())
-    apt_net = '-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30'
+    text = sid_recipe(script.read_text(), archive=archive)
+    apt_net = ' '.join(archive.apt_options)
     install_desktop = 'apt-get install -y --no-install-recommends "${PKGS[@]}"'
     if text.count(install_desktop) != 1:
         raise ValueError('Upstream Debian desktop package installation changed')

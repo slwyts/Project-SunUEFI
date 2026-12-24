@@ -316,7 +316,20 @@ class ReleaseRootTests(unittest.TestCase):
     def test_snapshot_claim_without_implemented_snapshot_runner_is_rejected(self):
         config = copy.deepcopy(CONFIG); config['debian']['apt_policy'] = 'snapshot'; config['debian']['snapshot'] = 'unverified'
         (self.root / 'config/release.json').write_text(json.dumps(config))
-        with self.assertRaisesRegex(ValueError, 'snapshot mode'):
+        with self.assertRaisesRegex(ValueError, 'Unsupported Debian apt_policy'):
+            self.planned()
+
+    def test_signed_snapshot_policy_is_accepted_and_bad_timestamp_is_rejected(self):
+        config = copy.deepcopy(CONFIG)
+        config['debian']['apt_policy'] = 'signed-snapshot'
+        config['debian']['snapshot'] = '20261224T083628Z'
+        (self.root / 'config/release.json').write_text(json.dumps(config))
+        planned = self.planned()
+        self.assertEqual(planned['config']['debian']['apt_policy'], 'signed-snapshot')
+        self.assertEqual(planned['config']['debian']['snapshot'], '20261224T083628Z')
+        config['debian']['snapshot'] = 'invalid-timestamp'
+        (self.root / 'config/release.json').write_text(json.dumps(config))
+        with self.assertRaisesRegex(ValueError, 'YYYYMMDDTHHMMSSZ'):
             self.planned()
 
     def test_retired_debian_suite_is_not_a_product_target(self):
