@@ -79,6 +79,16 @@ class AssembleTests(unittest.TestCase):
             tool.pacman_upgrade(stalled)
         self.assertEqual(len(broken), 3)
 
+        installs = []
+
+        def flaky_install(args):
+            installs.append(args)
+            if len(installs) < 2:
+                raise tool.subprocess.CalledProcessError(1, args)
+
+        tool.pacman_retry(flaky_install, ['pacman', '-S', '--needed', '--noconfirm', 'sudo'])
+        self.assertEqual(installs, [['pacman', '-S', '--needed', '--noconfirm', 'sudo']] * 2)
+
     def test_deepin_needs_eight_explicit_inputs_and_never_guesses_base(self):
         result = tool.plan(self.args('deepin', 'dde'), self.root)
         self.assertEqual(result['status'], 'INPUTS_REQUIRED'); self.assertEqual(len(result['missing_inputs']), 8)

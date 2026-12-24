@@ -1,3 +1,4 @@
+import ast
 import gzip
 import json
 import os
@@ -393,6 +394,17 @@ class ReleasePackageTests(unittest.TestCase):
         self.assertEqual(target.stat().st_size, 64 * pr.MIB)
         superblock = pr.run(['debugfs', '-R', 'stats', target]).stdout
         self.assertIn('PIANOROOT', superblock)
+
+    def test_release_wrapper_defines_the_kernel_record_it_reads(self):
+        tree = ast.parse((pr.ROOT / 'tools/package/release.py').read_text())
+        main = next(node for node in tree.body
+                    if isinstance(node, ast.FunctionDef) and node.name == 'main')
+        loaded = {target.id for node in ast.walk(main) if isinstance(node, ast.Assign)
+                  for target in node.targets if isinstance(target, ast.Name)}
+        used = {node.id for node in ast.walk(main)
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+        self.assertIn('kernel', used)
+        self.assertIn('kernel', loaded)
 
 
 if __name__ == '__main__':

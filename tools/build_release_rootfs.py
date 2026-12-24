@@ -1315,6 +1315,11 @@ def execute(record):
         (out / 'FAILED.json').unlink(missing_ok=True)
         return result
     except Exception as exc:
+        if log.is_file():
+            tail = log.read_text(errors='replace').splitlines()[-60:]
+            if tail:
+                print(f'--- tail of {log} ---', file=sys.stderr)
+                print('\n'.join(tail), file=sys.stderr, flush=True)
         if out.is_dir(): (out / 'FAILED.json').write_text(json.dumps({'status': 'BUILD_FAILED', 'desktop': desktop, 'error': str(exc)}) + '\n')
         raise
     finally:

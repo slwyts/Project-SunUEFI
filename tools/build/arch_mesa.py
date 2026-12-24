@@ -56,7 +56,9 @@ def recipe(output, steamos=False):
             wrap.read_string(archive.extractfile(
                 'mesa-' + source['commit'] + '/subprojects/wayland-protocols.wrap').read().decode())
         wrap = wrap['wrap-file']
-        dependency = mesa.download(wrap['source_url'], output / wrap['source_filename'], wrap['source_hash'])
+        cached = mesa.download(wrap['source_url'], cache / wrap['source_filename'], wrap['source_hash'])
+        mesa.copy_unchanged(cached, output / wrap['source_filename'])
+        dependency = output / wrap['source_filename']
         before, prepare = text.rsplit('\nprepare() {\n', 1)
         body, closing = prepare.rsplit('\n}', 1)
         text = before + '\nsource+=("' + dependency.name + '")\nsha256sums+=(' + wrap['source_hash'] + ')\n'

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Derive the Debian sid desktop recipe without altering the upstream tree."""
 from pathlib import Path
-import shlex
 import copy
 import json
 import shutil
@@ -78,10 +77,11 @@ def sid_recipe(text):
     start = text.index('if [ -n "$MESA_DIR" ]; then')
     end = text.index('# The checkout belongs to the building user;', start)
     text = text[:start] + text[end:]
+    apt_net = '-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30'
     text = text.replace('chroot "$ROOTFS" apt-get update',
-                        'chroot "$ROOTFS" apt-get -o APT::Update::Error-Mode=any update')
+                        f'chroot "$ROOTFS" apt-get -o APT::Update::Error-Mode=any {apt_net} update')
     text = text.replace(' -o Dir::Etc::sourceparts=- update',
-                        ' -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any update')
+                        f' -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any {apt_net} update')
     text = text.replace('SUITE=trixie ', 'SUITE=sid ')
     text = text.replace('--suite trixie', '--suite sid')
     text = text.replace(" USERSPACE_DIR='' MESA_DIR=''", " USERSPACE_DIR=''")
@@ -145,14 +145,12 @@ def prepare(public, output, desktop):
     package_file.write_text('\n'.join(packages) + '\n')
     script = destination / 'scripts/build-rootfs.sh'
     text = sid_recipe(script.read_text())
-    if desktop in ('gnome', 'kde'):
-        # Install the distro's complete desktop, including recommended KCMs
-        # and apps. Compiler and exact overlay transactions remain separate.
-        install_desktop = 'apt-get install -y --no-install-recommends "${PKGS[@]}"'
-        if text.count(install_desktop) != 1:
-            raise ValueError('Upstream Debian desktop package installation changed')
-        text = text.replace(install_desktop,
-                            'apt-get install -y --install-recommends "${PKGS[@]}"')
+    apt_net = '-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30'
+    install_desktop = 'apt-get install -y --no-install-recommends "${PKGS[@]}"'
+    if text.count(install_desktop) != 1:
+        raise ValueError('Upstream Debian desktop package installation changed')
+    policy = '--install-recommends' if desktop in ('gnome', 'kde') else '--no-install-recommends'
+    text = text.replace(install_desktop, f'apt-get install -y {policy} "${{PKGS[@]}}" {apt_net}')
     if desktop != 'gnome':
         old = 'ln -sf /usr/lib/systemd/system/gdm3.service "$ROOTFS/etc/systemd/system/display-manager.service"'
         if text.count(old) != 1:
@@ -160,17 +158,6 @@ def prepare(public, output, desktop):
         text = text.replace(old, 'ln -sf /usr/lib/systemd/system/sddm.service "$ROOTFS/etc/systemd/system/display-manager.service"')
         name = {'kde': 'Plasma', 'denial': 'Denial'}[desktop]
         text = text.replace('desktop=gnome', f'desktop={desktop}').replace('GNOME autologin', f'{name} autologin')
-    prefix = 'chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive '
-    install_desktop = prefix + ('apt-get install -y --install-recommends "${PKGS[@]}"' if desktop in ('gnome', 'kde')
-                                else 'apt-get install -y --no-install-recommends "${PKGS[@]}"')
-    if text.count(install_desktop) != 1:
-        raise ValueError('Derived Debian desktop package installation changed')
-    helper = Path(__file__).resolve().with_name('debian_onnxruntime_providers.py')
-    # sid can keep an ABI library whose exact dependency the archive no longer
-    # ships; restore that dependency from a signed snapshot before installing.
-    text = text.replace(install_desktop,
-                        'python3 ' + shlex.quote(str(helper)) + ' --rootfs "$ROOTFS"\n'
-                        + install_desktop)
     script.write_text(text)
     return destination
 

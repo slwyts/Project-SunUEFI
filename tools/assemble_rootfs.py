@@ -20,15 +20,28 @@ ROOT = Path(__file__).resolve().parents[1]
 LAYERS = {'mesa', 'runtime', 'modules', 'firmware'}
 
 
-def pacman_upgrade(guest, attempts=3):
+def pacman_retry(guest, args, attempts=3):
     """Retry when a mirror stalls mid-transaction; pacman keeps what it fetched."""
     for attempt in range(1, attempts + 1):
         try:
-            return guest(['pacman', '-Syu', '--noconfirm'])
+            return guest(args)
         except subprocess.CalledProcessError:
             if attempt == attempts:
                 raise
-            print(f'pacman -Syu failed; retrying ({attempt}/{attempts})', flush=True)
+            print(f"{' '.join(args[:2])} failed; retrying ({attempt}/{attempts})", flush=True)
+
+
+def pacman_upgrade(guest, attempts=3):
+    return pacman_retry(guest, ['pacman', '-Syu', '--noconfirm'], attempts=attempts)
+
+
+def emit_log_tail(log, lines=60):
+    if not log.is_file():
+        return
+    tail = log.read_text(errors='replace').splitlines()[-lines:]
+    if tail:
+        print(f'--- tail of {log} ---', file=sys.stderr)
+        print('\n'.join(tail), file=sys.stderr, flush=True)
 
 
 def sha(path):
@@ -313,7 +326,10 @@ def execute(result, *, defer_denial=False):
             found = apt_available(guest(['apt-cache', 'policy', package], text=True)) if manager == 'apt' else guest(['pacman', '-Si', package], check=False).returncode == 0
             if not found and package in packages: raise ValueError('UNAVAILABLE target desktop package: ' + package)
             if found and package not in packages: optional.append(package)
-        guest((['apt-get', 'install', '-y', '--no-install-recommends'] if manager == 'apt' else ['pacman', '-S', '--needed', '--noconfirm']) + packages + optional)
+        if manager == 'apt':
+            guest(['apt-get', 'install', '-y', '--no-install-recommends', *packages, *optional])
+        else:
+            pacman_retry(guest, ['pacman', '-S', '--needed', '--noconfirm', *packages, *optional])
         inventory = guest(['dpkg-query', '-W', '-f=${binary:Package}\n'], text=True) if manager == 'apt' else guest(['pacman', '-Qq'], text=True)
         generic = [name for name in inventory.splitlines() if name.startswith(('linux-image', 'linux-headers', 'linux-aarch64'))]
         if generic: guest((['apt-get', 'purge', '-y'] if manager == 'apt' else ['pacman', '-R', '--noconfirm']) + generic)
@@ -340,6 +356,7 @@ def execute(result, *, defer_denial=False):
         clean_identity(root, guest, pacman=manager == 'arch')
         dm = result['desktop_profile']['display_manager'][manager]; guest(['systemctl', 'enable', dm, 'NetworkManager']); guest(['systemctl', 'set-default', 'graphical.target'])
     except Exception as exc:
+        emit_log_tail(log)
         (out / 'FAILED.json').write_text(json.dumps({'status': 'BUILD_FAILED', 'error': str(exc)}) + '\n'); raise
     finally:
         if profile['id'] == 'arch' and (root / 'usr/bin/gpgconf').exists():

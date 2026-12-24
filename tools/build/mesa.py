@@ -514,7 +514,9 @@ def arch_recipe(output, steamos=False):
     protocols = configparser.ConfigParser()
     protocols.read_string(text)
     wrap = protocols['wrap-file']
-    download(wrap['source_url'], output / wrap['source_filename'], wrap['source_hash'])
+    cached = download(wrap['source_url'], ROOT / 'build/source-cache/mesa-27' / wrap['source_filename'],
+                      wrap['source_hash'])
+    copy_unchanged(cached, output / wrap['source_filename'])
     recipe += '\nsource+=("' + wrap['source_filename'] + '")\n'
     recipe += 'sha256sums+=(' + wrap['source_hash'] + ')\n'
     recipe += 'b2sums+=(' + hashlib.blake2b((output / wrap['source_filename']).read_bytes()).hexdigest() + ')\n'
