@@ -11,8 +11,8 @@
   "kernel_version": "7.3.10",
   "base_commit": "ea5adf2e9e933a41805de530979d773340ee0cc0",
   "base_tree": "3885360b34e5b55697408e8e8b7227adde310ed4",
-  "target_tree": "273fc832075417541a950304e250d42b01d68e17",
-  "original_target_commit": "36e32ff7a7b96fea66ee1168ab892242935eda8d",
+  "target_tree": "dbeee5bc09561273398ead66de1377063455cf38",
+  "original_target_commit": "e17c1b6b4af26b2fc5b0db30f1492a0b8dbe7f57",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -6936,16 +6936,16 @@
     },
     {
       "file": "0747-LOCAL-hid-nanosic-let-the-piano-keyboard-and-bridge-sleep-between-transfers.patch",
-      "committer_date": "2026-12-22T14:41:36+08:00",
+      "committer_date": "2026-12-24T15:12:37+00:00",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/blu-sharky/linux-piano/commit/f8afe7ff7127f46f5339fdaf5c24ecbffbfbb92b",
         "drop_when": "Drop when Linux manages WN8030 idle and system wake on Piano."
       },
-      "sha256": "13d89c6b2fb9f9ddda7a1f6576e66d4d462bccb5ac3d5685fbde5f883658055e",
+      "sha256": "e7dbbc1997e1e1b15b73614256e24e724e592b78f5e2b8ff116a44f754bc809b",
       "original_parent": "dd81da49924abce391123cf3cfe3f7fda9cda158",
-      "original_commit": "d6f56d25d967994a451b5e0806d8209cdffeafc2",
-      "tree": "97e03c42104a2d9c7c79e09e711e711e7473b502"
+      "original_commit": "d61ebe29b84e6fea2c31d988152cffe9e39cda7e",
+      "tree": "11cb495739feb5c5420a6b2592bd675c6518374c"
     },
     {
       "file": "0748-LOCAL-arm64-dts-qcom-sm8750-piano-enable-keyboard-sleep-and-wake.patch",
@@ -6956,17 +6956,17 @@
         "drop_when": "Drop when Linux describes the Piano keyboard wake wiring."
       },
       "sha256": "df583e4b454584a01f0667e74a6ab63caee960afde0937a1e56b6cf373eb8b62",
-      "original_parent": "d6f56d25d967994a451b5e0806d8209cdffeafc2",
-      "original_commit": "02f8ba9ad346923f865f394380f990703032278a",
-      "tree": "4f7e9bc48e367dccae228532e3238357f2b011b8"
+      "original_parent": "d61ebe29b84e6fea2c31d988152cffe9e39cda7e",
+      "original_commit": "17e7f572b41643500b62def0680e2227692de0ed",
+      "tree": "23bf7c5dff4bd6c2da07a2dfcd7c9c5cb656f6be"
     },
     {
       "file": "0749-LOCAL-power-sequencing-qcom-wcn-keep-wlan-en-low-for-minimum-off-time.patch",
       "sha256": "7fa53641d9ff696442ee0e512d4ec6f70ede205b1410f82ac588ffc927b2edec",
-      "original_commit": "11db7b0bb43d37cf720a09d68f257ebb9bc650e2",
-      "original_parent": "02f8ba9ad346923f865f394380f990703032278a",
+      "original_commit": "ab65022d290256387dcda7439cb60f21f33478c4",
+      "original_parent": "17e7f572b41643500b62def0680e2227692de0ed",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "d230d35b14d70888ecf5df56b351b85b348761ae",
+      "tree": "900a3f70e9b4e4ab8ce95c224909433bef2af263",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/linux-sm8750/commit/8438ccc19e96b1e986197228004ce494d0b9db5f",
@@ -6976,10 +6976,10 @@
     {
       "file": "0750-LOCAL-wifi-ath12k-power-cycle-device-before-powering-up-again.patch",
       "sha256": "9ef8fe4496d570d6606520c8fb389017a47fd1183d5ae80ad19c3f0d755e5c0f",
-      "original_commit": "72d3389f81b9a31e3678119d1de4282feee417c1",
-      "original_parent": "11db7b0bb43d37cf720a09d68f257ebb9bc650e2",
+      "original_commit": "35319ad20156f7af06428c055d987f5fd8135233",
+      "original_parent": "ab65022d290256387dcda7439cb60f21f33478c4",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "ce650712292444b9b53dffd817cd64cc255c4503",
+      "tree": "4f2be58149ee23fbeee3574909c78c858d816820",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/linux-sm8750/commit/4f029a554bc360fa7b3582b4fd7cd32ee334d722",
@@ -6989,10 +6989,10 @@
     {
       "file": "0751-LOCAL-wifi-ath12k-keep-peach-firmware-out-of-asynchronous-sbs.patch",
       "sha256": "f101f7ebc6c29c1c07fe38fae8884708d017dddb9f5e5a2e6b18b73fce517c97",
-      "original_commit": "856508446062347b96454375e36be41d448ac431",
-      "original_parent": "72d3389f81b9a31e3678119d1de4282feee417c1",
+      "original_commit": "a6abc7486aa7397e83a18951545750bf44301a7e",
+      "original_parent": "35319ad20156f7af06428c055d987f5fd8135233",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "368c2403672bd171188200f30bf6fa9e5dc4661d",
+      "tree": "dd68addbd2637aab0197a1047253e1c517eeba79",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/linux-sm8750/commit/658c139dd9f3f51acd019545febb65f7a7956be2",
@@ -7002,10 +7002,10 @@
     {
       "file": "0752-LOCAL-drm-msm-adreno-initialize-gpu-before-reading-timestamp.patch",
       "sha256": "4514a9e432f5bde010640326d1a04612780dc8973a5c8b30b59f521f998fad1b",
-      "original_commit": "1cd9f8217c551d518e9a95f84c2eb6b7e1850c8e",
-      "original_parent": "856508446062347b96454375e36be41d448ac431",
+      "original_commit": "f3c96f63dbc6651d8e60136d67ec0f841f3f50ca",
+      "original_parent": "a6abc7486aa7397e83a18951545750bf44301a7e",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "b18487fd6182b4e50fc2c920781925f45fa6a706",
+      "tree": "9c5fd09f4b0056fe939b61f904db5130b2fb5e03",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/linux-sm8750/commit/d57ea49bf80e258ef7aa3099a5ff3d7d92fde481",
@@ -7015,10 +7015,10 @@
     {
       "file": "0753-LOCAL-drm-msm-release-pins-and-bo-references-of-unexecuted-vm-bind-jobs.patch",
       "sha256": "1f6b10cad0afc0a80912b976b6154105e0972301028f2d95ebacaddb82b5614f",
-      "original_commit": "0497522dcaf09bee16815b86062c419ca1c0405d",
-      "original_parent": "1cd9f8217c551d518e9a95f84c2eb6b7e1850c8e",
+      "original_commit": "ab92ed95ebae8d7eb45fcfcc09beaf0db3459142",
+      "original_parent": "f3c96f63dbc6651d8e60136d67ec0f841f3f50ca",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "289546a3f0b00e25239d709cb2f57ab92b5d2287",
+      "tree": "842a33b488e4c28447ad04e5bfeb3aeac681ce8e",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/linux-sm8750/commit/3243edba81c5131fba1b3acf490f76ab2187f0e2",
@@ -7028,10 +7028,10 @@
     {
       "file": "0754-LOCAL-drm-msm-dp-avoid-redundant-retrain-and-allow-oob-hpd-retries.patch",
       "sha256": "990a19c081d519467c0e31b79bb3df019e704424478f19e181c9b9988dc2dcd1",
-      "original_commit": "67337cda11f0f22c808476be7993ac7121c75e08",
-      "original_parent": "0497522dcaf09bee16815b86062c419ca1c0405d",
+      "original_commit": "ec961963ec52bd1d5c38a05bb9084f72585abf24",
+      "original_parent": "ab92ed95ebae8d7eb45fcfcc09beaf0db3459142",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "15a14c301df43030f34298a01b09b61ca5726ab5",
+      "tree": "b497115f070614662f08d1849c3eaffbbf546a69",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/linux-sm8750/commit/a968f7ab1813bf31494c41fddf2b2d5110e48902",
@@ -7041,10 +7041,10 @@
     {
       "file": "0755-LOCAL-soc-qcom-pmic-glink-altmode-report-hpd-low-when-leaving-dp-alt-mode.patch",
       "sha256": "87823d4cec214843cca4c382d84e728170df5e186150afab68c42feb0096c0c1",
-      "original_commit": "0e5a71781e6a8748aa8aa62c61786575d6a9240f",
-      "original_parent": "67337cda11f0f22c808476be7993ac7121c75e08",
+      "original_commit": "507d0be202db71729336f3e88b96d0c6b5bc0448",
+      "original_parent": "ec961963ec52bd1d5c38a05bb9084f72585abf24",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "70a41ac6c5b1693dca8c6a4d2c9a4e5c297a449a",
+      "tree": "0d9ddcaa7b4a338d46537030ad38e5c997b2d41c",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/linux-sm8750/commit/e160fff3c74bb4b24ea77082b3020d4380dd9ca1",
@@ -7054,10 +7054,10 @@
     {
       "file": "0756-LOCAL-usb-typec-ucsi-clear-notification-state-on-unregister.patch",
       "sha256": "dcfa9714003934ccebd35f989a69bf15754a5c5483b2f255db80d6d5b57b5b91",
-      "original_commit": "263d8b2fe9a84680e307a3dfc5ae9891b994b5d8",
-      "original_parent": "0e5a71781e6a8748aa8aa62c61786575d6a9240f",
+      "original_commit": "18d6bbe020c85cc2f614b09a4473a4c3989c162e",
+      "original_parent": "507d0be202db71729336f3e88b96d0c6b5bc0448",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "e78cae0faeb7d57a7a9ee288754db6bea232bc49",
+      "tree": "0dd9310af2204acc17fb7f71b7d5dad6a5f51f95",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/linux-sm8750/commit/6ac758989",
@@ -7067,10 +7067,10 @@
     {
       "file": "0757-LOCAL-phy-qcom-qmp-combo-apply-pending-typec-state-around-dp-power.patch",
       "sha256": "a9d550ea2ff605c3a003d895ba003f6aa27074719f3e70feb3241a23f2fd1b63",
-      "original_commit": "b7e00b064c9cb8a96b033d1a919bb799baefbb02",
-      "original_parent": "263d8b2fe9a84680e307a3dfc5ae9891b994b5d8",
+      "original_commit": "8cec441c1a5411389ea1b8b31d9e4e2d5f115a6a",
+      "original_parent": "18d6bbe020c85cc2f614b09a4473a4c3989c162e",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "8c7345598a8d9e54741896e1f48a8eb3289b4b73",
+      "tree": "7a138ee27597ef59d1a3e328d2e249bd2362410d",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/linux-sm8750/commit/c58736b7ccb7981e2f5b82dde697f180b7ebcbf5",
@@ -7080,10 +7080,10 @@
     {
       "file": "0758-LOCAL-arm64-dts-qcom-sm8750-piano-cap-dp-link-frequency-at-hbr2.patch",
       "sha256": "0725444b3818ca38d921a9f44b4bf4a9677311e4657dd3a8df49ec7788f20efb",
-      "original_commit": "35d9d2b6c5ab89d33d4da6c2f946579b1ef8f57f",
-      "original_parent": "b7e00b064c9cb8a96b033d1a919bb799baefbb02",
+      "original_commit": "c292dd0a7b1aec622fca3561fdd7f1ba7b30e1ff",
+      "original_parent": "8cec441c1a5411389ea1b8b31d9e4e2d5f115a6a",
       "committer_date": "2026-12-21T03:00:00+08:00",
-      "tree": "c860bb8fafdb6f844fa4b3336f8466cf0131356f",
+      "tree": "e7d57a7161e888748496b4954a9e391d93ee558e",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/linux-sm8750/blob/e87020348141086978e542fcd9661fbf4359e82a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts",
@@ -7099,9 +7099,9 @@
         "drop_when": "Drop when the Piano charger driver provides standard battery charge thresholds upstream."
       },
       "sha256": "5a9b020683303a7e618628f96db010fb76f69b7d96ef49998403387b6f33d597",
-      "original_parent": "35d9d2b6c5ab89d33d4da6c2f946579b1ef8f57f",
-      "original_commit": "d9a8036cb1dd52f5df449fe50451a31763ad6b15",
-      "tree": "18aee3d3f0e8e554ec84312a6eae167eec2183f0"
+      "original_parent": "c292dd0a7b1aec622fca3561fdd7f1ba7b30e1ff",
+      "original_commit": "37623d11b4971e74212f89de395122dad46148f8",
+      "tree": "a397cdf31f9c8363386b7e628214e01037c8ae51"
     },
     {
       "file": "0760-LOCAL-power-mca-pps-load-regulation.patch",
@@ -7112,9 +7112,9 @@
         "drop_when": "Drop when the target kernel includes Piano PPS regulation using total input and instantaneous pack current."
       },
       "sha256": "1e5c82b084a5969d23d2ddaabbd93d473c7534cbba7bcd210ac15024333911ff",
-      "original_parent": "d9a8036cb1dd52f5df449fe50451a31763ad6b15",
-      "original_commit": "746726febe81388883a2dc93df4755bcda14b0e9",
-      "tree": "af5c660f3fb5feffcc4a9599c01923ef4279602c"
+      "original_parent": "37623d11b4971e74212f89de395122dad46148f8",
+      "original_commit": "260009ab3491cfcc65cde5e48c098a4969e0f6b4",
+      "tree": "310d7df7d197dd98ad9e7ee4a708881a92fe69a0"
     },
     {
       "file": "0761-LOCAL-power-mca-pps-thermal-switch.patch",
@@ -7125,9 +7125,9 @@
         "drop_when": "Drop when the target kernel includes the single-pump Piano thermal exit and re-entry policy."
       },
       "sha256": "ef52261d03832e05656ba694c29deea1f02a8b1c7104819bd6aab63f0c59ec66",
-      "original_parent": "746726febe81388883a2dc93df4755bcda14b0e9",
-      "original_commit": "25d3b0a450bf0e8b3c9fcee21639450c000a6327",
-      "tree": "c318d123e89e4a9ef97cef3ba86d191a18b0984b"
+      "original_parent": "260009ab3491cfcc65cde5e48c098a4969e0f6b4",
+      "original_commit": "f8915464d67e163f5f52fbf99ace3e179da94c7e",
+      "tree": "f303f2737bb26a06cd96f305c949a75f21c5014e"
     },
     {
       "file": "0762-LOCAL-power-mca-buck-aicl.patch",
@@ -7138,9 +7138,9 @@
         "drop_when": "Drop when the target kernel includes Piano firmware AICL restarts for buck profile changes."
       },
       "sha256": "a7231b5276e4a34455d2b692016d22be3d7e14257232dd280e40c6aaf7c7a730",
-      "original_parent": "25d3b0a450bf0e8b3c9fcee21639450c000a6327",
-      "original_commit": "02797d1cc9320de9f4a6f0ae7db69609a5c8db55",
-      "tree": "f1bcacb618e69b7ade3d7a04b8e4f99f1939290d"
+      "original_parent": "f8915464d67e163f5f52fbf99ace3e179da94c7e",
+      "original_commit": "7edb2557b4512ca0bf65611836366af692d9a395",
+      "tree": "ab7eaeef2a34fa6d688b332d59da88c85612b893"
     },
     {
       "file": "0763-LOCAL-soc-qcom-pmic-pdcharger-ulog-notify.patch",
@@ -7151,17 +7151,17 @@
         "drop_when": "Drop when the target kernel includes PMIC PDCharger unsolicited log notifications."
       },
       "sha256": "f9bf5e4eeb055c40f7a837a73e945b27f5763231d2b8fb2984410aa203ae94ce",
-      "original_parent": "02797d1cc9320de9f4a6f0ae7db69609a5c8db55",
-      "original_commit": "75c1e4cdd1aebcd43cba215196756a7f8328b22c",
-      "tree": "e3dad21f64319b231aea7eee93d185097d0e790c"
+      "original_parent": "7edb2557b4512ca0bf65611836366af692d9a395",
+      "original_commit": "7d2f4ef7457d774513414012bf0b63fdc035bd7a",
+      "tree": "882f03d40c7cc41a317826f7af19774bcf1c9120"
     },
     {
       "file": "0764-LOCAL-ASoC-qdsp6-map-large-config.patch",
       "sha256": "3c063c7d4a58967e694be00120f0f1576f91bc4fc3a55325f8516769ca970279",
-      "original_commit": "f320e4e3b22e4f9693a6daf0571221bf77882a9c",
-      "original_parent": "75c1e4cdd1aebcd43cba215196756a7f8328b22c",
+      "original_commit": "168124871b1c2fc6f836a64ba4edbdbc5a56b1e4",
+      "original_parent": "7d2f4ef7457d774513414012bf0b63fdc035bd7a",
       "committer_date": "2026-12-22T17:30:15+08:00",
-      "tree": "fd571ac127685940c06ea7d7160be341b751a05f",
+      "tree": "fbb4e5275c3100956e90a688961e8ce8498c74c2",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -7171,10 +7171,10 @@
     {
       "file": "0765-LOCAL-ASoC-qdsp6-open-multiple-containers.patch",
       "sha256": "797da39358ae5602404e2a6f0a5e5f6f3361edde9ffef671c7ca4bbe8e67d8d8",
-      "original_commit": "6974a670d5823ce54beb8259c901bd33a0233b28",
-      "original_parent": "f320e4e3b22e4f9693a6daf0571221bf77882a9c",
+      "original_commit": "5aea6eb8fae629127498f5fa5f9bb6bf3ca3cebb",
+      "original_parent": "168124871b1c2fc6f836a64ba4edbdbc5a56b1e4",
       "committer_date": "2026-12-22T17:30:29+08:00",
-      "tree": "8f1b44b6b541fc9cfbf23ce679dd130926ba97ec",
+      "tree": "ed75d4106f4a9c150c6a7496fd6d2a3845f937ef",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -7184,10 +7184,10 @@
     {
       "file": "0766-LOCAL-dt-bindings-sound-qcom-foursemi-calibration.patch",
       "sha256": "f217d17536cc46ed752db3bced2052dfa227b93cf870d6c677fdd0f1942779cf",
-      "original_commit": "aa403907903f1d730781d815fffb591ee5e0b3bb",
-      "original_parent": "6974a670d5823ce54beb8259c901bd33a0233b28",
+      "original_commit": "096b05823a4280c4ad77212dcd1275b9398854f7",
+      "original_parent": "5aea6eb8fae629127498f5fa5f9bb6bf3ca3cebb",
       "committer_date": "2026-12-22T17:50:27+08:00",
-      "tree": "5d08e3a1fd92bfb47606cab2e8365cfc0e9eff89",
+      "tree": "076381a07c3fb4850a363b574765b425c2656cf4",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -7197,10 +7197,10 @@
     {
       "file": "0767-LOCAL-ASoC-qdsp6-get-config.patch",
       "sha256": "beb95d921cebb8e318dd4bc4f5a7eacc8a32e56696e95465b8541181dfa642df",
-      "original_commit": "7668fc0a0fc0c2310789f2efa597703e21c338bd",
-      "original_parent": "aa403907903f1d730781d815fffb591ee5e0b3bb",
+      "original_commit": "4dd8a85ab451e35af585706ccd26efbb0cb850a9",
+      "original_parent": "096b05823a4280c4ad77212dcd1275b9398854f7",
       "committer_date": "2026-12-22T17:52:08+08:00",
-      "tree": "3db35bfbf037eeaf93c29b72aac5cf5f946c83b1",
+      "tree": "539ffdcd034ce3b8f06977782cc8db53baacc6c0",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -7210,10 +7210,10 @@
     {
       "file": "0768-LOCAL-ASoC-qdsp6-foursemi-speaker-protection.patch",
       "sha256": "194f8b7997beba5ec11ad1d05a60bb54d4abfa946f8db87b96a4016a6c7957f9",
-      "original_commit": "4dcb6b5e926787360a4c1836bd65ae494387323b",
-      "original_parent": "7668fc0a0fc0c2310789f2efa597703e21c338bd",
+      "original_commit": "40a0aeebe04508ce4a79fe13b23267b2b701fb9b",
+      "original_parent": "4dd8a85ab451e35af585706ccd26efbb0cb850a9",
       "committer_date": "2026-12-22T17:54:32+08:00",
-      "tree": "95f6cafe3a91ca480e73025407bb7636871be50c",
+      "tree": "e2a66a6f0bac35f9ff6fc03fd51eaf4325310ab7",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -7223,10 +7223,10 @@
     {
       "file": "0769-LOCAL-ASoC-qdsp6-dap-playback-level.patch",
       "sha256": "ba3bd0ea67ba0ea41966ed2cb9cffe0dba0547853a6e54a19b9ad4fb6d2068a2",
-      "original_commit": "22c6e7548763da1a777f3d67f34ec4c9dba86015",
-      "original_parent": "4dcb6b5e926787360a4c1836bd65ae494387323b",
+      "original_commit": "51f26be08f94b50954201b310f49278dae41e040",
+      "original_parent": "40a0aeebe04508ce4a79fe13b23267b2b701fb9b",
       "committer_date": "2026-12-22T19:33:22+08:00",
-      "tree": "5638e7dba5f2a1b073b45ec98bee48e56601d819",
+      "tree": "af083f89acb4bf6907711e47da3eafa974b5db81",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -7236,10 +7236,10 @@
     {
       "file": "0770-LOCAL-ASoC-qcom-piano-stereo-capture.patch",
       "sha256": "0cd7007be28b4f530ee5d2b4495df10e7235d844f858e1613b9258cabfc4b2be",
-      "original_commit": "38ed41d4f6459264c4f3f31bd9ddf798576729e8",
-      "original_parent": "22c6e7548763da1a777f3d67f34ec4c9dba86015",
+      "original_commit": "9eee9fae0c4763c42968387e62c22422bcdca09c",
+      "original_parent": "51f26be08f94b50954201b310f49278dae41e040",
       "committer_date": "2026-12-22T21:07:21+08:00",
-      "tree": "b02439825349c0a3e30aae2c4cbd773f78252a6f",
+      "tree": "efbd457dabd9c04e5a2fb4b8e548d8f9dd55917a",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -7249,10 +7249,10 @@
     {
       "file": "0771-LOCAL-ASoC-qdsp6-piano-recording.patch",
       "sha256": "9b12925902363b57016dc05a7d7c803c278e368fe76927261c3931ea56a174ea",
-      "original_commit": "e97f2357d9d5a7ad2782bccfacd78d6acac561c8",
-      "original_parent": "38ed41d4f6459264c4f3f31bd9ddf798576729e8",
+      "original_commit": "2082e7343d88245865b760b6bf1dc8e84a3edac0",
+      "original_parent": "9eee9fae0c4763c42968387e62c22422bcdca09c",
       "committer_date": "2026-12-22T21:07:21+08:00",
-      "tree": "f64fa97109c3c04e8bdf60cfd2e5c86e3c9a0292",
+      "tree": "489f4e541473a4ff85a374c16fa4108560834d2e",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -7262,10 +7262,10 @@
     {
       "file": "0772-LOCAL-ASoC-codecs-lpass-va-restore-cutoff.patch",
       "sha256": "d7a41da37b38a35d2b0ecdfbdf61c8a56eab3b4dcc33bb64a48b3661a6df755c",
-      "original_commit": "36e32ff7a7b96fea66ee1168ab892242935eda8d",
-      "original_parent": "e97f2357d9d5a7ad2782bccfacd78d6acac561c8",
+      "original_commit": "e17c1b6b4af26b2fc5b0db30f1492a0b8dbe7f57",
+      "original_parent": "2082e7343d88245865b760b6bf1dc8e84a3edac0",
       "committer_date": "2026-12-22T21:07:22+08:00",
-      "tree": "273fc832075417541a950304e250d42b01d68e17",
+      "tree": "dbeee5bc09561273398ead66de1377063455cf38",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
