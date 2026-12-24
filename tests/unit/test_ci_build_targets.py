@@ -119,6 +119,48 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.select([*documentation, 'patches/linux/7.3/0001-LOCAL-fix.patch']),
                          PRODUCTS)
 
+    def test_snapshot_refresh_workflow_changes_alone_do_not_rebuild_products(self):
+        self.assertEqual(targets.select([
+            '.github/workflows/refresh-debian-snapshot.yml',
+            'tools/build/refresh_debian_snapshot.py',
+        ]), [])
+
+    def test_filter_publication_decouples_debian_and_arch_overlay_groups(self):
+        all_overlays = targets.overlay_targets(PRODUCTS)
+        # Arch failure must not block Debian publication or Debian image builds.
+        pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(
+            all_overlays, PRODUCTS, ['debian-gnome', 'debian-denial', 'steamos', 'arch-denial']
+        )
+        self.assertEqual(pub_ov, ['debian-gnome', 'debian-denial'])
+        self.assertEqual(pub_root, ['debian-gnome', 'debian-kde', 'debian-denial'])
+        self.assertEqual(skip_ov, ['nyarch-gnome', 'steamos', 'arch-denial'])
+        self.assertEqual(skip_root, ['nyarch-gnome', 'arch-denial', 'steamos'])
+
+        # Debian failure must not block matched Arch + SteamOS publication.
+        pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(
+            all_overlays, PRODUCTS, ['nyarch-gnome', 'steamos', 'arch-denial']
+        )
+        self.assertEqual(pub_ov, ['nyarch-gnome', 'steamos', 'arch-denial'])
+        self.assertEqual(pub_root, ['nyarch-gnome', 'arch-denial', 'steamos'])
+        self.assertEqual(skip_ov, ['debian-gnome', 'debian-denial'])
+        self.assertEqual(skip_root, ['debian-gnome', 'debian-kde', 'debian-denial'])
+
+        # Single denial overlay failure must not block GNOME/KDE/Nyarch/SteamOS.
+        pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(
+            all_overlays, PRODUCTS, ['debian-gnome', 'nyarch-gnome', 'steamos']
+        )
+        self.assertEqual(pub_ov, ['debian-gnome', 'nyarch-gnome', 'steamos'])
+        self.assertEqual(pub_root, ['debian-gnome', 'debian-kde', 'nyarch-gnome', 'steamos'])
+        self.assertEqual(skip_ov, ['debian-denial', 'arch-denial'])
+        self.assertEqual(skip_root, ['debian-denial', 'arch-denial'])
+
+        # Total overlay failure still leaves an empty publishable list without raising.
+        pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(all_overlays, PRODUCTS, [])
+        self.assertEqual(pub_ov, [])
+        self.assertEqual(pub_root, [])
+        self.assertEqual(skip_ov, all_overlays)
+        self.assertEqual(skip_root, PRODUCTS)
+
 
 if __name__ == '__main__':
     unittest.main()

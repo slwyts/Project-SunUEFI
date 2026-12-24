@@ -35,7 +35,6 @@ jobs:
       has_rootfs: ${{ steps.targets.outputs.has_rootfs }}
       rootfs_matrix: ${{ steps.targets.outputs.rootfs_matrix }}
       overlay_matrix: ${{ steps.targets.outputs.overlay_matrix }}
-      shared_target: ${{ steps.targets.outputs.shared_target }}
       shared_matrix: ${{ steps.targets.outputs.shared_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -121,7 +120,11 @@ jobs:
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' && needs.shared.result == 'success' &&
       contains(needs.select.outputs.shared_matrix, 'kernel') &&
-      (needs.overlays.result == 'success' || needs.select.outputs.has_rootfs == 'false')
+      (needs.overlays.result == 'success' || needs.overlays.result == 'failure' ||
+       needs.select.outputs.has_rootfs == 'false')
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/_publish.yml
     secrets:
       SUNUEFI_REPO_GPG_KEY: ${{ secrets.SUNUEFI_REPO_GPG_KEY }}
@@ -130,15 +133,17 @@ jobs:
     with:
       image_id: ${{ needs.environment.outputs.image_id }}
       overlay_matrix: ${{ needs.select.outputs.overlay_matrix }}
+      rootfs_matrix: ${{ needs.select.outputs.rootfs_matrix }}
 
   build:
     needs: [select, environment, shared, repository]
-    if: needs.select.outputs.has_rootfs == 'true' && needs.repository.result == 'success'
+    if: >-
+      !cancelled() && needs.repository.result == 'success' &&
+      needs.repository.outputs.has_rootfs == 'true'
     uses: ./.github/workflows/_rootfs.yml
     with:
       image_id: ${{ needs.environment.outputs.image_id }}
-      matrix: ${{ needs.select.outputs.rootfs_matrix }}
-      shared_target: ${{ needs.select.outputs.shared_target }}
+      matrix: ${{ needs.repository.outputs.rootfs_matrix }}
 
   logs:
     needs: [select, environment, shared, repository, build, overlays]
@@ -192,9 +197,7 @@ jobs:
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' &&
       needs.shared.result == 'success' && needs.logs.result == 'success' &&
-      !contains(needs.*.result, 'failure') &&
-      contains(needs.select.outputs.shared_matrix, 'firmware') &&
-      (needs.select.outputs.has_rootfs == 'false' || needs.build.result == 'success')
+      contains(needs.select.outputs.shared_matrix, 'firmware')
     permissions:
       actions: write
       contents: read

@@ -9,6 +9,16 @@ on:
       overlay_matrix:
         required: true
         type: string
+      rootfs_matrix:
+        required: true
+        type: string
+    outputs:
+      has_rootfs:
+        description: Whether any distribution image can be assembled from the published overlays
+        value: ${{ jobs.publish.outputs.has_rootfs }}
+      rootfs_matrix:
+        description: Distribution targets whose required overlays were published
+        value: ${{ jobs.publish.outputs.rootfs_matrix }}
     secrets:
       SUNUEFI_REPO_GPG_KEY:
         required: true
@@ -19,10 +29,14 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   publish:
     runs-on: ubuntu-26.04-arm
+    outputs:
+      has_rootfs: ${{ steps.select.outputs.has_rootfs }}
+      rootfs_matrix: ${{ steps.select.outputs.rootfs_matrix }}
     env:
       SUNUEFI_BUILD_ENVIRONMENT_ID: ${{ inputs.image_id }}
       SUNUEFI_CACHE_WORKSPACE: /workspace
@@ -51,27 +65,46 @@ jobs:
         with:
           operation: download
           name: devices
-      - if: contains(fromJSON(inputs.overlay_matrix).target, 'debian-gnome')
+      - id: select
+        name: Select completed overlay groups for publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_OVERLAYS: ${{ inputs.overlay_matrix }}
+          REQUESTED_ROOTFS: ${{ inputs.rootfs_matrix }}
+        run: |
+          succeeded_jobs=$(gh api --paginate --slurp \
+            "/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '[.[].jobs[] | select(.conclusion == "success" and (.name | startswith("overlays / packages (")) and (.name | endswith(")"))) | .name | sub("^overlays / packages \\("; "") | sub("\\)$"; "")]')
+          uploaded_artifacts=$(gh api --paginate --slurp \
+            "/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '[.[].artifacts[] | select(.expired == false and (.name | startswith("build-input-overlay-"))) | .name | sub("^build-input-overlay-"; "")]')
+          available=$(jq -cn --argjson jobs "$succeeded_jobs" --argjson arts "$uploaded_artifacts" \
+            '[$jobs[] as $t | select($arts | index($t)) | $t] | unique')
+          python3 tools/ci_build_targets.py --filter-publication \
+            --requested-overlays "$REQUESTED_OVERLAYS" \
+            --requested-rootfs "$REQUESTED_ROOTFS" \
+            --available-overlays "$available"
+      - if: contains(fromJSON(steps.select.outputs.overlay_matrix).target, 'debian-gnome')
         uses: ./.github/actions/build-input
         with:
           operation: download
           name: overlay-debian-gnome
-      - if: contains(fromJSON(inputs.overlay_matrix).target, 'nyarch-gnome')
+      - if: contains(fromJSON(steps.select.outputs.overlay_matrix).target, 'nyarch-gnome')
         uses: ./.github/actions/build-input
         with:
           operation: download
           name: overlay-nyarch-gnome
-      - if: contains(fromJSON(inputs.overlay_matrix).target, 'steamos')
+      - if: contains(fromJSON(steps.select.outputs.overlay_matrix).target, 'steamos')
         uses: ./.github/actions/build-input
         with:
           operation: download
           name: overlay-steamos
-      - if: contains(fromJSON(inputs.overlay_matrix).target, 'debian-denial')
+      - if: contains(fromJSON(steps.select.outputs.overlay_matrix).target, 'debian-denial')
         uses: ./.github/actions/build-input
         with:
           operation: download
           name: overlay-debian-denial
-      - if: contains(fromJSON(inputs.overlay_matrix).target, 'arch-denial')
+      - if: contains(fromJSON(steps.select.outputs.overlay_matrix).target, 'arch-denial')
         uses: ./.github/actions/build-input
         with:
           operation: download
@@ -83,7 +116,7 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
           R2_BUCKET: ${{ vars.R2_BUCKET }}
-          OVERLAYS: ${{ inputs.overlay_matrix }}
+          OVERLAYS: ${{ steps.select.outputs.overlay_matrix }}
         run: |
           set -o pipefail
           mkdir -p build/logs
@@ -102,9 +135,9 @@ jobs:
             ' 2>&1 | tee build/logs/repository.log
       - name: Collect the published package manifests
         id: published
-        if: fromJSON(inputs.overlay_matrix).target[0] != null
+        if: fromJSON(steps.select.outputs.overlay_matrix).target[0] != null
         env:
-          OVERLAYS: ${{ inputs.overlay_matrix }}
+          OVERLAYS: ${{ steps.select.outputs.overlay_matrix }}
         run: |
           paths=$(jq -er '.target[] | "artifacts/packages/overlays/\(.)/manifest.json"' <<< "$OVERLAYS")
           {

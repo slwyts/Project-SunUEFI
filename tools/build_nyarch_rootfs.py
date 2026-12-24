@@ -117,7 +117,9 @@ def build(args):
         # Refresh once before reading the cohort. Build dependencies below use
         # the already selected sync databases rather than switching mid-build.
         with release.build_resolver(root), build_nyarch_apps.guest_environment(root) as guest:
-            guest(['pacman', '-Syu', '--needed', '--noconfirm', *build_nyarch_apps.PACKAGES])
+            assemble_rootfs.pacman_retry(
+                guest, ['pacman', '-Syu', '--needed', '--noconfirm', *build_nyarch_apps.PACKAGES]
+            )
         cache_inputs = overlay_cache.pacman_inputs(
             ROOT, root, kernel / 'manifest.json', base_hash,
             json.loads((applications / 'SOURCE.json').read_text()))
@@ -129,7 +131,9 @@ def build(args):
         # packages normally installed while building the four Nyarch apps.
         if not denial:
             with release.build_resolver(root), build_nyarch_apps.guest_environment(root) as guest:
-                guest(['pacman', '-Syu', '--needed', '--noconfirm', *build_nyarch_apps.PACKAGES])
+                assemble_rootfs.pacman_retry(
+                    guest, ['pacman', '-Syu', '--needed', '--noconfirm', *build_nyarch_apps.PACKAGES]
+                )
         records, installed_overlays = overlay_packages.install_arch_overlays(root, kernel, target, published)
     else:
         sensor_source, _ = sensors.source_workspace(inputs / 'sensors', policy['sensors'])

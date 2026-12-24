@@ -9,9 +9,6 @@ on:
       matrix:
         required: true
         type: string
-      shared_target:
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -120,11 +117,10 @@ jobs:
           mkdir -p artifacts/downloads/esp artifacts/downloads/root
           cp artifacts/fastboot-sparse/esp.img artifacts/downloads/esp/esp.sparse.img
           cp artifacts/fastboot-sparse/root.ext4.img "artifacts/downloads/root/root-${SUNUEFI_BUILD_TARGET}.sparse.img"
-      - name: Shared sparse ESP
-        if: matrix.target == inputs.shared_target
+      - name: Distribution sparse ESP
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: SunUEFI-ESP
+          name: SunUEFI-ESP-${{ matrix.target }}
           path: artifacts/downloads/esp/
           if-no-files-found: error
           overwrite: true

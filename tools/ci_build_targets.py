@@ -40,8 +40,10 @@ DENIAL_FILES = {'config/denial.json', 'config/keys/denial-repo-key.asc',
 TARGETS = ('uefi', 'linux', *DISTROS)
 NON_PRODUCT_FILES = {
     '.github/workflows/_checks.yml', '.github/workflows/_downloads.yml',
+    '.github/workflows/refresh-debian-snapshot.yml',
     '.github/scripts/publish_build_downloads.py', '.github/scripts/publish_release_images.py',
-    'tools/check_host.py', 'tools/build/check_patch_series.py', 'tools/ci_build_targets.py',
+    'tools/check_host.py', 'tools/build/check_patch_series.py',
+    'tools/build/refresh_debian_snapshot.py', 'tools/ci_build_targets.py',
     'patches/linux/AGENTS.md', 'patches/linux/LICENSE', 'patches/linux/README.md',
     'patches/linux/7.3/README.md',
 }
@@ -65,6 +67,43 @@ def overlay_targets(targets):
         result.extend(('nyarch-gnome', 'steamos'))
     result.extend(target for target in DENIAL_TARGETS if target in selected)
     return result
+
+
+def filter_publication(requested_overlays, requested_rootfs, available_overlays):
+    """Keep only complete overlay groups and distros whose required overlays succeeded."""
+    available = set(available_overlays)
+    debian_ready = 'debian-gnome' in available
+    arch_ready = {'nyarch-gnome', 'steamos'} <= available
+
+    publishable_overlays = set()
+    if debian_ready:
+        publishable_overlays.add('debian-gnome')
+        if 'debian-denial' in available:
+            publishable_overlays.add('debian-denial')
+    if arch_ready:
+        publishable_overlays.update(('nyarch-gnome', 'steamos'))
+        if 'arch-denial' in available:
+            publishable_overlays.add('arch-denial')
+
+    published_overlays = [t for t in requested_overlays if t in publishable_overlays]
+    skipped_overlays = [t for t in requested_overlays if t not in publishable_overlays]
+
+    published_rootfs = []
+    skipped_rootfs = []
+    for target in requested_rootfs:
+        if target in ('debian-gnome', 'debian-kde'):
+            ok = 'debian-gnome' in publishable_overlays
+        elif target == 'debian-denial':
+            ok = {'debian-gnome', 'debian-denial'} <= publishable_overlays
+        elif target in ('nyarch-gnome', 'steamos'):
+            ok = {'nyarch-gnome', 'steamos'} <= publishable_overlays
+        elif target == 'arch-denial':
+            ok = {'nyarch-gnome', 'steamos', 'arch-denial'} <= publishable_overlays
+        else:
+            raise ValueError('Unknown distribution target: ' + target)
+        (published_rootfs if ok else skipped_rootfs).append(target)
+
+    return published_overlays, published_rootfs, skipped_overlays, skipped_rootfs
 
 
 def select(files, manual=None):
@@ -113,12 +152,43 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--before', default=os.environ.get('PUSH_BEFORE', ''))
     parser.add_argument('--target', default=os.environ.get('MANUAL_TARGET', ''))
+    parser.add_argument('--filter-publication', action='store_true')
+    parser.add_argument('--requested-overlays', default='{"target":[]}')
+    parser.add_argument('--requested-rootfs', default='{"target":[]}')
+    parser.add_argument('--available-overlays', default='[]')
     args = parser.parse_args()
+
+    def matrix(axis, values):
+        return json.dumps({axis: values}, separators=(',', ':'))
+
+    if args.filter_publication:
+        req_overlays = json.loads(args.requested_overlays)['target']
+        req_rootfs = json.loads(args.requested_rootfs)['target']
+        avail = json.loads(args.available_overlays)
+        pub_overlays, pub_rootfs, skipped_overlays, skipped_rootfs = filter_publication(
+            req_overlays, req_rootfs, avail
+        )
+        if output := os.environ.get('GITHUB_OUTPUT'):
+            with open(output, 'a') as stream:
+                values = {
+                    'overlay_matrix': matrix('target', pub_overlays),
+                    'rootfs_matrix': matrix('target', pub_rootfs),
+                    'has_rootfs': 'true' if pub_rootfs else 'false',
+                    'skipped_overlays': ','.join(skipped_overlays),
+                    'skipped_rootfs': ','.join(skipped_rootfs),
+                }
+                stream.write(''.join(f'{name}={value}\n' for name, value in values.items()))
+        print(json.dumps({
+            'overlays': pub_overlays,
+            'rootfs': pub_rootfs,
+            'skipped_overlays': skipped_overlays,
+            'skipped_rootfs': skipped_rootfs,
+        }))
+        return
+
     targets = select(changed_files(ROOT, args.before), args.target)
     distributions = [target for target in targets if target in DISTROS]
     overlays = overlay_targets(distributions)
-    def matrix(axis, values):
-        return json.dumps({axis: values}, separators=(',', ':'))
 
     if output := os.environ.get('GITHUB_OUTPUT'):
         with open(output, 'a') as stream:
@@ -128,7 +198,6 @@ def main():
                 'rootfs_matrix': matrix('target', distributions),
                 'overlay_matrix': matrix('target', overlays),
                 'shared_matrix': matrix('kind', shared_kinds(targets)),
-                'shared_target': distributions[0] if distributions else '',
             }
             stream.write(''.join(f'{name}={value}\n' for name, value in values.items()))
     print(matrix('target', targets))

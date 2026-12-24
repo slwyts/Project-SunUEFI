@@ -200,6 +200,56 @@ class BuildDownloadsTests(unittest.TestCase):
             self.assertEqual(downloads.temporary_artifact_ids('owner/repo', 5, index, 101, retry_sha),
                              [1, 3, 4])
 
+    def test_per_target_esp_and_partial_distro_completion(self):
+        jobs = [{'jobs': [
+            {'name': 'build / build (debian-gnome)', 'conclusion': 'failure'},
+            {'name': 'build / build (debian-kde)', 'conclusion': 'success'},
+            {'name': 'build / build (steamos)', 'conclusion': 'success'},
+        ]}]
+        with patch.object(downloads, 'gh_json', return_value=jobs):
+            succeeded, failed = downloads.completed_targets(
+                'owner/repo', 100, 1, ['debian-gnome', 'debian-kde', 'steamos']
+            )
+        self.assertEqual(succeeded, ['debian-kde', 'steamos'])
+        self.assertEqual(failed, ['debian-gnome'])
+
+        expected = downloads.artifact_names(succeeded)
+        artifacts = [
+            github_artifact('SunUEFI-Module', 10),
+            github_artifact('SunUEFI-UEFI-Fastboot', 11),
+            github_artifact('SunUEFI-ESP-debian-kde', 12),
+            github_artifact('SunUEFI-ESP-steamos', 13, digest='sha256:' + 'c8' * 32),
+            github_artifact('SunUEFI-Root-debian-kde', 14),
+            github_artifact('SunUEFI-Root-steamos', 15),
+            github_artifact('logs-1', 16),
+        ]
+        selected = downloads.select_artifacts(
+            artifacts, expected, 16, 100, 5, COMMIT, targets=succeeded
+        )
+        # First succeeded target in canonical DISTROS order supplies SunUEFI-ESP.
+        self.assertEqual(selected['SunUEFI-ESP']['id'], 12)
+        index = downloads.make_index(selected, 100, 1, COMMIT)
+        self.assertTrue(downloads.valid_index(index, 100, 1))
+        summary = downloads.download_summary(
+            index, downloads.public_url('builds/100/1/downloads.json'), failed_targets=failed
+        )
+        self.assertIn('本轮未完成的系统镜像：Debian GNOME', summary)
+        self.assertIn('Debian KDE', summary)
+        self.assertIn('SteamOS', summary)
+
+        # Pruning removes every SunUEFI-ESP-<target> archive after verifying the published one.
+        keep = github_artifact('downloads.json', 20)
+        with patch.object(downloads, 'run_artifacts', return_value=[keep, *artifacts]):
+            removed = downloads.temporary_artifact_ids('owner/repo', 5, index, 100, COMMIT)
+        self.assertCountEqual(removed, [10, 11, 12, 13, 14, 15, 16])
+
+        tampered = [keep, *(
+            dict(a, digest='sha256:' + '0' * 64) if a['id'] == 12 else a for a in artifacts
+        )]
+        with patch.object(downloads, 'run_artifacts', return_value=tampered):
+            with self.assertRaisesRegex(ValueError, 'changed after publication: SunUEFI-ESP'):
+                downloads.temporary_artifact_ids('owner/repo', 5, index, 100, COMMIT)
+
 
 if __name__ == '__main__':
     unittest.main()

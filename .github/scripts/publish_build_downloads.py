@@ -20,9 +20,11 @@ from publish_release_images import (
 
 BUILD_PREFIX = 'builds/'
 INDEX = 'downloads.json'
+FAILED_TARGETS_FILE = 'failed-targets.json'
 KEEP_BUILDS = 3
 FIRMWARE_ARCHIVES = {'SunUEFI-Module', 'SunUEFI-UEFI-Fastboot'}
 PRODUCT_NAME = r'SunUEFI-(?:Module|UEFI-Fastboot|ESP|Root-[a-z0-9]+(?:-[a-z0-9]+)*)'
+ESP_TARGET_ARCHIVE = re.compile(r'SunUEFI-ESP-([a-z0-9]+(?:-[a-z0-9]+)*)')
 LOG_ARCHIVE = re.compile(r'logs-([1-9][0-9]*)')
 BUILD_OBJECT = re.compile(
     rf'{BUILD_PREFIX}([1-9][0-9]*)/([1-9][0-9]*)/({re.escape(INDEX)}|(?:logs|{PRODUCT_NAME})\.zip)'
@@ -67,21 +69,57 @@ def run_artifacts(repository, run_id):
     return [artifact for page in pages for artifact in page['artifacts']]
 
 
-def select_artifacts(artifacts, expected, log_id, run_id, repository_id, source_sha):
+def completed_targets(repository, run_id, attempt, requested):
+    """Split requested distros into succeeded vs failed/skipped build jobs."""
+    if not requested:
+        return [], []
+    if len(set(requested)) != len(requested) or any(target not in DISTROS for target in requested):
+        raise ValueError('The build did not select valid Linux distributions.')
+    endpoint = f'/repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100'
+    pages = gh_json(endpoint, '--paginate', '--slurp')
+    jobs = {job['name']: job['conclusion'] for page in pages for job in page['jobs']}
+    succeeded = [target for target in requested if jobs.get(f'build / build ({target})') == 'success']
+    failed = [target for target in requested if target not in succeeded]
+    return succeeded, failed
+
+
+def _verified_artifact(artifact, name, run_id, repository_id, source_sha):
+    if (artifact['expired'] or artifact['size_in_bytes'] <= 0
+            or not re.fullmatch(f'sha256:{SHA256}', artifact.get('digest') or '')
+            or not artifact_origin(artifact, run_id, repository_id, source_sha)):
+        raise ValueError(f'Cannot verify this build’s {name} archive.')
+    return artifact
+
+
+def select_artifacts(artifacts, expected, log_id, run_id, repository_id, source_sha, *, targets=None):
     selected = {}
+    esp_by_target = {}
     for artifact in artifacts:
         name = artifact['name']
         if artifact['id'] == log_id and LOG_ARCHIVE.fullmatch(name):
             name = 'logs'
         elif name == 'logs':
             continue
+        if match := ESP_TARGET_ARCHIVE.fullmatch(name):
+            target = match[1]
+            if target in esp_by_target:
+                raise ValueError(f'Cannot verify this build’s {name} archive.')
+            esp_by_target[target] = artifact
+            continue
         if name not in expected:
             continue
-        if (name in selected or artifact['expired'] or artifact['size_in_bytes'] <= 0
-                or not re.fullmatch(f'sha256:{SHA256}', artifact.get('digest') or '')
-                or not artifact_origin(artifact, run_id, repository_id, source_sha)):
+        if name in selected:
             raise ValueError(f'Cannot verify this build’s {name} archive.')
-        selected[name] = artifact
+        selected[name] = _verified_artifact(artifact, name, run_id, repository_id, source_sha)
+    if 'SunUEFI-ESP' in expected and 'SunUEFI-ESP' not in selected:
+        order = [t for t in DISTROS if targets is None or t in targets]
+        for target in order:
+            if target in esp_by_target:
+                selected['SunUEFI-ESP'] = _verified_artifact(
+                    esp_by_target[target], f'SunUEFI-ESP-{target}',
+                    run_id, repository_id, source_sha,
+                )
+                break
     if missing := expected - selected.keys():
         raise ValueError('The build is missing: ' + ', '.join(sorted(missing)))
     return selected
@@ -161,7 +199,7 @@ def stage_downloads(store, index_path, index, artifacts, repository):
     index_path.write_text(json.dumps(index, indent=2) + '\n')
 
 
-def download_summary(index, index_url):
+def download_summary(index, index_url, *, failed_targets=()):
     files = index['files']
 
     def link(name, title):
@@ -178,6 +216,9 @@ def download_summary(index, index_url):
                 lines.append('- ' + link(name, SYSTEM_TITLES.get(target, target)))
     else:
         lines.append(f'本轮没有系统镜像。可下载{module}。')
+    if failed_targets:
+        titles = '、'.join(SYSTEM_TITLES.get(target, target) for target in failed_targets)
+        lines.extend(['', f'本轮未完成的系统镜像：{titles}（其他成品已正常发布，详情请查看构建日志）。'])
     other = [
         link('SunUEFI-UEFI-Fastboot', '临时启动 UEFI'),
         link('logs', '构建日志'),
@@ -187,7 +228,7 @@ def download_summary(index, index_url):
     return '\n'.join(lines)
 
 
-def publish_index(store, index_path, run_id, attempt, source_sha):
+def publish_index(store, index_path, run_id, attempt, source_sha, *, failed_targets=()):
     data = index_path.read_bytes()
     index = json.loads(data)
     if not valid_index(index, run_id, attempt) or index['source_sha'] != source_sha:
@@ -210,7 +251,7 @@ def publish_index(store, index_path, run_id, attempt, source_sha):
     with Path(os.environ['GITHUB_OUTPUT']).open('a') as outputs:
         outputs.write(f'attempt={attempt}\n')
     with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
-        summary.write(download_summary(index, url))
+        summary.write(download_summary(index, url, failed_targets=failed_targets))
 
 
 def read_index(store, key, run_id, attempt):
@@ -300,9 +341,13 @@ def temporary_artifact_ids(repository, repository_id, index, publication_run, pu
     if len(indexes) != 1:
         raise ValueError('The Actions download list is missing or duplicated; keep the build archives.')
     temporary = []
+    esp_candidates = []
     for artifact in artifacts:
         name = artifact['name']
         if not artifact_origin(artifact, run_id, repository_id, source_sha):
+            continue
+        if name == 'SunUEFI-ESP' or ESP_TARGET_ARCHIVE.fullmatch(name):
+            esp_candidates.append(artifact)
             continue
         if name in index['files'] and name != 'logs':
             expected = index['files'][name]
@@ -312,6 +357,16 @@ def temporary_artifact_ids(repository, repository_id, index, publication_run, pu
             temporary.append(artifact['id'])
         elif name.startswith(('build-input-', 'build-logs-')) or LOG_ARCHIVE.fullmatch(name):
             temporary.append(artifact['id'])
+    if 'SunUEFI-ESP' in index['files'] and esp_candidates:
+        expected = index['files']['SunUEFI-ESP']
+        legacy = [a for a in esp_candidates if a['name'] == 'SunUEFI-ESP']
+        matched = any(
+            a.get('digest') == f"sha256:{expected['sha256']}" and a['size_in_bytes'] == expected['size']
+            for a in (legacy or esp_candidates)
+        )
+        if not matched:
+            raise ValueError('The Actions archive changed after publication: SunUEFI-ESP')
+        temporary.extend(a['id'] for a in esp_candidates)
     return temporary
 
 
@@ -350,22 +405,28 @@ def main():
             raise ValueError('The source build attempt changed; keep its Actions archives.')
         attempt = run['run_attempt']
     index_path = Path(os.environ['RUNNER_TEMP']) / INDEX
+    failed_path = Path(os.environ['RUNNER_TEMP']) / FAILED_TARGETS_FILE
     store = Store()
     if args.action == 'stage':
+        failed = []
         if source_run:
             targets = recoverable_targets(repository, run)
         else:
-            targets = json.loads(os.environ['ROOTFS_MATRIX'])['target']
+            requested = json.loads(os.environ['ROOTFS_MATRIX'])['target']
+            targets, failed = completed_targets(repository, run_id, attempt, requested)
         available = run_artifacts(repository, run_id)
         log_id = (latest_log_id(available, attempt) if source_run
                   else int(os.environ['LOG_ARTIFACT_ID']))
         artifacts = select_artifacts(
             available, artifact_names(targets), log_id, run_id, repository_id, source_sha,
+            targets=targets,
         )
         index = make_index(artifacts, run_id, attempt, source_sha)
         stage_downloads(store, index_path, index, artifacts, repository)
+        failed_path.write_text(json.dumps(failed))
     elif args.action == 'publish-index':
-        publish_index(store, index_path, run_id, attempt, source_sha)
+        failed = json.loads(failed_path.read_text()) if failed_path.is_file() else []
+        publish_index(store, index_path, run_id, attempt, source_sha, failed_targets=failed)
     else:
         index = read_index(store, build_location(run_id, attempt) + INDEX, run_id, attempt)
         if index['source_sha'] != source_sha:

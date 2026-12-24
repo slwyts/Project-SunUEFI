@@ -14,9 +14,10 @@ import time
 import urllib.error
 import urllib.request
 
+from assemble_rootfs import pacman_retry
 from build_nyarch_apps import ROOT, guest_environment, run
 from build_release_rootfs import build_resolver
-from build import overlay_release
+from build import debian_snapshot, overlay_release
 from desktop import package_build
 
 
@@ -129,14 +130,25 @@ def stage_sources(guest, folder, work):
         if target.is_file():
             continue
         print('Downloading ' + filename + ' from ' + url, flush=True)
-        for attempt in range(3):
-            try:
-                download_source(url, target, checksum)
+        last_error = None
+        for candidate in debian_snapshot.pool_fallback_urls(url, ROOT):
+            for attempt in range(3):
+                try:
+                    download_source(candidate, target, checksum)
+                    last_error = None
+                    break
+                except urllib.error.HTTPError as error:
+                    last_error = error
+                    if error.code < 500 and error.code != 429:
+                        break
+                except (OSError, urllib.error.URLError) as error:
+                    last_error = error
+                if attempt < 2:
+                    time.sleep(5 * (attempt + 1))
+            if target.is_file():
                 break
-            except (OSError, urllib.error.URLError):
-                if attempt == 2:
-                    raise
-                time.sleep(5 * (attempt + 1))
+        if not target.is_file():
+            raise last_error
 
 
 def build(root, recipe, output, resume=False, jobs=None, validate=None, *,
@@ -175,7 +187,8 @@ def build(root, recipe, output, resume=False, jobs=None, validate=None, *,
         if missing.returncode not in (0, 127):
             raise RuntimeError(missing.stderr)
         if missing.returncode:
-            guest(['pacman', '-S', '--needed', '--noconfirm', *missing.stdout.splitlines()])
+            pacman_retry(guest, ['pacman', '-S', '--needed', '--noconfirm',
+                                 *missing.stdout.splitlines()])
         if subprocess.run(['chroot', root, 'id', '-u', 'sunuefi-package'],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
             guest(['useradd', '-m', '-u', '60002', 'sunuefi-package'])

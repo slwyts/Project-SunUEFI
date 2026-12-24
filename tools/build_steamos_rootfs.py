@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 
+from assemble_rootfs import pacman_retry
 from build_nyarch_apps import guest_environment
 from build_release_rootfs import build_resolver, digest
 from prepare_steamos_rootfs import prepare, download
@@ -333,13 +334,13 @@ def build(args):
         if missing.returncode not in (0, 127):
             raise RuntimeError(missing.stderr)
         if missing.returncode:
-            guest(['pacman', '-S', '--needed', '--noconfirm',
-                   *missing.stdout.splitlines()])
+            pacman_retry(guest, ['pacman', '-S', '--needed', '--noconfirm',
+                                 *missing.stdout.splitlines()])
         # Valve includes the Wayland modules in qt6-base. Ask pacman to check
         # the complete Qt cohorts rather than checking one CMake file at a time.
         for package in ('qt6-base', 'qt6-declarative'):
             if subprocess.run(['chroot', root, 'pacman', '-Qk', package]).returncode:
-                guest(['pacman', '-S', '--noconfirm', package])
+                pacman_retry(guest, ['pacman', '-S', '--noconfirm', package])
             guest(['pacman', '-Qk', package])
         # Resolve inside the target root, including absolute symlink targets.
         # KDE recipes pass these pkg-config paths to Qt's CMake dependency scan.
@@ -351,7 +352,7 @@ for module in opengl glx; do
 done
 ''']
         if subprocess.run(['chroot', root, *opengl_check]).returncode:
-            guest(['pacman', '-S', '--noconfirm', 'libglvnd'])
+            pacman_retry(guest, ['pacman', '-S', '--noconfirm', 'libglvnd'])
         guest(opengl_check)
         if not (root / 'usr/share/ibus/component/pinyin.xml').is_file():
             raise ValueError('The Valve base image must include its native IBus Pinyin engine')
