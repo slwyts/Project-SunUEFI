@@ -109,7 +109,8 @@ STATIC BOOLEAN WritablePath(VOLUME *V,CONST CHAR8 *Path){
 STATIC BOOLEAN ReadablePath(VOLUME *V,CONST CHAR8 *Path){
   CONST CHAR8 *Name=Path+AsciiStrLen(V->Mount);
   return !*Name||NvPath(Name)||!AsciiStrCmp(Name,"bluetooth/.bt_nv.bin")||
-    !AsciiStrCmp(Name,"time/ats_2")||!AsciiStrCmp(Name,"audio/fsalgo_rdc.bin");
+    !AsciiStrCmp(Name,"time/ats_2")||!AsciiStrCmp(Name,"audio/fsalgo_rdc.bin")||
+    !AsciiStrCmp(Name,"sunuefi/android-language");
 }
 STATIC EFI_STATUS Path(FILE_HANDLE *H,CONST CHAR16 *Name,CHAR8 Out[1024]){
   UINTN N=0;

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "PianoProductBootLog.h"
+#include <Guid/GlobalVariable.h>
 #include <Library/DebugLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/UefiRuntimeServicesTableLib.h>
 #include <Protocol/HiiFont.h>
 #include "PianoChineseGlyphs.h"
 
@@ -59,9 +61,12 @@ STATIC EFI_STATUS Rect(EFI_GRAPHICS_OUTPUT_BLT_PIXEL Pixel,UINT32 X,UINT32 Y,UIN
 }
 STATIC CONST UINT8 *Glyph(CHAR8 Ch){
   STATIC CONST UINT8 Space[5]={0},Dash[5]={8,8,8,8,8};
+  STATIC CONST UINT8 Colon[5]={0x00,0x36,0x36,0x00,0x00},Comma[5]={0x00,0x50,0x30,0x00,0x00};
   if(Ch>='a'&&Ch<='z')Ch=(CHAR8)(Ch-'a'+'A');
   if(Ch>='A'&&Ch<='Z')return mLetters[Ch-'A'];
   if(Ch>='0'&&Ch<='9')return mDigits[Ch-'0'];
+  if(Ch==':')return Colon;
+  if(Ch==',')return Comma;
   return Ch=='-'?Dash:Space;
 }
 STATIC EFI_STATUS Text(CONST CHAR8 *String,UINT32 X,UINT32 Y,EFI_GRAPHICS_OUTPUT_BLT_PIXEL Pixel){
@@ -213,7 +218,106 @@ EFI_STATUS PianoProductBootLogStage(CONST CHAR8 *Name,EFI_STATUS Status,UINT64 E
   if(Paint==EFI_SUCCESS){mCanvas.Stage=Stage;mCanvas.StageStatus=Status;mCanvas.StageElapsedMs=ElapsedMs;}
   return Paint;
 }
-STATIC EFI_STATUS MessageText(CONST CHAR16 *String,UINT32 X,UINT32 Y,UINT32 Scale,EFI_GRAPHICS_OUTPUT_BLT_PIXEL Ink){
+// Callers pass the English text, which is also the key of its translation.
+STATIC CONST struct {CONST CHAR16 *English,*Chinese;} mMessages[]={
+  {L"Boot menu did not exit",
+   L"启动菜单退出失败"},
+  {L"USB device still in use, could not disconnect safely",
+   L"USB 设备仍在使用，未能安全断开"},
+  {L"Settings could not be saved",
+   L"设置未能保存"},
+  {L"Some files or drivers are still open",
+   L"仍有文件或驱动没有关闭"},
+  {L"Touchscreen driver did not stop safely",
+   L"触屏驱动未能安全退出"},
+  {L"Keyboard driver did not stop safely",
+   L"键盘驱动未能安全退出"},
+  {L"Storage driver did not stop safely",
+   L"存储驱动未能安全退出"},
+  {L"System handoff failed",
+   L"系统交接失败"},
+  {L"Storage failed to start",
+   L"存储初始化失败"},
+  {L"USB failed to start",
+   L"USB 初始化失败"},
+  {L"Input failed to start",
+   L"输入初始化失败"},
+  {L"Boot files unavailable",
+   L"引导文件不可用"},
+  {L"Could not restart the device",
+   L"未能重启设备"},
+  {L"Could not start the system",
+   L"未能启动系统"},
+  {L"Handing over to the system",
+   L"正在交接系统"},
+  {L"Saving settings and closing storage",
+   L"正在保存设置并关闭存储"},
+  {L"System resources did not stop safely",
+   L"系统资源未能安全退出"},
+  {L"Linux kernel or device tree unavailable",
+   L"Linux 内核或设备树不可用"},
+  {L"Could not read the device memory layout",
+   L"无法读取本机内存布局"},
+  {L"Device tree memory or reserved regions do not match",
+   L"设备树内存或保留区不匹配"},
+  {L"System handoff check failed",
+   L"系统交接检查失败"},
+  {L"Could not exit firmware services",
+   L"无法退出固件服务"},
+  {L"Boot timed out",
+   L"启动超时"},
+  {L"The system boot loader is not responding",
+   L"系统引导程序未响应"},
+  {L"Starting the system",
+   L"正在启动系统"},
+  {L"Please wait",
+   L"请稍候"},
+  {L"System boot loader did not load or hand over",
+   L"系统引导程序未能加载或交接"},
+  {L"USB device still in use",
+   L"USB 设备仍在使用"},
+  {L"Unplug the USB device and try again",
+   L"请拔下 USB 设备后重试"},
+  {L"Could not start from the boot order",
+   L"无法按启动顺序启动"},
+  {L"Back to the menu, please check the boot entries",
+   L"已返回菜单，请检查启动项"},
+  {L"Linux boot identity check failed, update the firmware and boot image",
+   L"Linux 启动身份检查失败，请更新固件和启动镜像"},
+  {L"Linux not found, update the boot image",
+   L"未找到 Linux，请更新启动镜像"},
+  {L"Timed out reading the Linux boot image",
+   L"读取 Linux 启动镜像超时"},
+  {L"Unsupported Linux boot image format, update the image",
+   L"Linux 启动镜像格式不受支持，请更新镜像"},
+  {L"Preparing to start",
+   L"正在准备启动"},
+  {L"Esc: boot options  F12: firmware settings",
+   L"Esc：启动选项  F12：固件设置"},
+  {L"Hold the power button to restart",
+   L"长按电源重启"},
+  {L"Press volume up on the selection screen for Android",
+   L"在选择画面按音量上进入 Android"},
+};
+STATIC enum {
+  BootLogBothLanguages, // PlatformLang is not restored from persist yet.
+  BootLogChinese,
+  BootLogEnglish
+} mLanguage;
+VOID PianoProductBootLogReadLanguage(VOID){
+  STATIC CONST CHAR8 Expected[]="zh-CN";
+  CHAR8 Value[sizeof(Expected)];
+  UINTN Size=sizeof(Value);
+  EFI_STATUS Status=gRT->GetVariable(EFI_PLATFORM_LANG_VARIABLE_NAME,&gEfiGlobalVariableGuid,NULL,&Size,Value);
+  // Same rule as the SimpleInit menu. The terminating NUL is optional.
+  BOOLEAN Chinese=Status==EFI_SUCCESS&&(Size==sizeof(Expected)||Size==sizeof(Expected)-1);
+  for(UINTN I=0;Chinese&&I<Size;++I)Chinese=Value[I]==Expected[I];
+  // Missing or unreadable keeps the product default.
+  if(Status!=EFI_SUCCESS&&Status!=EFI_BUFFER_TOO_SMALL)Chinese=TRUE;
+  mLanguage=Chinese?BootLogChinese:BootLogEnglish;
+}
+STATIC EFI_STATUS DrawMessage(CONST CHAR16 *String,UINT32 *Start,UINT32 Y,UINT32 Scale,EFI_GRAPHICS_OUTPUT_BLT_PIXEL Ink){
+  UINT32 X=*Start;
   for(UINTN I=0;String&&String[I];++I){
     CHAR16 Ch=String[I];CONST EFI_WIDE_GLYPH *Wide=NULL;
     for(UINTN G=0;G<ARRAY_SIZE(mPianoWideGlyphs);++G)if(mPianoWideGlyphs[G].UnicodeWeight==Ch){Wide=&mPianoWideGlyphs[G];break;}
@@ -226,7 +330,26 @@ STATIC EFI_STATUS MessageText(CONST CHAR16 *String,UINT32 X,UINT32 Y,UINT32 Scal
     }
     X+=(Columns+1)*Scale;
   }
+  *Start=X;
   return EFI_SUCCESS;
+}
+STATIC EFI_STATUS MessageText(CONST CHAR16 *English,BOOLEAN Chinese,UINT32 X,UINT32 Y,UINT32 Scale,EFI_GRAPHICS_OUTPUT_BLT_PIXEL Ink){
+  if(Chinese&&English)for(UINTN M=0;M<ARRAY_SIZE(mMessages);++M){
+    CONST CHAR16 *Key=mMessages[M].English,*Rest=English;
+    while(*Key&&*Key==*Rest){++Key;++Rest;}
+    // A storage failure appends its codes after two spaces; draw them unchanged.
+    if(*Key||(*Rest&&(Rest[0]!=L' '||Rest[1]!=L' ')))continue;
+    EFI_STATUS S=DrawMessage(mMessages[M].Chinese,&X,Y,Scale,Ink);
+    return S==EFI_SUCCESS?DrawMessage(Rest,&X,Y,Scale,Ink):S;
+  }
+  return DrawMessage(English,&X,Y,Scale,Ink);
+}
+STATIC EFI_STATUS MessageBlock(CONST CHAR16 *Title,CONST CHAR16 *Detail,BOOLEAN Failed,BOOLEAN Chinese,UINT32 X,UINT32 Y,UINT32 Scale){
+  EFI_STATUS S=MessageText(Title,Chinese,X,Y,Scale+1,Color(40,44,50));if(S!=EFI_SUCCESS)return S;
+  S=MessageText(Detail,Chinese,X,Y+34*Scale,Scale,Color(80,84,90));if(S!=EFI_SUCCESS)return S;
+  if(!Failed)return MessageText(L"Please wait",Chinese,X,Y+64*Scale,Scale,Color(110,114,120));
+  S=MessageText(L"Hold the power button to restart",Chinese,X,Y+72*Scale,Scale,Color(50,54,60));if(S!=EFI_SUCCESS)return S;
+  return MessageText(L"Press volume up on the selection screen for Android",Chinese,X,Y+100*Scale,Scale,Color(50,54,60));
 }
 EFI_STATUS PianoProductBootLogMessage(CONST CHAR16 *Title,CONST CHAR16 *Detail,EFI_STATUS Status,BOOLEAN Failed){
   if(!mCanvas.Gop||!mCanvas.Alive||!Title)return EFI_NOT_STARTED;
@@ -234,11 +357,11 @@ EFI_STATUS PianoProductBootLogMessage(CONST CHAR16 *Title,CONST CHAR16 *Detail,E
   UINT32 X=mCanvas.Width*7/100,Y=mCanvas.Height*26/100;
   EFI_STATUS S=Rect(Color(255,255,255),0,0,mCanvas.Width,mCanvas.Height);if(S!=EFI_SUCCESS)return S;
   S=Rect(Color(238,121,0),X,Y-10*Scale,20*Scale,2*Scale);if(S!=EFI_SUCCESS)return S;
-  S=MessageText(Title,X,Y,Scale+1,Color(40,44,50));if(S!=EFI_SUCCESS)return S;
-  S=MessageText(Detail,X,Y+34*Scale,Scale,Color(80,84,90));if(S!=EFI_SUCCESS)return S;
-  if(!Failed)return MessageText(L"请稍候",X,Y+64*Scale,Scale,Color(110,114,120));
-  S=MessageText(L"长按电源重启",X,Y+72*Scale,Scale,Color(50,54,60));if(S!=EFI_SUCCESS)return S;
-  S=MessageText(L"在选择画面按音量上进入 Android",X,Y+100*Scale,Scale,Color(50,54,60));if(S!=EFI_SUCCESS)return S;
+  if(mLanguage==BootLogBothLanguages){
+    S=MessageBlock(Title,Detail,Failed,TRUE,X,Y,Scale);if(S!=EFI_SUCCESS)return S;
+    Y+=140*Scale;
+  }
+  S=MessageBlock(Title,Detail,Failed,mLanguage==BootLogChinese,X,Y,Scale);if(S!=EFI_SUCCESS||!Failed)return S;
   CHAR8 Code[19];Hex(Status,Code);UINT32 Saved=mCanvas.Scale;mCanvas.Scale=Scale;
   UINT32 CodeY=Y+140*Scale;
   // The failure page replaces the progress panel. Carry its matching failed

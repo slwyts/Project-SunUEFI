@@ -345,7 +345,7 @@ hook(SI+'src/gui/interface/core/bootmenu.c', '\t#ifdef ENABLE_UEFI\n\tif(bi->cfg
      '\t\tif(strcmp(bi->cfg.ident,"continue")==0){\n'
      '\t\t\tEFI_STATUS status=PianoProductRequestContinue();\n'
      '\t\t\tif(status==EFI_SUCCESS)gui_run_and_exit(NULL);\n'
-     '\t\t\telse msgbox_alert("未能重启，请稍后重试。");\n'
+     '\t\t\telse msgbox_alert("Restart failed, please try again.");\n'
      '\t\t\treturn;\n\t\t}\n'
      '\t\tUINT32 action=strcmp(bi->cfg.ident,"setup")==0?PIANO_PRODUCT_ACTION_SETUP:\n'
      '\t\t\tstrcmp(bi->cfg.ident,"linux")==0?PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE:\n'
@@ -370,11 +370,19 @@ hook(SI+'src/boot/prober.c',
      '\tsnprintf(use->desc,sizeof(use->desc),"%s",ep->title);')
 hook(SI+'src/boot/prober.c', '\tboot_create_config(use,NULL);\n\tconfd_set_string_base(use->key,"efi_file",url);',
      '\tboot_create_config(use,NULL);\n'
-     '\tconfd_set_integer_base(use->base,"order",strcmp(ep->title,"启动 Windows")==0?20:30);\n'
+     '\tconfd_set_integer_base(use->base,"order",strcmp(ep->title,"Boot Windows")==0?20:30);\n'
      '\tconfd_set_string_base(use->key,"efi_file",url);')
 hook(SI+'src/boot/prober.c', '\tif(!(use=malloc(sizeof(struct boot_config))))return false;',
      '\tif(!(use=malloc(sizeof(struct boot_config)))){free(url);return false;}')
-hook(SI+'src/boot/efi_path.c', '"Windows Boot Manager",  ms_dir,  ms_boot', '"启动 Windows",         ms_dir,  ms_boot')
+hook(SI+'src/boot/efi_path.c', '"Windows Boot Manager",  ms_dir,  ms_boot', '"Boot Windows",         ms_dir,  ms_boot')
+# The boot manager dialogs insert the label itself, which is a message ID.
+for question in ('set boot item \'%s\' (%s) as default?','delete the boot item \'%s\' (%s)?'):
+    hook(SI+'src/gui/interface/bootmgr/bootmgr.c',
+         '\t\t\t"Are you sure you want to '+question+'",\n\t\t\tsel->cfg.desc[0]?sel->cfg.desc:',
+         '\t\t\t"Are you sure you want to '+question+'",\n\t\t\tsel->cfg.desc[0]?_(sel->cfg.desc):')
+# This page changes only the running SimpleInit. PlatformLang belongs to the firmware settings.
+hook(SI+'src/gui/interface/settings/language.c', '\t.title="Language",\n\t.show_app=true,\n',
+     '\t.title="Language",\n\t.show_app=false,\n')
 hook(SI+'src/gui/interface/apps/uefi_shell.c', '#include<Library/UefiLib.h>\n',
      '#include<Library/UefiLib.h>\n#include<Library/PianoProductPumpLib.h>\n')
 hook(SI+'src/gui/interface/apps/uefi_shell.c', '\tif(id==0){\n\t\tMEDIA_FW_VOL_FILEPATH_DEVICE_PATH fn;',
@@ -548,7 +556,7 @@ hook(RESET_LIB+'Reset.c', '  if (ShellCommandLineGetFlag (Package, L"-fwui")) {'
 MENU_MIGRATIONS=[]
 for menu_path,menu_old,menu_new in HOOKS:
     prior=menu_new.replace('.desc="重启"', '.desc="返回 Android（重启）"').replace(
-        '未能重启，请稍后重试。', '未能返回 Android，请稍后重试。')
+        'Restart failed, please try again.', '未能返回 Android，请稍后重试。')
     if prior!=menu_new:MENU_MIGRATIONS.append((menu_path,prior,menu_new))
 for menu_path,menu_old,menu_new in HOOKS:
     prior=menu_new.replace('\t\t\t{.mode=BOOT_EXIT,.ident="piano-stable",.desc="启动 Piano Linux（Stable）",.save=false,.replace=true,.show=true,.enabled=true},\n','').replace('\t\t\tstrcmp(bi->cfg.ident,"piano-stable")==0?PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE:\n','')
@@ -606,7 +614,7 @@ def prepare(root=ROOT, apply=False, check_pins=True):
             if relative==SI+'src/gui/interface/core/bootmenu.c' and previous_menu_include in desired[path]:
                 desired[path]=desired[path].replace(previous_menu_include,BOOTMENU_INCLUDES,1)
             if relative==SI+'src/gui/interface/core/bootmenu.c':
-                desired[path]=desired[path].replace('"piano-setup"','"setup"').replace('"piano-stable"','"linux"').replace('"piano-shell"','"shell"').replace('未能返回 Android，请稍后重试。','未能重启，请稍后重试。')
+                desired[path]=desired[path].replace('"piano-setup"','"setup"').replace('"piano-stable"','"linux"').replace('"piano-shell"','"shell"').replace('未能返回 Android，请稍后重试。','Restart failed, please try again.')
             if relative==SI+'src/lib/reboot.c':
                 prior='''	if(PianoProductRebootManaged()){
 		if(cmd!=REBOOT_RESTART&&cmd!=REBOOT_COLD)ERET(EOPNOTSUPP);

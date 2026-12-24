@@ -47,6 +47,7 @@ PRODUCT_COMPONENTS={
                       'PianoFactoryNvmem.c','PianoFactoryNvmem.h',
                       'PianoSpeakerCalibration.c','PianoSpeakerCalibration.h'),
     'rtc':('PianoRtcOffset.c','PianoRtcOffset.h'),
+    'language':('PianoAndroidLanguage.c','PianoAndroidLanguage.h'),
     'nv':('PianoNvFile.c','PianoNvFile.h'),
     'reset':('PianoReset.c','PianoReset.h'),
     'ext4':('PianoStorageIo.h','PianoStorageIo.inc','PianoExt4.h'),

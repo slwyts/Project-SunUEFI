@@ -22,7 +22,9 @@ SimpleInit 提供触摸尺寸的图形菜单；TianoCore 设置页面使用 UEFI
 
 * `uefi/components/product-support/Library/ConsoleScale/`：缩放和中文翻译。
 * `tools/prepare_product_console.py`、`tools/prepare_product_ui.py`：在构建副本生成字形并接入 GraphicsConsole。
-* `tools/prepare_gui_profile.py`：默认语言。
+* `tools/prepare_gui_profile.py`：默认语言和“显示语言”的选项。
+* `uefi/components/language/`：导入 Android 的语言。
+* `uefi/components/simple-init/piano_language.c`、`uefi/components/simple-init/zh_CN.po`：SimpleInit 读取界面语言和产品文字的中文翻译。
 * `uefi/core/PianoKeys.c`：标准按键设备与映射。
 
 合体 BOOT 的实机检查确认四倍字号、常用菜单中文、音量键移动、电源键确认
@@ -241,14 +243,35 @@ UKI 内含内核、initramfs、DTB 和参数，systemd-stub 调用 Linux EFI stu
 任何文件：目录由固件创建，修改后的设置由 SimpleInit 自动保存。
 静态配置里的默认值不会整份复制到用户文件。
 
-默认中文、横屏、DPI 600，开启动画；菜单显示后无操作五秒自动启动，
+菜单语言取自 UEFI 变量 `PlatformLang`：`zh-CN` 显示中文，其他值显示英文，
+读不到该变量时显示中文。在固件设置首页的“显示语言”中更改，新语言与其他
+UEFI 变量一起保存在 persist；从固件设置返回时 SimpleInit 重新启动并再次读取。
+“显示语言”只有简体中文和英文。SimpleInit 自带的语言页面只影响当次运行，
+不写 `PlatformLang`，所以产品中隐藏了它。旧变量 `Lang` 和 `LangCodes`
+已由 UEFI 规范废弃，固件不再同步它们。
+
+引导助手把 Android 的语言写入 `persist/sunuefi/android-language`，内容只有
+五个字节：`zh-CN` 或 `en-US`。核心恢复变量后读取它，把新值写入 `PlatformLang`，
+并在变量 `AndroidLanguage` 中记下已导入的值。文件内容不变就不再导入，
+所以用户在固件设置中选择的语言会一直保留，直到 Android 写入另一种语言。
+文件缺失或内容无效时，`PlatformLang` 保持不变。写入时机和语言对应关系见
+[引导助手](android-module.md#使用)。
+
+启动提示和失败页面使用同一个设置。`PianoProductCore.c` 传入英文文字，
+中文翻译在 `PianoProductBootLog.c` 的 `mMessages` 表中。核心在恢复 UEFI 变量后
+读取语言，每次离开菜单时再读一次。变量恢复之前还不知道用户的选择，
+此时出错（例如存储初始化失败）会同时显示中文和英文。
+
+默认横屏、DPI 600，开启动画；菜单显示后无操作五秒自动启动，
 按键、触摸或滚动取消自动启动。“启动 Linux”排在
 第一项并默认选中；Windows 沿用扫描 `EFI/Microsoft/Boot/bootmgfw.efi`
 的方式发现。菜单保留从文件启动、固件设置、UEFI Shell、文件管理器和
 通用工具。菜单内的 Linux、设置、Shell 与重启动作交给同一个驻留核心处理，
 不会为每个页面重新创建 USB 或存储服务。
 
-菜单顺序使用 `boot.configs.<入口>.order` 整数。
+菜单顺序使用 `boot.configs.<入口>.order` 整数。入口的 `desc` 是英文 gettext
+消息 ID，中文翻译在 `uefi/components/simple-init/zh_CN.po`，构建时排在上游
+SimpleInit 中文目录之前合并。
 `tools/prepare_simpleinit.py` 负责配置与保存路径，
 `tools/prepare_product_ui.py` 负责动作分发和上游 EFI 文件扫描适配。
 文件系统 URL 使用完整设备路径，查找对应 SimpleFileSystem，不把父磁盘
@@ -260,6 +283,7 @@ SimpleInit 设置与 UEFI 变量分开保存：
 
 ```text
 persist/sunuefi/
+├── android-language
 ├── simpleinit.uefi.cfg
 ├── nvram-a.bin
 └── nvram-b.bin
@@ -272,8 +296,9 @@ CRC32 和两个交替副本；刷新后独立读回比较，再使用新的序�
 Services 后不再访问 UFS，NV 写入返回不支持；带认证属性的 Secure Boot
 变量不通过这个普通文件后端持久化。
 
-ext4 驱动用固定的 lwext4 源码读取变量文件、`persist/bluetooth/.bt_nv.bin`、
-`persist/time/ats_2` 和 `persist/audio/fsalgo_rdc.bin`。最后一个文件保存本机四个
+ext4 驱动用固定的 lwext4 源码读取变量文件、`persist/sunuefi/android-language`、
+`persist/bluetooth/.bt_nv.bin`、`persist/time/ats_2` 和
+`persist/audio/fsalgo_rdc.bin`。最后一个文件保存本机四个
 扬声器在 25 °C 的直流电阻，每个值是 32 位小端 Q12 数据。固件保留原厂声道顺序，
 通过设备树中 `qcom,q6apm-lpass-dais` 节点的只读 NVMEM 单元 `foursemi-re25`
 交给 Linux。文件缺失、长度不等于 16 字节或设备树空间不足时，固件跳过该单元，继续启动。

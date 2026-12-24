@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "../../uefi/core/product/PianoProductBootLog.h"
 #include "../../uefi/components/product-support/Library/ProductBootManagerLib/ProductSplash.h"
+#include <Guid/GlobalVariable.h>
+#include <Library/UefiRuntimeServicesTableLib.h>
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +28,28 @@ STATIC VOID Reset(UINT32 W,UINT32 H){
   free(Pixels);Width=W;Height=H;Pixels=malloc((UINTN)W*H*sizeof(*Pixels));assert(Pixels);
   memset(Pixels,0xa5,(UINTN)W*H*sizeof(*Pixels));
   Calls=FailAt=LoseAt=PanelX=PanelY=Pitch=PanelClears=0;Live=TRUE;Inject=EFI_DEVICE_ERROR;
+}
+EFI_GUID gEfiGlobalVariableGuid=EFI_GLOBAL_VARIABLE;
+STATIC CONST CHAR8 *Language;
+STATIC UINTN LanguageBytes;
+STATIC EFI_STATUS LanguageStatus;
+STATIC EFI_STATUS EFIAPI GetVariable(CHAR16 *Name,EFI_GUID *Guid,UINT32 *Attributes,UINTN *Size,VOID *Data){
+  (VOID)Attributes;assert(!memcmp(Name,L"PlatformLang",sizeof(L"PlatformLang"))&&!memcmp(Guid,&gEfiGlobalVariableGuid,sizeof(*Guid)));
+  if(LanguageStatus!=EFI_SUCCESS)return LanguageStatus;
+  if(*Size<LanguageBytes){*Size=LanguageBytes;return EFI_BUFFER_TOO_SMALL;}
+  memcpy(Data,Language,LanguageBytes);*Size=LanguageBytes;return EFI_SUCCESS;
+}
+STATIC EFI_RUNTIME_SERVICES Runtime={.GetVariable=GetVariable};
+EFI_RUNTIME_SERVICES *gRT=&Runtime;
+STATIC VOID ReadLanguage(EFI_STATUS Status,CONST CHAR8 *Value,UINTN Bytes){
+  LanguageStatus=Status;Language=Value;LanguageBytes=Bytes;PianoProductBootLogReadLanguage();
+}
+#define READ_LANGUAGE(Text) ReadLanguage(EFI_SUCCESS,Text,sizeof(Text))
+STATIC CONST CHAR16 StorageFailure[]=L"Storage failed to start  L7 OCSFF TFF RFF SFF KFF AFF QFF FFF N4294967295 PFF";
+STATIC EFI_GRAPHICS_OUTPUT_BLT_PIXEL *FailurePage(VOID){
+  assert(PianoProductBootLogMessage(L"Could not start the system",StorageFailure,EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
+  UINTN Bytes=(UINTN)Width*Height*sizeof(*Pixels);
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Copy=malloc(Bytes);assert(Copy);memcpy(Copy,Pixels,Bytes);return Copy;
 }
 // Decode the rendered 5x7 pixels independently to check the text contract,
 // including the actual error bit and the full UINT64 elapsed value.
@@ -78,6 +102,35 @@ STATIC VOID Preview(CONST CHAR8 *Path){
     UINT8 Rgb[3]={Pixels[I].Red,Pixels[I].Green,Pixels[I].Blue};assert(fwrite(Rgb,1,3,F)==3);
   }assert(!fclose(F));
 }
+// Before the variables are restored a failure shows the Chinese page and, below
+// it, the English one. Afterwards only the language in PlatformLang is drawn.
+STATIC VOID Languages(EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,CONST CHAR8 *Path){
+  assert(PianoProductBootLogInitialize(Gop,Alive)==EFI_SUCCESS);
+  UINT32 Scale=MIN(Width,Height)/440,X=Width*7/100,Y=Height*26/100;
+  UINTN Page=(UINTN)Width*Height*sizeof(*Pixels),Block=(UINTN)Width*130*Scale*sizeof(*Pixels);
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Both=FailurePage();
+  ExpectTextAt(X,Y+280*Scale,Scale,"0X8000000000000007");
+  if(Path){char Name[1024];snprintf(Name,sizeof(Name),"%s-both.ppm",Path);Preview(Name);}
+  READ_LANGUAGE("zh-CN");EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Chinese=FailurePage();
+  ExpectTextAt(X,Y+140*Scale,Scale,"0X8000000000000007");
+  READ_LANGUAGE("en-US");EFI_GRAPHICS_OUTPUT_BLT_PIXEL *English=FailurePage();
+  ExpectTextAt(X,Y+140*Scale,Scale,"0X8000000000000007");
+  if(Path){char Name[1024];snprintf(Name,sizeof(Name),"%s-english.ppm",Path);Preview(Name);}
+  assert(memcmp(Chinese+(UINTN)Y*Width,English+(UINTN)Y*Width,Block));
+  assert(!memcmp(Both+(UINTN)Y*Width,Chinese+(UINTN)Y*Width,Block));
+  assert(!memcmp(Both+(UINTN)(Y+140*Scale)*Width,English+(UINTN)Y*Width,Block));
+  CONST struct {EFI_STATUS Status;CONST CHAR8 *Value;UINTN Bytes;BOOLEAN Chinese;} Cases[]={
+    {EFI_SUCCESS,"zh-CN",5,TRUE},{EFI_SUCCESS,"zh-CN",6,TRUE},{EFI_NOT_FOUND,NULL,0,TRUE},{EFI_DEVICE_ERROR,NULL,0,TRUE},
+    {EFI_SUCCESS,"",0,FALSE},{EFI_SUCCESS,"en",3,FALSE},{EFI_SUCCESS,"fr-FR",6,FALSE},{EFI_SUCCESS,"zh-TW",6,FALSE},
+    {EFI_SUCCESS,"zh-Hans-CN",11,FALSE}};
+  for(UINTN I=0;I<ARRAY_SIZE(Cases);++I){
+    ReadLanguage(Cases[I].Status,Cases[I].Value,Cases[I].Bytes);
+    EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Actual=FailurePage();
+    assert(!memcmp(Actual,Cases[I].Chinese?Chinese:English,Page));free(Actual);
+  }
+  free(Both);free(Chinese);free(English);
+  READ_LANGUAGE("zh-CN");
+}
 int main(int Argc,char **Argv){
   EFI_GRAPHICS_OUTPUT_MODE_INFORMATION Info={0};EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE Mode={0};
   EFI_GRAPHICS_OUTPUT_PROTOCOL Gop={0};Mode.Info=&Info;Gop.Mode=&Mode;Gop.Blt=Blt;
@@ -87,6 +140,9 @@ int main(int Argc,char **Argv){
   assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_SUCCESS&&PanelClears==6);
   assert(PanelX==Width*6/100&&PanelX==Splash.HintX&&Pitch==50&&PanelY==1281&&PanelY+6*Pitch<Splash.HintY);
   assert(PanelY>Splash.WordmarkY+7*Splash.WordmarkScale+Height/65+7*(Height/350));
+  Languages(&Gop,Argc==2?Argv[1]:NULL);
+  assert(PianoProductDrawSplash(&Gop,Alive,&Splash)==EFI_SUCCESS);
+  assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_SUCCESS);
   STATIC CONST CHAR8 *Names[]={"DISPLAY","PAYLOAD","INPUT","UFS","USB","MENU"};
   for(UINT32 Row=0;Row<ARRAY_SIZE(Names);++Row){
     ExpectText(Row,0,Names[Row]);
@@ -109,23 +165,23 @@ int main(int Argc,char **Argv){
     assert(PianoProductBootLogStage("UFS CAPACITY",EFI_DEVICE_ERROR,528)==EFI_SUCCESS);
     assert(PianoProductBootLogStage("USB",EFI_SUCCESS,1132)==EFI_SUCCESS);
     assert(PianoProductBootLogStage("MENU",EFI_NOT_STARTED,1140)==EFI_SUCCESS);Preview(Argv[1]);
-    assert(PianoProductBootLogMessage(L"正在准备启动",L"Esc：启动选项  F12：固件设置",EFI_SUCCESS,FALSE)==EFI_SUCCESS);
+    assert(PianoProductBootLogMessage(L"Preparing to start",L"Esc: boot options  F12: firmware settings",EFI_SUCCESS,FALSE)==EFI_SUCCESS);
     char Preparing[1024];snprintf(Preparing,sizeof(Preparing),"%s-preparing.ppm",Argv[1]);Preview(Preparing);
     assert(PianoProductBootLogStage("UFS CAPACITY 0",EFI_DEVICE_ERROR,528)==EFI_SUCCESS);
-    assert(PianoProductBootLogMessage(L"未能启动系统",L"存储初始化失败  L0 OCS00 T21 R01 S02 K02 A04 Q02 F00 N0 P33",EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
+    assert(PianoProductBootLogMessage(L"Could not start the system",L"Storage failed to start  L0 OCS00 T21 R01 S02 K02 A04 Q02 F00 N0 P33",EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
     UINT32 Scale=MIN(Width,Height)/440,X=Width*7/100,Y=Height*26/100;
     ExpectTextAt(X,Y+140*Scale,Scale,"UFS CAPACITY 0");
     ExpectTextAt(X+((UINT32)strlen("UFS CAPACITY 0")+2)*6*Scale,Y+140*Scale,Scale,"528 MS");
     ExpectTextAt(X,Y+158*Scale,Scale,"0X8000000000000007");
     char Failure[1024];snprintf(Failure,sizeof(Failure),"%s-failure.ppm",Argv[1]);Preview(Failure);
 
-    assert(PianoProductBootLogMessage(L"未能启动系统",L"引导文件不可用",EFI_NOT_FOUND,TRUE)==EFI_SUCCESS);
+    assert(PianoProductBootLogMessage(L"Could not start the system",L"Boot files unavailable",EFI_NOT_FOUND,TRUE)==EFI_SUCCESS);
     ExpectTextAt(X,Y+140*Scale,Scale,"0X800000000000000E");
     ExpectTextAt(X,Y+158*Scale,Scale,"                  ");
 
     // The previous matching failed stage must not survive renderer initialization.
     assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_SUCCESS);
-    assert(PianoProductBootLogMessage(L"未能启动系统",L"存储初始化失败",EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
+    assert(PianoProductBootLogMessage(L"Could not start the system",L"Storage failed to start",EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
     ExpectTextAt(X,Y+140*Scale,Scale,"0X8000000000000007");
     ExpectTextAt(X,Y+158*Scale,Scale,"                  ");
 
@@ -133,15 +189,15 @@ int main(int Argc,char **Argv){
     CONST CHAR8 *Codes[]={"0X0000000000000000","0X8000000000000013"};
     for(UINTN I=0;I<ARRAY_SIZE(NonFailures);++I){
       assert(PianoProductBootLogStage("UFS QUERY",NonFailures[I],528)==EFI_SUCCESS);
-      assert(PianoProductBootLogMessage(L"未能启动系统",L"存储初始化失败",NonFailures[I],TRUE)==EFI_SUCCESS);
+      assert(PianoProductBootLogMessage(L"Could not start the system",L"Storage failed to start",NonFailures[I],TRUE)==EFI_SUCCESS);
       ExpectTextAt(X,Y+140*Scale,Scale,Codes[I]);
       ExpectTextAt(X,Y+158*Scale,Scale,"                  ");
     }
-    assert(PianoProductBootLogMessage(L"未能启动系统",L"设备树内存或保留区不匹配",EFI_ACCESS_DENIED,TRUE)==EFI_SUCCESS);
+    assert(PianoProductBootLogMessage(L"Could not start the system",L"Device tree memory or reserved regions do not match",EFI_ACCESS_DENIED,TRUE)==EFI_SUCCESS);
     char MemoryFailure[1024];snprintf(MemoryFailure,sizeof(MemoryFailure),"%s-memory.ppm",Argv[1]);Preview(MemoryFailure);
-    assert(PianoProductBootLogMessage(L"未能启动系统",L"触屏驱动未能安全退出",EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
+    assert(PianoProductBootLogMessage(L"Could not start the system",L"Touchscreen driver did not stop safely",EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
     char TouchFailure[1024];snprintf(TouchFailure,sizeof(TouchFailure),"%s-touch.ppm",Argv[1]);Preview(TouchFailure);
-    assert(PianoProductBootLogMessage(L"未能启动系统",L"键盘驱动未能安全退出",EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
+    assert(PianoProductBootLogMessage(L"Could not start the system",L"Keyboard driver did not stop safely",EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
     char KeyboardFailure[1024];snprintf(KeyboardFailure,sizeof(KeyboardFailure),"%s-keyboard.ppm",Argv[1]);Preview(KeyboardFailure);
   }
   CONST UINT32 Sizes[][2]={{480,320},{800,600},{3200,320},{480,2136}};

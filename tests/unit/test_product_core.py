@@ -38,6 +38,7 @@ class ProductCoreTests(unittest.TestCase):
                      ROOT / 'uefi/handoff/early-memory', ROOT / 'uefi/components/pogo-product',
                      ROOT / 'uefi/components/touch-product', mirror]
         includes += [ROOT / 'uefi/components/board-identity', ROOT / 'uefi/components/rtc',
+                     ROOT / 'uefi/components/language',
                      ROOT / 'uefi/components/ext4']
         compiled = subprocess.run(
             ['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-misleading-indentation',

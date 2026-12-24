@@ -412,7 +412,7 @@ STATIC VOID ErrorDiagnostics(VOID){
     PrepareErrorDiagnostics();mOwners.Report.Retained=TRUE;
     if(I)mOwners.Report.Pogo.Started=TRUE;else mOwners.Report.Touch.Started=TRUE;
     if(!setjmp(Escape))FailStop(EFI_DEVICE_ERROR);
-    CONST CHAR16 *Expected=I?L"键盘驱动未能安全退出":L"触屏驱动未能安全退出";
+    CONST CHAR16 *Expected=I?L"Keyboard driver did not stop safely":L"Touchscreen driver did not stop safely";
     UINTN Length=0;while(Expected[Length])++Length;
     assert(FailureDetail&&!memcmp(FailureDetail,Expected,(Length+1)*sizeof(CHAR16)));
     assert(Restricts==1&&DiagnosticPumps==3&&DiagnosticResetBlocked&&!RuntimePumps);

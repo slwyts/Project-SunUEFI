@@ -99,9 +99,8 @@ case "$operation" in
   piano_quick_status ;;
  summary)
   info=$(piano_quick_status)
-  language=${PIANO_LANG:-$(getprop persist.sys.locale)}
-  case "$language" in
-   en*)
+  case "$(piano_language)" in
+   en-US)
     echo 'SunUEFI Boot Helper'
     if printf '%s\n' "$info" | grep -q '"request_status":"ok"'; then
       case "$info" in
@@ -159,6 +158,7 @@ case "$operation" in
    --policy "$policy" --installed-state "$state" --execute
   printf '%s\n' "$target" > "$MODPATH/.preferred-target.new"
   mv "$MODPATH/.preferred-target.new" "$MODPATH/.preferred-target"
+  piano_save_language || echo '未能保存固件界面语言，启动选择已保存。' >&2
   (sleep 1; /system/bin/reboot) >/dev/null 2>&1 </dev/null & ;;
  reinstall)
   mkdir -p "$MODPATH/.work"
@@ -195,6 +195,7 @@ case "$operation" in
     --rom-fingerprint "$rom_fingerprint" --boot-fingerprint "$boot_fingerprint" \
     --policy "$policy" --installed-state "$state" --execute
   fi
+  piano_save_language || echo '未能保存固件界面语言，引导已处理完成。' >&2
   rm -f "$work/current.json" "$work/adopt.log"
   rmdir "$work"
    ;;

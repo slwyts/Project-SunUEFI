@@ -2,6 +2,7 @@
 import platform
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ HOST_PROCESSOR_BIND = 'AArch64' if platform.machine() in ('aarch64', 'arm64') el
 TOOLCHAIN = Path(os.environ.get('SUNUEFI_TOOLCHAIN_ROOT', ROOT / 'build/host-tools/usr'))
 INC = ROOT / 'upstream/Mu-Silicium/Mu_Basecore/MdePkg/Include'
 SOURCE = ROOT / 'uefi/core/product/PianoProductBootLog.c'
+CORE = ROOT / 'uefi/core/product/PianoProductCore.c'
 SPLASH = ROOT / 'uefi/components/product-support/Library/ProductBootManagerLib/ProductSplash.c'
 sys.path.insert(0, str(ROOT / 'tools'))
 import prepare_product_console as console
@@ -60,6 +62,19 @@ class ProductBootLogTests(unittest.TestCase):
                 '--target=aarch64-windows-msvc', '-ffreestanding', '-fshort-wchar',
                 '-fsyntax-only', '-Wall', '-Wextra', '-Werror', '-I' + str(INC),
                 '-I' + str(INC / 'AArch64'),'-I'+str(generated),str(SOURCE)], check=True)
+
+    def test_messages_are_english_with_a_chinese_translation(self):
+        source = SOURCE.read_text(encoding='utf-8')
+        entries = re.findall(r'\{L"([^"]+)",\n   L"([^"]+)"\},', source)
+        translations = dict(entries)
+        self.assertEqual(len(entries), len(translations))
+        used = set(re.findall(r'L"([^"]+)"', CORE.read_text(encoding='utf-8')))
+        used |= set(re.findall(r'MessageText\(L"([^"]+)"', source))
+        self.assertEqual(used, set(translations))
+        for english, chinese in entries:
+            with self.subTest(message=english):
+                self.assertRegex(english, r'^[A-Za-z0-9 :,]+$')
+                self.assertRegex(chinese, '[一-鿿]')
 
 
 if __name__ == '__main__':
