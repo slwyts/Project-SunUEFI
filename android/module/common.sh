@@ -7,7 +7,7 @@ piano_language() {
   locale=${PIANO_LANG:-$(getprop persist.sys.locale)}
   [ -n "$locale" ] || locale=$(getprop ro.product.locale)
   case "$locale" in
-    ''|zh|zh-CN|zh-CN-*|zh-SG|zh-SG-*|zh-Hans|zh-Hans-*) echo zh-CN ;;
+    ''|[zZ][hH]|[zZ][hH][-_][cC][nN]|[zZ][hH][-_][cC][nN][-_]*|[zZ][hH][-_][sS][gG]|[zZ][hH][-_][sS][gG][-_]*|[zZ][hH][-_][hH][aA][nN][sS]|[zZ][hH][-_][hH][aA][nN][sS][-_]*) echo zh-CN ;;
     *) echo en-US ;;
   esac
 }
@@ -15,9 +15,13 @@ piano_language() {
 piano_save_language() (
   umask 077
   directory=${1:-/mnt/vendor/persist}/sunuefi
+  tmp="$directory/android-language.new"
   mkdir -p "$directory" &&
-    printf %s "$(piano_language)" > "$directory/android-language.new" &&
-    sync && mv -f "$directory/android-language.new" "$directory/android-language"
+    printf %s "$(piano_language)" > "$tmp" &&
+    sync && mv -f "$tmp" "$directory/android-language" || {
+      rm -f "$tmp"
+      return 1
+    }
 )
 piano_read_key() {
   command -v getevent >/dev/null && command -v timeout >/dev/null || return 1

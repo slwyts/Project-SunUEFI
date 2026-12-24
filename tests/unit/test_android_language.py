@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / 'upstream/Mu-Silicium/Mu_Basecore'
 COMMON = ROOT / 'android/module/common.sh'
-SIMPLIFIED_CHINESE = ('zh', 'zh-CN', 'zh-SG', 'zh-Hans', 'zh-Hans-CN', 'zh-CN-u-mu-celsius')
+SIMPLIFIED_CHINESE = ('zh', 'zh-CN', 'zh-cn', 'zh_CN', 'zh-SG', 'zh-Hans', 'zh-Hans-CN', 'zh_Hans_CN', 'zh-CN-u-mu-celsius')
 OTHER_LANGUAGES = ('en-US', 'en-GB', 'fr-FR', 'ja-JP', 'zh-TW', 'zh-HK', 'zh-Hant-TW')
 
 
@@ -52,6 +52,7 @@ class AndroidLanguageTests(unittest.TestCase):
             self.save(persist, 'zh-CN')
             self.assertNotEqual(self.save(persist, 'fr-FR', 'sync() { return 1; };').returncode, 0)
             self.assertEqual((persist / 'sunuefi/android-language').read_bytes(), b'zh-CN')
+            self.assertEqual([path.name for path in (persist / 'sunuefi').iterdir()], ['android-language'])
 
     @unittest.skipUnless(shutil.which('node'), 'Node needed for the WebUI language rule')
     def test_webui_uses_the_same_rule(self):
@@ -63,6 +64,10 @@ class AndroidLanguageTests(unittest.TestCase):
                 with self.subTest(locale=locale):
                     result = subprocess.run(['node', '-e', script, locale], text=True, capture_output=True)
                     self.assertEqual((result.stdout, result.stderr), (expected, ''))
+        missing = ('Object.defineProperty(globalThis, "navigator", {value: {}});\n'
+                   + source + '\nprocess.stdout.write(language);')
+        result = subprocess.run(['node', '-e', missing], text=True, capture_output=True)
+        self.assertEqual((result.stdout, result.stderr), ('zh', ''))
 
 
 if __name__ == '__main__':
