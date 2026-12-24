@@ -4,6 +4,7 @@
 #include <PianoBluetoothAddress.h>
 #include <PianoRtcOffset.h>
 #include <PianoSpeakerCalibration.h>
+#include <PianoWifiAddress.h>
 #include <PianoProductBootObjects.h>
 #include <PianoProductMemory.h>
 #include <Guid/Fdt.h>
@@ -81,6 +82,7 @@ STATIC EFI_STATUS EFIAPI Fixup(EFI_DT_FIXUP_PROTOCOL *This,VOID *Tree,UINTN *Buf
       if(R&&R!=-FDT_ERR_NOTFOUND)return FixupResult("chosen-cleanup",EFI_COMPROMISED_DATA);
     }
     PianoSpeakerCalibrationApplyDtb(Tree,Capacity);
+    PianoWifiAddressApplyDtb(Tree,Capacity);
     if(FdtPack(Tree))return FixupResult("pack",EFI_COMPROMISED_DATA);
   }
 

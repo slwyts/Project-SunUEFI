@@ -19,6 +19,7 @@
 #include "PianoBluetoothAddress.h"
 #include "PianoRtcOffset.h"
 #include "PianoSpeakerCalibration.h"
+#include "PianoWifiAddress.h"
 #include "PianoProductBootObjects.h"
 #include "PianoProductMemory.h"
 #include "PianoProductBootLog.h"
@@ -754,6 +755,7 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   (VOID)PianoBluetoothAddressInitialize();
   (VOID)PianoRtcOffsetInitialize();
   (VOID)PianoSpeakerCalibrationInitialize();
+  (VOID)PianoWifiAddressInitialize();
   Status=PianoFastbootBlockReadInit();if(Status!=EFI_SUCCESS)FailStop(Status);
   CONST PIANO_FB_STORAGE *Storage=PianoFastbootBlockReadStorage();
   if(Storage==NULL || Storage->Ready(Storage->Context)!=EFI_SUCCESS)FailStop(EFI_NOT_READY);
