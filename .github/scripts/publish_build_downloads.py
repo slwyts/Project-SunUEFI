@@ -250,6 +250,7 @@ def publish_index(store, index_path, run_id, attempt, source_sha, *, failed_targ
     verify_download(url, len(data), metadata['sha256'])
     with Path(os.environ['GITHUB_OUTPUT']).open('a') as outputs:
         outputs.write(f'attempt={attempt}\n')
+        outputs.write(f"partial={'true' if failed_targets else 'false'}\n")
     with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
         summary.write(download_summary(index, url, failed_targets=failed_targets))
 
@@ -331,7 +332,8 @@ def prune_builds(store, current):
             print(f'Removed expired build downloads from {prefix}', flush=True)
 
 
-def temporary_artifact_ids(repository, repository_id, index, publication_run, publication_sha):
+def temporary_artifact_ids(repository, repository_id, index, publication_run, publication_sha,
+                           *, preserve_inputs=False):
     run_id, source_sha = index['run_id'], index['source_sha']
     artifacts = run_artifacts(repository, run_id)
     publication = artifacts if publication_run == run_id else run_artifacts(repository, publication_run)
@@ -355,7 +357,10 @@ def temporary_artifact_ids(repository, repository_id, index, publication_run, pu
                     or artifact['size_in_bytes'] != expected['size']):
                 raise ValueError(f'The Actions archive changed after publication: {name}')
             temporary.append(artifact['id'])
-        elif name.startswith(('build-input-', 'build-logs-')) or LOG_ARCHIVE.fullmatch(name):
+        elif name.startswith('build-input-'):
+            if not preserve_inputs:
+                temporary.append(artifact['id'])
+        elif name.startswith('build-logs-') or LOG_ARCHIVE.fullmatch(name):
             temporary.append(artifact['id'])
     if 'SunUEFI-ESP' in index['files'] and esp_candidates:
         expected = index['files']['SunUEFI-ESP']
@@ -431,8 +436,10 @@ def main():
         index = read_index(store, build_location(run_id, attempt) + INDEX, run_id, attempt)
         if index['source_sha'] != source_sha:
             raise ValueError('The published downloads came from a different commit.')
+        preserve_inputs = os.environ.get('PARTIAL_BUILD') == 'true'
         temporary = temporary_artifact_ids(
             repository, repository_id, index, publication_run, publication_sha,
+            preserve_inputs=preserve_inputs,
         )
         prune_builds(store, (run_id, attempt))
         remove_temporary_artifacts(repository, temporary)

@@ -72,14 +72,36 @@ jobs:
           REQUESTED_OVERLAYS: ${{ inputs.overlay_matrix }}
           REQUESTED_ROOTFS: ${{ inputs.rootfs_matrix }}
         run: |
-          succeeded_jobs=$(gh api --paginate --slurp \
-            "/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
-            --jq '[.[].jobs[] | select(.conclusion == "success" and (.name | startswith("overlays / packages (")) and (.name | endswith(")"))) | .name | sub("^overlays / packages \\("; "") | sub("\\)$"; "")]')
-          uploaded_artifacts=$(gh api --paginate --slurp \
-            "/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
-            --jq '[.[].artifacts[] | select(.expired == false and (.name | startswith("build-input-overlay-"))) | .name | sub("^build-input-overlay-"; "")]')
-          available=$(jq -cn --argjson jobs "$succeeded_jobs" --argjson arts "$uploaded_artifacts" \
-            '[$jobs[] as $t | select($arts | index($t)) | $t] | unique')
+          available=$(python3 - <<'PY'
+          import json, os, subprocess
+          repo = os.environ['GITHUB_REPOSITORY']
+          run_id = os.environ['GITHUB_RUN_ID']
+          attempt = os.environ['GITHUB_RUN_ATTEMPT']
+          jobs_pages = json.loads(subprocess.check_output([
+              'gh', 'api', '--paginate', '--slurp',
+              f'/repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100',
+          ], text=True))
+          arts_pages = json.loads(subprocess.check_output([
+              'gh', 'api', '--paginate', '--slurp',
+              f'/repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100',
+          ], text=True))
+          prefix, suffix = 'overlays / packages (', ')'
+          succeeded = {
+              job['name'][len(prefix):-len(suffix)]
+              for page in jobs_pages for job in page.get('jobs', [])
+              if job.get('conclusion') == 'success'
+              and job.get('name', '').startswith(prefix)
+              and job.get('name', '').endswith(suffix)
+          }
+          uploaded = {
+              art['name'].removeprefix('build-input-overlay-')
+              for page in arts_pages for art in page.get('artifacts', [])
+              if not art.get('expired')
+              and art.get('name', '').startswith('build-input-overlay-')
+          }
+          print(json.dumps(sorted(succeeded & uploaded)))
+          PY
+          )
           python3 tools/ci_build_targets.py --filter-publication \
             --requested-overlays "$REQUESTED_OVERLAYS" \
             --requested-rootfs "$REQUESTED_ROOTFS" \

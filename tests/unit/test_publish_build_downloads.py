@@ -243,6 +243,18 @@ class BuildDownloadsTests(unittest.TestCase):
             removed = downloads.temporary_artifact_ids('owner/repo', 5, index, 100, COMMIT)
         self.assertCountEqual(removed, [10, 11, 12, 13, 14, 15, 16])
 
+        # Partial builds preserve build-input-* artifacts so GitHub "Re-run failed jobs" works.
+        build_input = github_artifact('build-input-kernel', 30)
+        with patch.object(downloads, 'run_artifacts', return_value=[keep, build_input, *artifacts]):
+            removed_partial = downloads.temporary_artifact_ids(
+                'owner/repo', 5, index, 100, COMMIT, preserve_inputs=True
+            )
+            removed_full = downloads.temporary_artifact_ids(
+                'owner/repo', 5, index, 100, COMMIT, preserve_inputs=False
+            )
+        self.assertNotIn(30, removed_partial)
+        self.assertIn(30, removed_full)
+
         tampered = [keep, *(
             dict(a, digest='sha256:' + '0' * 64) if a['id'] == 12 else a for a in artifacts
         )]
