@@ -412,6 +412,7 @@ class Pen:
         self.base, device = devices[0]
         self.is_pro = 'p5081' in device['Modalias'].lower()
         self.address = device['Address']
+        self.wakes_tablet = bool(device.get('WakeAllowed'))
         adapter = objects[device['Adapter']]['org.bluez.Adapter1']
         self.host_address = bytes.fromhex(adapter['Address'].replace(':', ''))
         if len(self.host_address) != 6:
@@ -510,6 +511,24 @@ class Pen:
             self.request(b'\x61\x01' + bytes([int(active)]), b'\xe1\x00', 2)
             self.last_screen = active
             self.log('screen_updated', active=active)
+
+    def keep_tablet_asleep(self):
+        """Stop the pen from waking a suspended tablet; BlueZ stores the choice.
+
+        BlueZ lets every HID device wake its host. Suspend disconnects the pen,
+        and its attempt to reconnect would end the sleep within seconds.
+        """
+        if not self.wakes_tablet:
+            return
+        try:
+            self.bus.call_sync('org.bluez', self.base, 'org.freedesktop.DBus.Properties',
+                'Set', self.GLib.Variant('(ssv)', ('org.bluez.Device1', 'WakeAllowed',
+                                                 self.GLib.Variant('b', False))),
+                None, self.Gio.DBusCallFlags.NONE, 5000, None)
+            self.wakes_tablet = False
+        except self.GLib.Error as error:
+            # The pen still works; the next connection tries again.
+            self.log('wake_setting_error', message=str(error))
 
     def open(self):
         if not self.is_pro:
@@ -625,6 +644,7 @@ def main():
             try:
                 pen = Pen(address, args.stationary_device)
                 scan.stop()
+                pen.keep_tablet_asleep()
                 pen.open()
                 pen.initialize(p)
                 last_error = None

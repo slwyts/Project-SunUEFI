@@ -31,6 +31,9 @@
 [`pen-control.py`](../../../linux/bsp/common/usr/lib/piano/pen-control.py)。
 服务只通过 BlueZ 初始化厂商 GATT 特征，不读取 THP／hidraw、写 procfs 或创建
 uinput。BLE 尚未连接时继续等待；坐标和压感由内核融合，校准也经配置包安装。
+BlueZ 默认允许 HID 设备唤醒主机。平板挂起时会断开笔，笔随后尝试重连，几秒内就会
+唤醒平板，所以服务在笔连上后把它的 `WakeAllowed` 设为 `false`。BlueZ 会保存这项设置，
+其他蓝牙设备不受影响。
 
 `piano-touch-view` 保留原始帧采集和对照功能，不由系统启动服务运行。
 
