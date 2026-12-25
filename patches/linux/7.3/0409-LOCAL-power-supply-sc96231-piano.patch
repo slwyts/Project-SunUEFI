@@ -5,13 +5,35 @@ Subject: [PATCH] power: supply: add the Piano SC96231 pen charger
 
 Provide the pen transmitter power, input and charging interfaces.
 
+Stop the transmitter and switch its supply off for system sleep. A
+charge ends from a freezable work item which polls the chip once a
+second, so nothing looks after the pen while the system sleeps. The
+chip can raise an interrupt while it charges and wake the system. It
+can also stay silent with the pen at 100%, and the supply then stays
+on until something else wakes the system. The work item starts over
+after resume unless the pen is full.
+
+Keep only the Hall sensors as wakeup sources. The I2C core sets up
+the chip's own interrupt as wake IRQ for any client with a
+wakeup-source property, so clear it again.
+
+Build with W=1 and compare suspend attempts with a charging pen on
+Piano. The supply used to stay on. It is now switched off during the
+suspend phase, and charging starts again after resume.
+
+Claude Code assisted with diagnosing the wake-ups, the change for
+system sleep, its description and the tests on Piano.
+
 Link: https://github.com/slwyts/Project-SunUEFI/commit/e8fcf33971263f28085dbc0dbe5039438bf76c13
+Assisted-by: LLM
 Signed-off-by: slwyts <slwyts@foxmail.com>
+Co-developed-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
+Signed-off-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
 ---
  drivers/power/supply/Kconfig           |   9 +
  drivers/power/supply/Makefile          |   1 +
- drivers/power/supply/sc96231_charger.c | 578 +++++++++++++++++++++++++
- 3 files changed, 588 insertions(+)
+ drivers/power/supply/sc96231_charger.c | 579 +++++++++++++++++++++++++
+ 3 files changed, 589 insertions(+)
  create mode 100644 drivers/power/supply/sc96231_charger.c
 
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
@@ -43,10 +65,10 @@ index 5c75760d2..e4c42a129 100644
 +obj-$(CONFIG_CHARGER_SC96231)	+= sc96231_charger.o
 diff --git a/drivers/power/supply/sc96231_charger.c b/drivers/power/supply/sc96231_charger.c
 new file mode 100644
-index 000000000..562286c95
+index 000000000..541f2d0df
 --- /dev/null
 +++ b/drivers/power/supply/sc96231_charger.c
-@@ -0,0 +1,578 @@
+@@ -0,0 +1,579 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Southchip SC96231 pen transmitter.
@@ -62,6 +84,7 @@ index 000000000..562286c95
 +#include <linux/interrupt.h>
 +#include <linux/module.h>
 +#include <linux/mutex.h>
++#include <linux/pm_wakeirq.h>
 +#include <linux/power_supply.h>
 +#include <linux/pm_wakeup.h>
 +#include <linux/property.h>
@@ -542,6 +565,12 @@ index 000000000..562286c95
 +	if (ret)
 +		return ret;
 +	if (device_property_read_bool(dev, "wakeup-source")) {
++		/*
++		 * The I2C core made the chip's own interrupt a wakeup source.
++		 * The chip has no supply during sleep, only the Hall sensors
++		 * may wake the system.
++		 */
++		dev_pm_clear_wake_irq(dev);
 +		ret = devm_device_init_wakeup(dev);
 +		if (ret)
 +			return ret;
@@ -562,27 +591,22 @@ index 000000000..562286c95
 +	unsigned int i;
 +
 +	/*
-+	 * The freezable workqueue cannot expire a handshake during sleep.
-+	 * Stop unfinished handshakes and retry after resuming the device.
++	 * The work item which ends a charge or a handshake is frozen during
++	 * sleep, and a pen at 100% may never raise an interrupt. Do not leave
++	 * the supply on unattended. The work item starts over after resume
++	 * unless the pen is full.
 +	 */
 +	mutex_lock(&sc->lock);
-+	if (sc->tx_state != SC96231_TX_TRANSFER)
-+		ret = sc96231_stop(sc);
-+	else
-+		ret = 0;
++	ret = sc96231_stop(sc);
 +	mutex_unlock(&sc->lock);
 +	if (ret || !device_may_wakeup(dev))
 +		return ret;
 +
-+	ret = enable_irq_wake(sc->irq);
-+	if (ret)
-+		return ret;
 +	for (i = 0; i < sc->hall->ndescs; i++) {
 +		ret = enable_irq_wake(sc->hall_irqs[i]);
 +		if (ret) {
 +			while (i--)
 +				disable_irq_wake(sc->hall_irqs[i]);
-+			disable_irq_wake(sc->irq);
 +			return ret;
 +		}
 +	}
@@ -597,7 +621,6 @@ index 000000000..562286c95
 +	if (device_may_wakeup(dev)) {
 +		for (i = 0; i < sc->hall->ndescs; i++)
 +			disable_irq_wake(sc->hall_irqs[i]);
-+		disable_irq_wake(sc->irq);
 +	}
 +	mod_delayed_work(system_freezable_wq, &sc->work, 0);
 +	return 0;
