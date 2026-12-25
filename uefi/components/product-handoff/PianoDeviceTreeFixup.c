@@ -82,7 +82,7 @@ STATIC EFI_STATUS EFIAPI Fixup(EFI_DT_FIXUP_PROTOCOL *This,VOID *Tree,UINTN *Buf
       if(R&&R!=-FDT_ERR_NOTFOUND)return FixupResult("chosen-cleanup",EFI_COMPROMISED_DATA);
     }
     PianoSpeakerCalibrationApplyDtb(Tree,Capacity);
-    PianoWifiAddressApplyDtb(Tree,Capacity);
+    PianoWifiAddressApplyDtb(Tree,Capacity,PIANO_WIFI_EFI_DTB_LIMIT);
     if(FdtPack(Tree))return FixupResult("pack",EFI_COMPROMISED_DATA);
   }
 

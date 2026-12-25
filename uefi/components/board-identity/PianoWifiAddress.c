@@ -38,18 +38,17 @@ EFI_STATUS PianoWifiAddressInitialize(VOID) {
   return mStatus;
 }
 
-VOID PianoWifiAddressApplyDtb(VOID *Tree,UINTN Capacity) {
+VOID PianoWifiAddressApplyDtb(VOID *Tree,UINTN Capacity,UINTN MaxPackedBytes) {
   if(mStatus!=EFI_SUCCESS||!Tree||Capacity<40||Capacity>0x210000||FdtCheckHeader(Tree)||
      FdtTotalSize(Tree)>Capacity||FdtNodeOffsetByCompatible(Tree,-1,"xiaomi,piano")!=0)return;
   STATIC CONST CHAR8 Compatible[]="pci17cb,110e";
   INT32 Node=FdtNodeOffsetByCompatible(Tree,-1,Compatible);
   if(Node<0||FdtNodeOffsetByCompatible(Tree,Node,Compatible)!=-FDT_ERR_NOTFOUND||
      FdtGetProp(Tree,Node,"mac-address",NULL)||FdtGetProp(Tree,Node,"local-mac-address",NULL))return;
-  // The memory check refuses a packed tree above 2 MiB, even when the buffer is larger.
-  // Without enough space in the buffer, libfdt drops the new property and keeps the tree valid.
+  // The scratch buffer can be larger than the DTB accepted by the next stage.
   STATIC CONST CHAR8 Name[]="local-mac-address";
   UINT64 Bytes=(UINT64)FdtOffsetDtStrings(Tree)+FdtSizeDtStrings(Tree)+
     sizeof(FDT_PROPERTY)+ALIGN_VALUE(sizeof(mAddress),4)+sizeof(Name);
-  INT32 Result=Bytes>0x200000?-FDT_ERR_NOSPACE:FdtSetProp(Tree,Node,Name,mAddress,sizeof(mAddress));
+  INT32 Result=Bytes>MaxPackedBytes?-FDT_ERR_NOSPACE:FdtSetProp(Tree,Node,Name,mAddress,sizeof(mAddress));
   DEBUG((DEBUG_INFO,"PIANO_WIFI_DTB fdt_status=%d\n",Result));
 }

@@ -138,7 +138,7 @@ EFI_STATUS PianoLinuxEfiSessionRun(PIANO_LINUX_EFI_SESSION*S,CONST PIANO_LINUX_E
  if(FdtSetProp(S->FdtCopy,Chosen,"bootargs",Ascii,(INT32)Chars+1)){Status=EFI_COMPROMISED_DATA;goto Done;}
  S->OptionsBytes=(UINT32)((Chars+1)*sizeof(CHAR16));Status=Exact(B->AllocatePool(EfiLoaderData,S->OptionsBytes,&S->OptionsCopy));Alive(S);if(Status!=EFI_SUCCESS)goto Done;if(!S->OptionsCopy){S->Retained=TRUE;Status=EFI_COMPROMISED_DATA;goto Done;}CopyMem(S->OptionsCopy,E->CommandLine,S->OptionsBytes);
  PianoSpeakerCalibrationApplyDtb(S->FdtCopy,S->FdtCapacity);
- PianoWifiAddressApplyDtb(S->FdtCopy,S->FdtCapacity);
+ PianoWifiAddressApplyDtb(S->FdtCopy,S->FdtCapacity,PIANO_WIFI_EFI_DTB_LIMIT);
  Status=Exact(E->CheckMemory(E->Context,S->FdtCopy,FdtTotalSize(S->FdtCopy),&S->Memory));Alive(S);if(Status!=EFI_SUCCESS)goto Done;
  if(S->Memory.Revision!=1||S->Memory.Status!=EFI_SUCCESS||!S->Memory.BootEpoch||S->Memory.DramBytes!=E->ExpectedDramBytes||!S->Memory.NormalBytes||S->Memory.UnresolvedReservations||!S->Memory.FullDdr||!S->Memory.FixedReservations||!S->Memory.DynamicReservations||!S->Memory.RuntimeRegions||!S->Memory.CacheVerified||!S->Memory.OwnershipVerified){Status=EFI_NOT_READY;goto Done;}
  if(S->SourceMemory.BootEpoch&&(S->SourceMemory.BootEpoch!=S->Memory.BootEpoch||

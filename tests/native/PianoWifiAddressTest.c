@@ -61,12 +61,15 @@ int main(int Argc,char **Argv){
     if(Case==16)assert(!fdt_open_into(Tree,Tree,fdt_totalsize(Tree)+20));
     Capacity=fdt_totalsize(Tree);
   }
-  if(Case==17||Case==18){
-    // The property and its name take 38 bytes. Leave exactly that much below the
-    // 2 MiB limit, then one byte less by using a longer filler name. The buffer
-    // has room in both cases.
-    UINTN End=0x200000-(Case==17?38:37);
-    CONST CHAR8 *Name=Case==17?"filler":"padding";
+  BOOLEAN Raw=Case==17||Case==18;
+  BOOLEAN ExactFit=Case==17||Case==19;
+  UINTN Limit=Raw?SIZE_2MB:PIANO_WIFI_EFI_DTB_LIMIT;
+  UINTN ExpectedLimit=Raw?SIZE_2MB:SIZE_2MB-4096;
+  if(Case>=17){
+    // Leave exactly 38 bytes for the property and its name, then one byte
+    // less. Only EFI needs another 4 KiB after the firmware packs the DTB.
+    UINTN End=ExpectedLimit-(ExactFit?38:37);
+    CONST CHAR8 *Name=ExactFit?"filler":"padding";
     VOID *Data;
     assert(!fdt_pack(Tree));
     int Fill=(int)(End-fdt_totalsize(Tree)-sizeof(struct fdt_property)-strlen(Name)-1);
@@ -75,14 +78,14 @@ int main(int Argc,char **Argv){
     assert(fdt_off_dt_strings(Tree)+fdt_size_dt_strings(Tree)==End);
   }
   memcpy(Before,Tree,sizeof(Tree));
-  PianoWifiAddressApplyDtb(Tree,Capacity);
+  PianoWifiAddressApplyDtb(Tree,Capacity,Limit);
   if(Case==16){
     assert(!memcmp(Tree,Before,sizeof(struct fdt_header)));
     assert(!fdt_check_full(Tree,Capacity));
     assert(!fdt_getprop(Tree,fdt_path_offset(Tree,"/wifi"),"local-mac-address",NULL));
     return 0;
   }
-  if(Case&&Case!=9&&Case!=17){
+  if(Case&&Case!=9&&!ExactFit){
     assert(!memcmp(Tree,Before,sizeof(Tree)));
     return 0;
   }
@@ -90,8 +93,8 @@ int main(int Argc,char **Argv){
   CONST UINT8 *Address=fdt_getprop(Tree,fdt_path_offset(Tree,"/wifi"),"local-mac-address",&Bytes);
   assert(Address&&Bytes==6&&!memcmp(Address,Factory,6));
   memcpy(Before,Tree,sizeof(Tree));
-  PianoWifiAddressApplyDtb(Tree,Capacity);
+  PianoWifiAddressApplyDtb(Tree,Capacity,Limit);
   assert(!memcmp(Tree,Before,sizeof(Tree)));
-  if(Case==17)assert(!fdt_pack(Tree)&&fdt_totalsize(Tree)==0x200000);
+  if(ExactFit)assert(!fdt_pack(Tree)&&fdt_totalsize(Tree)==ExpectedLimit);
   return 0;
 }
