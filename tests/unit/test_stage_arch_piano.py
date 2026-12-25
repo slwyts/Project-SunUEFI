@@ -11,7 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from package.boot import PACMAN_REPOSITORIES, pacman_repository
 import stage_arch_piano
-from stage_steamos_desktop import configure_package_updates
+from stage_steamos_desktop import (
+    FRAME_WIREPLUMBER_CONFIGS,
+    configure_package_updates,
+    remove_frame_wireplumber_configs,
+)
 
 
 class StageArchPianoTests(unittest.TestCase):
@@ -97,6 +101,19 @@ class StageArchPianoTests(unittest.TestCase):
             self.assertIn('IgnorePkg = deckard-mesa-linux-aarch64', policy.read_text())
             configure_package_updates(root, published_packages=True)
             self.assertEqual(policy.read_text(), base)
+
+    def test_steamos_removes_frame_wireplumber_access_and_audio_overrides(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            conf_dir = root / 'etc/wireplumber/wireplumber.conf.d'
+            conf_dir.mkdir(parents=True)
+            for name in (*FRAME_WIREPLUMBER_CONFIGS, '99-piano-local.conf'):
+                (conf_dir / name).write_text('# test\n')
+            remove_frame_wireplumber_configs(root)
+            self.assertIn('10-access.conf', FRAME_WIREPLUMBER_CONFIGS)
+            for name in FRAME_WIREPLUMBER_CONFIGS:
+                self.assertFalse((conf_dir / name).exists())
+            self.assertTrue((conf_dir / '99-piano-local.conf').exists())
 
 
 if __name__ == '__main__':

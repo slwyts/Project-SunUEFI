@@ -77,6 +77,17 @@ class SteamOSKDETests(unittest.TestCase):
             self.assertFalse(builder.kde_repository_package_works(Path('/not-used'), 'kwin'))
             query.assert_not_called()
 
+    def test_rebuilds_libkscreen_when_valve_rolls_past_kwin_plasma_minor(self):
+        installed = subprocess.CompletedProcess(['pacman', '-Q', 'libkscreen'], 0,
+                                                'libkscreen 6.7.5-1\n', '')
+        with patch.object(builder.subprocess, 'run', return_value=installed) as query, \
+                patch.object(builder.subprocess, 'check_output') as vercmp:
+            self.assertFalse(builder.kde_repository_package_works(Path('/valve'), 'libkscreen'))
+            query.assert_called_once_with(
+                ['chroot', Path('/valve'), 'pacman', '-Q', 'libkscreen'],
+                capture_output=True, text=True)
+            vercmp.assert_not_called()
+
 
 class SteamOSWebRTCTests(unittest.TestCase):
     def test_build_checks_the_abi_and_reuses_the_exact_release(self):

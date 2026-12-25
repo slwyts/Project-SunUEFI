@@ -206,8 +206,8 @@ def gtk3_recipe(output):
 
 def kde_repository_package_works(root, name):
     """Keep an unpatched Valve package when it works with the installed Qt."""
-    item = next(p for p in json.loads((ROOT / 'config/steamos.json').read_text())['kde_packages']
-                if p['name'] == name)
+    packages = json.loads((ROOT / 'config/steamos.json').read_text())['kde_packages']
+    item = next(p for p in packages if p['name'] == name)
     if item.get('patch_series') or item.get('patches'):
         return False
     installed = subprocess.run(['chroot', root, 'pacman', '-Q', name], capture_output=True, text=True)
@@ -215,6 +215,14 @@ def kde_repository_package_works(root, name):
         return False
 
     version = installed.stdout.split()[1].rsplit('-', 1)[0]
+    if name == 'libkscreen':
+        # libkscreen speaks KWin's private Wayland output protocol (e.g.
+        # kde_output_device_v2 vs kde_output_device_registry_v2). Keep it on
+        # the same Plasma minor series as the patched kwin recipe so PowerDevil
+        # receives screen configuration and lid-close events.
+        kwin = next(p for p in packages if p['name'] == 'kwin')
+        if version.split('.')[:2] != kwin['version'].split('.')[:2]:
+            return False
     order = int(subprocess.check_output(
         ['chroot', root, 'vercmp', version, item['version']], text=True))
     if order < 0:

@@ -280,6 +280,25 @@ def configure_platform(root):
     return units
 
 
+FRAME_WIREPLUMBER_CONFIGS = (
+    # Frame's speaker ACL hides alsa_output.platform-sound.HiFi__Speaker__sink
+    # from KDE services and deadlocks org_kde_powerdevil on AC plug/unplug.
+    '10-access.conf',
+    # Frame's microphone processing and fixed two-channel spatial pipeline
+    # must not override Piano's standard UCM routes and four-speaker layout.
+    '40-mic-processing.conf',
+    '50-alsa-config.conf',
+    '51-alsa-disable.conf',
+    '60-spatial-audio.conf',
+    '70-spatial-node-config.conf',
+)
+
+
+def remove_frame_wireplumber_configs(root):
+    for name in FRAME_WIREPLUMBER_CONFIGS:
+        (root / 'etc/wireplumber/wireplumber.conf.d' / name).unlink(missing_ok=True)
+
+
 def configure(root, *, published_packages=False):
     # Frame links /boot/efi to /efi. Piano mounts its ESP at /boot.
     frame_esp = root / 'boot/efi'
@@ -289,12 +308,7 @@ def configure(root, *, published_packages=False):
         frame_esp.rmdir()
     for name in ('steamdeck.conf', 'steamos.conf'):
         (root / 'etc/sddm.conf.d' / name).unlink(missing_ok=True)
-    # Frame's microphone processing and fixed two-channel spatial pipeline
-    # must not override Piano's standard UCM routes and four-speaker layout.
-    for name in ('40-mic-processing.conf', '50-alsa-config.conf',
-                 '51-alsa-disable.conf', '60-spatial-audio.conf',
-                 '70-spatial-node-config.conf'):
-        (root / 'etc/wireplumber/wireplumber.conf.d' / name).unlink(missing_ok=True)
+    remove_frame_wireplumber_configs(root)
     units = configure_platform(root)
     configure_package_updates(root, published_packages)
     offload = root / 'etc/tmpfiles.d/steamos-offload.conf'
