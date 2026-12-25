@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:25:37 +0800
+Subject: [PATCH] dt-bindings: net: wireless: ath12k: Allow local-mac-address
+
+The WCN7861 on Piano reports no valid MAC address. Its firmware node
+can carry the factory address in the standard local-mac-address
+property, and ath12k already uses it before falling back to a random
+address. The schema rejects the property because it does not allow
+additional properties.
+
+Allow local-mac-address and reference the network class schema, which
+requires exactly six bytes.
+
+Validate the Piano device tree with dt-validate before and after the
+boot firmware adds the factory address. Check that a five-byte address
+is rejected and that the WCN7850 example still passes.
+
+Claude Code assisted with the schema change, this description and the
+validation.
+
+Suggested-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Assisted-by: LLM
+Signed-off-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
+---
+ .../devicetree/bindings/net/wireless/qcom,ath12k.yaml          | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml b/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml
+index cb61d99d9a..81c38209cb 100644
+--- a/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml
++++ b/Documentation/devicetree/bindings/net/wireless/qcom,ath12k.yaml
+@@ -42,6 +42,8 @@ properties:
+       If present, a board or platform specific string used to lookup
+       usecase-specific firmware files for the device.
+ 
++  local-mac-address: true
++
+   vddaon-supply:
+     description: VDD_AON supply regulator handle
+ 
+@@ -87,6 +89,7 @@ dependencies:
+   interconnect-names: [interconnects]
+ 
+ allOf:
++  - $ref: /schemas/net/network-class.yaml#
+   - if:
+       properties:
+         compatible:

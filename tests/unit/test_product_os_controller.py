@@ -27,6 +27,7 @@ class ProductOsControllerTests(unittest.TestCase):
            '-I'+str(ROOT/'upstream/Mu-Silicium/Silicon/Qualcomm/QcomPkg/Include'),
            str(ROOT/'uefi/components/board-identity/PianoFactoryNvmem.c'),
            str(ROOT/'uefi/components/board-identity/PianoSpeakerCalibration.c'),
+           str(ROOT/'uefi/components/board-identity/PianoWifiAddress.c'),
            '-I'+str(ROOT/'uefi/components/rtc'),str(ROOT/'uefi/components/rtc/PianoRtcOffset.c')]
    build=subprocess.run(cmd,capture_output=True,text=True);self.assertEqual(build.returncode,0,build.stdout+build.stderr)
    for case in range(7):

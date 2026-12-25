@@ -11,8 +11,8 @@
   "kernel_version": "7.3.10",
   "base_commit": "ea5adf2e9e933a41805de530979d773340ee0cc0",
   "base_tree": "3885360b34e5b55697408e8e8b7227adde310ed4",
-  "target_tree": "37ab45cd5efb1917b2ebca69fa23527e85948e7c",
-  "original_target_commit": "0f9b6a2f1f7f16286107e82d8d51a27616de3e74",
+  "target_tree": "410e5d0e417b000fd9ec33c401391975ffb06de8",
+  "original_target_commit": "2bc6754f0e342327bfcaebeba9fe8cebb14214e4",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7270,6 +7270,19 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "The VA macro restores each decimator cutoff after the microphone settles."
+      }
+    },
+    {
+      "file": "0773-LOCAL-dt-bindings-net-wireless-ath12k-allow-local-mac-address.patch",
+      "sha256": "924ca05bbad4f6b4444319c3db92d1990678e7bfda4b97e40a5907bd54b0fa97",
+      "original_commit": "2bc6754f0e342327bfcaebeba9fe8cebb14214e4",
+      "original_parent": "0f9b6a2f1f7f16286107e82d8d51a27616de3e74",
+      "committer_date": "2026-12-25T11:25:37+08:00",
+      "tree": "410e5d0e417b000fd9ec33c401391975ffb06de8",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "The ath12k binding allows local-mac-address."
       }
     }
   ],

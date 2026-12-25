@@ -297,8 +297,10 @@ Services 后不再访问 UFS，NV 写入返回不支持；带认证属性的 Sec
 变量不通过这个普通文件后端持久化。
 
 ext4 驱动用固定的 lwext4 源码读取变量文件、`persist/sunuefi/android-language`、
-`persist/bluetooth/.bt_nv.bin`、`persist/time/ats_2` 和
-`persist/audio/fsalgo_rdc.bin`。最后一个文件保存本机四个
+`persist/bluetooth/.bt_nv.bin`、`persist/time/ats_2`、
+`persist/wlan/wlan_mac.bin` 和 `persist/audio/fsalgo_rdc.bin`。
+`wlan_mac.bin` 是一行 `wlan0=` 加十二位十六进制的原厂 Wi-Fi 地址，用法见
+[内核与调度配置](../linux/kernel.md)。最后一个文件保存本机四个
 扬声器在 25 °C 的直流电阻，每个值是 32 位小端 Q12 数据。固件保留原厂声道顺序，
 通过设备树中 `qcom,q6apm-lpass-dais` 节点的只读 NVMEM 单元 `foursemi-re25`
 交给 Linux。文件缺失、长度不等于 16 字节或设备树空间不足时，固件跳过该单元，继续启动。

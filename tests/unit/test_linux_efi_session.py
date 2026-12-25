@@ -20,6 +20,7 @@ class LinuxEfiSessionTests(unittest.TestCase):
       str(ROOT/'uefi/components/board-identity/PianoBluetoothAddress.c'),
       str(ROOT/'uefi/components/board-identity/PianoFactoryNvmem.c'),
       str(ROOT/'uefi/components/board-identity/PianoSpeakerCalibration.c'),
+      str(ROOT/'uefi/components/board-identity/PianoWifiAddress.c'),
       '-I'+str(ROOT/'uefi/components/rtc'),str(ROOT/'uefi/components/rtc/PianoRtcOffset.c'),
       '-ffunction-sections','-fdata-sections','-Wl,--gc-sections']
    cmd += [str(fdt/name)for name in('fdt.c','fdt_ro.c','fdt_rw.c','fdt_wip.c','fdt_sw.c','fdt_check.c','fdt_empty_tree.c')]+[
