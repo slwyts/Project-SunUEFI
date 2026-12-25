@@ -17,17 +17,22 @@ On Piano, I2C tracing verified that a single pack current_now query
 reads each gauge once, down from two transactions per gauge. The
 combined pack status optimization also reads each gauge only once.
 
+Check that a failed FLAGS read still affects STATUS but not the
+signed average current. OpenAI Codex updated the KUnit expectations
+and ran the gauge suite in UML.
+
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- drivers/power/supply/bq27xxx_battery.c | 5 +++--
- 1 file changed, 3 insertions(+), 2 deletions(-)
+ drivers/power/supply/bq27xxx_battery.c      | 5 +++--
+ drivers/power/supply/bq27xxx_battery_test.c | 5 +++++
+ 2 files changed, 8 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index 090278fcc..d60191012 100644
+index 6b995792e..d12cc9f8f 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -1905,7 +1905,7 @@ static int bq27xxx_battery_current_and_status(
+@@ -1907,7 +1907,7 @@ static int bq27xxx_battery_current_and_status(
  {
  	bool single_flags = (di->opts & BQ27XXX_O_ZERO);
  	int curr;
@@ -36,7 +41,7 @@ index 090278fcc..d60191012 100644
  
  	curr = bq27xxx_read(di, current_reg, false);
  	if (curr < 0) {
-@@ -1913,9 +1913,10 @@ static int bq27xxx_battery_current_and_status(
+@@ -1915,9 +1915,10 @@ static int bq27xxx_battery_current_and_status(
  		return curr;
  	}
  
@@ -48,5 +53,22 @@ index 090278fcc..d60191012 100644
  		flags = bq27xxx_read(di, BQ27XXX_REG_FLAGS, single_flags);
  		if (flags < 0) {
  			dev_err(di->dev, "error reading flags\n");
+diff --git a/drivers/power/supply/bq27xxx_battery_test.c b/drivers/power/supply/bq27xxx_battery_test.c
+index 361e555d2..acffa4f13 100644
+--- a/drivers/power/supply/bq27xxx_battery_test.c
++++ b/drivers/power/supply/bq27xxx_battery_test.c
+@@ -699,6 +699,11 @@ static void bq27z561_current_properties_test(struct kunit *test)
+ 	f->current_avg = 27;
+ 	f->current_flags = -ENXIO;
+ 	ret = bq27xxx_battery_get_property(&psy, POWER_SUPPLY_PROP_CURRENT_AVG, &value);
++	KUNIT_ASSERT_EQ(test, ret, 0);
++	KUNIT_EXPECT_EQ(test, value.intval, 27000);
++
++	value.intval = 42;
++	ret = bq27xxx_battery_get_property(&psy, POWER_SUPPLY_PROP_STATUS, &value);
+ 	KUNIT_EXPECT_EQ(test, ret, -ENXIO);
+ 	KUNIT_EXPECT_EQ(test, value.intval, 42);
+ 
 -- 
 2.56.1
+

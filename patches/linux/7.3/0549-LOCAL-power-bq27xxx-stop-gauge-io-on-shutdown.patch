@@ -18,6 +18,9 @@ The shutdown callback itself does not write to the gauge.
 OpenAI Codex assisted the downstream source integration and
 verification of the affected code.
 
+OpenAI Codex adapted the shutdown test to the shared challenge
+helper and checked cancellation with the UML gauge suite.
+
 Fixes: 9f78c607600c ("i2c: qcom-geni: Add shutdown callback for i2c")
 
 Establish shutdown dependencies on the two gauges before enabling FFC.
@@ -28,19 +31,20 @@ Claude Code assisted with stopping the authentication work and its test.
 
 Signed-off-by: slwyts <slwyts@foxmail.com>
 Assisted-by: LLM
-Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 Co-developed-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
 Signed-off-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
+Co-developed-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- drivers/power/supply/bq27xxx_battery.c      | 56 ++++++++++-------
+ drivers/power/supply/bq27xxx_battery.c      | 56 +++++++++++-------
  drivers/power/supply/bq27xxx_battery_i2c.c  |  9 +++
- drivers/power/supply/bq27xxx_battery_test.c | 66 +++++++++++++++++++--
+ drivers/power/supply/bq27xxx_battery_test.c | 65 +++++++++++++++++++--
  drivers/power/supply/piano_mca.c            | 55 +++++++++++++++--
  include/linux/power/bq27xxx_battery.h       |  1 +
- 5 files changed, 156 insertions(+), 31 deletions(-)
+ 5 files changed, 155 insertions(+), 31 deletions(-)
 
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index 3b4f1e6d8..ffdc3e0bf 100644
+index f1ead81fc..6b995792e 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
 @@ -1856,10 +1856,8 @@ static int bq27xxx_battery_read_health(struct bq27xxx_device_info *di,
@@ -55,7 +59,7 @@ index 3b4f1e6d8..ffdc3e0bf 100644
  		if (soa < 0)
  			return soa;
  		if (isc > 3)
-@@ -1963,6 +1961,9 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -1971,6 +1969,9 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  	bool has_singe_flag = di->opts & BQ27XXX_O_ZERO;
  	bool status_changed;
  
@@ -65,7 +69,7 @@ index 3b4f1e6d8..ffdc3e0bf 100644
  	cache.flags = bq27xxx_read(di, BQ27XXX_REG_FLAGS, has_singe_flag);
  	if (di->chip == BQ27000 && (cache.flags & 0xff) == 0xff)
  		cache.flags = -ENODEV; /* bq27000 hdq read error */
-@@ -1995,9 +1996,6 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -2001,9 +2002,6 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  
  	di->last_update = jiffies;
  
@@ -75,7 +79,7 @@ index 3b4f1e6d8..ffdc3e0bf 100644
  	/*
  	 * Once the status reflects an external power change, stop checking for
  	 * it; otherwise use up the remaining checks before going back to polling.
-@@ -2374,15 +2372,14 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
+@@ -2380,13 +2378,12 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
  				      enum power_supply_property property,
  				      union power_supply_propval *value)
  {
@@ -86,15 +90,13 @@ index 3b4f1e6d8..ffdc3e0bf 100644
 -	ret = di->removed ? -ENODEV : bq27xxx_read(di, BQ27XXX_REG_FLAGS, false);
 +	ret = bq27xxx_read(di, BQ27XXX_REG_FLAGS, false);
  	if (ret < 0) {
- 		di->authentic = false;
- 		di->charge_mode_known = false;
- 		di->auth_challenged = false;
+ 		bq27z561_gauge_unavailable(di);
 -		goto out;
 +		return ret;
  	}
  	ret = 0;
  	if (property == POWER_SUPPLY_PROP_AUTHENTIC) {
-@@ -2399,8 +2396,6 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
+@@ -2404,8 +2401,6 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
  		value->intval = di->fast_charge ? POWER_SUPPLY_CHARGE_TYPE_FAST :
  			POWER_SUPPLY_CHARGE_TYPE_STANDARD;
  	}
@@ -103,7 +105,7 @@ index 3b4f1e6d8..ffdc3e0bf 100644
  	return ret;
  }
  
-@@ -2439,14 +2434,16 @@ static int bq27xxx_battery_get_property(struct power_supply *psy,
+@@ -2444,14 +2439,16 @@ static int bq27xxx_battery_get_property(struct power_supply *psy,
  	struct bq27xxx_device_info *di = power_supply_get_drvdata(psy);
  	enum bq27xxx_reg_index current_reg = BQ27XXX_REG_AI;
  
@@ -122,7 +124,7 @@ index 3b4f1e6d8..ffdc3e0bf 100644
  
  	if (psp != POWER_SUPPLY_PROP_PRESENT && di->cache.flags < 0)
  		return di->cache.flags;
-@@ -2705,18 +2702,37 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
+@@ -2710,18 +2707,37 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
  }
  EXPORT_SYMBOL_GPL(bq27xxx_battery_setup);
  
@@ -194,10 +196,10 @@ index d1d15955d..9b138ac4b 100644
  };
  module_i2c_driver(bq27xxx_battery_i2c_driver);
 diff --git a/drivers/power/supply/bq27xxx_battery_test.c b/drivers/power/supply/bq27xxx_battery_test.c
-index 7da5d7b69..80f8f854f 100644
+index e288d0073..361e555d2 100644
 --- a/drivers/power/supply/bq27xxx_battery_test.c
 +++ b/drivers/power/supply/bq27xxx_battery_test.c
-@@ -489,6 +489,7 @@ static int bq27xxx_health_test_read(struct bq27xxx_device_info *di, u8 reg,
+@@ -543,6 +543,7 @@ static int bq27xxx_health_test_read(struct bq27xxx_device_info *di, u8 reg,
  static void bq27xxx_health_alert_test(struct kunit *test)
  {
  	struct bq27xxx_suspend_test *f = test->priv;
@@ -205,7 +207,7 @@ index 7da5d7b69..80f8f854f 100644
  	union power_supply_propval health;
  	static const struct { int isc, soa, health; } rows[] = {
  		{ 0, 0, POWER_SUPPLY_HEALTH_GOOD },
-@@ -502,27 +503,34 @@ static void bq27xxx_health_alert_test(struct kunit *test)
+@@ -556,27 +557,34 @@ static void bq27xxx_health_alert_test(struct kunit *test)
  
  	f->di.health_alerts = true;
  	f->di.bus.read = bq27xxx_health_test_read;
@@ -246,7 +248,7 @@ index 7da5d7b69..80f8f854f 100644
  	KUNIT_EXPECT_EQ(test, f->health_reads, 0U);
  	KUNIT_EXPECT_EQ(test, f->writes, 0U);
  }
-@@ -650,10 +658,56 @@ static void bq27z561_current_properties_test(struct kunit *test)
+@@ -704,10 +712,55 @@ static void bq27z561_current_properties_test(struct kunit *test)
  	KUNIT_EXPECT_EQ(test, f->writes, 0U);
  }
  
@@ -283,7 +285,6 @@ index 7da5d7b69..80f8f854f 100644
 +	unsigned int writes;
 +
 +	bq27xxx_auth_test_start(test);
-+	flush_delayed_work(&f->di.auth_work);
 +	KUNIT_ASSERT_TRUE(test, delayed_work_pending(&f->di.auth_work));
 +	writes = f->writes;
 +
@@ -304,10 +305,10 @@ index 7da5d7b69..80f8f854f 100644
  	KUNIT_CASE(bq27xxx_original_iio_values_test),
  	KUNIT_CASE(bq27xxx_original_iio_range_test),
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index af2efe8cc..7c621a80e 100644
+index 7d61fc232..d9db91ff0 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
-@@ -581,8 +581,11 @@ struct mca_resp {
+@@ -582,8 +582,11 @@ struct mca_resp {
  	u8 data[MCA_DATA_LEN];
  } __packed;
  
@@ -319,7 +320,7 @@ index af2efe8cc..7c621a80e 100644
  	u32 pd_protocol_version;
  	__le32 otg_config[4];
  	bool otg_config_valid;
-@@ -2337,8 +2340,6 @@ static void piano_mca_apply_policy(struct piano_mca *mca, unsigned int generatio
+@@ -2339,8 +2342,6 @@ static void piano_mca_apply_policy(struct piano_mca *mca, unsigned int generatio
  	piano_mca_apply_input_policy(mca, generation, connection);
  }
  
@@ -328,8 +329,8 @@ index af2efe8cc..7c621a80e 100644
  static int piano_mca_battery_alert(struct piano_mca *mca)
  {
  	union power_supply_propval health;
-@@ -2532,13 +2533,54 @@ static int piano_mca_battery_state(struct piano_mca *mca)
- 	return 0;
+@@ -2538,13 +2539,54 @@ static int piano_mca_battery_state(struct piano_mca *mca)
+ 	return auth_error;
  }
  
 -/* No raised PMIC voltage is retained across a partial gauge-mode update. */
@@ -385,7 +386,7 @@ index af2efe8cc..7c621a80e 100644
  	struct power_supply *psy;
  	int i, ret = 0, error;
  
-@@ -2548,7 +2590,7 @@ static int piano_mca_set_gauge_modes(struct piano_mca *mca, bool fast)
+@@ -2554,7 +2596,7 @@ static int piano_mca_set_gauge_modes(struct piano_mca *mca, bool fast)
  			ret = ret ?: -ENODEV;
  			continue;
  		}
@@ -394,7 +395,7 @@ index af2efe8cc..7c621a80e 100644
  		power_supply_put(psy);
  		ret = ret ?: error;
  	}
-@@ -5527,6 +5569,7 @@ static void piano_mca_stop_work(struct piano_mca *mca)
+@@ -5533,6 +5575,7 @@ static void piano_mca_stop_work(struct piano_mca *mca)
  static void piano_mca_stop(void *data)
  {
  	struct piano_mca *mca = data;
@@ -402,7 +403,7 @@ index af2efe8cc..7c621a80e 100644
  
  	mutex_lock(&mca->policy_lock);
  	if (mca->policy_stopped) {
-@@ -5540,6 +5583,8 @@ static void piano_mca_stop(void *data)
+@@ -5546,6 +5589,8 @@ static void piano_mca_stop(void *data)
  		disable_delayed_work_sync(&mca->connector_work);
  	guard(mutex)(&mca->policy_lock);
  	piano_mca_stop_work(mca);
@@ -425,3 +426,4 @@ index 109949693..783bd3eed 100644
  #endif
 -- 
 2.56.1
+

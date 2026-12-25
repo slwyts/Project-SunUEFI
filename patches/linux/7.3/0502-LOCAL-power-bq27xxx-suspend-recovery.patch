@@ -11,15 +11,23 @@ command or suspend in between leads to a new challenge.
 
 Claude Code assisted with the authentication tests.
 
+Wait for the first work invocation without expiring its answer timer.
+Exercise a failed answer read, loss of the gauge and recovery after
+a failed suspend without a property read to start the work.
+
+OpenAI Codex assisted with the additional UML KUnit cases and ran
+the gauge suite.
+
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia@gmail.com>
 Co-developed-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
 Signed-off-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
  drivers/power/supply/Kconfig                |  11 +
  drivers/power/supply/bq27xxx_battery.c      |   7 +
- drivers/power/supply/bq27xxx_battery_test.c | 402 ++++++++++++++++++++
- 3 files changed, 420 insertions(+)
+ drivers/power/supply/bq27xxx_battery_test.c | 458 ++++++++++++++++++++
+ 3 files changed, 476 insertions(+)
  create mode 100644 drivers/power/supply/bq27xxx_battery_test.c
 
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
@@ -45,11 +53,11 @@ index fd3caba7c..4db04f8a4 100644
  	tristate "BQ27xxx I2C support"
  	depends on BATTERY_BQ27XXX
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index d37405393..2e464e752 100644
+index f684a31fa..3483c9ff5 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -2621,6 +2621,9 @@ static int bq27xxx_battery_suspend(struct device *dev)
- 			di->auth_enabled = true;
+@@ -2632,6 +2632,9 @@ static int bq27xxx_battery_suspend(struct device *dev)
+ 		}
  		mutex_unlock(&di->lock);
  	}
 +	/* A failed suspend is not followed by this device's resume callback. */
@@ -58,7 +66,7 @@ index d37405393..2e464e752 100644
  	return ret;
  }
  
-@@ -2639,6 +2642,10 @@ SIMPLE_DEV_PM_OPS(bq27xxx_battery_battery_pm_ops,
+@@ -2650,6 +2653,10 @@ SIMPLE_DEV_PM_OPS(bq27xxx_battery_battery_pm_ops,
  		  bq27xxx_battery_suspend, bq27xxx_battery_resume);
  EXPORT_SYMBOL_GPL(bq27xxx_battery_battery_pm_ops);
  
@@ -71,10 +79,10 @@ index d37405393..2e464e752 100644
  MODULE_LICENSE("GPL");
 diff --git a/drivers/power/supply/bq27xxx_battery_test.c b/drivers/power/supply/bq27xxx_battery_test.c
 new file mode 100644
-index 000000000..c23da5493
+index 000000000..b337ec300
 --- /dev/null
 +++ b/drivers/power/supply/bq27xxx_battery_test.c
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,458 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* Included by the core to exercise its actual static PM callback and MAC I/O. */
 +#include <kunit/device.h>
@@ -87,6 +95,7 @@ index 000000000..c23da5493
 +	u8 challenge[SHA256_DIGEST_SIZE];
 +	unsigned int challenges;
 +	bool wrong_answer;
++	int answer_error;
 +	u8 key[SHA256_DIGEST_SIZE];
 +	u8 command[4], trailer[2];
 +	unsigned int writes, fail_write;
@@ -208,7 +217,10 @@ index 000000000..c23da5493
 +
 +static int bq27xxx_auth_test_read(struct bq27xxx_device_info *di, u8 reg, bool single)
 +{
-+	return 0;
++	struct bq27xxx_suspend_test *fixture =
++		container_of(di, struct bq27xxx_suspend_test, di);
++
++	return reg == di->regs[BQ27XXX_REG_FLAGS] ? fixture->current_flags : 0;
 +}
 +
 +static int bq27xxx_auth_test_answer(struct bq27xxx_device_info *di, u8 reg,
@@ -219,6 +231,8 @@ index 000000000..c23da5493
 +
 +	if (reg != BQ27Z561_MAC_DATA || len != SHA256_DIGEST_SIZE)
 +		return -EINVAL;
++	if (fixture->answer_error)
++		return fixture->answer_error;
 +	hmac_sha256_usingrawkey(fixture->key, SHA256_DIGEST_SIZE,
 +				fixture->challenge, SHA256_DIGEST_SIZE, data);
 +	data[0] ^= fixture->wrong_answer;
@@ -252,7 +266,12 @@ index 000000000..c23da5493
 +	di->bus.read_bulk = bq27xxx_auth_test_answer;
 +	di->bat = devm_power_supply_register(di->dev, &desc, &cfg);
 +	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, di->bat);
++	/* Drain the registration uevent before testing retries without readers. */
++	flush_delayed_work(&di->bat->deferred_register_work);
++	flush_work(&di->bat->changed_work);
 +	bq27z561_restart_authentication(di);
++	/* Wait only for the send. Leave the answer on its timer. */
++	flush_work(&di->auth_work.work);
 +}
 +
 +/* Returns the published result, or the error a reader gets. */
@@ -272,7 +291,6 @@ index 000000000..c23da5493
 +	struct delayed_work *work = &fixture->di.auth_work;
 +
 +	bq27xxx_auth_test_start(test);
-+	flush_delayed_work(work);
 +	KUNIT_EXPECT_EQ(test, fixture->challenges, 1U);
 +	/* The read returns although the answer is still outstanding. */
 +	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), -ENODATA);
@@ -294,19 +312,55 @@ index 000000000..c23da5493
 +	fixture->wrong_answer = true;
 +	bq27xxx_auth_test_start(test);
 +	flush_delayed_work(work);
-+	flush_delayed_work(work);
++	flush_work(&fixture->di.bat->changed_work);
 +	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), 0);
 +	KUNIT_EXPECT_EQ(test, fixture->di.auth_error, -EKEYREJECTED);
 +	KUNIT_EXPECT_FALSE(test, delayed_work_pending(work));
++
++	/* Losing the gauge invalidates a cached rejection too. */
++	fixture->current_flags = -EIO;
++	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), -EIO);
++	fixture->current_flags = 0;
++	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), -ENODATA);
 +
 +	/* A reader starts the next check once the retry time has passed. */
 +	fixture->wrong_answer = false;
 +	fixture->di.auth_retry_at = jiffies;
 +	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), -ENODATA);
-+	flush_delayed_work(work);
++	flush_work(&work->work);
 +	flush_delayed_work(work);
 +	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), 1);
 +	KUNIT_EXPECT_EQ(test, fixture->challenges, 2U);
++}
++
++static void bq27xxx_auth_io_error_test(struct kunit *test)
++{
++	struct bq27xxx_suspend_test *fixture = test->priv;
++	struct bq27xxx_device_info *di = &fixture->di;
++
++	fixture->answer_error = -EIO;
++	bq27xxx_auth_test_start(test);
++	flush_delayed_work(&di->auth_work);
++	flush_work(&di->bat->changed_work);
++	KUNIT_EXPECT_EQ(test, di->auth_error, -EIO);
++	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), -ENODATA);
++	KUNIT_EXPECT_FALSE(test, delayed_work_pending(&di->auth_work));
++
++	fixture->answer_error = 0;
++	di->auth_retry_at = jiffies;
++	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), -ENODATA);
++	flush_work(&di->auth_work.work);
++	flush_delayed_work(&di->auth_work);
++	flush_work(&di->bat->changed_work);
++	KUNIT_ASSERT_EQ(test, bq27xxx_auth_test_result(fixture), 1);
++
++	/* Fail only the poll, not the property reads in its uevent. */
++	scoped_guard(mutex, &di->lock) {
++		fixture->current_flags = -EIO;
++		bq27xxx_battery_update_unlocked(di);
++		fixture->current_flags = 0;
++	}
++	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), -ENODATA);
 +}
 +
 +static void bq27xxx_auth_mode_command_test(struct kunit *test)
@@ -318,7 +372,6 @@ index 000000000..c23da5493
 +	};
 +
 +	bq27xxx_auth_test_start(test);
-+	flush_delayed_work(work);
 +	/* A command in the shared mailbox destroys the answer. Ask again. */
 +	fixture->di.charge_mode_known = false;
 +	KUNIT_ASSERT_EQ(test, bq27xxx_battery_set_property(fixture->di.bat,
@@ -336,27 +389,36 @@ index 000000000..c23da5493
 +	struct delayed_work *work = &fixture->di.auth_work;
 +
 +	bq27xxx_auth_test_start(test);
-+	flush_delayed_work(work);
 +	KUNIT_ASSERT_EQ(test, bq27xxx_battery_suspend(fixture->di.dev), 0);
 +	KUNIT_EXPECT_FALSE(test, delayed_work_pending(work));
 +	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), -ENODATA);
 +	KUNIT_EXPECT_FALSE(test, delayed_work_pending(work));
 +
 +	KUNIT_ASSERT_EQ(test, bq27xxx_battery_resume(fixture->di.dev), 0);
-+	flush_delayed_work(work);
++	flush_work(&work->work);
 +	KUNIT_EXPECT_EQ(test, fixture->challenges, 2U);
 +	flush_delayed_work(work);
 +	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), 1);
++}
 +
-+	/* After a failed suspend a reader can start the check again. */
-+	fixture->di.authentic = false;
-+	fixture->di.auth_retry_at = jiffies;
-+	fixture->di.charge_mode_known = false;
++static void bq27xxx_auth_suspend_failure_test(struct kunit *test)
++{
++	struct bq27xxx_suspend_test *fixture = test->priv;
++	struct delayed_work *work = &fixture->di.auth_work;
++
++	bq27xxx_auth_test_start(test);
++	/* A lost gauge forces suspend to write standard mode again. */
++	fixture->current_flags = -EIO;
++	KUNIT_ASSERT_EQ(test, bq27xxx_auth_test_result(fixture), -EIO);
++	fixture->current_flags = 0;
 +	fixture->fail_write = fixture->writes + 1;
 +	KUNIT_ASSERT_EQ(test, bq27xxx_battery_suspend(fixture->di.dev), -EIO);
-+	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), -ENODATA);
++
++	/* No resume callback or property read should be needed to restart. */
++	flush_work(&work->work);
++	KUNIT_EXPECT_EQ(test, fixture->challenges, 2U);
 +	flush_delayed_work(work);
-+	flush_delayed_work(work);
++	KUNIT_EXPECT_TRUE(test, fixture->di.authentic);
 +	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(fixture), 1);
 +}
 +
@@ -465,8 +527,10 @@ index 000000000..c23da5493
 +	KUNIT_CASE(bq27xxx_suspend_without_key_test),
 +	KUNIT_CASE(bq27xxx_auth_readers_do_not_wait_test),
 +	KUNIT_CASE(bq27xxx_auth_rejected_test),
++	KUNIT_CASE(bq27xxx_auth_io_error_test),
 +	KUNIT_CASE(bq27xxx_auth_mode_command_test),
 +	KUNIT_CASE(bq27xxx_auth_suspend_test),
++	KUNIT_CASE(bq27xxx_auth_suspend_failure_test),
 +	{}
 +};
 +
@@ -479,3 +543,4 @@ index 000000000..c23da5493
 +kunit_test_suite(bq27xxx_suspend_suite);
 -- 
 2.56.1
+

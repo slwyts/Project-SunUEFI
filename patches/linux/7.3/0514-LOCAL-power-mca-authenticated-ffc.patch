@@ -19,14 +19,26 @@ Use the existing virtual supplies to exercise authentication,
 temperature and thermal limits, partial writes, inhibition, full
 votes, aging, tail charge and persistent PMIC failure during teardown.
 
+Read aging data from both gauges even if an authentication result
+is not available. Keep the ordinary voltage reduction independent
+of FFC eligibility and use the lower target when aging data is
+missing. Allow only the corresponding reduced JEITA targets in
+addition to the standard voltages before authentication.
+
+OpenAI Codex reproduced the voltage change in UML, assisted with
+the implementation and checked the policy with virtual supplies.
+
 Signed-off-by: slwyts <slwyts@foxmail.com>
+Assisted-by: LLM
+Co-developed-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- drivers/power/supply/piano_mca.c      | 529 +++++++++++++++++++++++---
- drivers/power/supply/piano_mca_test.c | 233 ++++++++++++
- 2 files changed, 715 insertions(+), 47 deletions(-)
+ drivers/power/supply/piano_mca.c      | 535 +++++++++++++++++++++++---
+ drivers/power/supply/piano_mca_test.c | 266 +++++++++++++
+ 2 files changed, 754 insertions(+), 47 deletions(-)
 
 diff --git a/drivers/power/supply/piano_mca.c b/drivers/power/supply/piano_mca.c
-index b9bf31ae9..bb91f2d14 100644
+index b9bf31ae9..8cd8ec5b5 100644
 --- a/drivers/power/supply/piano_mca.c
 +++ b/drivers/power/supply/piano_mca.c
 @@ -22,8 +22,8 @@
@@ -62,7 +74,7 @@ index b9bf31ae9..bb91f2d14 100644
   * Both cells and the firmware pack must provide valid readings. The bus
   * target is cp_ibus_max, at most MCA_CP_IBUS_MAX_MA (stock div_max_curr)
   * from a verified Xiaomi adapter and MCA_CP_THIRD_IBUS_MA (stock
-@@ -295,6 +295,14 @@ MODULE_PARM_DESC(mipps_auth,
+@@ -295,6 +295,15 @@ MODULE_PARM_DESC(mipps_auth,
  #define MCA_CP_VBAT_MIN_MV	3500
  #define MCA_CP_VBAT_MAX_MV	4500
  #define MCA_CP_IBAT_MAX_MA	8000
@@ -74,10 +86,11 @@ index b9bf31ae9..bb91f2d14 100644
 +#define MCA_FFC_BUCK_STOP_MV	4480
 +#define MCA_FFC_BUCK_FCC_MA	4000
 +#define MCA_FFC_BUCK_FV_MV	4650
++#define MCA_HEALTH_FV_DERATE_MV	40
  #define MCA_CP_TAPER_MA		3000
  #define MCA_CP_TAPER_MS		3500
  #define MCA_CP_TAPER_DELTA_MV	9
-@@ -318,10 +326,10 @@ struct piano_mca_cp_profile {
+@@ -318,10 +327,10 @@ struct piano_mca_cp_profile {
  	int low, high;
  	u16 fv_mv;
  	u8 count;
@@ -90,7 +103,7 @@ index b9bf31ae9..bb91f2d14 100644
  static const struct piano_mca_cp_profile piano_mca_cp_profiles[] = {
  	{ 8, 13, 4500, 1, { { 4493, 4320, 452 } } },
  	{ 13, 18, 4500, 1, { { 4493, 7100, 452 } } },
-@@ -329,8 +337,20 @@ static const struct piano_mca_cp_profile piano_mca_cp_profiles[] = {
+@@ -329,8 +338,20 @@ static const struct piano_mca_cp_profile piano_mca_cp_profiles[] = {
  	{ 48, 55, 4060, 1, { { 4053, 4320, 452 } } },
  };
  
@@ -112,7 +125,7 @@ index b9bf31ae9..bb91f2d14 100644
  	bool last;
  };
  
-@@ -423,15 +443,15 @@ module_param(cp_charge, bool, 0444);
+@@ -423,15 +444,15 @@ module_param(cp_charge, bool, 0444);
  MODULE_PARM_DESC(cp_charge,
  		 "Charge through the SC8541 switched-capacitor stage from PPS sources; needs hv_charge and charge_current (default: off)");
  
@@ -132,7 +145,7 @@ index b9bf31ae9..bb91f2d14 100644
  
  static bool pan_ack;
  module_param(pan_ack, bool, 0444);
-@@ -566,6 +586,22 @@ struct piano_mca {
+@@ -566,6 +587,22 @@ struct piano_mca {
  	int battery_direction;	/* sign of the last combined gauge current */
  	u8 normal_cool_zone, normal_hot_zone;	/* previous JEITA indices + 1 */
  	bool cp_retry;	/* only a policy pause may restart this connection */
@@ -155,7 +168,7 @@ index b9bf31ae9..bb91f2d14 100644
  	unsigned long cp_taper_at;
  	u32 fv_set_mv;
  	unsigned int fv_generation;
-@@ -950,19 +986,30 @@ static bool piano_mca_write_allowed(struct piano_mca *mca, u32 prop,
+@@ -950,19 +987,31 @@ static bool piano_mca_write_allowed(struct piano_mca *mca, u32 prop,
  	case MCA_PROP_FCC:
  		return charge_current && len == sizeof(u32) &&
  		       ((cp_charge && val == 0) ||
@@ -177,7 +190,8 @@ index b9bf31ae9..bb91f2d14 100644
 +		if (val == 4060 || val == 4480 || val == 4500)
 +			return true;
 +		if (!mca->battery_authentic)
-+			return false;
++			return val == 4480 - mca->battery_health_fv_derate_mv ||
++			       val == 4500 - mca->battery_health_fv_derate_mv;
 +		if (val >= 4390 && val <= (mca->ffc ? 4595 : 4500) && !(val % 5))
 +			return true;
 +		/* The original override is only for low-VBAT pump/PMIC sharing. */
@@ -191,7 +205,7 @@ index b9bf31ae9..bb91f2d14 100644
  	case MCA_PROP_PD_FIXED_VOLT:
  		return hv_charge && len == sizeof(u32) &&
  		       (val == 5000 || val == MCA_HV_MV);
-@@ -2047,6 +2094,157 @@ static int piano_mca_cp_gauges(struct piano_mca *mca, int *vbat, int *ibat,
+@@ -2047,6 +2096,161 @@ static int piano_mca_cp_gauges(struct piano_mca *mca, int *vbat, int *ibat,
  	return 0;
  }
  
@@ -207,6 +221,10 @@ index b9bf31ae9..bb91f2d14 100644
 +	union power_supply_propval value;
 +	struct power_supply *psy;
 +	int i, ret, full, design, soc, soh = 100;
++	int auth_error = 0;
++
++	/* Keep the lower target until both gauges provide aging data. */
++	mca->battery_health_fv_derate_mv = MCA_HEALTH_FV_DERATE_MV;
 +
 +	mca->battery_authentic = false;
 +	mca->battery_cycles = 0;
@@ -215,10 +233,10 @@ index b9bf31ae9..bb91f2d14 100644
 +		if (!psy)
 +			return -ENODEV;
 +		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_AUTHENTIC, &value);
-+		if (!ret && !value.intval)
-+			ret = -EACCES;
-+		if (!ret)
-+			ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CYCLE_COUNT, &value);
++		if (ret || !value.intval)
++			auth_error = ret ?: -EACCES;
++		/* Ordinary charging needs the aging limits even while authentication runs. */
++		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CYCLE_COUNT, &value);
 +		if (!ret && value.intval < 0)
 +			ret = -ENODATA;
 +		if (!ret)
@@ -268,9 +286,9 @@ index b9bf31ae9..bb91f2d14 100644
 +	mca->battery_normal_fv_derate_mv = mca->battery_cycles <= 100 ? 0 :
 +		mca->battery_cycles <= 300 ? 10 : mca->battery_cycles < 1000 ? 20 : 30;
 +	mca->battery_health_fv_derate_mv = mca->battery_cycles >= 200 &&
-+		mca->battery_cycles <= 800 && soh < 85 ? 40 : 0;
-+	mca->battery_authentic = true;
-+	return 0;
++		mca->battery_cycles <= 800 && soh < 85 ? MCA_HEALTH_FV_DERATE_MV : 0;
++	mca->battery_authentic = !auth_error;
++	return auth_error;
 +}
 +
 +/* No raised PMIC voltage is retained across a partial gauge-mode update. */
@@ -349,7 +367,7 @@ index b9bf31ae9..bb91f2d14 100644
  static int piano_mca_cp_temp_profile(int temp)
  {
  	int i;
-@@ -2088,8 +2286,9 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
+@@ -2088,8 +2292,9 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
  {
  	const struct piano_mca_cp_profile *cold, *hot, *profile;
  	const struct piano_mca_cp_voltage *voltage;
@@ -361,7 +379,7 @@ index b9bf31ae9..bb91f2d14 100644
  
  	piano_mca_normal_temperature(mca, tcool, twarm);
  	if (tcool < 8)
-@@ -2107,17 +2306,64 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
+@@ -2107,17 +2312,64 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
  	mca->cp_hot = false;
  	cold = &piano_mca_cp_profiles[a];
  	hot = &piano_mca_cp_profiles[b];
@@ -428,7 +446,7 @@ index b9bf31ae9..bb91f2d14 100644
  	if (vbat >= voltage->mv) {
  		if (ibat <= min_t(int, voltage->min_ma, ma) &&
  		    stage + 1 < profile->count) {
-@@ -2128,10 +2374,17 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
+@@ -2128,10 +2380,17 @@ static int piano_mca_cp_normal_limits(struct piano_mca *mca, int vbat, int ibat,
  			mca->cp_stage = max_t(u32, mca->cp_stage, 2 * stage + 1);
  		}
  	}
@@ -447,7 +465,7 @@ index b9bf31ae9..bb91f2d14 100644
  	if (vbat >= limits->cv_mv)
  		mca->cp_stage = max_t(u32, mca->cp_stage, 2 * stage + 1);
  	return 0;
-@@ -2181,7 +2434,7 @@ static int piano_mca_normal_enable(struct piano_mca *mca, bool enable,
+@@ -2181,7 +2440,7 @@ static int piano_mca_normal_enable(struct piano_mca *mca, bool enable,
   * Use the stock setters' ACKs. FCC and ITERM reads are firmware no-ops;
   * the model-0x56 FV getter also uses twice the setter's register scale.
   */
@@ -456,7 +474,7 @@ index b9bf31ae9..bb91f2d14 100644
  				   unsigned int generation,
  				   unsigned int connection)
  {
-@@ -2189,7 +2442,8 @@ static int piano_mca_normal_set_fv(struct piano_mca *mca, u32 mv,
+@@ -2189,7 +2448,8 @@ static int piano_mca_normal_set_fv(struct piano_mca *mca, u32 mv,
  
  	if (!piano_mca_session_valid(mca, generation, connection))
  		return -ENODEV;
@@ -466,7 +484,7 @@ index b9bf31ae9..bb91f2d14 100644
  	    mca->fv_connection == connection)
  		return 0;
  	/* A lost ACK can still have applied the write: discard the old cache. */
-@@ -2200,7 +2454,7 @@ static int piano_mca_normal_set_fv(struct piano_mca *mca, u32 mv,
+@@ -2200,7 +2460,7 @@ static int piano_mca_normal_set_fv(struct piano_mca *mca, u32 mv,
  	if (!piano_mca_session_valid(mca, generation, connection))
  		return -ENODEV;
  	/* The real Piano proxy uses a four-byte mA value, with no enable bit. */
@@ -475,7 +493,7 @@ index b9bf31ae9..bb91f2d14 100644
  					  generation, connection);
  	if (ret)
  		return ret;
-@@ -2209,11 +2463,28 @@ static int piano_mca_normal_set_fv(struct piano_mca *mca, u32 mv,
+@@ -2209,11 +2469,28 @@ static int piano_mca_normal_set_fv(struct piano_mca *mca, u32 mv,
  	if (mca->fv_generation != generation || mca->fv_connection != connection)
  		mca->fcc_set_ma = 0;
  	mca->fv_set_mv = mv;
@@ -504,7 +522,7 @@ index b9bf31ae9..bb91f2d14 100644
  static int piano_mca_normal_pause(struct piano_mca *mca,
  				  unsigned int generation,
  				  unsigned int connection)
-@@ -2225,6 +2496,7 @@ static int piano_mca_normal_pause(struct piano_mca *mca,
+@@ -2225,6 +2502,7 @@ static int piano_mca_normal_pause(struct piano_mca *mca,
  	fcc_ret = piano_mca_write_u32_session(mca, MCA_PROP_FCC, 0,
  					      generation, connection);
  	mca->fcc_set_ma = 0;
@@ -512,7 +530,7 @@ index b9bf31ae9..bb91f2d14 100644
  	return ret ?: fcc_ret;
  }
  
-@@ -2288,6 +2560,11 @@ static int piano_mca_normal_termination(struct piano_mca *mca, int vbat, int iba
+@@ -2288,6 +2566,11 @@ static int piano_mca_normal_termination(struct piano_mca *mca, int vbat, int iba
  			return 0;
  	}
  	if (!mca->normal_full) {
@@ -524,7 +542,7 @@ index b9bf31ae9..bb91f2d14 100644
  		if (!mca->online || fv <= MCA_NORMAL_FULL_MIN_MV) {
  			mca->normal_term_count = 0;
  			return 0;
-@@ -2340,6 +2617,8 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
+@@ -2340,6 +2623,8 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
  	const struct piano_mca_jeita *old;
  	bool pause;
  	int i, cool = -1, warm = -1, ret;
@@ -533,7 +551,7 @@ index b9bf31ae9..bb91f2d14 100644
  
  	ret = piano_mca_cp_gauges(mca, &vbat, &ibat, &tcool, &twarm);
  	if (ret) {
-@@ -2349,6 +2628,27 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
+@@ -2349,6 +2634,27 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
  	}
  	*tbat = twarm;
  	piano_mca_normal_temperature(mca, tcool, twarm);
@@ -561,13 +579,13 @@ index b9bf31ae9..bb91f2d14 100644
  	for (i = 0; i < ARRAY_SIZE(piano_mca_jeita); i++) {
  		if (tcool >= piano_mca_jeita[i].low && tcool < piano_mca_jeita[i].high)
  			cool = i;
-@@ -2376,6 +2676,14 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
+@@ -2376,6 +2682,14 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
  		warm = ARRAY_SIZE(piano_mca_jeita) - 2;
  	fv = min(piano_mca_jeita[cool].fv, piano_mca_jeita[warm].fv);
  	ma = min3(ma, piano_mca_jeita[cool].ma, piano_mca_jeita[warm].ma);
 +	if (!mca->battery_authentic)
 +		ma = min(ma, 2000);
-+	else if (fv >= 4480)
++	if (fv >= 4480)
 +		fv -= mca->battery_health_fv_derate_mv;
 +	if (mca->ffc) {
 +		fv = piano_mca_pmic_voltage(mca, piano_mca_ffc_fv(mca), twarm);
@@ -576,7 +594,7 @@ index b9bf31ae9..bb91f2d14 100644
  	ma = min_t(u32, ma, piano_mca_charge_limit(mca));
  	ma = min_t(u32, ma, piano_mca_skin_buck_current(mca));
  	ret = piano_mca_normal_termination(mca, vbat, ibat, fv, generation, connection);
-@@ -2390,7 +2698,24 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
+@@ -2390,7 +2704,24 @@ static int piano_mca_normal_buck(struct piano_mca *mca, int *tbat,
  			return ret;
  	}
  	ma = min_t(u32, ma, piano_mca_policy_fcc(mca->real_type));
@@ -602,7 +620,7 @@ index b9bf31ae9..bb91f2d14 100644
  	if (ret) {
  		piano_mca_normal_pause(mca, generation, connection);
  		return ret;
-@@ -2484,6 +2809,19 @@ static int piano_mca_cp_set_buck(struct piano_mca *mca, u32 icl_ma,
+@@ -2484,6 +2815,19 @@ static int piano_mca_cp_set_buck(struct piano_mca *mca, u32 icl_ma,
  {
  	int ret;
  
@@ -622,7 +640,7 @@ index b9bf31ae9..bb91f2d14 100644
  	fcc_ma = min3(fcc_ma, piano_mca_charge_limit(mca),
  		      piano_mca_skin_buck_current(mca));
  	if (fcc_ma < MCA_FCC_MIN_MA)
-@@ -2509,7 +2847,10 @@ static int piano_mca_cp_stop(struct piano_mca *mca, const char *why)
+@@ -2509,7 +2853,10 @@ static int piano_mca_cp_stop(struct piano_mca *mca, const char *why)
  	int on, ret;
  
  	if (!piano_mca_cp_active(mca))
@@ -634,7 +652,7 @@ index b9bf31ae9..bb91f2d14 100644
  
  	if (mca->cp != MCA_CP_STOPPING)
  		mca->cp_retry = false;
-@@ -2527,9 +2868,16 @@ static int piano_mca_cp_stop(struct piano_mca *mca, const char *why)
+@@ -2527,9 +2874,16 @@ static int piano_mca_cp_stop(struct piano_mca *mca, const char *why)
  	dev_info(mca->dev, "direct charging stopped: %s\n", why);
  
  	mca->cp = MCA_CP_DONE;
@@ -652,7 +670,7 @@ index b9bf31ae9..bb91f2d14 100644
  }
  
  /* A policy pause may retry after its condition clears, including stop errors. */
-@@ -2644,14 +2992,21 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -2644,14 +2998,21 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  		return;
  	if (piano_mca_cp_gauges(mca, &vbat, &ibat, &tcool, &twarm))
  		return;
@@ -676,7 +694,7 @@ index b9bf31ae9..bb91f2d14 100644
  				    mca->cp_generation,
  				    mca->cp_connection_generation))
  		return;
-@@ -2716,13 +3071,16 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
+@@ -2716,13 +3077,16 @@ static void piano_mca_cp_try_start(struct piano_mca *mca, unsigned int generatio
  	mca->cp_ibat_trip = 0;
  	mca->cp_taper_at = 0;
  	mca->cp_buck_par = false;
@@ -694,7 +712,7 @@ index b9bf31ae9..bb91f2d14 100644
  	ret = ret ?: piano_mca_cp_request(mca, start_mv);
  	if (ret) {
  		/* again after the adapter reset */
-@@ -2759,6 +3117,15 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -2759,6 +3123,15 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  					       mca->cp_connection_generation);
  		return;
  	}
@@ -710,7 +728,7 @@ index b9bf31ae9..bb91f2d14 100644
  	if (piano_mca_cp_normal_limits(mca, vbat, ibat, tcool, twarm, &limits)) {
  		if (!piano_mca_cp_pause(mca, "battery temperature")) {
  			piano_mca_normal_pause(mca, mca->cp_generation,
-@@ -2783,12 +3150,14 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -2783,12 +3156,14 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  		return;
  	}
  	if (vbat >= limits.fv_mv) {
@@ -727,7 +745,7 @@ index b9bf31ae9..bb91f2d14 100644
  						    mca->cp_generation,
  						    mca->cp_connection_generation))
  				piano_mca_normal_pause(mca, mca->cp_generation,
-@@ -2800,7 +3169,19 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -2800,7 +3175,19 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  		piano_mca_cp_stop(mca, "battery voltage too low");
  		return;
  	}
@@ -748,7 +766,7 @@ index b9bf31ae9..bb91f2d14 100644
  				    mca->cp_connection_generation)) {
  		if (!piano_mca_cp_stop_io(mca, "normal voltage setting failed"))
  			piano_mca_normal_pause(mca, mca->cp_generation,
-@@ -2820,12 +3201,12 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -2820,12 +3207,12 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  
  	ibat_max = limits.ma;
  	if (limits.last && vbat >= limits.cv_mv - MCA_CP_TAPER_HYS_MV &&
@@ -763,7 +781,7 @@ index b9bf31ae9..bb91f2d14 100644
  			return;
  		}
  	} else {
-@@ -2912,13 +3293,46 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -2912,13 +3299,46 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  
  		/* only from a source that feeds both at that bus current */
  		ibus_all = ibus + mca->ibus_ua / 1000;
@@ -812,7 +830,7 @@ index b9bf31ae9..bb91f2d14 100644
  			if (piano_mca_cp_set_buck(mca,
  						  par ? MCA_CP_PAR_ICL_MA : MCA_CP_BUCK_MA,
  						  par ? MCA_CP_PAR_FCC_MA : MCA_CP_BUCK_MA)) {
-@@ -2937,7 +3351,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
+@@ -2937,7 +3357,7 @@ static void piano_mca_cp_step(struct piano_mca *mca)
  		}
  		/* what the source gives, less the buck charger's input */
  		target = min(target, (int)mca->cp_ma - 200 -
@@ -821,7 +839,7 @@ index b9bf31ae9..bb91f2d14 100644
  		/*
  		 * The stage gives the battery about twice its bus current,
  		 * next to the buck charger's share.  The gauges average over
-@@ -2998,6 +3412,9 @@ static int piano_mca_sync_connection(struct piano_mca *mca)
+@@ -2998,6 +3418,9 @@ static int piano_mca_sync_connection(struct piano_mca *mca)
  	mca->cp_errors = 0;
  	mca->normal_full = false;
  	mca->normal_term_count = 0;
@@ -831,7 +849,7 @@ index b9bf31ae9..bb91f2d14 100644
  	mca->hv = MCA_HV_OFF;
  	mca->hv_renegs = 0;
  	mca->icl_set_ma = 0;
-@@ -3051,6 +3468,9 @@ static void piano_mca_poll(struct work_struct *work)
+@@ -3051,6 +3474,9 @@ static void piano_mca_poll(struct work_struct *work)
  	    piano_mca_pause_charging(mca, generation,
  				    mca->polled_connection_generation))
  		goto requeue;
@@ -841,7 +859,7 @@ index b9bf31ae9..bb91f2d14 100644
  	/* Finish an uncertain VERIFY_PROCESS write before any charging policy. */
  	if (piano_mca_mipps_cleanup(mca))
  		goto requeue;
-@@ -3155,6 +3575,15 @@ static void piano_mca_poll(struct work_struct *work)
+@@ -3155,6 +3581,15 @@ static void piano_mca_poll(struct work_struct *work)
  		}
  		if (piano_mca_cp_pause(mca, "source offline"))
  			goto requeue;
@@ -857,7 +875,7 @@ index b9bf31ae9..bb91f2d14 100644
  		if (mca->icl_set_ma)
  			piano_mca_reset_icl(mca);
  		if (mca->fcc_set_ma)
-@@ -3311,7 +3740,7 @@ static int piano_mca_skin_temperature(const int *temp)
+@@ -3311,7 +3746,7 @@ static int piano_mca_skin_temperature(const int *temp)
  
  static u32 piano_mca_skin_current(struct piano_mca *mca, int temp)
  {
@@ -866,7 +884,7 @@ index b9bf31ae9..bb91f2d14 100644
  	int i;
  
  	for (i = 0; i < ARRAY_SIZE(piano_mca_skin_limits); i++) {
-@@ -3487,7 +3916,7 @@ static int piano_mca_usb_get_property(struct power_supply *psy,
+@@ -3487,7 +3922,7 @@ static int piano_mca_usb_get_property(struct power_supply *psy,
  		val->intval = READ_ONCE(mca->charge_limit_ua);
  		break;
  	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT_MAX:
@@ -875,7 +893,7 @@ index b9bf31ae9..bb91f2d14 100644
  		break;
  	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
  		val->intval = READ_ONCE(mca->inhibit_charge) ?
-@@ -3517,7 +3946,7 @@ static int piano_mca_usb_set_property(struct power_supply *psy,
+@@ -3517,7 +3952,7 @@ static int piano_mca_usb_set_property(struct power_supply *psy,
  	if (!charge_policy || !cp_charge || !charge_current)
  		return -EOPNOTSUPP;
  	if (psp == POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT) {
@@ -884,7 +902,7 @@ index b9bf31ae9..bb91f2d14 100644
  		    (ua && ua < MCA_FCC_MIN_MA * 1000))
  			return -EINVAL;
  	} else if (val->intval != POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO &&
-@@ -3671,7 +4100,7 @@ static int piano_mca_register_cooling(struct piano_mca *mca)
+@@ -3671,7 +4106,7 @@ static int piano_mca_register_cooling(struct piano_mca *mca)
  	for (i = 0; i < count; i++) {
  		u32 ua = mca->cooling_limits_ua[i];
  
@@ -893,7 +911,7 @@ index b9bf31ae9..bb91f2d14 100644
  		    (ua && ua < MCA_FCC_MIN_MA * 1000) ||
  		    (i && ua >= mca->cooling_limits_ua[i - 1]))
  			return -EINVAL;
-@@ -3886,8 +4315,10 @@ static void piano_mca_stop_work(struct piano_mca *mca)
+@@ -3886,8 +4321,10 @@ static void piano_mca_stop_work(struct piano_mca *mca)
  	if (piano_mca_cp_stop(mca, "unbind")) {
  		/* The stage driver owns stop retries after this consumer goes away. */
  		dev_err(mca->dev, "stop failed during teardown; source settings unchanged\n");
@@ -906,7 +924,7 @@ index b9bf31ae9..bb91f2d14 100644
  		return;
  	}
  	if (!mca->service_up)
-@@ -3905,6 +4336,8 @@ static void piano_mca_stop_work(struct piano_mca *mca)
+@@ -3905,6 +4342,8 @@ static void piano_mca_stop_work(struct piano_mca *mca)
  
  		if (piano_mca_normal_pause(mca, generation, connection))
  			dev_err(mca->dev, "failed to pause charging during teardown\n");
@@ -915,7 +933,7 @@ index b9bf31ae9..bb91f2d14 100644
  	} else if (mca->fcc_set_ma) {
  		piano_mca_reset_fcc(mca);
  	}
-@@ -4084,6 +4517,7 @@ static int piano_mca_suspend(struct device *dev)
+@@ -4084,6 +4523,7 @@ static int piano_mca_suspend(struct device *dev)
  		unsigned int connection = piano_mca_connection_generation(mca);
  
  		ret = piano_mca_normal_pause(mca, generation, connection);
@@ -923,7 +941,7 @@ index b9bf31ae9..bb91f2d14 100644
  	}
  	if (ret) {
  		mca->policy_suspended = false;
-@@ -4091,6 +4525,7 @@ static int piano_mca_suspend(struct device *dev)
+@@ -4091,6 +4531,7 @@ static int piano_mca_suspend(struct device *dev)
  		mod_delayed_work(system_freezable_wq, &mca->poll, 0);
  		goto unlock;
  	}
@@ -931,7 +949,7 @@ index b9bf31ae9..bb91f2d14 100644
  unlock:
  	mutex_unlock(&mca->policy_lock);
  	return ret;
-@@ -4215,7 +4650,7 @@ static int piano_mca_probe(struct auxiliary_device *adev,
+@@ -4215,7 +4656,7 @@ static int piano_mca_probe(struct auxiliary_device *adev,
  	piano_mca_parse_otg_config(mca);
  	mutex_init(&mca->lock);
  	mutex_init(&mca->policy_lock);
@@ -941,10 +959,14 @@ index b9bf31ae9..bb91f2d14 100644
  	init_completion(&mca->ack);
  	INIT_DELAYED_WORK(&mca->poll, piano_mca_poll);
 diff --git a/drivers/power/supply/piano_mca_test.c b/drivers/power/supply/piano_mca_test.c
-index 8166a37fa..200857705 100644
+index 8166a37fa..d5ccd6e89 100644
 --- a/drivers/power/supply/piano_mca_test.c
 +++ b/drivers/power/supply/piano_mca_test.c
-@@ -49,6 +49,9 @@ struct piano_mca_test_gauge {
+@@ -46,9 +46,13 @@ struct piano_mca_test_gauge {
+ 	int current_ua;
+ 	int temp;
+ 	int error;
++	int auth_error;
  	int charge_now_uah;
  	int charge_full_uah;
  	int charge_error;
@@ -954,7 +976,7 @@ index 8166a37fa..200857705 100644
  	int current_now_ua;
  };
  
-@@ -391,6 +394,9 @@ static int piano_mca_test_send(struct pmic_glink_client *client, void *data,
+@@ -391,6 +395,9 @@ static int piano_mca_test_send(struct pmic_glink_client *client, void *data,
  		case MCA_PROP_CHARGE_STATUS:
  			put_unaligned_le32(fixture->charge_status, response.data);
  			break;
@@ -964,7 +986,7 @@ index 8166a37fa..200857705 100644
  		case MCA_PROP_ICL:
  			put_unaligned_le32(fixture->icl_ma, response.data);
  			break;
-@@ -532,7 +538,12 @@ static int piano_mca_test_init(struct kunit *test)
+@@ -532,7 +539,12 @@ static int piano_mca_test_init(struct kunit *test)
  		(struct piano_mca_test_gauge){ 3800000, 1000000, 250, 0 };
  	fixture->gauge[0].charge_now_uah = 4400000;
  	fixture->gauge[0].charge_full_uah = 4500000;
@@ -977,7 +999,14 @@ index 8166a37fa..200857705 100644
  	mca->online = true;
  	mca->real_type = MCA_TYPE_PD;
  	mutex_init(&mca->lock);
-@@ -577,6 +588,18 @@ static int piano_mca_test_gauge_get(struct power_supply *psy,
+@@ -572,11 +584,25 @@ static int piano_mca_test_gauge_get(struct power_supply *psy,
+ 
+ 	if (gauge->error)
+ 		return gauge->error;
++	if (property == POWER_SUPPLY_PROP_AUTHENTIC && gauge->auth_error)
++		return gauge->auth_error;
+ 
+ 	if ((property == POWER_SUPPLY_PROP_CHARGE_NOW ||
  	     property == POWER_SUPPLY_PROP_CHARGE_FULL) && gauge->charge_error)
  		return gauge->charge_error;
  	switch (property) {
@@ -996,7 +1025,7 @@ index 8166a37fa..200857705 100644
  	case POWER_SUPPLY_PROP_CHARGE_NOW:
  		value->intval = gauge->charge_now_uah;
  		return 0;
-@@ -600,6 +623,23 @@ static int piano_mca_test_gauge_get(struct power_supply *psy,
+@@ -600,6 +626,23 @@ static int piano_mca_test_gauge_get(struct power_supply *psy,
  	}
  }
  
@@ -1020,7 +1049,7 @@ index 8166a37fa..200857705 100644
  static int piano_mca_test_register_gauges(struct kunit *test)
  {
  	struct piano_mca_test *fixture = test->priv;
-@@ -610,6 +650,10 @@ static int piano_mca_test_register_gauges(struct kunit *test)
+@@ -610,6 +653,10 @@ static int piano_mca_test_register_gauges(struct kunit *test)
  		POWER_SUPPLY_PROP_TEMP,
  		POWER_SUPPLY_PROP_CHARGE_NOW,
  		POWER_SUPPLY_PROP_CHARGE_FULL,
@@ -1031,7 +1060,7 @@ index 8166a37fa..200857705 100644
  	};
  	static const struct power_supply_desc descriptions[] = {
  		{
-@@ -618,6 +662,7 @@ static int piano_mca_test_register_gauges(struct kunit *test)
+@@ -618,6 +665,7 @@ static int piano_mca_test_register_gauges(struct kunit *test)
  			.properties = properties,
  			.num_properties = ARRAY_SIZE(properties),
  			.get_property = piano_mca_test_gauge_get,
@@ -1039,7 +1068,7 @@ index 8166a37fa..200857705 100644
  		},
  		{
  			.name = "bq27z561-1",
-@@ -625,6 +670,7 @@ static int piano_mca_test_register_gauges(struct kunit *test)
+@@ -625,6 +673,7 @@ static int piano_mca_test_register_gauges(struct kunit *test)
  			.properties = properties,
  			.num_properties = ARRAY_SIZE(properties),
  			.get_property = piano_mca_test_gauge_get,
@@ -1047,7 +1076,7 @@ index 8166a37fa..200857705 100644
  		},
  	};
  	int index;
-@@ -3477,9 +3523,196 @@ static void piano_mca_skin_buck_share_limit_test(struct kunit *test)
+@@ -3477,9 +3526,226 @@ static void piano_mca_skin_buck_share_limit_test(struct kunit *test)
  	KUNIT_EXPECT_EQ(test, f->icl_ma, 1500U);
  }
  
@@ -1171,6 +1200,35 @@ index 8166a37fa..200857705 100644
 +	KUNIT_EXPECT_FALSE(test, f->pmic_enabled);
 +}
 +
++static void piano_mca_auth_pending_keeps_aging_limits_test(struct kunit *test)
++{
++	struct piano_mca_test *f = test->priv;
++	int tbat;
++
++	piano_mca_ffc_prepare(test);
++	f->gauge[0].auth_error = -ENODATA;
++	f->gauge[1].cycles = 300;
++	f->gauge[1].charge_full_uah = 3600000;
++	KUNIT_ASSERT_EQ(test, piano_mca_normal_buck(&f->mca, &tbat, 1, 0), 0);
++	KUNIT_EXPECT_TRUE(test, f->pmic_enabled);
++	KUNIT_EXPECT_FALSE(test, f->mca.ffc);
++	KUNIT_EXPECT_EQ(test, f->fcc_ma, 2000U);
++	KUNIT_EXPECT_EQ(test, f->fv_mv, 4440U);
++
++	/* Pending authentication alone does not make a healthy pack old. */
++	f->gauge[1].charge_full_uah = f->gauge[1].design_uah;
++	KUNIT_ASSERT_EQ(test, piano_mca_normal_buck(&f->mca, &tbat, 1, 0), 0);
++	KUNIT_EXPECT_EQ(test, f->fv_mv, 4480U);
++	f->gauge[1].design_uah = 0;
++	KUNIT_ASSERT_EQ(test, piano_mca_normal_buck(&f->mca, &tbat, 1, 0), 0);
++	KUNIT_EXPECT_EQ(test, f->fv_mv, 4440U);
++
++	f->gauge[1].design_uah = 4500000;
++	f->gauge[0].auth_error = 0;
++	KUNIT_ASSERT_EQ(test, piano_mca_update_ffc(&f->mca, 25, 25), 0);
++	KUNIT_EXPECT_TRUE(test, f->mca.ffc);
++}
++
 +static void piano_mca_ffc_aging_keeps_factory_limits_test(struct kunit *test)
 +{
 +	struct piano_mca_test *f = test->priv;
@@ -1238,6 +1296,7 @@ index 8166a37fa..200857705 100644
 +	KUNIT_CASE(piano_mca_ffc_inhibition_and_full_survive_test),
 +	KUNIT_CASE(piano_mca_ffc_voltage_cutoff_keeps_buck_off_test),
 +	KUNIT_CASE(piano_mca_ffc_stop_retries_pmic_pause_test),
++	KUNIT_CASE(piano_mca_auth_pending_keeps_aging_limits_test),
 +	KUNIT_CASE(piano_mca_ffc_aging_keeps_factory_limits_test),
 +	KUNIT_CASE(piano_mca_ffc_teardown_after_pump_stop_error_test),
 +	KUNIT_CASE(piano_mca_ffc_tail_does_not_reenter_test),
@@ -1246,3 +1305,4 @@ index 8166a37fa..200857705 100644
  	KUNIT_CASE(piano_mca_skin_buck_share_limit_test),
 -- 
 2.56.1
+
