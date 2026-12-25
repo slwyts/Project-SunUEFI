@@ -2,7 +2,7 @@
  "schema_version": 1,
  "component": "piano-bluetooth",
  "rom": "OS4.0.6.0.XPYCNXM",
- "source": "stock bluetooth-tree: brhbtfw20.tlv<-brhbtfw20.tlv, brhperifw20.tlv<-brhperifw20.tlv, brhbtnv20.b2e<-brhbtnv20.b2e",
+ "source": "stock bluetooth-tree: brhbtfw20.tlv<-brhbtfw20.tlv, brhperifw20.tlv<-brhperifw20.tlv, brhperinv20.bin<-brhperinv20.bin, brhbtnv20.b2e<-brhbtnv20.b2e",
  "files": {
   "brhbtfw20.tlv": {
    "bytes": 224076,
@@ -15,6 +15,10 @@
   "brhperifw20.tlv": {
    "bytes": 19884,
    "sha256": "de3dfe24c42e5858836eafffe948dcb0dd824381b4af80b5b0d11ca8c0a2ae9a"
+  },
+  "brhperinv20.bin": {
+   "bytes": 741,
+   "sha256": "6789612efe334c4c0e97f087e50ceca00ef2379408522fad3392995a572a5057"
   }
  },
  "directory": "qca"
