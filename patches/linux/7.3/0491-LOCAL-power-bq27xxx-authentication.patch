@@ -8,15 +8,37 @@ Use the factory HMAC-SHA256 mailbox and authenticated mode commands behind stand
 
 The pack reports authentic only when both bank monitors pass. A board-provided key gates this vendor extension without changing other BQ27xxx devices.
 
+Check the answer in a work item. The gauge needs two seconds for it, and
+both gauges are challenged again after every resume. Waiting with the
+driver lock held blocked everybody who reads the battery, one gauge after
+the other. logind reads its uevent file before it announces the end of
+system sleep, so the desktop kept the panel off for four more seconds.
+
+Release the lock while the gauge computes, and return -ENODATA for the
+result until then. Announce it as a supply change. A mode command or a
+lost gauge in between invalidates the answer, so send a new challenge.
+Suspend drops a check in progress and resume starts a new one.
+
+Build the changed driver as a module, put it in front of the built-in one
+on Piano and end two deep sleeps with an RTC alarm. The panel came on
+0.15 seconds after each wake, compared with 4.94 seconds before. Both
+gauges were authenticated again.
+
+Claude Code assisted with diagnosing the delay, the work item, its
+description and the tests on Piano.
+
+Assisted-by: LLM
 Signed-off-by: slwyts <slwyts@foxmail.com>
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Co-developed-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
+Signed-off-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
 ---
  drivers/power/supply/Kconfig               |   2 +
- drivers/power/supply/bq27xxx_battery.c     | 220 ++++++++++++++++++++-
+ drivers/power/supply/bq27xxx_battery.c     | 289 ++++++++++++++++++++-
  drivers/power/supply/bq27xxx_battery_i2c.c |   6 +-
  drivers/power/supply/piano_battery.c       |   2 +
- include/linux/power/bq27xxx_battery.h      |   5 +
- 5 files changed, 233 insertions(+), 2 deletions(-)
+ include/linux/power/bq27xxx_battery.h      |  11 +
+ 5 files changed, 308 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
 index cccddfd9d..71081a862 100644
@@ -32,7 +54,7 @@ index cccddfd9d..71081a862 100644
  	  Say Y here to enable support for batteries with BQ27xxx chips.
  
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index 6515391a9..77452f854 100644
+index 6515391a9..d37405393 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
 @@ -54,6 +54,11 @@
@@ -47,7 +69,7 @@ index 6515391a9..77452f854 100644
  
  #include <linux/power/bq27xxx_battery.h>
  
-@@ -82,6 +87,14 @@
+@@ -82,6 +87,16 @@
  #define BQ27Z561_FLAG_FC	BIT(5) /* Battery fully charged */
  #define BQ27Z561_FLAG_DIS_CH	BIT(6) /* Battery is discharging */
  
@@ -55,6 +77,8 @@ index 6515391a9..77452f854 100644
 +#define BQ27Z561_MAC_DATA		0x40
 +#define BQ27Z561_MAC_CHECKSUM	0x60
 +#define BQ27Z561_MAC_LENGTH	0x61
++/* Match the factory host's settle time before reading the digest. */
++#define BQ27Z561_AUTH_SETTLE	(2 * HZ)
 +#define BQ27Z561_FAST_ENABLE	0x003e
 +#define BQ27Z561_FAST_DISABLE	0x003f
 +#define BQ27Z561_AUTH_RETRY	(30 * HZ)
@@ -62,17 +86,18 @@ index 6515391a9..77452f854 100644
  /* control register params */
  #define BQ27XXX_SEALED			0x20
  #define BQ27XXX_SET_CFGUPDATE		0x13
-@@ -1939,6 +1952,9 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -1939,6 +1954,10 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  		if (!(di->opts & BQ27XXX_O_ZERO))
  			bq27xxx_battery_current_and_status(di, BQ27XXX_REG_AI, NULL,
  							   &status, &cache);
 +	} else if (di->auth_key) {
 +		di->authentic = false;
 +		di->charge_mode_known = false;
++		di->auth_challenged = false;
  	}
  
  	status_changed = di->last_status.intval != status.intval;
-@@ -2143,6 +2159,183 @@ static int bq27xxx_simple_value(int value,
+@@ -2143,6 +2162,242 @@ static int bq27xxx_simple_value(int value,
  	return 0;
  }
  
@@ -88,6 +113,8 @@ index 6515391a9..77452f854 100644
 +		return -EACCES;
 +	if (di->charge_mode_known && di->fast_charge == fast)
 +		return 0;
++	/* The command overwrites the answer to a pending challenge. */
++	di->auth_challenged = false;
 +	put_unaligned_le16(fast ? BQ27Z561_FAST_ENABLE : BQ27Z561_FAST_DISABLE,
 +			   command);
 +	trailer[0] = 0xff;
@@ -105,41 +132,103 @@ index 6515391a9..77452f854 100644
 +	return 0;
 +}
 +
-+static int bq27z561_authenticate(struct bq27xxx_device_info *di)
++/* Send a fresh challenge, the answer takes BQ27Z561_AUTH_SETTLE. */
++static int bq27z561_send_challenge(struct bq27xxx_device_info *di)
 +{
 +	u8 request[SHA256_DIGEST_SIZE + 4] = { 0 };
-+	u8 expected[SHA256_DIGEST_SIZE], actual[SHA256_DIGEST_SIZE];
 +	int i, ret;
 +
++	BUILD_BUG_ON(sizeof(di->auth_challenge) != SHA256_DIGEST_SIZE);
 +	di->authentic = false;
 +	ret = bq27z561_set_charge_mode(di, false);
 +	if (ret)
 +		return ret;
-+	get_random_bytes(request + 2, SHA256_DIGEST_SIZE);
++	get_random_bytes(di->auth_challenge, SHA256_DIGEST_SIZE);
++	memcpy(request + 2, di->auth_challenge, SHA256_DIGEST_SIZE);
 +	request[SHA256_DIGEST_SIZE + 2] = 0xff;
 +	for (i = 2; i < SHA256_DIGEST_SIZE + 2; i++)
 +		request[SHA256_DIGEST_SIZE + 2] -= request[i];
 +	request[SHA256_DIGEST_SIZE + 3] = sizeof(request);
-+	ret = di->bus.write_bulk(di, BQ27Z561_ALT_MAC, request, sizeof(request));
-+	if (ret)
-+		goto out;
-+	/* Match the factory host's settle time before reading the digest. */
-+	msleep(2000);
++	return di->bus.write_bulk(di, BQ27Z561_ALT_MAC, request, sizeof(request));
++}
++
++static int bq27z561_check_answer(struct bq27xxx_device_info *di)
++{
++	u8 expected[SHA256_DIGEST_SIZE], actual[SHA256_DIGEST_SIZE];
++	int ret;
++
 +	ret = di->bus.read_bulk(di, BQ27Z561_MAC_DATA, actual, sizeof(actual));
 +	if (ret)
 +		goto out;
-+	hmac_sha256_usingrawkey(di->auth_key, SHA256_DIGEST_SIZE, request + 2,
-+			       SHA256_DIGEST_SIZE, expected);
-+	if (crypto_memneq(actual, expected, sizeof(actual))) {
++	hmac_sha256_usingrawkey(di->auth_key, SHA256_DIGEST_SIZE,
++			       di->auth_challenge, SHA256_DIGEST_SIZE, expected);
++	if (crypto_memneq(actual, expected, sizeof(actual)))
 +		ret = -EKEYREJECTED;
-+		goto out;
-+	}
-+	di->authentic = true;
++	else
++		di->authentic = true;
 +out:
-+	memzero_explicit(request, sizeof(request));
 +	memzero_explicit(expected, sizeof(expected));
 +	memzero_explicit(actual, sizeof(actual));
 +	return ret;
++}
++
++/*
++ * The first run sends the challenge, the second one checks the answer. The
++ * lock is free in between, so readers of the gauge do not wait for it.
++ */
++static void bq27z561_auth_work(struct work_struct *work)
++{
++	struct bq27xxx_device_info *di =
++		container_of(to_delayed_work(work), struct bq27xxx_device_info,
++			     auth_work);
++	int ret;
++
++	mutex_lock(&di->lock);
++	if (di->removed || !di->auth_enabled)
++		goto unlock;
++	if (di->auth_challenged) {
++		ret = bq27z561_check_answer(di);
++	} else {
++		ret = bq27z561_send_challenge(di);
++		if (!ret) {
++			di->auth_challenged = true;
++			schedule_delayed_work(&di->auth_work,
++					      BQ27Z561_AUTH_SETTLE);
++			goto unlock;
++		}
++	}
++	di->auth_challenged = false;
++	di->auth_pending = false;
++	di->auth_retry_at = jiffies + BQ27Z561_AUTH_RETRY;
++	/* Report a failure once, not on every retry. */
++	if (ret && ret != di->auth_error)
++		dev_warn(di->dev,
++			 "battery authentication failed: %d; fast charging unavailable\n", ret);
++	di->auth_error = ret;
++	power_supply_changed(di->bat);
++unlock:
++	mutex_unlock(&di->lock);
++}
++
++static void bq27z561_start_authentication(struct bq27xxx_device_info *di)
++{
++	if (di->auth_pending || !di->auth_enabled)
++		return;
++	di->auth_pending = true;
++	di->auth_challenged = false;
++	schedule_delayed_work(&di->auth_work, 0);
++}
++
++/* After probe and resume nothing is known about the gauge. */
++static void bq27z561_restart_authentication(struct bq27xxx_device_info *di)
++{
++	mutex_lock(&di->lock);
++	di->authentic = false;
++	di->charge_mode_known = false;
++	di->auth_enabled = true;
++	di->auth_retry_at = jiffies;
++	bq27z561_start_authentication(di);
++	mutex_unlock(&di->lock);
 +}
 +
 +static void bq27z561_clear_auth_key(void *data)
@@ -183,14 +272,8 @@ index 6515391a9..77452f854 100644
 +	desc->num_properties += ARRAY_SIZE(auth_props);
 +	desc->charge_types = BIT(POWER_SUPPLY_CHARGE_TYPE_STANDARD) |
 +			     BIT(POWER_SUPPLY_CHARGE_TYPE_FAST);
-+	mutex_lock(&di->lock);
-+	ret = bq27z561_authenticate(di);
-+	di->auth_retry_at = jiffies + BQ27Z561_AUTH_RETRY;
-+	mutex_unlock(&di->lock);
-+	if (ret)
-+		dev_warn(di->dev,
-+			 "battery authentication failed: %d; fast charging unavailable\n", ret);
-+	return 0;
++	return devm_delayed_work_autocancel(di->dev, &di->auth_work,
++					    bq27z561_auth_work);
 +}
 +
 +static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
@@ -204,23 +287,24 @@ index 6515391a9..77452f854 100644
 +	if (ret < 0) {
 +		di->authentic = false;
 +		di->charge_mode_known = false;
++		di->auth_challenged = false;
 +		goto out;
 +	}
 +	ret = 0;
-+	if (property == POWER_SUPPLY_PROP_AUTHENTIC && !di->authentic &&
-+	    time_after_eq(jiffies, di->auth_retry_at)) {
-+		ret = bq27z561_authenticate(di);
-+		di->auth_retry_at = jiffies + BQ27Z561_AUTH_RETRY;
-+	}
-+	if (ret == -EKEYREJECTED)
-+		ret = 0;
-+	if (!ret && property == POWER_SUPPLY_PROP_AUTHENTIC)
-+		value->intval = di->authentic;
-+	else if (!ret && !di->charge_mode_known)
++	if (property == POWER_SUPPLY_PROP_AUTHENTIC) {
++		if (!di->authentic && time_after_eq(jiffies, di->auth_retry_at))
++			bq27z561_start_authentication(di);
++		/* The end of the check is announced as a change. */
++		if (di->auth_pending || !di->auth_enabled)
++			ret = -ENODATA;
++		else
++			value->intval = di->authentic;
++	} else if (!di->charge_mode_known) {
 +		ret = -ENODATA;
-+	else if (!ret)
++	} else {
 +		value->intval = di->fast_charge ? POWER_SUPPLY_CHARGE_TYPE_FAST :
 +			POWER_SUPPLY_CHARGE_TYPE_STANDARD;
++	}
 +out:
 +	mutex_unlock(&di->lock);
 +	return ret;
@@ -256,7 +340,7 @@ index 6515391a9..77452f854 100644
  static int bq27xxx_battery_get_property(struct power_supply *psy,
  					enum power_supply_property psp,
  					union power_supply_propval *val)
-@@ -2151,6 +2344,10 @@ static int bq27xxx_battery_get_property(struct power_supply *psy,
+@@ -2151,6 +2406,10 @@ static int bq27xxx_battery_get_property(struct power_supply *psy,
  	struct bq27xxx_device_info *di = power_supply_get_drvdata(psy);
  	enum bq27xxx_reg_index current_reg = BQ27XXX_REG_AI;
  
@@ -267,7 +351,7 @@ index 6515391a9..77452f854 100644
  	mutex_lock(&di->lock);
  	if (time_is_before_jiffies(di->last_update + 5 * HZ))
  		bq27xxx_battery_update_unlocked(di);
-@@ -2293,7 +2490,13 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
+@@ -2293,7 +2552,13 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
  	psy_desc->properties = bq27xxx_chip_data[di->chip].props;
  	psy_desc->num_properties = bq27xxx_chip_data[di->chip].props_size;
  	psy_desc->get_property = bq27xxx_battery_get_property;
@@ -281,7 +365,16 @@ index 6515391a9..77452f854 100644
  
  	/* Cancel the poll work after the power_supply is unregistered. */
  	ret = devm_delayed_work_autocancel(di->dev, &di->work,
-@@ -2325,6 +2528,8 @@ void bq27xxx_battery_teardown(struct bq27xxx_device_info *di)
+@@ -2308,6 +2573,8 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
+ 
+ 	bq27xxx_battery_settings(di);
+ 	bq27xxx_battery_update(di);
++	if (di->auth_key)
++		bq27z561_restart_authentication(di);
+ 
+ 	mutex_lock(&bq27xxx_list_lock);
+ 	list_add(&di->list, &bq27xxx_battery_devices);
+@@ -2325,6 +2592,8 @@ void bq27xxx_battery_teardown(struct bq27xxx_device_info *di)
  
  	/* Set removed to avoid bq27xxx_battery_update() re-queuing the work */
  	mutex_lock(&di->lock);
@@ -290,7 +383,7 @@ index 6515391a9..77452f854 100644
  	di->removed = true;
  	mutex_unlock(&di->lock);
  }
-@@ -2334,15 +2539,28 @@ EXPORT_SYMBOL_GPL(bq27xxx_battery_teardown);
+@@ -2334,15 +2603,33 @@ EXPORT_SYMBOL_GPL(bq27xxx_battery_teardown);
  static int bq27xxx_battery_suspend(struct device *dev)
  {
  	struct bq27xxx_device_info *di = dev_get_drvdata(dev);
@@ -299,8 +392,18 @@ index 6515391a9..77452f854 100644
  	cancel_delayed_work_sync(&di->work);
 -	return 0;
 +	if (di->auth_key) {
++		/* Drop a check in progress, resume starts a new one. */
 +		mutex_lock(&di->lock);
++		di->auth_enabled = false;
++		mutex_unlock(&di->lock);
++		cancel_delayed_work_sync(&di->auth_work);
++
++		mutex_lock(&di->lock);
++		di->auth_pending = false;
 +		ret = bq27z561_set_charge_mode(di, false);
++		/* Resume is not called after a failed suspend. */
++		if (ret)
++			di->auth_enabled = true;
 +		mutex_unlock(&di->lock);
 +	}
 +	return ret;
@@ -310,13 +413,8 @@ index 6515391a9..77452f854 100644
  {
  	struct bq27xxx_device_info *di = dev_get_drvdata(dev);
  
-+	if (di->auth_key) {
-+		mutex_lock(&di->lock);
-+		di->authentic = false;
-+		di->charge_mode_known = false;
-+		di->auth_retry_at = jiffies;
-+		mutex_unlock(&di->lock);
-+	}
++	if (di->auth_key)
++		bq27z561_restart_authentication(di);
  	schedule_delayed_work(&di->work, 0);
  	return 0;
  }
@@ -369,10 +467,10 @@ index b56177dfc..6f47e046a 100644
  	POWER_SUPPLY_PROP_VOLTAGE_NOW,
  	POWER_SUPPLY_PROP_CURRENT_NOW,
 diff --git a/include/linux/power/bq27xxx_battery.h b/include/linux/power/bq27xxx_battery.h
-index 71d887fff..dc015930f 100644
+index 71d887fff..113f6a56c 100644
 --- a/include/linux/power/bq27xxx_battery.h
 +++ b/include/linux/power/bq27xxx_battery.h
-@@ -64,6 +64,11 @@ struct bq27xxx_device_info {
+@@ -64,6 +64,17 @@ struct bq27xxx_device_info {
  	int voltage_min_design;
  	int voltage_max_design;
  	bool removed;
@@ -380,7 +478,13 @@ index 71d887fff..dc015930f 100644
 +	bool authentic;
 +	bool fast_charge;
 +	bool charge_mode_known;
++	bool auth_enabled;	/* set up and not suspended */
++	bool auth_pending;	/* a check is queued or waits for its answer */
++	bool auth_challenged;	/* the gauge computes the answer */
++	int auth_error;		/* of the last check */
++	u8 auth_challenge[32];
 +	unsigned long auth_retry_at;
++	struct delayed_work auth_work;
  	unsigned long last_update;
  	union power_supply_propval last_status;
  	unsigned int status_checks;
