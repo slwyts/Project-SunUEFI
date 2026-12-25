@@ -1,12 +1,12 @@
 # 内核来源与配置
 
 Debian GNOME、Debian KDE、Nyarch GNOME 和 SteamOS 共用同一套设备内核。
-默认构建使用稳定版 Linux 7.3.10，版本名为 `7.3.10-piano-sunuefi-cachy-optimize`。
+默认构建使用稳定版 Linux 7.3.11，版本名为 `7.3.11-piano-sunuefi-cachy-optimize`。
 桌面名称属于 root 镜像，内核名称不带 `gnome` 或构建目录的 Git 后缀。
 
 ## 源码与硬件适配
 
-Linux 基线为上游稳定版 `v7.3.10`。Piano 的公开硬件适配来自
+Linux 基线为上游稳定版 `v7.3.11`。Piano 的公开硬件适配来自
 `blu-sharky/linux-piano`，在新基线上继续保留本项目的显示、音频、输入、
 充电、睡眠和编解码修正。
 
@@ -205,7 +205,7 @@ SM8750 的全局时钟控制器（GCC）依赖 RPMh CX 电源域。
 在 Piano 上默认关闭 MHI 控制器的系统唤醒。保留链路时，PCIe 驱动仍会保持供电。
 
 Piano [停用未绑定驱动的 QCE](../../../patches/linux/7.3/0692-LOCAL-arm64-dts-qcom-sm8750-piano-disable-qce-to-release-boot-bandwidth-votes.patch)。
-Linux 7.3.10 的 QCE 驱动受 `BROKEN` 或 `COMPILE_TEST` 限制。启用这个节点会让
+Linux 7.3.11 的 QCE 驱动受 `BROKEN` 或 `COMPILE_TEST` 限制。启用这个节点会让
 两个互连控制器一直等待驱动，显示和触控路径的初始带宽请求也无法撤销。
 实机在触控持续读帧时出现闪屏。重新启用 QCE 前，需确认互连控制器都已完成
 `sync_state()`，并检查手指滑动和熄屏唤醒后的显示。

@@ -56,14 +56,14 @@ i.e. the cctx->rpdev->ept dereference in rpmsg_send().
 Signed-off-by: Jianping Li <jianping.li@oss.qualcomm.com>
 Link: https://lore.kernel.org/r/20261022023531.465-3-jianping.li@oss.qualcomm.com
 ---
- drivers/misc/fastrpc.c | 60 +++++++++++++++++++++++++++++++++++++++---
- 1 file changed, 56 insertions(+), 4 deletions(-)
+ drivers/misc/fastrpc.c | 73 ++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 67 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
-index ef1e7dbcf..19533be11 100644
+index 1f2f200dd..9e877dead 100644
 --- a/drivers/misc/fastrpc.c
 +++ b/drivers/misc/fastrpc.c
-@@ -332,6 +332,15 @@ struct fastrpc_channel_ctx {
+@@ -334,6 +334,15 @@ struct fastrpc_channel_ctx {
  	atomic_t ctx_seq;
  	u64 dma_mask;
  	const struct fastrpc_soc_data *soc_data;
@@ -79,7 +79,7 @@ index ef1e7dbcf..19533be11 100644
  };
  
  struct fastrpc_device {
-@@ -1370,12 +1379,23 @@ static int fastrpc_wait_for_completion(struct fastrpc_invoke_ctx *ctx,
+@@ -1441,11 +1450,22 @@ static int fastrpc_wait_for_completion(struct fastrpc_invoke_ctx *ctx,
  	return fastrpc_wait_for_response(ctx, kernel);
  }
  
@@ -98,12 +98,11 @@ index ef1e7dbcf..19533be11 100644
  				   struct fastrpc_invoke_args *args)
  {
  	struct fastrpc_invoke_ctx *ctx = NULL;
- 	struct fastrpc_buf *buf, *b;
 +	unsigned long flags;
- 
  	int err = 0;
  
-@@ -1385,14 +1405,25 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
+ 	if (!fl->sctx)
+@@ -1454,9 +1474,18 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
  	if (!fl->cctx->rpdev)
  		return -EPIPE;
  
@@ -122,7 +121,11 @@ index ef1e7dbcf..19533be11 100644
 +		goto out;
  	}
  
- 	ctx = fastrpc_context_alloc(fl, kernel, sc, args);
+ 	/* Resume an interrupted invoke instead of resending to the DSP. */
+@@ -1466,8 +1495,10 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
+ 		goto wait;
+ 
+ 	ctx = fastrpc_context_alloc(fl, kernel, handle, sc, args);
 -	if (IS_ERR(ctx))
 -		return PTR_ERR(ctx);
 +	if (IS_ERR(ctx)) {
@@ -132,7 +135,16 @@ index ef1e7dbcf..19533be11 100644
  
  	err = fastrpc_get_args(kernel, ctx);
  	if (err)
-@@ -1448,6 +1479,10 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
+@@ -1484,7 +1515,7 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
+ 		spin_unlock(&fl->lock);
+ 		fastrpc_context_put(ctx);
+ 		dev_dbg(fl->sctx->dev, "Error: Invoke Failed %d\n", err);
+-		return err;
++		goto out;
+ 	}
+ 
+ 	/*
+@@ -1534,6 +1565,10 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
  
  	if (err)
  		dev_dbg(fl->sctx->dev, "Error: Invoke Failed %d\n", err);
@@ -143,8 +155,8 @@ index ef1e7dbcf..19533be11 100644
  
  	return err;
  }
-@@ -2655,6 +2690,9 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
- 	INIT_LIST_HEAD(&data->invoke_interrupted_mmaps);
+@@ -2755,6 +2790,9 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+ 	INIT_LIST_HEAD(&data->users);
  	spin_lock_init(&data->lock);
  	idr_init(&data->ctx_idr);
 +	atomic_set(&data->teardown, 0);
@@ -153,7 +165,29 @@ index ef1e7dbcf..19533be11 100644
  	data->domain_id = domain_id;
  	data->rpdev = rpdev;
  	dev_set_drvdata(&rpdev->dev, data);
-@@ -2711,11 +2749,25 @@ static void fastrpc_rpmsg_remove(struct rpmsg_device *rpdev)
+@@ -2805,11 +2843,20 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+ 	 * freeing the context directly.
+ 	 */
+ 	spin_lock_irqsave(&data->lock, flags);
+-	data->rpdev = NULL;
++	atomic_set(&data->teardown, 1);
+ 	list_for_each_entry(user, &data->users, user)
+ 		fastrpc_notify_users(user);
+ 	spin_unlock_irqrestore(&data->lock, flags);
+ 
++	spin_lock_irqsave(&data->lock, flags);
++	while (data->invoke_cnt > 0) {
++		spin_unlock_irqrestore(&data->lock, flags);
++		wait_event(data->ssr_wait_queue, data->invoke_cnt == 0);
++		spin_lock_irqsave(&data->lock, flags);
++	}
++	data->rpdev = NULL;
++	spin_unlock_irqrestore(&data->lock, flags);
++
+ 	of_platform_depopulate(rdev);
+ 	fastrpc_channel_ctx_put(data);
+ 	return err;
+@@ -2833,11 +2880,25 @@ static void fastrpc_rpmsg_remove(struct rpmsg_device *rpdev)
  
  	/* No invocations past this point */
  	spin_lock_irqsave(&cctx->lock, flags);
@@ -177,8 +211,8 @@ index ef1e7dbcf..19533be11 100644
 +	cctx->rpdev = NULL;
 +	spin_unlock_irqrestore(&cctx->lock, flags);
 +
- 	list_for_each_entry_safe(buf, b, &cctx->invoke_interrupted_mmaps, node)
- 		list_del(&buf->node);
- 
+ 	if (cctx->remote_heap_size && cctx->vmcount) {
+ 		u64 src_perms = 0;
+ 		int err, i;
 -- 
-2.56.1
+2.53.0

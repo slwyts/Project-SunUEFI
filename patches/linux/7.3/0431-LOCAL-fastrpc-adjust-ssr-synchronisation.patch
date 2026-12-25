@@ -17,14 +17,14 @@ Link: https://github.com/qualcomm-linux/kernel/commit/bcf730279a854ce7a7f586c68d
 Link: https://github.com/qualcomm-linux/kernel/commit/2b139af3cfefe0b79fb33e1b207eac3ea2812678
 Signed-off-by: slwyts <slwyts@foxmail.com>
 ---
- drivers/misc/fastrpc.c | 49 ++++++++++--------------------------------
- 1 file changed, 11 insertions(+), 38 deletions(-)
+ drivers/misc/fastrpc.c | 59 ++++++++++--------------------------------
+ 1 file changed, 13 insertions(+), 46 deletions(-)
 
 diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
-index 66a235662..545327957 100644
+index 75e146f4c..bdc57b6d1 100644
 --- a/drivers/misc/fastrpc.c
 +++ b/drivers/misc/fastrpc.c
-@@ -314,6 +314,9 @@ struct fastrpc_channel_ctx {
+@@ -317,6 +317,9 @@ struct fastrpc_channel_ctx {
  	struct idr ctx_idr;
  	struct list_head users;
  	struct kref refcount;
@@ -34,7 +34,7 @@ index 66a235662..545327957 100644
  	/* Flag if dsp attributes are cached */
  	bool valid_attributes;
  	/* Flag if audio PD init mem was allocated */
-@@ -332,15 +335,6 @@ struct fastrpc_channel_ctx {
+@@ -334,15 +337,6 @@ struct fastrpc_channel_ctx {
  	atomic_t ctx_seq;
  	u64 dma_mask;
  	const struct fastrpc_soc_data *soc_data;
@@ -50,7 +50,7 @@ index 66a235662..545327957 100644
  };
  
  struct fastrpc_device {
-@@ -1388,16 +1382,6 @@ static int fastrpc_wait_for_completion(struct fastrpc_invoke_ctx *ctx,
+@@ -1459,16 +1453,6 @@ static int fastrpc_wait_for_completion(struct fastrpc_invoke_ctx *ctx,
  	return fastrpc_wait_for_response(ctx, kernel);
  }
  
@@ -67,7 +67,7 @@ index 66a235662..545327957 100644
  static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
  				   u32 handle, u32 sc,
  				   struct fastrpc_invoke_args *args)
-@@ -1411,15 +1395,12 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
+@@ -1480,15 +1464,12 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
  	if (!fl->sctx)
  		return -EINVAL;
  
@@ -85,7 +85,7 @@ index 66a235662..545327957 100644
  	spin_unlock_irqrestore(&fl->cctx->lock, flags);
  
  	if (handle == FASTRPC_INIT_HANDLE && !kernel) {
-@@ -1488,9 +1469,11 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
+@@ -1574,9 +1555,11 @@ static int fastrpc_internal_invoke(struct fastrpc_user *fl,  u32 kernel,
  
  	if (err)
  		dev_dbg(fl->sctx->dev, "Error: Invoke Failed %d\n", err);
@@ -98,16 +98,41 @@ index 66a235662..545327957 100644
  	spin_unlock_irqrestore(&fl->cctx->lock, flags);
  
  	return err;
-@@ -2729,7 +2712,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
+@@ -2715,7 +2698,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
  	spin_lock(&user->lock);
  	list_for_each_entry(ctx, &user->pending, node) {
  		ctx->retval = -EPIPE;
 -		ctx->is_work_done = true;
 +		WRITE_ONCE(ctx->is_work_done, true);
  		complete(&ctx->work);
- 		/*
- 		 * fastrpc_invoke_send() took a second reference for the
-@@ -2762,19 +2745,9 @@ static void fastrpc_rpmsg_remove(struct rpmsg_device *rpdev)
+ 		fastrpc_context_schedule_put_work(ctx);
+ 	}
+@@ -2725,7 +2708,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
+ 	 */
+ 	list_for_each_entry(ctx, &user->interrupted, node) {
+ 		ctx->retval = -EPIPE;
+-		ctx->is_work_done = true;
++		WRITE_ONCE(ctx->is_work_done, true);
+ 		complete(&ctx->work);
+ 		fastrpc_context_schedule_put_work(ctx);
+ 	}
+@@ -2857,14 +2840,8 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+ 		fastrpc_notify_users(user);
+ 	spin_unlock_irqrestore(&data->lock, flags);
+ 
+-	spin_lock_irqsave(&data->lock, flags);
+-	while (data->invoke_cnt > 0) {
+-		spin_unlock_irqrestore(&data->lock, flags);
+-		wait_event(data->ssr_wait_queue, data->invoke_cnt == 0);
+-		spin_lock_irqsave(&data->lock, flags);
+-	}
++	wait_event(data->ssr_wait_queue, !READ_ONCE(data->invoke_cnt));
+ 	data->rpdev = NULL;
+-	spin_unlock_irqrestore(&data->lock, flags);
+ 
+ 	of_platform_depopulate(rdev);
+ 	fastrpc_channel_ctx_put(data);
+@@ -2894,19 +2871,9 @@ static void fastrpc_rpmsg_remove(struct rpmsg_device *rpdev)
  		fastrpc_notify_users(user);
  	spin_unlock_irqrestore(&cctx->lock, flags);
  
@@ -127,7 +152,7 @@ index 66a235662..545327957 100644
  	cctx->rpdev = NULL;
 -	spin_unlock_irqrestore(&cctx->lock, flags);
  
- 	list_for_each_entry_safe(buf, b, &cctx->invoke_interrupted_mmaps, node)
- 		list_del(&buf->node);
+ 	if (cctx->remote_heap_size && cctx->vmcount) {
+ 		u64 src_perms = 0;
 -- 
-2.56.1
+2.53.0

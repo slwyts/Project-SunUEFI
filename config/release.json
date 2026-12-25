@@ -22,12 +22,12 @@
     "target": "release",
     "abi_epoch": 1797256480,
     "package_epoch": 1797256480,
-    "public_baseline": "ea5adf2e9e933a41805de530979d773340ee0cc0",
+    "public_baseline": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f",
     "patch_series": "patches/linux/7.3/series.json",
     "stable_source_mirrors": [
       "https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux"
     ],
-    "uapi_sha256": "5101f6d0536ea2319eb9954eaeef1ba85b2658bd537365eb7f927e9c0216ba82",
+    "uapi_sha256": "febe55133cbb2ef1150312928676b1e196ca6342014d58c47c436ce70c20bad3",
     "root_policy": "LABEL=PIANOROOT",
     "command_line": "console=tty0 loglevel=4 consoleblank=0 fbcon=font:TER16x32 rdinit=/pianoinit piano.root=LABEL=PIANOROOT rootfstype=ext4 rootwait ro pd_ignore_unused clk_ignore_unused panic=0 iommu.passthrough=1 kfence.deferrable=1",
     "localversion": "-piano-sunuefi-cachy-optimize"

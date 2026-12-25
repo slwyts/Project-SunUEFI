@@ -28,20 +28,28 @@ Fixes: 96e62cc0a84d ("misc: fastrpc: Add polling mode support for fastRPC driver
 Signed-off-by: Jianping Li <jianping.li@oss.qualcomm.com>
 Link: https://lore.kernel.org/r/20261022023531.465-2-jianping.li@oss.qualcomm.com
 ---
- drivers/misc/fastrpc.c | 1 +
- 1 file changed, 1 insertion(+)
+ drivers/misc/fastrpc.c | 2 ++
+ 1 file changed, 2 insertions(+)
 
 diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
-index 439bd7e26..ef1e7dbcf 100644
+index 3802b134a..1f2f200dd 100644
 --- a/drivers/misc/fastrpc.c
 +++ b/drivers/misc/fastrpc.c
-@@ -2683,6 +2683,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
+@@ -2671,6 +2671,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
  	spin_lock(&user->lock);
  	list_for_each_entry(ctx, &user->pending, node) {
  		ctx->retval = -EPIPE;
 +		ctx->is_work_done = true;
  		complete(&ctx->work);
- 		/*
- 		 * fastrpc_invoke_send() took a second reference for the
+ 		fastrpc_context_schedule_put_work(ctx);
+ 	}
+@@ -2680,6 +2681,7 @@ static void fastrpc_notify_users(struct fastrpc_user *user)
+ 	 */
+ 	list_for_each_entry(ctx, &user->interrupted, node) {
+ 		ctx->retval = -EPIPE;
++		ctx->is_work_done = true;
+ 		complete(&ctx->work);
+ 		fastrpc_context_schedule_put_work(ctx);
+ 	}
 -- 
-2.56.1
+2.53.0
