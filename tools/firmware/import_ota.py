@@ -35,6 +35,7 @@ RENAMED = (
     ('piano-bluetooth', 'qca', 'bluetooth-tree', (
         ('brhbtfw20.tlv', 'brhbtfw20.tlv'),
         ('brhperifw20.tlv', 'brhperifw20.tlv'),
+        ('brhperinv20.bin', 'brhperinv20.bin'),
         ('brhbtnv20.b2e', 'brhbtnv20.b2e'),
     )),
     ('piano-qcom', 'qcom', 'vendor-tree/firmware', (

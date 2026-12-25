@@ -11,6 +11,26 @@ WCN7861 使用 p81 板级 `brhbtnv20.b2e`，蓝牙键鼠等外设的连接距离
 通用 `brhbtnv20.bin` 缺少 p81 射频前端校准，会导致外设只能在约 20 cm 内连接。
 板级文件随共用固件提供，与原厂 `bluetooth_a` 中的同名文件一致；此修复不改变本机蓝牙地址的来源。
 
+## 串口省电与 PERI 配置
+
+芯片里的外设子系统（PERI）负责和平板相连的串口，它有单独的固件 `brhperifw20.tlv`
+和配置 `brhperinv20.bin`。加载这份配置后，芯片空闲约 40 ms 就发出休眠通知
+（`0xfe`），再次发送数据前先发唤醒通知（`0xfd`）。平板据此在空闲时关闭串口，
+芯片发来的数据也不会丢。
+
+缺少 `brhperinv20.bin` 时，蓝牙设备仍能连接，但芯片不发这两种通知。
+[驱动](../../../patches/linux/7.3/0629-LOCAL-Bluetooth-hci_qca-negotiate-UART-idle.patch)
+没有收到过休眠通知就让串口保持开启，数据完整，但串口的时钟和互联请求不会释放。
+每次重新初始化芯片后，驱动都重新等待这个通知。
+
+手写笔的位置来自触屏，压感由笔通过蓝牙主动上报。如果串口关闭后丢掉芯片发来的数据，
+光标仍会跟着笔移动，线条却会中断。
+
+检查这份配置是否生效：
+
+* 内核日志出现 `PERI: qca/brhperinv20.bin sent`，说明配置已发给芯片；出现 `not loaded`，说明缺少文件。
+* 连接蓝牙设备后，`/sys/kernel/debug/bluetooth/hci0/ibs/ibs_recv_sleeps` 大于 0，说明芯片在发休眠通知。
+
 ## 地址来源与内核接口
 
 同机原厂 Android 的 `BluetoothAddress::GetLocalAddress` 从
