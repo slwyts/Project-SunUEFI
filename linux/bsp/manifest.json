@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "component": "piano-device-config",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "source": {
     "url": "https://github.com/blu-sharky/debian-piano.git",
     "commit": "25babfe3ff5d8ddee98b1e0ea88152d69a0c01b1"
@@ -71,9 +71,9 @@
       "mode": "0755",
       "uid": 0,
       "gid": 0,
-      "sha256": "1cdb4d11578615adfca0f3f9b092c80bad809e969ef9d591dd03112ba43283c5",
+      "sha256": "c9a07c62f0d15979668a2531433d267daeb488cfa3f018fb7839574a5c6a865e",
       "source": "linux/bsp/common/usr/lib/piano/pen-control.py",
-      "source_sha256": "1cdb4d11578615adfca0f3f9b092c80bad809e969ef9d591dd03112ba43283c5",
+      "source_sha256": "c9a07c62f0d15979668a2531433d267daeb488cfa3f018fb7839574a5c6a865e",
       "source_git_mode": "100755",
       "license": "BSD-2-Clause-Patent",
       "source_component": "Project SunUEFI"
