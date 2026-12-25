@@ -22,22 +22,28 @@ Fixes: 9f78c607600c ("i2c: qcom-geni: Add shutdown callback for i2c")
 
 Establish shutdown dependencies on the two gauges before enabling FFC.
 
+Stop the authentication work on the same path.
+
+Claude Code assisted with stopping the authentication work and its test.
+
 Signed-off-by: slwyts <slwyts@foxmail.com>
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Co-developed-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
+Signed-off-by: kongjiadongyuan <26019746+kongjiadongyuan@users.noreply.github.com>
 ---
- drivers/power/supply/bq27xxx_battery.c      | 54 ++++++++++++--------
- drivers/power/supply/bq27xxx_battery_i2c.c  |  9 ++++
- drivers/power/supply/bq27xxx_battery_test.c | 48 +++++++++++++++---
- drivers/power/supply/piano_mca.c            | 55 +++++++++++++++++++--
+ drivers/power/supply/bq27xxx_battery.c      | 56 ++++++++++-------
+ drivers/power/supply/bq27xxx_battery_i2c.c  |  9 +++
+ drivers/power/supply/bq27xxx_battery_test.c | 66 +++++++++++++++++++--
+ drivers/power/supply/piano_mca.c            | 55 +++++++++++++++--
  include/linux/power/bq27xxx_battery.h       |  1 +
- 5 files changed, 136 insertions(+), 31 deletions(-)
+ 5 files changed, 156 insertions(+), 31 deletions(-)
 
 diff --git a/drivers/power/supply/bq27xxx_battery.c b/drivers/power/supply/bq27xxx_battery.c
-index db92e55bd..090278fcc 100644
+index 3b4f1e6d8..ffdc3e0bf 100644
 --- a/drivers/power/supply/bq27xxx_battery.c
 +++ b/drivers/power/supply/bq27xxx_battery.c
-@@ -1854,10 +1854,8 @@ static int bq27xxx_battery_read_health(struct bq27xxx_device_info *di,
+@@ -1856,10 +1856,8 @@ static int bq27xxx_battery_read_health(struct bq27xxx_device_info *di,
  
  	/* Vendor firmware exposes read-only SOA and ISC alerts as byte registers. */
  	if (di->health_alerts) {
@@ -49,7 +55,7 @@ index db92e55bd..090278fcc 100644
  		if (soa < 0)
  			return soa;
  		if (isc > 3)
-@@ -1961,6 +1959,9 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -1963,6 +1961,9 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  	bool has_singe_flag = di->opts & BQ27XXX_O_ZERO;
  	bool status_changed;
  
@@ -59,7 +65,7 @@ index db92e55bd..090278fcc 100644
  	cache.flags = bq27xxx_read(di, BQ27XXX_REG_FLAGS, has_singe_flag);
  	if (di->chip == BQ27000 && (cache.flags & 0xff) == 0xff)
  		cache.flags = -ENODEV; /* bq27000 hdq read error */
-@@ -1992,9 +1993,6 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
+@@ -1995,9 +1996,6 @@ static void bq27xxx_battery_update_unlocked(struct bq27xxx_device_info *di)
  
  	di->last_update = jiffies;
  
@@ -69,7 +75,7 @@ index db92e55bd..090278fcc 100644
  	/*
  	 * Once the status reflects an external power change, stop checking for
  	 * it; otherwise use up the remaining checks before going back to polling.
-@@ -2313,14 +2311,13 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
+@@ -2374,15 +2372,14 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
  				      enum power_supply_property property,
  				      union power_supply_propval *value)
  {
@@ -82,21 +88,22 @@ index db92e55bd..090278fcc 100644
  	if (ret < 0) {
  		di->authentic = false;
  		di->charge_mode_known = false;
+ 		di->auth_challenged = false;
 -		goto out;
 +		return ret;
  	}
  	ret = 0;
- 	if (property == POWER_SUPPLY_PROP_AUTHENTIC && !di->authentic &&
-@@ -2337,8 +2334,6 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
- 	else if (!ret)
+ 	if (property == POWER_SUPPLY_PROP_AUTHENTIC) {
+@@ -2399,8 +2396,6 @@ static int bq27z561_get_charge_property(struct bq27xxx_device_info *di,
  		value->intval = di->fast_charge ? POWER_SUPPLY_CHARGE_TYPE_FAST :
  			POWER_SUPPLY_CHARGE_TYPE_STANDARD;
+ 	}
 -out:
 -	mutex_unlock(&di->lock);
  	return ret;
  }
  
-@@ -2377,14 +2372,16 @@ static int bq27xxx_battery_get_property(struct power_supply *psy,
+@@ -2439,14 +2434,16 @@ static int bq27xxx_battery_get_property(struct power_supply *psy,
  	struct bq27xxx_device_info *di = power_supply_get_drvdata(psy);
  	enum bq27xxx_reg_index current_reg = BQ27XXX_REG_AI;
  
@@ -115,7 +122,7 @@ index db92e55bd..090278fcc 100644
  
  	if (psp != POWER_SUPPLY_PROP_PRESENT && di->cache.flags < 0)
  		return di->cache.flags;
-@@ -2641,18 +2638,35 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
+@@ -2705,18 +2702,37 @@ int bq27xxx_battery_setup(struct bq27xxx_device_info *di)
  }
  EXPORT_SYMBOL_GPL(bq27xxx_battery_setup);
  
@@ -133,6 +140,8 @@ index db92e55bd..090278fcc 100644
 +
 +	/* Supply notifications can still try to schedule a poll. */
 +	disable_delayed_work_sync(&di->work);
++	if (di->auth_key)
++		disable_delayed_work_sync(&di->auth_work);
 +}
 +
 +void bq27xxx_battery_shutdown(struct bq27xxx_device_info *di)
@@ -185,10 +194,10 @@ index d1d15955d..9b138ac4b 100644
  };
  module_i2c_driver(bq27xxx_battery_i2c_driver);
 diff --git a/drivers/power/supply/bq27xxx_battery_test.c b/drivers/power/supply/bq27xxx_battery_test.c
-index f18106e47..5fea3c0bf 100644
+index 7da5d7b69..80f8f854f 100644
 --- a/drivers/power/supply/bq27xxx_battery_test.c
 +++ b/drivers/power/supply/bq27xxx_battery_test.c
-@@ -324,6 +324,7 @@ static int bq27xxx_health_test_read(struct bq27xxx_device_info *di, u8 reg,
+@@ -489,6 +489,7 @@ static int bq27xxx_health_test_read(struct bq27xxx_device_info *di, u8 reg,
  static void bq27xxx_health_alert_test(struct kunit *test)
  {
  	struct bq27xxx_suspend_test *f = test->priv;
@@ -196,7 +205,7 @@ index f18106e47..5fea3c0bf 100644
  	union power_supply_propval health;
  	static const struct { int isc, soa, health; } rows[] = {
  		{ 0, 0, POWER_SUPPLY_HEALTH_GOOD },
-@@ -337,27 +338,34 @@ static void bq27xxx_health_alert_test(struct kunit *test)
+@@ -502,27 +503,34 @@ static void bq27xxx_health_alert_test(struct kunit *test)
  
  	f->di.health_alerts = true;
  	f->di.bus.read = bq27xxx_health_test_read;
@@ -237,7 +246,7 @@ index f18106e47..5fea3c0bf 100644
  	KUNIT_EXPECT_EQ(test, f->health_reads, 0U);
  	KUNIT_EXPECT_EQ(test, f->writes, 0U);
  }
-@@ -485,10 +493,38 @@ static void bq27z561_current_properties_test(struct kunit *test)
+@@ -650,10 +658,56 @@ static void bq27z561_current_properties_test(struct kunit *test)
  	KUNIT_EXPECT_EQ(test, f->writes, 0U);
  }
  
@@ -268,11 +277,29 @@ index f18106e47..5fea3c0bf 100644
 +	KUNIT_EXPECT_EQ(test, f->writes, 0U);
 +}
 +
++static void bq27xxx_shutdown_stops_auth_test(struct kunit *test)
++{
++	struct bq27xxx_suspend_test *f = test->priv;
++	unsigned int writes;
++
++	bq27xxx_auth_test_start(test);
++	flush_delayed_work(&f->di.auth_work);
++	KUNIT_ASSERT_TRUE(test, delayed_work_pending(&f->di.auth_work));
++	writes = f->writes;
++
++	bq27xxx_battery_shutdown(&f->di);
++	KUNIT_EXPECT_FALSE(test, delayed_work_pending(&f->di.auth_work));
++	KUNIT_EXPECT_EQ(test, bq27xxx_auth_test_result(f), -ENODEV);
++	KUNIT_EXPECT_FALSE(test, f->di.authentic);
++	KUNIT_EXPECT_EQ(test, f->writes, writes);
++}
++
  static struct kunit_case bq27xxx_suspend_cases[] = {
  	KUNIT_CASE(bq27xxx_vendor_average_power_test),
  	KUNIT_CASE(bq27z561_current_properties_test),
  	KUNIT_CASE(bq27xxx_health_alert_test),
 +	KUNIT_CASE(bq27xxx_shutdown_stops_io_test),
++	KUNIT_CASE(bq27xxx_shutdown_stops_auth_test),
  #if IS_ENABLED(CONFIG_BATTERY_BQ27XXX_IIO)
  	KUNIT_CASE(bq27xxx_original_iio_values_test),
  	KUNIT_CASE(bq27xxx_original_iio_range_test),
@@ -385,10 +412,10 @@ index af2efe8cc..7c621a80e 100644
  
  /* debugfs: write a property id to "prop", read the raw reply from "data" */
 diff --git a/include/linux/power/bq27xxx_battery.h b/include/linux/power/bq27xxx_battery.h
-index a2a09d450..b9ba77c86 100644
+index 109949693..783bd3eed 100644
 --- a/include/linux/power/bq27xxx_battery.h
 +++ b/include/linux/power/bq27xxx_battery.h
-@@ -83,6 +83,7 @@ struct bq27xxx_device_info {
+@@ -89,6 +89,7 @@ struct bq27xxx_device_info {
  void bq27xxx_battery_update(struct bq27xxx_device_info *di);
  int bq27xxx_battery_setup(struct bq27xxx_device_info *di);
  void bq27xxx_battery_teardown(struct bq27xxx_device_info *di);
