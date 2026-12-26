@@ -118,7 +118,10 @@ def package_plan(kernel, build, output, package_format, jobs):
             [*profiles, 'pkg.linux-piano.nokerneldbg']))
     elif package_format == 'rpm':
         environment['RPM_PKGBASE'] = 'linux-piano-' + release.lower().replace('_', '-')
-        command += ['INSTALL_MOD_STRIP=0', 'modules_install']
+        # The sealed modules are already stripped (INSTALL_MOD_STRIP=1). Leave
+        # INSTALL_MOD_STRIP unset: Kbuild treats any value other than 1 as
+        # extra flags for strip, so INSTALL_MOD_STRIP=0 runs `strip 0 <module>`.
+        command += ['modules_install']
     else:
         environment.update(PACMAN_PKGBASE='linux-piano-' + release.lower().replace('_', '-'),
                            PACMAN_EXTRAPACKAGES='headers',
