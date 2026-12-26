@@ -3,3 +3,6 @@
 # in the same group when using an older kernel.
 ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", DRIVERS=="NVT-ts-spi", ENV{LIBINPUT_DEVICE_GROUP}="piano-touchscreen"
 ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="piano NT36532 THP touchscreen|Piano Focus Pen Pro", ENV{LIBINPUT_DEVICE_GROUP}="piano-touchscreen"
+# Ignore the unused BLE Mouse HID application on Xiaomi Focus Pens so GNOME
+# stays in tablet touch-mode when no physical keyboard or mouse is attached.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Xiaomi Focus Pen* Mouse", ENV{LIBINPUT_IGNORE_DEVICE}="1"

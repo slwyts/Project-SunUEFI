@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: MIT
+# Provide a descriptive GPU name for switcheroo-control on non-PCI Adreno 830.
+ACTION!="remove", SUBSYSTEM=="platform", DRIVER=="adreno", ENV{OF_COMPATIBLE_0}=="qcom,adreno-44050001", ENV{SWITCHEROO_CONTROL_VENDOR_NAME}="Qualcomm", ENV{SWITCHEROO_CONTROL_PRODUCT_NAME}="Adreno 830"

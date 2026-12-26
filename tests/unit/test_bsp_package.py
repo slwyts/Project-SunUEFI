@@ -51,6 +51,8 @@ class BspPackageTests(unittest.TestCase):
         self.assertNotIn('etc/wireplumber/wireplumber.conf.d/50-piano-camera.conf', report['payload_files'])
         self.assertIn(DMA_HEAP_RULE, report['payload_files'])
         self.assertIn(FPRINTD_DROP_IN, report['payload_files'])
+        self.assertIn('etc/udev/rules.d/79-piano-gpu.rules', report['payload_files'])
+        self.assertIn('etc/udev/rules.d/79-piano-pen-touch-group.rules', report['payload_files'])
         self.assertNotIn(bsp.OLD_FPRINTD_DROP_IN, report['payload_files'])
         self.assertNotIn('etc/udev/rules.d/70-piano-camera.rules', report['payload_files'])
         row=report['payload_files']['etc/modules-load.d/piano-bluetooth.conf']

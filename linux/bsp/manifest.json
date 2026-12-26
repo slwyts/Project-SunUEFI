@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "component": "piano-device-config",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "source": {
     "url": "https://github.com/blu-sharky/debian-piano.git",
     "commit": "25babfe3ff5d8ddee98b1e0ea88152d69a0c01b1"
@@ -385,8 +385,22 @@
       "source_component": "Project SunUEFI",
       "source_git_mode": "100644",
       "license": "MIT",
-      "sha256": "13001fcc77d4a1823b7c43e93f808e8294527636f50fc15d4876fa95f8816664",
-      "source_sha256": "13001fcc77d4a1823b7c43e93f808e8294527636f50fc15d4876fa95f8816664"
+      "sha256": "73764ece2d5f6e683dac03784ef10be1136a50ae17fa28651f49fd9cbdca5be3",
+      "source_sha256": "73764ece2d5f6e683dac03784ef10be1136a50ae17fa28651f49fd9cbdca5be3"
+    },
+    {
+      "group": "common",
+      "path": "etc/udev/rules.d/79-piano-gpu.rules",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/etc/udev/rules.d/79-piano-gpu.rules",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "sha256": "72bec833dff13ba537628b995ae6326e4f905cad6eff34d202cd24135484a024",
+      "source_sha256": "72bec833dff13ba537628b995ae6326e4f905cad6eff34d202cd24135484a024"
     },
     {
       "group": "common",
