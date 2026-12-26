@@ -19,6 +19,8 @@ PRODUCT_NAVIGATION_SOURCES = (
     'config/simpleinit.static.uefi.cfg',
     'upstream/simple-init/root/etc/simpleinit.static.uefi.cfg',
     'upstream/simple-init/src/confd/uefi.c',
+    'upstream/simple-init/src/confd/SimpleInitConfd.inf',
+    'upstream/simple-init/src/confd/piano_config.c',
     'upstream/simple-init/src/confd/file.c',
     'upstream/simple-init/src/filesystem/volume/uefi.c',
     'upstream/simple-init/src/filesystem/layer/uefi.c',

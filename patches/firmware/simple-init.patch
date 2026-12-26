@@ -88,30 +88,6 @@ index 4d6900c990e2eff7bb7f408d7eb92c8deca581c8..860ccb3a033a166788b3ca1b689c50ff
  	gBS->Exit(gImageHandle,EFI_ABORTED,0,NULL);
  	return -1;
  }
-diff --git a/src/boot/reboot_uefi.c b/src/boot/reboot_uefi.c
-index 188089179dca85bf6a3761d511dcd26fdbccc39b..fe2eef7c684373fd9984bb803d1b3a6d3bbe7e27 100644
---- a/src/boot/reboot_uefi.c
-+++ b/src/boot/reboot_uefi.c
-@@ -8,6 +8,7 @@
- 
- #include<errno.h>
- #include<string.h>
-+#include<stdlib.h>
- #include"boot.h"
- #include"confd.h"
- #include"logger.h"
-@@ -29,7 +30,10 @@ int run_boot_reboot(boot_config*boot){
- 		default:ERET(EINVAL);
- 	}
- 	confd_save_file(NULL);
--	adv_reboot(cmd,data);
-+	if(adv_reboot(cmd,data)==0){
-+		if(data)free(data);
-+		return 0;
-+	}
- 	tlog_warn("reset system failed");
- 	return -1;
- }
 diff --git a/src/gui/SimpleInitGUI.inf b/src/gui/SimpleInitGUI.inf
 index 6107fc80c2d5e139da35895232cda6468bb2307f..32d1531db2a6ca47ea6c7bad29d42930da0e83bc 100644
 --- a/src/gui/SimpleInitGUI.inf
@@ -349,7 +325,7 @@ index 400fa6ca76f2b6fc3895e496e9773815685ed45a..9bb9363e82515cfea91598422db6a602
  		EFI_LOADED_IMAGE_PROTOCOL*li;
  		EFI_DEVICE_PATH_PROTOCOL*dp;
 diff --git a/src/gui/interface/core/bootmenu.c b/src/gui/interface/core/bootmenu.c
-index 76d8540a68304a36c757c8e0b5b39c9358b5b9da..9a44c326c09dff5e289bda2e6c6ab755186bca59 100644
+index 76d8540a68304a36c757c8e0b5b39c9358b5b9da..bc3d1fb9f6c372313c353b9f47779b7220499621 100644
 --- a/src/gui/interface/core/bootmenu.c
 +++ b/src/gui/interface/core/bootmenu.c
 @@ -20,6 +20,10 @@
@@ -363,7 +339,7 @@ index 76d8540a68304a36c757c8e0b5b39c9358b5b9da..9a44c326c09dff5e289bda2e6c6ab755
  
  struct bootmenu;
  struct bootmenu_item;
-@@ -116,10 +120,27 @@ static void bootmenu_boot(void*data){
+@@ -116,7 +120,7 @@ static void bootmenu_boot(void*data){
  	struct bootmenu_item*bi;
  	if(!bm||!(bi=bm->selected))return;
  	if(bootmenu_chdir(bi))return;
@@ -372,27 +348,7 @@ index 76d8540a68304a36c757c8e0b5b39c9358b5b9da..9a44c326c09dff5e289bda2e6c6ab755
  	confd_set_string("boot.current",bi->cfg.ident);
  	confd_set_save("boot.current",false);
  	#ifdef ENABLE_UEFI
-+	if(PianoProductRebootManaged()){
-+		if(strcmp(bi->cfg.ident,"continue")==0){
-+			EFI_STATUS status=PianoProductRequestContinue();
-+			if(status==EFI_SUCCESS)gui_run_and_exit(NULL);
-+			else msgbox_alert("未能返回 Android，请稍后重试。");
-+			return;
-+		}
-+		UINT32 action=strcmp(bi->cfg.ident,"piano-setup")==0?PIANO_PRODUCT_ACTION_SETUP:
-+			strcmp(bi->cfg.ident,"piano-stable")==0?PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE:
-+			strcmp(bi->cfg.ident,"piano-shell")==0?PIANO_PRODUCT_ACTION_SHELL:PIANO_PRODUCT_ACTION_NONE;
-+		if(action!=PIANO_PRODUCT_ACTION_NONE){
-+			EFI_STATUS status=PianoProductRequestNavigation(action);
-+			if(status==EFI_SUCCESS)gui_run_and_exit(NULL);
-+			else tlog_warn("product navigation request failed");
-+			return;
-+		}
-+	}
- 	if(bi->cfg.mode==BOOT_SIMPLE_INIT){
- 		lv_async_call(enter_simple_init,NULL);
- 		return;
-@@ -197,6 +218,7 @@ static void bootmenu_item_click(lv_event_t*e){
+@@ -197,6 +201,7 @@ static void bootmenu_item_click(lv_event_t*e){
  	lv_obj_set_checked(bi->btn,true);
  	lv_obj_clear_flag(bi->chk,LV_OBJ_FLAG_HIDDEN);
  	bi->bm->selected=bi;

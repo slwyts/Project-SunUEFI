@@ -85,7 +85,7 @@ def prepare_language(root, si):
 
 
 def prepare_defaults(root, si):
-    """Load built-in defaults before external static/user configuration."""
+    """Keep the product menu independent of partition labels and open volumes."""
     main_c = si / 'src/main/uefimain.c'
     text = main_c.read_text()
     begin = text.index('\tconfd_init();\n')
@@ -108,53 +108,32 @@ def prepare_defaults(root, si):
         raise ValueError('Unexpected SimpleInit startup configuration')
     main_c.write_text(text[:begin] + '\tconfd_init();\n' + text[end:])
 
+    from prepare_product_pump import transform
     config_c = si / 'src/confd/uefi.c'
     text = config_c.read_text()
-    defaults = '''	// The product's real static config is embedded in the application rootfs.
-#if defined(PIANO_PRODUCT_GUI_PUMP) && PIANO_PRODUCT_GUI_PUMP
-	if(conf_include_file(NULL,"rootfs:///etc/simpleinit.static.uefi.cfg")!=0)
-		EDONE(tlog_warn("load built-in product config failed"));
-#else
-	char *language=strdup("zh_CN.UTF-8");
+    # In the product piano_config.c owns initialization and all default I/O.
+    # Only diagnostic builds should scan volumes for a configuration file.
+    for start, end in (('static char*def_path=NULL;', 'int open_confd_socket('),
+                       ('int confd_quit(){', 'int confd_dump(enum log_level level){'),
+                       ('int confd_load_file(const char*file){', 'int64_t confd_count(const char*path){')):
+        text = transform(text, start, '#if !defined(PIANO_PRODUCT_GUI_PUMP) || !PIANO_PRODUCT_GUI_PUMP\n' + start, str(config_c))
+        text = transform(text, end, '#endif\n' + end, str(config_c))
+    anchor = '\tdef_fp=NULL,def_path=NULL;\n'
+    defaults = '''	char *language=strdup("zh_CN.UTF-8");
 	if(!language)EDONE(tlog_warn("allocate default language failed"));
 	if(conf_set_string_inc("language",language,0,0,true)!=0)free(language);
 	conf_set_integer_inc("boot.timeout",150,0,0,true);
 	conf_set_boolean_inc("gui.driver.pointer.use_first",false,0,0,true);
-#endif
 '''
-    anchor = '\tdef_fp=NULL,def_path=NULL;\n\tload_default();'
-    replacement = '\tdef_fp=NULL,def_path=NULL;\n' + defaults + '\tload_default();'
-    if replacement not in text:
-        if text.count(anchor) != 1:
-            raise ValueError('Unexpected SimpleInit config initialization')
-        config_c.write_text(text.replace(anchor, replacement, 1))
-    text = config_c.read_text()
-    # Product settings belong only to our directory on persist. Do not scan
-    # factory partitions or pick an arbitrary writable filesystem for saving.
-    begin = text.index('\tload_default();', text.index('int confd_init()'))
-    end = text.index('\tif(!def_fp||!def_path)', begin)
-    existing = text[begin:end]
-    if '#if defined(PIANO_PRODUCT_GUI_PUMP)' not in existing:
-        product = '''#if defined(PIANO_PRODUCT_GUI_PUMP) && PIANO_PRODUCT_GUI_PUMP
-	fsvol_info *persist=fsvol_lookup_by_part_label("persist");
-	if(persist&&fsvol_open_volume(persist,&f)==0){
-		fsh *directory=NULL;
-		if(fs_open(f,&directory,"sunuefi",FILE_FLAG_FOLDER|FILE_FLAG_CREATE|0700)==0){
-			fs_close(&directory);
-			conf_load_file(f,"/sunuefi/simpleinit.uefi.cfg");
-			set_default(f,"/sunuefi/simpleinit.uefi.cfg");
-			f=NULL;
-		}
-		if(f)fs_close(&f);
-	}
-#else
-'''
-        text = text[:begin] + product + existing + '#endif\n' + text[end:]
-        config_c.write_text(text)
-    text=config_c.read_text()
-    text=text.replace('int confd_quit(){\n\treturn -1;\n}',
-        'int confd_quit(){\n\tif(def_fp)fs_close(&def_fp);\n\tif(def_path)free(def_path);\n\tdef_path=NULL;\n\treturn 0;\n}')
+    text = transform(text, anchor, anchor + defaults, str(config_c))
+    text = transform(text, 'int confd_quit(){\n\treturn -1;\n}',
+                     'int confd_quit(){\n\tif(def_fp)fs_close(&def_fp);\n\tif(def_path)free(def_path);\n\tdef_path=NULL;\n\treturn 0;\n}', str(config_c))
     config_c.write_text(text)
+    inf = config_c.with_name('SimpleInitConfd.inf')
+    text = transform(inf.read_text(), '  uefi.c\n', '  uefi.c\n  piano_config.c\n', str(inf))
+    text = transform(text, '[LibraryClasses]\n', '[LibraryClasses]\n  UefiRuntimeServicesTableLib\n', str(inf))
+    inf.write_text(text)
+    shutil.copyfile(root / 'uefi/components/simple-init/piano_config.c', config_c.with_name('piano_config.c'))
     source = root / 'config/simpleinit.static.uefi.cfg'
     shutil.copyfile(source, si / 'root/etc/simpleinit.static.uefi.cfg')
     return config_c

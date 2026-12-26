@@ -176,7 +176,11 @@ static VOID EfiBootManagerBoot(EFI_BOOT_MANAGER_LOAD_OPTION *Option){
 static EFI_STATUS PianoProductRequestReboot(VOID){++reboot_requests;if(!enabled)return EFI_UNSUPPORTED;if(request_failure)return EFI_ACCESS_DENIED;pending=TRUE;return EFI_SUCCESS;}
 static EFI_STATUS PianoProductRequestReset(UINT32 target){reset_target=target;return PianoProductRequestReboot();}
 static EFI_STATUS PianoProductRequestContinue(VOID){++continue_requests;if(!enabled)return EFI_UNSUPPORTED;if(request_failure)return EFI_ACCESS_DENIED;pending=TRUE;return EFI_SUCCESS;}
-static VOID msgbox_alert(CONST char *message,...){assert(!strcmp(message,"Restart failed, please try again."));++message_errors;}
+static VOID msgbox_alert(CONST char *message,...){
+  assert(!strcmp(message,reset_target==PIANO_PRODUCT_RESET_SHUTDOWN?
+    "Power off failed, please try again.":"Restart failed, please try again."));
+  ++message_errors;
+}
 #define MAX_STRING_LEN 100
 #define ERET(e) do{errno=(e);return -1;}while(0)
 enum reboot_cmd{REBOOT_HALT,REBOOT_POWEROFF,REBOOT_RESTART,REBOOT_COLD,REBOOT_WARM,REBOOT_RECOVERY,REBOOT_FASTBOOT,REBOOT_EDL,REBOOT_DATA};
@@ -184,7 +188,9 @@ enum{BOOT_REBOOT,BOOT_HALT,BOOT_POWEROFF,BOOT_EXIT,BOOT_SIMPLE_INIT};
 typedef struct{UINTN mode;CHAR8 key[256],ident[64],desc[256];bool save,replace,show,enabled;}boot_config;
 static int AsciiStriCmp(CONST char *a,CONST char *b){while(*a&&*b&&tolower((unsigned char)*a)==tolower((unsigned char)*b)){++a;++b;}return tolower((unsigned char)*a)-tolower((unsigned char)*b);}
 static UINTN AsciiStrLen(CONST char *s){return strlen(s);}
-static char *confd_get_string_base(CONST char *key,CONST char *item,VOID *fallback){return NULL;}
+static char *confd_get_string_base(CONST char *key,CONST char *item,VOID *fallback){
+  return *key&&!strcmp(item,"arg")?strdup(key):NULL;
+}
 static VOID confd_save_file(VOID *path){++config_saves;}
 static VOID tlog_warn(CONST char *message){++reboot_warnings;}
 static EFI_STATUS PianoProductRequestNavigation(UINT32 a){assert((a>=1&&a<=3)||a==PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE);++navigation_requests;navigation_action=a;if(request_failure)return EFI_ACCESS_DENIED;pending=TRUE;return EFI_SUCCESS;}
@@ -266,6 +272,34 @@ static VOID reset(BOOLEAN on){
   InitializeListHead(&ShellInfoObject.BufferToFreeList.Link);InitializeListHead(&ShellInfoObject.SplitList.Link);
   user.Action=55;gMisMatch=FALSE;gExitRequired=FALSE;
 }
+static VOID test_power_menu(VOID){
+  static const struct {UINTN mode;const char *arg;UINT32 target;} cases[]={
+    {BOOT_POWEROFF,"",PIANO_PRODUCT_RESET_SHUTDOWN},
+    {BOOT_HALT,"",PIANO_PRODUCT_RESET_SHUTDOWN},
+    {BOOT_REBOOT,"",PIANO_PRODUCT_RESET_NORMAL},
+    {BOOT_REBOOT,"recovery",PIANO_PRODUCT_RESET_RECOVERY},
+    {BOOT_REBOOT,"bootloader",PIANO_PRODUCT_RESET_BOOTLOADER},
+    {BOOT_REBOOT,"edl",PIANO_PRODUCT_RESET_EDL},
+  };
+  for(UINTN i=0;i<ARRAY_SIZE(cases);++i){
+    struct bootmenu_item item={.cfg={.mode=cases[i].mode}};
+    strcpy(item.cfg.key,cases[i].arg);
+    struct bootmenu bm={.selected=&item};
+    reset(TRUE);
+    bootmenu_boot(&bm);
+    assert(pending&&reset_target==cases[i].target&&reboot_requests==1&&gui_exits==1);
+    assert(!legacy_boots&&!native_resets&&!config_saves&&!message_errors);
+    reset(TRUE);request_failure=TRUE;
+    bootmenu_boot(&bm);
+    assert(!pending&&!gui_exits&&message_errors==1&&reboot_requests==1);
+    assert(!legacy_boots&&!native_resets&&!config_saves);
+    reset(FALSE);
+    bootmenu_boot(&bm);
+    assert(legacy_boots==1&&!reboot_requests&&!gui_exits);
+    allow_native_reset=TRUE;
+    assert(run_boot_reboot(&item.cfg)<0&&native_resets==1&&config_saves==1);
+  }
+}
 static VOID test_autoboot(VOID){
   reset(TRUE);
   struct bootmenu_item item={.cfg={.mode=BOOT_EXIT,.ident="linux"}};
@@ -335,7 +369,7 @@ int main(VOID){
   reset(TRUE);assert(adv_reboot(REBOOT_DATA,"recovery")==0&&reset_target==PIANO_PRODUCT_RESET_RECOVERY);
   reset(TRUE);assert(adv_reboot(REBOOT_DATA,NULL)==-1&&errno==EOPNOTSUPP&&!reboot_requests&&!native_resets);
   reset(FALSE);allow_native_reset=TRUE;assert(adv_reboot(REBOOT_COLD,NULL)==-1&&native_resets==1&&!reboot_requests);
-  reset(TRUE);boot_config boot={.mode=BOOT_REBOOT};assert(run_boot_reboot(&boot)==0&&pending&&reboot_requests==1&&config_saves==1&&!reboot_warnings&&!native_resets);
+  test_power_menu();
   reset(TRUE);boot_init_configs();assert(!entry_count); // Entries now come from the built-in static config.
   struct bootmenu_item item={.cfg={.mode=BOOT_EXIT,.ident="linux"}};struct bootmenu bm={.selected=&item};bootmenu_boot(&bm);assert(navigation_action==7&&navigation_requests==1&&gui_exits==1&&!legacy_boots&&!native_resets);
   strcpy(item.cfg.ident,"setup");bootmenu_boot(&bm);assert(navigation_action==2&&navigation_requests==2&&gui_exits==2&&!legacy_boots&&!native_resets);

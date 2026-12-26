@@ -238,10 +238,11 @@ UKI 内含内核、initramfs、DTB 和参数，systemd-stub 调用 Linux EFI stu
 ## 内置菜单与自动保存
 
 [`config/simpleinit.static.uefi.cfg`](../../../config/simpleinit.static.uefi.cfg)
-原样内置在 SimpleInit 的 rootfs 中，先作为静态配置加载，再加载
-`persist/sunuefi/simpleinit.uefi.cfg` 中的用户设置。首次使用不需要复制
-任何文件：目录由固件创建，修改后的设置由 SimpleInit 自动保存。
-静态配置里的默认值不会整份复制到用户文件。
+随 SimpleInit 内置。启动时先加载这份默认配置，再读取 SunUEFI 的非易失
+变量 `SimpleInitConfig`。变量缺失或读不到时使用内置配置。
+菜单定时保存修改，退出时再检查一次。变量只保存用户设置，当前选择和
+扫描到的启动项只在本次启动中使用。设置超过单个变量的容量时保留上次
+保存的内容。手动导入和导出仍使用所选文件。
 
 菜单语言取自 UEFI 变量 `PlatformLang`：`zh-CN` 显示中文，其他值显示英文，
 读不到该变量时显示中文。在固件设置首页的“显示语言”中更改，新语言与其他
@@ -266,25 +267,26 @@ UEFI 变量一起保存在 persist；从固件设置返回时 SimpleInit 重新�
 按键、触摸或滚动取消自动启动。“启动 Linux”排在
 第一项并默认选中；Windows 沿用扫描 `EFI/Microsoft/Boot/bootmgfw.efi`
 的方式发现。菜单保留从文件启动、固件设置、UEFI Shell、文件管理器和
-通用工具。菜单内的 Linux、设置、Shell 与重启动作交给同一个驻留核心处理，
-不会为每个页面重新创建 USB 或存储服务。
+通用工具。菜单内的 Linux、设置、Shell、关机和重启都交给驻留核心处理。
+核心接受关机或重启请求后，菜单直接退出，由核心安全释放硬件资源。
+请求失败时菜单会提示重试。
 
 菜单顺序使用 `boot.configs.<入口>.order` 整数。入口的 `desc` 是英文 gettext
 消息 ID，中文翻译在 `uefi/components/simple-init/zh_CN.po`，构建时排在上游
 SimpleInit 中文目录之前合并。
-`tools/prepare_simpleinit.py` 负责配置与保存路径，
+`tools/prepare_simpleinit.py` 接入 `uefi/components/simple-init/piano_config.c`，
+由它通过 UEFI 变量读写菜单设置。
 `tools/prepare_product_ui.py` 负责动作分发和上游 EFI 文件扫描适配。
 文件系统 URL 使用完整设备路径，查找对应 SimpleFileSystem，不把父磁盘
 误当成分区文件系统。
 
 ## persist 中的 UEFI 变量
 
-SimpleInit 设置与 UEFI 变量分开保存：
+引导助手写入语言文件，固件把菜单设置与其他非易失变量一起保存在两个轮换的副本中。
 
 ```text
 persist/sunuefi/
 ├── android-language
-├── simpleinit.uefi.cfg
 ├── nvram-a.bin
 └── nvram-b.bin
 ```

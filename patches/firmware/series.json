@@ -94,7 +94,7 @@
       "repository": "upstream/simple-init",
       "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
       "patch": "simple-init.patch",
-      "sha256": "656e5898f49285a852fa2766aa14b847c476e94e6992d8f9c4f5eafe740131db",
+      "sha256": "587dd6c7d459d4b3188c11e55fd13303686cafb05badeb0e8172467b37039ca0",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",

@@ -225,8 +225,7 @@ hook(SHELL+'ConsoleLogger.c',
      '      if (PianoProductReturnCoreRequested ()) {\n        return EFI_ABORTED;\n      }\n'
      '      ASSERT_EFI_ERROR (Status);')
 
-# UEFI SimpleInit's reboot menu already exits its GUI and calls adv_reboot from
-# the normal after_exit boot dispatcher. Keep Linux/native Null behavior intact.
+# Only the resident core can retire the hardware before resetting the tablet.
 include(SI+'src/lib/reboot.c', '#include<Library/BaseLib.h>\n')
 hook(SI+'src/lib/SimpleInitLib.inf', '[LibraryClasses]\n', '[LibraryClasses]\n  PianoProductPumpLib\n')
 hook(SI+'src/lib/reboot.c', 'int adv_reboot(enum reboot_cmd cmd,char*data){\n\tUINTN s=0;',
@@ -250,9 +249,12 @@ hook(SI+'src/lib/reboot.c', 'int adv_reboot(enum reboot_cmd cmd,char*data){\n\tU
      '\t\tif(status!=EFI_SUCCESS)ERET(EIO);\n'
      '\t\treturn 0;\n\t}\n\tUINTN s=0;')
 hook(SI+'src/boot/reboot_uefi.c', '#include<string.h>\n', '#include<string.h>\n#include<stdlib.h>\n')
-hook(SI+'src/boot/reboot_uefi.c', '\tadv_reboot(cmd,data);\n\ttlog_warn("reset system failed");',
-     '\tif(adv_reboot(cmd,data)==0){\n\t\tif(data)free(data);\n\t\treturn 0;\n\t}\n'
-     '\ttlog_warn("reset system failed");')
+include(SI+'src/boot/reboot_uefi.c', '#include"boot.h"\n')
+hook(SI+'src/boot/reboot_uefi.c', '\tconfd_save_file(NULL);\n\tadv_reboot(cmd,data);',
+     '\tif(!PianoProductRebootManaged())confd_save_file(NULL);\n'
+     '\tint result=adv_reboot(cmd,data);\n'
+     '\tif(data)free(data);\n'
+     '\tif(result==0)return 0;')
 
 # Menu content comes from config/simpleinit.static.uefi.cfg. These hooks only
 # dispatch product actions and expose upstream's generic file/tool activities.
@@ -339,9 +341,17 @@ hook(SI+'src/gui/interface/core/bootmenu.c',
      '\t\tpiano_bootmenu_sort(cs);\n\t\tfor(size_t i=0;cs[i];i++)bootmenu_add(bm,cs[i]);')
 hook(SI+'src/gui/interface/core/bootmenu.c', '\t\tlv_async_call(enter_simple_init,NULL);',
      '\t\tlv_async_call(piano_bootmenu_enter,confd_get_string_base(bi->cfg.key,"activity",NULL));')
+# A managed power request returns immediately. Leave via gui_main's normal
+# save and cleanup instead of boot()'s diagnostic console and ten-second wait.
 hook(SI+'src/gui/interface/core/bootmenu.c', '\t#ifdef ENABLE_UEFI\n\tif(bi->cfg.mode==BOOT_SIMPLE_INIT){',
      '\t#ifdef ENABLE_UEFI\n'
      '\tif(PianoProductRebootManaged()){\n'
+     '\t\tif(bi->cfg.mode==BOOT_REBOOT||bi->cfg.mode==BOOT_POWEROFF||bi->cfg.mode==BOOT_HALT){\n'
+     '\t\t\textern int run_boot_reboot(boot_config*boot);\n'
+     '\t\t\tif(run_boot_reboot(&bi->cfg)==0)gui_run_and_exit(NULL);\n'
+     '\t\t\telse if(bi->cfg.mode==BOOT_REBOOT)msgbox_alert("Restart failed, please try again.");\n'
+     '\t\t\telse msgbox_alert("Power off failed, please try again.");\n'
+     '\t\t\treturn;\n\t\t}\n'
      '\t\tif(strcmp(bi->cfg.ident,"continue")==0){\n'
      '\t\t\tEFI_STATUS status=PianoProductRequestContinue();\n'
      '\t\t\tif(status==EFI_SUCCESS)gui_run_and_exit(NULL);\n'
@@ -488,7 +498,8 @@ hook(SI+'src/boot/bootdef.c','\telse for(i=0;i<cnt;i++){\n\t\tCopyMem(opt,def,si
      '\t\tfound=true;\n'
      '\t\tCopyMem(opt,def,sizeof(struct boot_config));')
 hook(SI+'src/boot/bootdef.c','\tconfd_set_boolean("boot.configs.uefi-bootmenu.show",true);\n',
-     '\tconfd_set_boolean("boot.configs.uefi-bootmenu.show",found);\n')
+     '\tconfd_set_boolean("boot.configs.uefi-bootmenu.show",found);\n'
+     '\tconfd_set_save("boot.configs.uefi-bootmenu.show",false);\n')
 hook(SI+'src/boot/uefi_option.c','\t\tEfiBootManagerBoot(&bo[i]);\n\t\treturn 0;',
      '\t\tif(PianoProductRebootManaged()){\n'
      '\t\t\tEFI_STATUS status=PianoProductIsSimpleInitOption(bo[i].FilePath)?EFI_ACCESS_DENIED:\n'
@@ -635,7 +646,7 @@ def prepare(root=ROOT, apply=False, check_pins=True):
         desired[path]=transform(desired[path],old,new,relative)
     outputs={path:value.replace('\n',newline[path].decode()).encode() for path,value in desired.items()}
     bootdef=root/(SI+'src/boot/bootdef.c')
-    boot_text=bootdef.read_text()
+    boot_text=desired[bootdef]
     for previous in (legacy_entries,legacy_entries.replace('返回 Android（重启）','重启')):
         boot_text=boot_text.replace(previous,'')
     outputs[bootdef]=boot_text.encode()
