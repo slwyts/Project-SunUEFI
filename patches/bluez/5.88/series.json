@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "5.88",
-  "targets": ["debian-gnome", "debian-kde", "debian-denial", "nyarch-gnome", "arch-denial"],
+  "targets": ["debian-gnome", "debian-kde", "nyarch-gnome", "arch-kde", "denial-os"],
   "patches": [
     {
       "file": "0001-hog-read-uncached-pnp-id.patch",

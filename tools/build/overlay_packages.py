@@ -524,7 +524,7 @@ def read_pacman(path, target):
 def pacman_image_packages(target, packages, installed):
     """Install defaults and upgrade already installed splits; publish the rest."""
     defaults = {**PACMAN_CAMERA_DEFAULTS,
-                'plasma_camera': {'plasma-camera'} if target == 'steamos' else set()}
+                'plasma_camera': {'plasma-camera'} if target in ('steamos', 'arch-kde') else set()}
     if target == 'steamos':
         defaults['pipewire'] = defaults['pipewire'] | STEAMOS_PIPEWIRE_RUNTIME
     return {archive: row for archive, row in packages.items()

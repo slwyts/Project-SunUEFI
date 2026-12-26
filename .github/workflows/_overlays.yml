@@ -37,40 +37,23 @@ jobs:
       - name: Load the verified builder and fixed sources
         run: |
           python3 tools/build/ci_container.py load
-          if [[ "$SUNUEFI_BUILD_TARGET" != *-denial ]]; then
-            ./build.sh sources
-          fi
-      - if: endsWith(matrix.target, '-denial')
-        uses: ./.github/actions/build-input
-        with:
-          operation: download
-          name: denial-compositor
-      - name: Cache the signed Denial release inputs
-        if: endsWith(matrix.target, '-denial')
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: build/source-cache/denial
-          key: denial-release-${{ matrix.target }}-${{ hashFiles('config/denial.json', 'config/keys/denial-repo-key.asc') }}
-      - if: ${{ !endsWith(matrix.target, '-denial') }}
-        uses: ./.github/actions/build-input
+          ./build.sh sources
+      - uses: ./.github/actions/build-input
         with:
           operation: download
           name: kernel
       - name: Cache the pinned Mesa source inputs
-        if: ${{ !endsWith(matrix.target, '-denial') }}
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: build/source-cache/mesa-27
           key: mesa-sources-v1-${{ hashFiles('config/mesa.json') }}-${{ matrix.target }}
           restore-keys: mesa-sources-v1-${{ hashFiles('config/mesa.json') }}-
-      - if: ${{ !endsWith(matrix.target, '-denial') }}
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: build/toolchains/*.tar.zst
           key: llvm-arm64-${{ hashFiles('config/kernel-llvm.json', 'tools/desktop/prepare_kernel_llvm.py') }}
       - name: Restore the overlay compiler cache
         id: overlay-ccache
-        if: ${{ !endsWith(matrix.target, '-denial') }}
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: build/ccache
@@ -79,7 +62,6 @@ jobs:
             ccache-${{ runner.arch }}-overlays-${{ matrix.target }}-${{ github.sha }}-
             ccache-${{ runner.arch }}-overlays-${{ matrix.target }}-
       - name: Restore the last completed overlay package set
-        if: ${{ !endsWith(matrix.target, '-denial') }}
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: build/overlay-cache/${{ matrix.target }}
@@ -101,9 +83,6 @@ jobs:
               git config --global --add safe.directory /workspace
               git config --global --add safe.directory "/workspace/*"
               output="artifacts/packages/overlays/$SUNUEFI_BUILD_TARGET"
-              if [[ "$SUNUEFI_BUILD_TARGET" == *-denial ]]; then
-                exec ./build.sh denial --overlay-target "$SUNUEFI_BUILD_TARGET" --package-output "$output"
-              fi
               python3 -m venv .venv
               .venv/bin/pip install -r requirements-build.txt
               . .venv/bin/activate
@@ -120,7 +99,6 @@ jobs:
               --output "artifacts/packages/overlays/$SUNUEFI_BUILD_TARGET"
       - id: completed
         name: Stage the verified overlay set for reuse across runs
-        if: ${{ !endsWith(matrix.target, '-denial') }}
         run: |
           packages="artifacts/packages/overlays/$SUNUEFI_BUILD_TARGET"
           cache="build/overlay-cache/$SUNUEFI_BUILD_TARGET"

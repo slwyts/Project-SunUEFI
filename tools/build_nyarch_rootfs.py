@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Arch Linux ARM images with Nyarch GNOME or Denial and the Piano BSP."""
+"""Build Arch Linux ARM images (Nyarch GNOME, Arch KDE, Denial OS) with the Piano BSP."""
 import argparse
 import hashlib
 import json
@@ -19,7 +19,6 @@ import build_nyarch_apps
 import build_release_rootfs as release
 from build_piano_runtime_helpers import source_patches
 from build import arch_mesa, overlay_cache, overlay_packages, overlay_release, sensors
-from build.denial import image_manifest
 from build_chroot import arch_mirror_urls
 import stage_arch_piano
 from build_steamos_rootfs import kde_package_is_current, sensor_recipes
@@ -30,33 +29,42 @@ OVERLAY_TARGET = 'nyarch-gnome'
 SHARED_OVERLAYS = frozenset(('mesa', 'fastrpc', 'libssc', 'iio-sensor-proxy', 'ffmpeg',
                              *overlay_packages.PACMAN_CAMERA, 'libwacom', 'libfprint',
                              'bluez'))
+DENIAL_OS_OVERLAYS = SHARED_OVERLAYS - {'plasma_camera'}
+DESKTOP_TARGETS = {
+    'nyarch': ('nyarch-gnome', 'gnome'),
+    'kde': ('arch-kde', 'kde'),
+    'denial-os': ('denial-os', 'denial'),
+}
 
 
 def run(*args, **kwargs):
     return subprocess.run([str(x) for x in args], check=True, **kwargs)
 
 
-def shared_overlays(published):
+def shared_overlays(published, *, components_filter=SHARED_OVERLAYS):
     repository, packages, components = published
     return (repository,
-            {name: row for name, row in packages.items() if row['component'] in SHARED_OVERLAYS},
-            {name: row for name, row in components.items() if name in SHARED_OVERLAYS})
+            {name: row for name, row in packages.items() if row['component'] in components_filter},
+            {name: row for name, row in components.items() if name in components_filter})
 
 
 def build(args):
     desktop_name = getattr(args, 'desktop', 'nyarch')
-    denial = desktop_name == 'denial'
-    target = 'arch-denial' if denial else OVERLAY_TARGET
-    if denial and getattr(args, 'packages_only', None):
+    if desktop_name not in DESKTOP_TARGETS:
+        raise ValueError('Unsupported Arch desktop: ' + desktop_name)
+    target, assemble_desktop = DESKTOP_TARGETS[desktop_name]
+    nyarch = desktop_name == 'nyarch'
+    denial_os = desktop_name == 'denial-os'
+    if not nyarch and getattr(args, 'packages_only', None):
         raise ValueError('Build the shared Arch packages with nyarch-gnome-rootfs --packages-only')
     if args.output is None:
         args.output = ROOT / 'build/distros' / (target + '-piano')
-    denial_packages = image_manifest(
-        getattr(args, 'denial_packages', None), 'arch-denial', desktop=desktop_name,
-        published=getattr(args, 'published_packages', None) is not None)
     output, package_output, published = overlay_packages.pacman_build_mode(args, OVERLAY_TARGET, ROOT)
-    if denial and published:
-        published = shared_overlays(published)
+    if not nyarch and published:
+        published = shared_overlays(
+            published,
+            components_filter=DENIAL_OS_OVERLAYS if denial_os else SHARED_OVERLAYS,
+        )
     if os.geteuid() or not output.is_relative_to(ROOT / 'build/distros'):
         raise ValueError('Use root and an output below build/distros')
     cfg = json.loads((ROOT / 'config/nyarch.json').read_text())
@@ -89,19 +97,19 @@ def build(args):
         raise ValueError('Output already exists; use --resume for this build')
     if not output.exists():
         options = assemble_rootfs.parser().parse_args([
-            '--distro', 'arch', '--desktop', 'denial' if denial else 'gnome', '--execute',
+            '--distro', 'arch', '--desktop', assemble_desktop, '--execute',
             '--output', str(output), '--base-file', str(archive),
             '--base-url', base_url, '--base-sha256', base_hash])
         plan = assemble_rootfs.plan(options)
         # The saved plan also selects the mirror for subsequent package builds.
         plan['pacman_build_mirrors'] = mirrors
-        assemble_rootfs.execute(plan, defer_denial=denial)
+        assemble_rootfs.execute(plan, defer_denial=denial_os)
     else:
         manifest = output / 'manifest.json'
         if not manifest.is_file():
             raise ValueError('The base desktop assembly did not complete')
         record = json.loads(manifest.read_text())
-        if record.get('desktop') != ('denial' if denial else 'gnome'):
+        if record.get('desktop') != assemble_desktop:
             raise ValueError('Resume must use the same desktop as the existing build')
         if record.get('pacman_build_mirrors') != mirrors:
             raise ValueError('The Arch build mirror has changed; choose a new output directory')
@@ -129,7 +137,7 @@ def build(args):
     if published:
         # These are also product runtime dependencies, including user-facing
         # packages normally installed while building the four Nyarch apps.
-        if not denial:
+        if nyarch:
             with release.build_resolver(root), build_nyarch_apps.guest_environment(root) as guest:
                 assemble_rootfs.pacman_retry(
                     guest, ['pacman', '-Syu', '--needed', '--noconfirm', *build_nyarch_apps.PACKAGES]
@@ -138,8 +146,8 @@ def build(args):
     else:
         sensor_source, _ = sensors.source_workspace(inputs / 'sensors', policy['sensors'])
         records, packages = build_overlays(root, output, inputs, sensor_source, applications,
-                                           refresh=not package_output, nyarch_desktop=not denial,
-                                           plasma=package_output is not None)
+                                           refresh=not package_output, nyarch_desktop=nyarch,
+                                           plasma=(package_output is not None or desktop_name == 'kde'))
         if package_output:
             commit = json.loads((kernel / 'manifest.json').read_text())['source_commit']
             packages.update(overlay_packages.fingerprint_pacman_packages(
@@ -151,7 +159,7 @@ def build(args):
         records['device_configuration'], records['audio_topology_package'], \
             records['power_profiles_package'] = overlay_packages.install_local_arch_bsp(root)
 
-    desktop, extensions = nyarch_material(cfg, inputs) if not denial else (None, None)
+    desktop, extensions = nyarch_material(cfg, inputs) if nyarch else (None, None)
     runtime = output / 'runtime'
     from build_release_helpers import inputs_current
     if (runtime / 'manifest.json').is_file() and not inputs_current(runtime):
@@ -164,17 +172,16 @@ def build(args):
             '--firmware-root', root)
     stage_arch_piano.stage(argparse.Namespace(
         rootfs=root, kernel=kernel, runtime=runtime,
-        bootstrap_sysroot=args.bootstrap_sysroot, desktop='denial' if denial else 'nyarch',
+        bootstrap_sysroot=args.bootstrap_sysroot, desktop=desktop_name,
         desktop_source=desktop, extensions=extensions,
         published_packages=installed_overlays,
-        denial_packages=denial_packages,
         device_configuration=records['device_configuration'],
         audio_topology_package=records['audio_topology_package'],
         power_profiles_package=records['power_profiles_package']))
     manifest = output / 'manifest.json'
     record = json.loads(manifest.read_text())
     record.update(base_archive_sha256=base_hash, **records)
-    if not denial:
+    if nyarch:
         record['nyarch_inputs'] = cfg
     if published:
         record['overlay_manifest_sha256'] = release.digest(args.published_packages)
@@ -341,13 +348,11 @@ def build_overlays(root, output, inputs, sensor_source, apps, *, refresh, nyarch
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--desktop', choices=('nyarch', 'denial'), default='nyarch')
+    parser.add_argument('--desktop', choices=('nyarch', 'kde', 'denial-os'), default='nyarch')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--bootstrap-sysroot', type=Path, default=Path('/'))
     parser.add_argument('--resume', action='store_true')
     overlay_packages.pacman_arguments(parser)
-    parser.add_argument('--denial-packages', type=Path, metavar='MANIFEST',
-                        help='Install the published Denial package set for the Arch Denial image')
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.worker:

@@ -183,15 +183,17 @@ class SharedProductsTests(unittest.TestCase):
 
     def test_matrix_builds_common_products_once_without_changing_root_targets(self):
         self.assertEqual(ci_build_targets.DISTROS,
-                         ['debian-gnome', 'debian-kde', 'debian-denial',
-                          'nyarch-gnome', 'arch-denial', 'steamos'])
+                         ['debian-gnome', 'debian-kde', 'nyarch-gnome',
+                          'arch-kde', 'denial-os', 'steamos'])
         self.assertEqual(ci_build_targets.shared_kinds(ci_build_targets.DISTROS), ['firmware', 'kernel'])
         self.assertEqual(ci_build_targets.shared_kinds(['uefi']), ['firmware'])
         self.assertEqual(ci_build_targets.shared_kinds(['linux']), ['kernel'])
         self.assertEqual(ci_build_targets.shared_kinds([]), [])
         self.assertEqual(ci_build_targets.overlay_targets(ci_build_targets.DISTROS),
-                         ['debian-gnome', 'nyarch-gnome', 'steamos', 'debian-denial', 'arch-denial'])
+                         ['debian-gnome', 'nyarch-gnome', 'steamos'])
         self.assertEqual(ci_build_targets.overlay_targets(['debian-kde']), ['debian-gnome'])
+        self.assertEqual(ci_build_targets.overlay_targets(['arch-kde']), ['nyarch-gnome', 'steamos'])
+        self.assertEqual(ci_build_targets.overlay_targets(['denial-os']), ['nyarch-gnome', 'steamos'])
         self.assertEqual(ci_build_targets.overlay_targets(['linux', 'uefi']), [])
 
 

@@ -93,9 +93,9 @@ def github_artifact(name, artifact_id, **changes):
 
 class BuildDownloadsTests(unittest.TestCase):
     def test_single_distro_uses_the_selected_attempt_logs_and_exact_set(self):
-        expected = downloads.artifact_names(['debian-denial'])
+        expected = downloads.artifact_names(['denial-os'])
         self.assertEqual(expected, {'SunUEFI-ESP', 'SunUEFI-Module', 'SunUEFI-UEFI-Fastboot',
-                                    'SunUEFI-Root-debian-denial', 'logs'})
+                                    'SunUEFI-Root-denial-os', 'logs'})
         artifacts = [github_artifact(name, artifact_id)
                      for artifact_id, name in enumerate(sorted(expected - {'logs'}), 10)]
         artifacts.extend([github_artifact('logs-1', 1), github_artifact('logs-2', 2),
@@ -127,7 +127,7 @@ class BuildDownloadsTests(unittest.TestCase):
 
     def test_download_summary_links_only_this_builds_downloads(self):
         url = downloads.public_url('builds/100/2/downloads.json')
-        for targets in ([], ['debian-denial'], downloads.DISTROS):
+        for targets in ([], ['denial-os'], downloads.DISTROS):
             with self.subTest(targets=targets):
                 archives = {name: github_artifact(name, artifact_id)
                             for artifact_id, name in enumerate(downloads.artifact_names(targets), 1)}

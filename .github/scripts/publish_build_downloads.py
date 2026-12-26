@@ -33,9 +33,9 @@ NOT_FOUND = ('404', 'NotFound', 'NoSuchKey')
 SYSTEM_TITLES = {
     'debian-gnome': 'Debian GNOME',
     'debian-kde': 'Debian KDE',
-    'debian-denial': 'Debian Denial',
     'nyarch-gnome': 'Arch Linux ARM + GNOME（Nyarch）',
-    'arch-denial': 'Arch Linux ARM + Denial',
+    'arch-kde': 'Arch Linux ARM + KDE Plasma',
+    'denial-os': 'Denial OS',
     'steamos': 'SteamOS（实验版）',
 }
 

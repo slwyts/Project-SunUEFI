@@ -10,13 +10,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 import ci_build_targets as targets
 
-PRODUCTS = ['debian-gnome', 'debian-kde', 'debian-denial', 'nyarch-gnome',
-            'arch-denial', 'steamos']
+PRODUCTS = ['debian-gnome', 'debian-kde', 'nyarch-gnome', 'arch-kde',
+            'denial-os', 'steamos']
 
 
 class CiBuildTargetsTests(unittest.TestCase):
     def test_arch_images_share_two_abi_matched_provider_sets(self):
-        for target in ('nyarch-gnome', 'steamos'):
+        for target in ('nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'):
             selected = targets.select([], target)
             self.assertEqual(selected, [target])
             self.assertEqual(targets.overlay_targets(selected), ['nyarch-gnome', 'steamos'])
@@ -52,26 +52,24 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.select(['tools/desktop/build_kwin_package.py']), ['debian-kde'])
         self.assertEqual(targets.select(['linux/desktops/gnome/defaults.ini']), ['debian-gnome', 'nyarch-gnome'])
         self.assertEqual(targets.select(['config/nyarch.json']), ['nyarch-gnome'])
-        self.assertEqual(targets.select(['linux/desktops/kde/config/kwinoutputconfig.json']), ['debian-kde'])
+        self.assertEqual(targets.select(['linux/desktops/kde/config/kwinoutputconfig.json']),
+                         ['debian-kde', 'arch-kde'])
         self.assertEqual(targets.select(['config/steamos.json']), ['steamos'])
         self.assertEqual(targets.select(['patches/gamescope/series.json']), ['steamos'])
         self.assertEqual(targets.select(['tools/build_release_rootfs.py']),
-                         ['debian-gnome', 'debian-kde', 'debian-denial'])
+                         ['debian-gnome', 'debian-kde'])
         self.assertEqual(targets.select(['tools/build_nyarch_rootfs.py']),
-                         ['nyarch-gnome', 'arch-denial'])
+                         ['nyarch-gnome', 'arch-kde', 'denial-os'])
 
-    def test_denial_overlays_do_not_select_unrelated_images(self):
-        self.assertEqual(targets.overlay_targets(['debian-denial']), ['debian-gnome', 'debian-denial'])
-        self.assertEqual(targets.overlay_targets(['arch-denial']), ['nyarch-gnome', 'steamos', 'arch-denial'])
-        self.assertEqual(targets.select(['patches/denial/0.6.8/series.json']),
-                         ['debian-denial', 'arch-denial'])
-        self.assertEqual(targets.select(['containers/denial.Dockerfile']),
-                         ['debian-denial', 'arch-denial'])
+    def test_denial_os_changes_do_not_select_unrelated_images(self):
+        self.assertEqual(targets.overlay_targets(['denial-os']), ['nyarch-gnome', 'steamos'])
+        self.assertEqual(targets.select(['config/denial-os.json']), ['denial-os'])
+        self.assertEqual(targets.select(['tools/build/denial.py']), ['denial-os'])
         # Combining UEFI + a single distro stays incremental because kernel ABI is unchanged.
-        self.assertEqual(targets.select(['config/denial.json', 'uefi/core/product/PianoProductCore.c']),
-                         ['debian-denial', 'arch-denial'])
+        self.assertEqual(targets.select(['config/denial-os.json', 'uefi/core/product/PianoProductCore.c']),
+                         ['denial-os'])
         # Mixing kernel changes with any distro image rebuilds all distros so ESP and rootfs share one kernel ABI.
-        self.assertEqual(targets.select(['config/denial.json', 'patches/linux/7.3/series.json']),
+        self.assertEqual(targets.select(['config/denial-os.json', 'patches/linux/7.3/series.json']),
                          PRODUCTS)
 
     def test_shared_cross_cutting_inputs_and_manual_targets(self):
@@ -146,8 +144,8 @@ class CiBuildTargetsTests(unittest.TestCase):
             '.github/scripts/publish_release_images.py', 'tools/ci_build_targets.py',
         ]
         self.assertEqual(targets.select(publication), [])
-        self.assertEqual(targets.select([*publication, 'config/denial.json']),
-                         ['debian-denial', 'arch-denial'])
+        self.assertEqual(targets.select([*publication, 'config/denial-os.json']),
+                         ['denial-os'])
         self.assertEqual(targets.select([*publication, '.github/workflows/_rootfs.yml']), PRODUCTS)
 
     def test_linux_patch_documentation_does_not_rebuild_products(self):
@@ -168,30 +166,21 @@ class CiBuildTargetsTests(unittest.TestCase):
         all_overlays = targets.overlay_targets(PRODUCTS)
         # Arch failure must not block Debian publication or Debian image builds.
         pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(
-            all_overlays, PRODUCTS, ['debian-gnome', 'debian-denial', 'steamos', 'arch-denial']
+            all_overlays, PRODUCTS, ['debian-gnome', 'steamos']
         )
-        self.assertEqual(pub_ov, ['debian-gnome', 'debian-denial'])
-        self.assertEqual(pub_root, ['debian-gnome', 'debian-kde', 'debian-denial'])
-        self.assertEqual(skip_ov, ['nyarch-gnome', 'steamos', 'arch-denial'])
-        self.assertEqual(skip_root, ['nyarch-gnome', 'arch-denial', 'steamos'])
+        self.assertEqual(pub_ov, ['debian-gnome'])
+        self.assertEqual(pub_root, ['debian-gnome', 'debian-kde'])
+        self.assertEqual(skip_ov, ['nyarch-gnome', 'steamos'])
+        self.assertEqual(skip_root, ['nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'])
 
         # Debian failure must not block matched Arch + SteamOS publication.
         pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(
-            all_overlays, PRODUCTS, ['nyarch-gnome', 'steamos', 'arch-denial']
+            all_overlays, PRODUCTS, ['nyarch-gnome', 'steamos']
         )
-        self.assertEqual(pub_ov, ['nyarch-gnome', 'steamos', 'arch-denial'])
-        self.assertEqual(pub_root, ['nyarch-gnome', 'arch-denial', 'steamos'])
-        self.assertEqual(skip_ov, ['debian-gnome', 'debian-denial'])
-        self.assertEqual(skip_root, ['debian-gnome', 'debian-kde', 'debian-denial'])
-
-        # Single denial overlay failure must not block GNOME/KDE/Nyarch/SteamOS.
-        pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(
-            all_overlays, PRODUCTS, ['debian-gnome', 'nyarch-gnome', 'steamos']
-        )
-        self.assertEqual(pub_ov, ['debian-gnome', 'nyarch-gnome', 'steamos'])
-        self.assertEqual(pub_root, ['debian-gnome', 'debian-kde', 'nyarch-gnome', 'steamos'])
-        self.assertEqual(skip_ov, ['debian-denial', 'arch-denial'])
-        self.assertEqual(skip_root, ['debian-denial', 'arch-denial'])
+        self.assertEqual(pub_ov, ['nyarch-gnome', 'steamos'])
+        self.assertEqual(pub_root, ['nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'])
+        self.assertEqual(skip_ov, ['debian-gnome'])
+        self.assertEqual(skip_root, ['debian-gnome', 'debian-kde'])
 
         # Total overlay failure still leaves an empty publishable list without raising.
         pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(all_overlays, PRODUCTS, [])

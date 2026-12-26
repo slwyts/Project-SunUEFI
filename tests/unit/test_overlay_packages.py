@@ -154,11 +154,9 @@ class OverlayPackageTests(unittest.TestCase):
         self.assertEqual(kde['qt_multimedia'], {'libqt6multimedia6', 'qml6-module-qtmultimedia'})
         self.assertEqual(gnome['qt_multimedia'] & QT_PACKAGES.keys(), set())
         self.assertEqual(upgraded['qt_multimedia'], {'qt6-multimedia-private-dev'})
-        denial = overlays.debian_package_selection('denial', set())
-        self.assertEqual(denial['qt_multimedia'], set())
 
     def test_fingerprint_images_preserve_optional_packages_without_installing_them_by_default(self):
-        for desktop in ('gnome', 'kde', 'denial'):
+        for desktop in ('gnome', 'kde'):
             with self.subTest(desktop=desktop):
                 self.assertEqual(overlays.debian_package_selection(desktop, set())['fingerprint'],
                                  {'libfprint-2-2'})
@@ -171,9 +169,8 @@ class OverlayPackageTests(unittest.TestCase):
         self.assertEqual(overlays.debian_package_selection('kde', set())['kwin'], kwin)
         self.assertEqual(overlays.debian_package_selection('kde', {'kwin-dev'})['kwin'],
                          kwin | {'kwin-dev'})
-        for desktop in ('gnome', 'denial'):
-            self.assertEqual(overlays.debian_package_selection(desktop, set())['kwin'], set())
-            self.assertEqual(overlays.debian_package_selection(desktop, kwin)['kwin'], kwin)
+        self.assertEqual(overlays.debian_package_selection('gnome', set())['kwin'], set())
+        self.assertEqual(overlays.debian_package_selection('gnome', kwin)['kwin'], kwin)
 
     @unittest.skipUnless(all(shutil.which(name) for name in
                             ('apt-get', 'apt-ftparchive', 'dpkg-scanpackages', 'gpg')),
@@ -258,10 +255,12 @@ class PacmanImagePackageTests(unittest.TestCase):
         }
         all_jack = {'pipewire-jack', 'pipewire-jack-client'}
         omitted = all_jack | {'libcamera-docs', 'pipewire-docs'}
-        for target in ('nyarch-gnome', 'arch-denial', 'steamos'):
+        for target in ('nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'):
             defaults = set(archives) - omitted
+            if target not in ('steamos', 'arch-kde'):
+                defaults -= {'plasma-camera'}
             if target != 'steamos':
-                defaults -= {'plasma-camera', 'pipewire-netjack2'}
+                defaults -= {'pipewire-netjack2'}
             with self.subTest(target=target):
                 self.assertEqual(set(overlays.pacman_image_packages(target, archives, set())), defaults)
                 for jack in all_jack:

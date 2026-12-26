@@ -3,7 +3,7 @@
   "component": "ffmpeg-v4l2m2m",
   "upstream_version": "9.0.2",
   "local_revision": "sunuefi7",
-  "targets": ["debian-gnome", "debian-kde", "debian-denial"],
+  "targets": ["debian-gnome", "debian-kde"],
   "upstream": {
     "status": "downstream",
     "url": "https://github.com/FFmpeg/FFmpeg/tree/n9.0.2/libavcodec",

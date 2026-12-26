@@ -9,13 +9,12 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 
-DISTROS = ['debian-gnome', 'debian-kde', 'debian-denial', 'nyarch-gnome',
-           'arch-denial', 'steamos']
-DEBIAN_TARGETS = ('debian-gnome', 'debian-kde', 'debian-denial')
-ARCH_TARGETS = ('nyarch-gnome', 'arch-denial')
-DENIAL_TARGETS = ('debian-denial', 'arch-denial')
+DISTROS = ['debian-gnome', 'debian-kde', 'nyarch-gnome', 'arch-kde',
+           'denial-os', 'steamos']
+DEBIAN_TARGETS = ('debian-gnome', 'debian-kde')
+ARCH_TARGETS = ('nyarch-gnome', 'arch-kde', 'denial-os')
 GNOME_TARGETS = ('debian-gnome', 'nyarch-gnome')
-KDE_TARGETS = ('debian-kde',)
+KDE_TARGETS = ('debian-kde', 'arch-kde')
 TARGETS = ('uefi', 'linux', *DISTROS)
 
 # Files that never affect any product artifact.
@@ -107,15 +106,11 @@ KERNEL_PREFIXES = (
     'patches/linux/', 'patches/v4l2loopback/', 'linux/configs/',
 )
 
-# Denial-specific files (both Debian & Arch Denial until Stage 4 replaces them).
-DENIAL_FILES = {
-    'config/denial.json', 'config/droidloom.json', 'config/keys/denial-repo-key.asc',
-    'containers/denial.Dockerfile', 'tools/build/denial.py',
-    'tools/build/denial_manifest.py', 'tools/build/denial_overlay.py',
-    'tools/desktop/build_denial.py', 'tools/desktop/denial_packages.py',
-    'tools/package/droidloom.py',
+# Official Denial OS specific files (installs signed Denial OS packages on Arch ARM).
+DENIAL_OS_FILES = {
+    'config/denial-os.json', 'config/droidloom.json', 'config/keys/denial-repo-key.asc',
+    'tools/build/denial.py', 'tools/package/droidloom.py',
 }
-DENIAL_PREFIXES = ('patches/denial/',)
 
 # Per-distro / per-desktop narrow routing rules (checked in order after full/non-product).
 SCOPED_RULES = (
@@ -231,9 +226,8 @@ def overlay_targets(targets):
     selected = set(targets)
     result = ['debian-gnome'] if any(name.startswith('debian-') for name in selected) else []
     # The shared Arch sensor package must have an ABI-matched SSC provider in both repositories.
-    if selected & {'nyarch-gnome', 'arch-denial', 'steamos'}:
+    if selected & {'nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'}:
         result.extend(('nyarch-gnome', 'steamos'))
-    result.extend(target for target in DENIAL_TARGETS if target in selected)
     return result
 
 
@@ -246,12 +240,8 @@ def filter_publication(requested_overlays, requested_rootfs, available_overlays)
     publishable_overlays = set()
     if debian_ready:
         publishable_overlays.add('debian-gnome')
-        if 'debian-denial' in available:
-            publishable_overlays.add('debian-denial')
     if arch_ready:
         publishable_overlays.update(('nyarch-gnome', 'steamos'))
-        if 'arch-denial' in available:
-            publishable_overlays.add('arch-denial')
 
     published_overlays = [t for t in requested_overlays if t in publishable_overlays]
     skipped_overlays = [t for t in requested_overlays if t not in publishable_overlays]
@@ -259,14 +249,10 @@ def filter_publication(requested_overlays, requested_rootfs, available_overlays)
     published_rootfs = []
     skipped_rootfs = []
     for target in requested_rootfs:
-        if target in ('debian-gnome', 'debian-kde'):
+        if target in DEBIAN_TARGETS:
             ok = 'debian-gnome' in publishable_overlays
-        elif target == 'debian-denial':
-            ok = {'debian-gnome', 'debian-denial'} <= publishable_overlays
-        elif target in ('nyarch-gnome', 'steamos'):
+        elif target in (*ARCH_TARGETS, 'steamos'):
             ok = {'nyarch-gnome', 'steamos'} <= publishable_overlays
-        elif target == 'arch-denial':
-            ok = {'nyarch-gnome', 'steamos', 'arch-denial'} <= publishable_overlays
         else:
             raise ValueError('Unknown distribution target: ' + target)
         (published_rootfs if ok else skipped_rootfs).append(target)
@@ -296,8 +282,8 @@ def select(files, manual=None):
             continue
         if name in FULL_FILES or _matches_prefix(name, FULL_PREFIXES):
             return DISTROS.copy()
-        if name in DENIAL_FILES or _matches_prefix(name, DENIAL_PREFIXES):
-            selected.update(DENIAL_TARGETS)
+        if name in DENIAL_OS_FILES:
+            selected.add('denial-os')
             continue
         if name in UEFI_FILES or _matches_prefix(name, UEFI_PREFIXES):
             selected.add('uefi')

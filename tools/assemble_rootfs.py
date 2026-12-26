@@ -366,8 +366,7 @@ def execute(result, *, defer_denial=False):
     try:
         if result['desktop'] == 'denial' and not defer_denial:
             from build import denial
-            result['desktop_configuration'] = (denial.install_arch(root) if manager == 'arch'
-                                               else denial.install_debian(root, run))
+            result['desktop_configuration'] = denial.install_denial_os(root)
         arguments = (['dpkg-query', '-W', '-f=${binary:Package}\t${Version}\t${Architecture}\n']
                      if manager == 'apt' else ['pacman', '-Q'])
         packages = subprocess.check_output(['chroot', root, *arguments], text=True)

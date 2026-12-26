@@ -62,7 +62,7 @@ def stage_gnome_desktop(rootfs):
 
 def stage(rootfs, source, desktop='gnome'):
     from prepare_debian_desktop import DESKTOPS, gnome_path, packaged_overlay_paths
-    if desktop not in DESKTOPS:
+    if desktop not in (*DESKTOPS, 'denial-os'):
         raise ValueError('Unsupported desktop')
     rootfs,source=Path(rootfs).resolve(),Path(source).resolve()
     if not rootfs.is_relative_to(ROOT) or not rootfs.is_dir():

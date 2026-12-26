@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "matrix": {
-    "debian": {"gnome": "candidate", "kde": "candidate", "dde": "unavailable", "denial": "candidate"},
+    "debian": {"gnome": "candidate", "kde": "candidate", "dde": "unavailable", "denial": "unavailable"},
     "ubuntu": {"gnome": "candidate", "kde": "candidate", "dde": "unavailable", "denial": "unavailable"},
     "arch": {"gnome": "candidate", "kde": "candidate", "dde": "unavailable", "denial": "candidate"},
     "deepin": {"gnome": "unavailable", "kde": "unavailable", "dde": "explicit-base-and-package-check", "denial": "unavailable"}
@@ -16,7 +16,16 @@
     },
     "kde": {
       "apt_packages": ["plasma-desktop", "plasma-workspace", "sddm", "dolphin", "konsole", "bluedevil", "pipewire", "wireplumber", "iio-sensor-proxy"],
-      "arch_packages": ["plasma-desktop", "plasma-workspace", "sddm", "dolphin", "konsole", "bluedevil", "pipewire", "wireplumber", "iio-sensor-proxy"],
+      "arch_packages": [
+        "plasma-meta", "sddm", "dolphin", "konsole", "spectacle", "okular", "gwenview",
+        "ark", "kate", "kcalc", "bluedevil", "xdg-desktop-portal-gtk",
+        "fcitx5-im", "fcitx5-chinese-addons", "fcitx5-configtool",
+        "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji", "flatpak", "chromium",
+        "tuned", "tuned-ppd", "fprintd",
+        "pipewire", "pipewire-audio", "pipewire-pulse", "pipewire-alsa", "wireplumber",
+        "alsa-utils", "alsa-ucm-conf", "bluez-utils", "mesa-utils", "vulkan-tools",
+        "vulkan-freedreno", "upower", "polkit", "rtkit", "iio-sensor-proxy"
+      ],
       "optional_packages": ["plasma-keyboard", "maliit-keyboard"], "display_manager": {"apt": "sddm", "arch": "sddm"},
       "scale_percent": 200, "scale_scope": "Qt default; per-output compositor scaling remains user configurable",
       "osk": "Plasma Keyboard or Maliit only when the target package and desktop entry are present, Wayland session required",

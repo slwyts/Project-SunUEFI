@@ -17,7 +17,7 @@ from retention import History
 from verify_public import PublicIndexError, published_kernel_versions, verify_public
 
 sys.path.insert(0, str(ROOT / 'tools'))
-from build import denial_manifest, sensors
+from build import sensors
 from build.overlay_packages import (ARCH_REPOSITORIES, PACMAN_CAMERA, bsp_package,
                                     read_debian, read_pacman, topology_package)
 from package import camera, keyboard_auth
@@ -32,7 +32,6 @@ OVERLAY_REPOSITORIES = {
     'debian-kde': 'apt',
     'nyarch-gnome': 'sunuefi',
     'steamos': 'sunuefi-steamos',
-    **{target: repo for target, (_, repo, _) in denial_manifest.TARGETS.items()},
 }
 
 
@@ -83,8 +82,6 @@ def verify_kernel_abi(directory, public_url=PUBLIC_REPOSITORY_URL):
 
 
 def overlay_set(directory, target):
-    if target in denial_manifest.TARGETS:
-        return denial_manifest.verify_archives(directory, target)
     repo = OVERLAY_REPOSITORIES[target]
     archives = packages(directory, schema_version=1, target=target, repo=repo)
     if repo == 'apt':

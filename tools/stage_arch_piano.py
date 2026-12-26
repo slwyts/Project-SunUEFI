@@ -157,12 +157,12 @@ def stage(args):
     product = getattr(args, 'desktop', 'nyarch')
     distro, desktop_name = {
         'nyarch': ('nyarch', 'gnome'),
+        'kde': ('arch', 'kde'),
+        'denial-os': ('denial-os', 'denial-os'),
         'steamos': ('steamos', 'kde'),
-        'denial': ('arch', 'denial'),
     }[product]
     steamos = product == 'steamos'
     published_packages = getattr(args, 'published_packages', None)
-    denial_packages = getattr(args, 'denial_packages', None)
     device_configuration = getattr(args, 'device_configuration', None)
     topology = getattr(args, 'audio_topology_package', None)
     power = getattr(args, 'power_profiles_package', None)
@@ -229,17 +229,29 @@ def stage(args):
                'piano-camerad', 'xiaomi-keyboard-auth', 'piano-hostkeys',
                'adsprpcd-sensorspd', 'tuned-ppd.service',
                'systemd-boot-update.service'])
-        if product != 'denial':
-            guest(['systemctl', 'enable', 'sddm' if steamos else 'gdm'])
+        if product != 'denial-os':
+            guest(['systemctl', 'enable', 'sddm' if product in ('steamos', 'kde') else 'gdm'])
         guest(['systemctl', 'set-default', 'graphical.target'])
     if steamos:
         from stage_steamos_desktop import configure
         desktop = configure(root, published_packages=published_packages is not None)
-    elif product == 'denial':
-        from build.denial import install_arch
-        desktop = install_arch(root, manifest=denial_packages)
+    elif product == 'kde':
+        from prepare_debian_desktop import configure as configure_kde
+        put(root, 'etc/locale.gen', 'en_US.UTF-8 UTF-8\nzh_CN.UTF-8 UTF-8\n')
+        put(root, 'etc/locale.conf', 'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
+        localtime = root / 'etc/localtime'
+        localtime.unlink(missing_ok=True)
+        localtime.symlink_to('/usr/share/zoneinfo/Asia/Shanghai')
+        put(root, 'etc/hostname', 'piano\n')
+        with guest_environment(root) as guest:
+            guest(['locale-gen'])
+        configure_kde(root, subprocess.run, input_method='fcitx')
+        desktop = {'session': 'plasma', 'display_manager': 'sddm', 'input_method': 'fcitx5'}
+    elif product == 'denial-os':
+        from build.denial import install_denial_os
         if published_packages is None:
             install_repository(root, steamos=False)
+        desktop = install_denial_os(root)
     else:
         from prepare_nyarch_material import prepare, UUID
         extension_bundle = output / 'nyarch-shell-extensions'
@@ -290,7 +302,9 @@ def stage(args):
     (output / 'packages.tsv').write_text(packages)
     record = {'status': 'HOST_BUILT_ROOT_NOT_BOOT_VERIFIED',
               'distro': distro,
-              'base': 'Valve SteamOS ARM64' if steamos else 'Arch Linux ARM rolling',
+              'base': ('Valve SteamOS ARM64' if steamos else
+                       'Official Denial OS (Arch Linux ARM)' if product == 'denial-os' else
+                       'Arch Linux ARM rolling'),
               'desktop': desktop_name, 'kernel_release': kernel['kernel_release'],
               'kernel_commit': kernel['source_commit'], 'kernel_manifest_sha256': kernel_hash,
               'root_policy': 'LABEL=PIANOROOT', 'login': cfg['login'],
@@ -304,8 +318,6 @@ def stage(args):
               'power_profiles_package': power,
               'sensor_package': sensor_record,
               'runtime_manifest_sha256': release.digest(args.runtime / 'manifest.json')}
-    if denial_packages:
-        record['denial_manifest_sha256'] = release.digest(denial_packages)
     (output / 'manifest.json').write_text(json.dumps(record, indent=2) + '\n')
 
 
@@ -313,7 +325,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('rootfs', 'kernel', 'runtime', 'bootstrap-sysroot'):
         parser.add_argument('--' + name, type=Path, required=True)
-    parser.add_argument('--desktop', choices=('nyarch', 'steamos', 'denial'), default='nyarch')
+    parser.add_argument('--desktop', choices=('nyarch', 'kde', 'denial-os', 'steamos'), default='nyarch')
     parser.add_argument('--desktop-source', type=Path)
     parser.add_argument('--extensions', type=Path, default=ROOT / 'build/nyarch-extensions')
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)

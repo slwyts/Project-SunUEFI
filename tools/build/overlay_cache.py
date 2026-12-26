@@ -8,17 +8,17 @@ import subprocess
 
 from build import overlay_packages, shared_products
 from build_piano_ram_bootstrap import guest_resolve
-from ci_build_targets import DENIAL_FILES
+from ci_build_targets import DENIAL_OS_FILES
 from package.archive import pacman_identity
 
-# Denial builds separately. Repository code verifies and signs already-built packages.
+# Denial OS installs official signed packages at image assembly; repository code
+# verifies and signs already-built overlays.
 RECIPE_PATHS = ('build.sh', 'requirements-build.txt', 'sources.lock.json',
                 'tools', 'config', 'containers', 'patches', 'linux',
                 ':(exclude,literal)tools/check_host.py',
                 ':(exclude,literal)tools/prepare_nv_runtime_guard.py',
                 ':(exclude,literal)tools/repo',
-                ':(exclude,literal)patches/denial',
-                *(':(exclude,literal)' + path for path in sorted(DENIAL_FILES)))
+                *(':(exclude,literal)' + path for path in sorted(DENIAL_OS_FILES)))
 
 
 def digest(value):

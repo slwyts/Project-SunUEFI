@@ -11,7 +11,7 @@ from build.debian_snapshot import (
 from package_bsp import payload, power_profiles_payload
 from desktop.power_migration import RETIRED_OVERLAY
 
-DESKTOPS = ('gnome', 'kde', 'denial')
+DESKTOPS = ('gnome', 'kde')
 GNOME_PACKAGES = {
     'gdm3', 'gnome', 'task-gnome-desktop', 'gnome-control-center',
     'gnome-session', 'gnome-settings-daemon',
@@ -31,7 +31,6 @@ KDE_PACKAGES = [
     'fcitx5-frontend-qt6', 'kde-config-fcitx5', 'plasma-keyboard',
     'libpam-kwallet5', 'systemd-coredump',
 ]
-DENIAL_PACKAGES = ['sddm', 'zenity', 'fonts-noto-cjk']
 GNOME_PATHS = (
     'etc/gdm3', 'etc/dconf', 'usr/share/glib-2.0/schemas/90_piano.gschema.override',
 )
@@ -42,8 +41,8 @@ def desktop_packages(packages, desktop):
         # The GNOME metapackage installs the current terminal and monitor.
         packages = [p for p in packages if p not in {'gnome-terminal', 'gnome-system-monitor'}]
         return list(dict.fromkeys([*packages, 'gnome', 'tuned-ppd']))
-    extras = {'kde': KDE_PACKAGES, 'denial': DENIAL_PACKAGES}[desktop]
-    excluded = GNOME_PACKAGES | ({'gnome-snapshot'} if desktop == 'kde' else set())
+    extras = KDE_PACKAGES
+    excluded = GNOME_PACKAGES | {'gnome-snapshot'}
     return list(dict.fromkeys([p for p in packages if p not in excluded] + extras))
 
 
@@ -186,15 +185,14 @@ def prepare(public, output, desktop, *, debian_config=None):
     install_desktop = 'apt-get install -y --no-install-recommends "${PKGS[@]}"'
     if text.count(install_desktop) != 1:
         raise ValueError('Upstream Debian desktop package installation changed')
-    policy = '--install-recommends' if desktop in ('gnome', 'kde') else '--no-install-recommends'
+    policy = '--install-recommends'
     text = text.replace(install_desktop, f'apt-get install -y {policy} "${{PKGS[@]}}" {apt_net}')
     if desktop != 'gnome':
         old = 'ln -sf /usr/lib/systemd/system/gdm3.service "$ROOTFS/etc/systemd/system/display-manager.service"'
         if text.count(old) != 1:
             raise ValueError('Upstream display-manager selection changed')
         text = text.replace(old, 'ln -sf /usr/lib/systemd/system/sddm.service "$ROOTFS/etc/systemd/system/display-manager.service"')
-        name = {'kde': 'Plasma', 'denial': 'Denial'}[desktop]
-        text = text.replace('desktop=gnome', f'desktop={desktop}').replace('GNOME autologin', f'{name} autologin')
+        text = text.replace('desktop=gnome', f'desktop={desktop}').replace('GNOME autologin', 'Plasma autologin')
     script.write_text(text)
     return destination
 

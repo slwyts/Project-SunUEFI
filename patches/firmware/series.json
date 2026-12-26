@@ -5,6 +5,8 @@
     "debian-gnome",
     "debian-kde",
     "nyarch-gnome",
+    "arch-kde",
+    "denial-os",
     "steamos"
   ],
   "patches": [

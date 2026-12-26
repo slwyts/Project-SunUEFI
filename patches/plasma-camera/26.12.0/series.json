@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "26.12.0",
-  "targets": ["nyarch-gnome", "arch-denial", "steamos"],
+  "targets": ["nyarch-gnome", "arch-kde", "steamos"],
   "patches": [
     {
       "file": "0002-record-captured-frames.patch",

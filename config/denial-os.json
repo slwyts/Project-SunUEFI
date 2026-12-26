@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "name": "Denial OS",
+  "upstream_reference": "https://github.com/denialwm/phonewave",
+  "signing_key": {
+    "file": "config/keys/denial-repo-key.asc",
+    "fingerprint": "AE4108FA5E91E26BE0EE331E0F5B3AD16E023091"
+  },
+  "repositories": [
+    {
+      "name": "denial",
+      "server": "https://packages.denialwm.org/arch/$arch",
+      "sig_level": "Required TrustedOnly"
+    },
+    {
+      "name": "denial-phone",
+      "server": "https://packages.denialwm.org/phone/$arch",
+      "sig_level": "Required TrustedOnly"
+    },
+    {
+      "name": "denial-featured",
+      "server": "https://packages.denialwm.org/phone/$arch",
+      "sig_level": "Required TrustedOnly"
+    }
+  ],
+  "protected_hardware_ignorepkg": [
+    "mesa-denial",
+    "vulkan-freedreno-denial",
+    "vulkan-panfrost-denial",
+    "vulkan-mesa-implicit-layers-denial",
+    "ffmpeg-denial",
+    "bluez-denial",
+    "libfprint-phonewave",
+    "fingerprint-phonewave",
+    "phonewave-image",
+    "phonewave-system",
+    "alsa-ucm-phonewave",
+    "phonewave-boot"
+  ],
+  "core_packages": [
+    "denial",
+    "denial-flutter-engine",
+    "denial-plugin-manager"
+  ],
+  "phonewave_packages": [
+    "denial-app-camera",
+    "denial-app-clock",
+    "denial-app-files",
+    "denial-app-gallery",
+    "denial-app-packages",
+    "denial-app-phone",
+    "denial-app-sensors",
+    "denial-featured",
+    "denial-sounds",
+    "vector5",
+    "battery-stats",
+    "screen-record",
+    "wallpaper-depth",
+    "video-wallpaper",
+    "weatherd",
+    "braun",
+    "steinerd",
+    "phonewave-pushd",
+    "phonewave-encryption",
+    "zram-swap",
+    "usb-sleep-inhibit",
+    "accessory-pair"
+  ],
+  "desktop_packages": [
+    "archlinux-appstream-data",
+    "adobe-source-han-sans-cn-fonts",
+    "noto-fonts",
+    "noto-fonts-cjk",
+    "noto-fonts-emoji",
+    "ttf-nerd-fonts-symbols-mono",
+    "xorg-xwayland",
+    "kitty",
+    "foot",
+    "thunar",
+    "thunar-volman",
+    "tumbler",
+    "gvfs",
+    "gvfs-mtp",
+    "gvfs-smb",
+    "imv",
+    "mpv",
+    "wl-clipboard",
+    "xdg-utils",
+    "xdg-terminal-exec",
+    "brightnessctl",
+    "ddcutil",
+    "fcitx5",
+    "fcitx5-chinese-addons",
+    "fcitx5-configtool",
+    "fcitx5-gtk",
+    "fcitx5-qt",
+    "qt6-wayland",
+    "qt6-virtualkeyboard",
+    "sddm",
+    "upower",
+    "polkit",
+    "rtkit",
+    "seatd",
+    "flatpak",
+    "nano",
+    "less",
+    "htop",
+    "chromium",
+    "pipewire-audio",
+    "pipewire-pulse",
+    "wireplumber",
+    "alsa-utils",
+    "alsa-ucm-conf",
+    "bluez-utils",
+    "vulkan-freedreno"
+  ],
+  "session_environment": [
+    "DENIAL_SHELL_PROFILE=mobile",
+    "DENIAL_RENDER_DEVICE=/dev/dri/by-path/platform-3d00000.gpu-render",
+    "DENIAL_CPU_PLACEMENT=1",
+    "DENIAL_RENDER_AHEAD=1"
+  ]
+}

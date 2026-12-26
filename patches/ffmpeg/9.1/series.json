@@ -7,7 +7,8 @@
     "debian-gnome",
     "debian-kde",
     "nyarch-gnome",
-    "arch-denial"
+    "arch-kde",
+    "denial-os"
   ],
   "source": {
     "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
