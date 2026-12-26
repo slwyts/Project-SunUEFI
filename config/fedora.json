@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "distro": "fedora",
+  "releasever": "45",
+  "arch": "aarch64",
+  "mirrors": {
+    "fedora": "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/aarch64/os",
+    "updates": "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/aarch64/os"
+  },
+  "gpg_key": {
+    "path": "config/keys/fedora-45-primary.asc",
+    "fingerprint": "4F50A6114CD5C6976A7F1179655A4B02F577861E",
+    "sha256": "846912c73a910dab32da8ef0c0d68cb89d11ff514f598d2d1dd96d04d58b2425"
+  },
+  "rpm_repository": {
+    "name": "rpm-fedora45",
+    "id": "sunuefi",
+    "url": "https://sunuefi-repo.okassets.uk/rpm/fedora-45/aarch64"
+  },
+  "selinux": {
+    "mode": "enforcing",
+    "policy_source": "linux/bsp/fedora/selinux/piano-hardware.te",
+    "package_path": "usr/share/selinux/packages/piano-hardware.pp"
+  },
+  "common_packages": [
+    "fedora-release",
+    "fedora-repos",
+    "dnf5",
+    "systemd",
+    "systemd-udev",
+    "systemd-boot-unsigned",
+    "dracut",
+    "sudo",
+    "openssh-server",
+    "NetworkManager",
+    "NetworkManager-wifi",
+    "wpa_supplicant",
+    "bluez",
+    "pipewire",
+    "wireplumber",
+    "libcamera",
+    "pipewire-plugin-libcamera",
+    "alsa-ucm",
+    "alsa-utils",
+    "tuned-ppd",
+    "fprintd",
+    "fprintd-pam",
+    "iio-sensor-proxy",
+    "libwacom",
+    "libwacom-data",
+    "flatpak",
+    "firefox",
+    "e2fsprogs",
+    "btrfs-progs",
+    "f2fs-tools",
+    "selinux-policy-targeted",
+    "policycoreutils",
+    "policycoreutils-python-utils",
+    "langpacks-zh_CN",
+    "glibc-langpack-zh",
+    "glibc-langpack-en",
+    "google-noto-sans-cjk-fonts",
+    "google-noto-serif-cjk-fonts",
+    "google-noto-color-emoji-fonts"
+  ],
+  "desktops": {
+    "gnome": {
+      "target": "fedora-gnome",
+      "display_name": "Fedora 45 Workstation (GNOME)",
+      "environment_groups": [
+        "workstation-product-environment"
+      ],
+      "extra_groups": [],
+      "packages": [
+        "gnome-shell",
+        "mutter",
+        "gdm",
+        "snapshot",
+        "ibus-libpinyin",
+        "ibus-rime"
+      ],
+      "display_manager": "gdm.service"
+    },
+    "kde": {
+      "target": "fedora-kde",
+      "display_name": "Fedora 45 KDE Plasma",
+      "environment_groups": [
+        "kde-desktop-environment"
+      ],
+      "extra_groups": [
+        "kde-apps",
+        "kde-media"
+      ],
+      "packages": [
+        "plasma-desktop",
+        "sddm",
+        "sddm-wayland-plasma",
+        "plasma-camera",
+        "fcitx5",
+        "fcitx5-chinese-addons",
+        "fcitx5-configtool",
+        "fcitx5-gtk",
+        "fcitx5-qt"
+      ],
+      "display_manager": "sddm.service"
+    }
+  },
+  "overlay_versions": {
+    "mesa_version": "27.0.0~devel.20261226.git80b500ce9667",
+    "libfprint_epoch": "1",
+    "libfprint_version": "1.94.100",
+    "libwacom_epoch": "1",
+    "libwacom_version": "2.20.0",
+    "sensors_epoch": "1"
+  }
+}

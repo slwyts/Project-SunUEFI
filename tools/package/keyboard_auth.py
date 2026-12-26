@@ -25,7 +25,7 @@ if str(ROOT / 'tools') not in sys.path:
 from build.cache import atomic_json, sha, source_identity
 from build_piano_ram_bootstrap import guest_resolve
 from build_piano_runtime_helpers import verify_elf
-from package.archive import debian_identity, pacman_identity
+from package.archive import debian_identity, pacman_identity, rpm_extract_tar_bytes, rpm_identity
 import package_bsp
 
 
@@ -38,7 +38,11 @@ BINARY_PATH = 'usr/libexec/xiaomi-keyboard-auth'
 LICENSE_PATH = 'usr/share/licenses/xiaomi-keyboard-auth/LICENSE-BSD-3-Clause'
 COPYRIGHT = 'usr/share/doc/xiaomi-keyboard-auth/copyright'
 OUTPUT = ROOT / 'artifacts/packages/keyboard-auth'
-FORMATS = {'debian': (debian_identity, 'arm64'), 'pacman': (pacman_identity, 'aarch64')}
+FORMATS = {
+    'debian': (debian_identity, 'arm64'),
+    'pacman': (pacman_identity, 'aarch64'),
+    'rpm': (rpm_identity, 'aarch64'),
+}
 RUNTIME_PATHS = {BINARY_PATH, LICENSE_PATH}
 
 
@@ -69,6 +73,8 @@ def cache_digest():
 def filename(package_format, version):
     if package_format == 'debian':
         return f'{NAME}_{version}_arm64.deb'
+    if package_format == 'rpm':
+        return f'{NAME}-{version}.aarch64.rpm'
     return f'{NAME}-{version}-aarch64.pkg.tar.zst'
 
 
@@ -191,9 +197,37 @@ def pacman(work, contents, version, revision, epoch, env):
     return work / f'{NAME}-{version}-{revision}-aarch64.pkg.tar.zst'
 
 
+def rpm_archive(work, contents, version, revision, epoch, env):
+    from package.rpm_builder import build_rpm
+
+    tree = work / 'rpm-tree'
+    stage(tree, contents)
+    return build_rpm(
+        work, tree,
+        name=NAME,
+        version=version,
+        release=revision,
+        arch='aarch64',
+        summary=DESCRIPTION,
+        license_id='BSD-3-Clause',
+        url=URL,
+        requires=('systemd', 'systemd-udev'),
+        post=(
+            'if [ -d /run/systemd/system ]; then\n'
+            '  systemctl --system daemon-reload >/dev/null 2>&1 || true\n'
+            'fi\n'
+        ),
+        source_date_epoch=epoch,
+        env=env,
+    )
+
+
 def archive_contents(package_format, archive):
-    data = subprocess.check_output(['dpkg-deb', '--fsys-tarfile', archive]
-                                   if package_format == 'debian' else ['zstd', '-dq', '-c', archive])
+    if package_format == 'rpm':
+        data = rpm_extract_tar_bytes(archive)
+    else:
+        data = subprocess.check_output(['dpkg-deb', '--fsys-tarfile', archive]
+                                       if package_format == 'debian' else ['zstd', '-dq', '-c', archive])
     result = {}
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as members:
         for member in members:
@@ -209,7 +243,7 @@ def archive_contents(package_format, archive):
 
 def build_package(package_format, output, recipe, build, files, *, version, revision, epoch):
     if package_format not in FORMATS:
-        raise ValueError('Use Debian or pacman keyboard auth packaging')
+        raise ValueError('Use Debian, pacman or rpm keyboard auth packaging')
     if (not re.fullmatch(r'[0-9][0-9A-Za-z.+]*', version) or
             not re.fullmatch(r'[1-9][0-9]*(?:\.[0-9]+)?', revision) or
             type(epoch) is not int or epoch < 0):
@@ -228,6 +262,8 @@ def build_package(package_format, output, recipe, build, files, *, version, revi
     try:
         if package_format == 'debian':
             archive = debian(recipe.resolve(), contents, full_version, epoch, env)
+        elif package_format == 'rpm':
+            archive = rpm_archive(recipe.resolve(), contents, version, revision, epoch, env)
         else:
             archive = pacman(recipe.resolve(), contents, version, revision, epoch, env)
         if (archive.is_symlink() or identity(archive) != (NAME, full_version, arch) or
@@ -344,7 +380,12 @@ def ensure(package_format):
 
 
 def verify_installed(root, package_format, archive):
-    arguments = ('dpkg-query', '-L', NAME) if package_format == 'debian' else ('pacman', '-Qlq', NAME)
+    if package_format == 'debian':
+        arguments = ('dpkg-query', '-L', NAME)
+    elif package_format == 'rpm':
+        arguments = ('rpm', '-ql', NAME)
+    else:
+        arguments = ('pacman', '-Qlq', NAME)
     owned = set(subprocess.check_output(['chroot', root, *arguments], text=True).splitlines())
     for name, (data, mode) in archive_contents(package_format, archive).items():
         relative = Path(name)
@@ -358,15 +399,16 @@ def verify_installed(root, package_format, archive):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--format', choices=(*FORMATS, 'both'), default='both')
+    parser.add_argument('--format', choices=(*FORMATS, 'both', 'all'), default='all')
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--cache-key', action='store_true')
     action.add_argument('--verify', action='store_true')
     args = parser.parse_args()
     if args.cache_key:
-        print('keyboard-auth-packages-v1-' + cache_digest())
+        print('keyboard-auth-packages-v2-' + cache_digest())
         return
-    formats = tuple(FORMATS) if args.format == 'both' else (args.format,)
+    formats = ('debian', 'pacman') if args.format == 'both' else (
+        tuple(FORMATS) if args.format == 'all' else (args.format,))
     results = ensure_packages(formats, verify_only=args.verify)
     print(json.dumps({fmt: metadata for fmt, (_, metadata) in results.items()}, indent=2))
 

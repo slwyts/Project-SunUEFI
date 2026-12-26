@@ -30,7 +30,11 @@ FIRMWARE_INPUTS = ('build.sh', 'Makefile', '.gitmodules', 'sources.lock.json',
                    ':(exclude,literal)tools/package/95-piano-boot-history.install',
                    ':(exclude,literal)tools/package/boot.py',
                    ':(exclude,literal)tools/package/camera.py',
+                   ':(exclude,literal)tools/package/keyboard_auth.py',
+                   ':(exclude,literal)tools/package/rpm_builder.py',
                    ':(exclude,literal)tools/build_release_rootfs.py',
+                   ':(exclude,literal)tools/build_ubuntu_rootfs.py',
+                   ':(exclude,literal)tools/build_fedora_rootfs.py',
                    ':(exclude,literal)tools/build_nyarch_rootfs.py',
                    ':(exclude,literal)tools/build_steamos_rootfs.py')
 KERNEL_INPUTS = ('build.sh', 'sources.lock.json', 'config/release.json',
@@ -45,7 +49,9 @@ KERNEL_INPUTS = ('build.sh', 'sources.lock.json', 'config/release.json',
                 'tools/package/boot.py', 'tools/package/v4l2loopback.py', 'tools/fdt.py',
                 'tools/build_piano_runtime_helpers.py',
                 'tools/package/archive.py', 'tools/package/download.py',
-                'config/keys/sunuefi-archive-keyring.gpg')
+                'tools/package/rpm_builder.py',
+                'config/keys/sunuefi-archive-keyring.gpg',
+                'config/keys/sunuefi-archive-keyring.asc')
 KERNEL_BUILD_FILES = ('.config', 'Makefile', 'Module.symvers', 'include', 'scripts',
                       'arch/arm64/include/generated')
 
@@ -267,7 +273,7 @@ def run(kind, verify_only=False, root=ROOT):
             subprocess.run([root / 'build.sh', 'linux'], cwd=root, check=True)
             result = verify_kernel(root)
             if not matching:
-                for package_format in ('debian', 'pacman'):
+                for package_format in ('debian', 'pacman', 'rpm'):
                     output = root / 'artifacts/packages/kernel' / package_format
                     if output.exists():
                         shutil.rmtree(output)

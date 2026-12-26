@@ -13,7 +13,7 @@ import tempfile
 
 from build import overlay_release
 from build_piano_ram_bootstrap import guest_resolve
-from package.archive import debian_identity, pacman_identity, pacman_info
+from package.archive import debian_identity, pacman_identity, pacman_info, rpm_identity
 from package.download import download_pacman
 import package_bsp
 
@@ -36,7 +36,11 @@ ARCH_BLUEZ = 'bluez-sunuefi'
 # Scope the pacman conflict approval to replacing the single BlueZ daemon.
 ARCH_BLUEZ_INSTALL_OPTIONS = ('--ask=4',)
 PACMAN_SUFFIX = r'\.pkg\.tar\.(?:zst|xz|gz)'
-BSP_TARGETS = {'debian': ('debian', 'deb', 'all'), 'pacman': ('arch', 'pacman', 'any')}
+BSP_TARGETS = {
+    'debian': ('debian', 'deb', 'all'),
+    'pacman': ('arch', 'pacman', 'any'),
+    'rpm': ('fedora', 'rpm', 'noarch'),
+}
 
 
 def sha(path):
@@ -105,12 +109,14 @@ def bsp_package(directory, package_format, *, component='config'):
         raise ValueError('Unexpected device package manifest: ' + str(manifest))
     filename, info = next(iter(record['files'].items()))
     archive = directory / filename
+    expected_ext = {'.deb': 'debian', '.pkg.tar.zst': 'pacman', '.rpm': 'rpm'}
+    ext = {'debian': '.deb', 'pacman': '.pkg.tar.zst', 'rpm': '.rpm'}[package_format]
     if (Path(filename).name != filename or info['format'] != archive_format or
-            not filename.endswith('.deb' if package_format == 'debian' else '.pkg.tar.zst') or
+            not filename.endswith(ext) or
             archive.is_symlink() or not archive.is_file() or archive.stat().st_size != info['bytes'] or
             sha(archive) != info['sha256']):
         raise ValueError('Device package archive differs: ' + filename)
-    read_identity = debian_identity if package_format == 'debian' else pacman_identity
+    read_identity = {'debian': debian_identity, 'pacman': pacman_identity, 'rpm': rpm_identity}[package_format]
     name, version, arch = read_identity(archive)
     if (name, version, arch) != (expected, info['version'], architecture):
         raise ValueError('Unexpected device archive metadata: ' + filename)
@@ -185,8 +191,11 @@ def verify_topology(rootfs, package_format, metadata):
     check_topology_conflicts(rootfs, metadata)
     row = metadata['firmware']
     name = metadata['name']
-    package_listing = (['dpkg-query', '-L', name] if package_format == 'debian'
-                       else ['pacman', '-Qlq', name])
+    package_listing = {
+        'debian': ['dpkg-query', '-L', name],
+        'pacman': ['pacman', '-Qlq', name],
+        'rpm': ['rpm', '-ql', name],
+    }[package_format]
     paths = subprocess.check_output(['chroot', rootfs, *package_listing], text=True).splitlines()
     relative = Path(row['path'])
     path = guest_resolve(rootfs, relative.parent.as_posix()) / relative.name
@@ -203,10 +212,11 @@ def verify_bsp_files(rootfs, package_format, *, component='config'):
     else:
         name = package_bsp.NAME
         _, rows = package_bsp.payload([])
-    if package_format == 'debian':
-        arguments = ['dpkg-query', '-L', name]
-    else:
-        arguments = ['pacman', '-Qlq', name]
+    arguments = {
+        'debian': ['dpkg-query', '-L', name],
+        'pacman': ['pacman', '-Qlq', name],
+        'rpm': ['rpm', '-ql', name],
+    }[package_format]
     paths = set(subprocess.check_output(['chroot', rootfs, *arguments], text=True).splitlines())
     for row, data in rows:
         relative = Path(row['path'])

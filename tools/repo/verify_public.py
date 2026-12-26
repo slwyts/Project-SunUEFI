@@ -6,8 +6,10 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from publish import (APT_INDEX_HASHES, APT_INDEXES, APT_REPOSITORIES, REPOSITORIES, ROOT, apt_index_hashes,
-                     field, pacman_metadata, run, sha, stanzas)
+from publish import (APT_INDEX_HASHES, APT_INDEXES, APT_REPOSITORIES, REPOSITORIES,
+                     RPM_REPOSITORIES, ROOT, apt_index_hashes,
+                     field, pacman_metadata, rpm_primary_packages, rpm_repomd_entries,
+                     run, sha, stanzas)
 
 
 HTTP_TIMEOUT = 15
@@ -85,6 +87,24 @@ def published_kernel_versions(public_url, repository, package):
                 return [field(row, 'Version') for row in stanzas(index.read_text())
                         if field(row, 'Package') == package]
 
+            if repository in RPM_REPOSITORIES:
+                prefix = RPM_REPOSITORIES[repository]
+                repomd = work / 'repomd.xml'
+                sig = work / 'repomd.xml.asc'
+                fetch(public_url, prefix + '/repodata/repomd.xml', repomd, INDEX_SIZE_LIMIT)
+                fetch(public_url, prefix + '/repodata/repomd.xml.asc', sig, INDEX_SIZE_LIMIT)
+                check_signature(keyring, prefix + '/repodata/repomd.xml', sig, repomd)
+                entries = rpm_repomd_entries(repomd)
+                href, digest, size = entries['primary']
+                primary = work / Path(href).name
+                if size is not None:
+                    download(public_url, prefix + '/' + href, primary, size, digest)
+                else:
+                    fetch(public_url, prefix + '/' + href, primary, INDEX_SIZE_LIMIT)
+                    if sha(primary) != digest:
+                        raise PublicIndexError(f'{href}: bytes do not match repomd.xml')
+                return [evr for name, evr, _, _ in rpm_primary_packages(primary) if name == package]
+
             key = f'pacman/{repository}/os/aarch64/{repository}.db'
             database = work / (repository + '.db')
             signature = work / (repository + '.db.sig')
@@ -111,6 +131,10 @@ def verify_public(public_url, repository, output):
         prefix = f'{repository}/dists/{suite}'
         names = ('InRelease',)
         folder = Path(output) / 'dists' / suite
+    elif repository in RPM_REPOSITORIES:
+        prefix = RPM_REPOSITORIES[repository] + '/repodata'
+        names = ('repomd.xml', 'repomd.xml.asc')
+        folder = Path(output) / 'repodata'
     else:
         prefix = f'pacman/{repository}/os/aarch64'
         names = tuple(repository + ext for ext in ('.db', '.db.sig', '.files', '.files.sig'))
@@ -135,6 +159,18 @@ def verify_public(public_url, repository, output):
                             key = f'{prefix}/{directory}/by-hash/{algorithm}/{digest}'
                             download(public_url, key, work / digest, size, digest,
                                      algorithm=algorithm.lower())
+                elif repository in RPM_REPOSITORIES:
+                    check_signature(keyring, prefix + '/repomd.xml',
+                                    work / 'repomd.xml.asc', work / 'repomd.xml')
+                    repo_prefix = RPM_REPOSITORIES[repository]
+                    for href, digest, size in rpm_repomd_entries(work / 'repomd.xml').values():
+                        dest = work / Path(href).name
+                        if size is not None:
+                            download(public_url, repo_prefix + '/' + href, dest, size, digest)
+                        else:
+                            fetch(public_url, repo_prefix + '/' + href, dest, INDEX_SIZE_LIMIT)
+                            if sha(dest) != digest:
+                                raise PublicIndexError(f'{href}: bytes do not match repomd.xml')
                 else:
                     for suffix in ('.db', '.files'):
                         name = repository + suffix

@@ -12,17 +12,25 @@ import shutil
 import subprocess
 import tarfile
 from types import SimpleNamespace
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 APT_REPOSITORIES = {'apt': 'sid', 'apt-ubuntu': 'stonking'}
-REPOSITORIES = ('apt', 'apt-ubuntu', 'sunuefi', 'sunuefi-steamos')
+RPM_REPOSITORIES = {'rpm-fedora45': 'rpm/fedora-45/aarch64'}
+REPOSITORIES = ('apt', 'apt-ubuntu', 'rpm-fedora45', 'sunuefi', 'sunuefi-steamos')
 APT_INDEXES = ('main/binary-arm64/Packages', 'main/binary-arm64/Packages.gz')
 APT_INDEX_HASHES = ('SHA512', 'SHA256')
 DEBIAN_ARCHIVE = re.compile(r'[A-Za-z0-9_.+~:%-]+\.deb')
 PACMAN_ARCHIVE = re.compile(r'[A-Za-z0-9_.+~:%-]+\.pkg\.tar\.(zst|xz|gz)')
+RPM_ARCHIVE = re.compile(r'[A-Za-z0-9_.+~:%-]+\.rpm')
 PACMAN_V4L2_OWNERS = {'sunuefi': 'libpipewire', 'sunuefi-steamos': 'libpipewire'}
 PACMAN_V4L2_LEGACY = 'pipewire-v4l2-source'
-KERNEL_META_PACKAGES = {'apt': 'linux-image-piano', 'apt-ubuntu': 'linux-image-piano', 'sunuefi': 'linux-piano'}
+KERNEL_META_PACKAGES = {
+    'apt': 'linux-image-piano',
+    'apt-ubuntu': 'linux-image-piano',
+    'rpm-fedora45': 'linux-piano',
+    'sunuefi': 'linux-piano',
+}
 KERNEL_META_VERSION = re.compile(
     r'([0-9]+\.[0-9]+\.[0-9]+(?:~?rc[0-9]+)?)'
     r'\+([0-9]+)\.[0-9]+\.([0-9a-f]{12}(?:\.[0-9a-f]{12})?)-[1-9][0-9]*')
@@ -54,10 +62,11 @@ def run(*args, **kwargs):
     return subprocess.run([str(value) for value in args], check=True, **kwargs)
 
 
-def sign(path, key, *, clear=False):
-    output = path.parent / ('InRelease' if clear else path.name + '.sig')
-    run('gpg', '--batch', '--yes', '--local-user', key,
-        '--output', output, '--clearsign' if clear else '--detach-sign', path)
+def sign(path, key, *, clear=False, armor=False):
+    suffix = '.asc' if armor else '.sig'
+    output = path.parent / ('InRelease' if clear else path.name + suffix)
+    flags = ['--clearsign'] if clear else (['--armor', '--detach-sign'] if armor else ['--detach-sign'])
+    run('gpg', '--batch', '--yes', '--local-user', key, '--output', output, *flags, path)
     return output
 
 
@@ -444,6 +453,123 @@ def prepare_pacman_v4l2_withdrawal(work, key, store, *, check_existing):
                            mutable=mutable if changed else (), packages={})
 
 
+def rpm_repomd_entries(repomd_path):
+    """Return {data_type: (href, sha256, size)} from a repomd.xml file."""
+    ns = {'r': 'http://linux.duke.edu/metadata/repo'}
+    root = ET.fromstring(Path(repomd_path).read_bytes())
+    entries = {}
+    for data in root.findall('r:data', ns):
+        dtype = data.attrib.get('type')
+        loc = data.find('r:location', ns)
+        csum = data.find('r:checksum', ns)
+        size = data.find('r:size', ns)
+        if not dtype or loc is None or csum is None or csum.attrib.get('type') != 'sha256':
+            continue
+        entries[dtype] = (loc.attrib['href'], csum.text.strip(),
+                          int(size.text.strip()) if size is not None else None)
+    if 'primary' not in entries:
+        raise ValueError('RPM repomd.xml is missing a primary metadata entry')
+    return entries
+
+
+def rpm_primary_packages(primary_path):
+    """Parse primary.xml(.gz|.zst) and return [(name, evr, href, sha256)]."""
+    raw = Path(primary_path).read_bytes()
+    name_str = Path(primary_path).name
+    if name_str.endswith('.gz'):
+        raw = gzip.decompress(raw)
+    elif name_str.endswith('.zst'):
+        raw = run('zstd', '-qdc', input=raw, capture_output=True).stdout
+    ns = {'c': 'http://linux.duke.edu/metadata/common'}
+    root = ET.fromstring(raw)
+    rows = []
+    for pkg in root.findall('c:package', ns):
+        name = pkg.findtext('c:name', namespaces=ns)
+        ver = pkg.find('c:version', ns)
+        loc = pkg.find('c:location', ns)
+        csum = pkg.find('c:checksum', ns)
+        if not name or ver is None or loc is None or csum is None:
+            continue
+        epoch = ver.attrib.get('epoch', '0')
+        evr = f"{ver.attrib['ver']}-{ver.attrib['rel']}"
+        if epoch and epoch != '0':
+            evr = f'{epoch}:{evr}'
+        rows.append((name, evr, loc.attrib['href'], csum.text.strip()))
+    return rows
+
+
+def rpm_index(work, packages, repo_name, key, store=None, *, digests=None, history=None):
+    """Build signed createrepo_c metadata for an RPM repository."""
+    import sys as _sys
+    if str(ROOT / 'tools') not in _sys.path:
+        _sys.path.insert(0, str(ROOT / 'tools'))
+    from package.archive import rpm_identity
+
+    keyring = ROOT / 'config/keys/sunuefi-archive-keyring.gpg'
+    prefix = RPM_REPOSITORIES[repo_name]
+    pool = work / 'Packages'
+    pool.mkdir(parents=True)
+    new_names = set()
+    new_identities = {}
+    for package in packages:
+        name, version, arch = rpm_identity(package)
+        if arch not in ('aarch64', 'noarch'):
+            raise ValueError('RPM package must be aarch64 or noarch: ' + package.name)
+        copy_package(package, pool / package.name, digests)
+        new_names.add(package.name)
+        new_identities[name] = version
+
+    previous_kernel_versions = []
+    if store:
+        old_repomd = work / 'old-repomd.xml'
+        old_sig = work / 'old-repomd.xml.asc'
+        if (store.get(prefix + '/repodata/repomd.xml', old_repomd) and
+                store.get(prefix + '/repodata/repomd.xml.asc', old_sig)):
+            verify(old_repomd, old_sig, keyring)
+            entries = rpm_repomd_entries(old_repomd)
+            primary_href, primary_sha, _ = entries['primary']
+            old_primary = work / Path(primary_href).name
+            if not store.get(prefix + '/' + primary_href, old_primary) or sha(old_primary) != primary_sha:
+                raise ValueError('Published RPM primary metadata is missing or damaged')
+            old_rows = rpm_primary_packages(old_primary)
+            if history is not None:
+                history.observe_rpm(entries, old_rows)
+            kernel_meta = KERNEL_META_PACKAGES[repo_name]
+            for pkg_name, pkg_ver, href, pkg_sha in old_rows:
+                if pkg_name == kernel_meta:
+                    previous_kernel_versions.append(pkg_ver)
+                filename = Path(href).name
+                if filename in new_names or pkg_name in new_identities:
+                    continue
+                if not RPM_ARCHIVE.fullmatch(filename):
+                    continue
+                dest = pool / filename
+                if store.get(prefix + '/' + href, dest):
+                    if sha(dest) != pkg_sha:
+                        raise ValueError('Published RPM archive digest mismatch: ' + filename)
+            old_repomd.unlink(missing_ok=True)
+            old_sig.unlink(missing_ok=True)
+            old_primary.unlink(missing_ok=True)
+
+    if digests is not None:
+        kernel_meta = KERNEL_META_PACKAGES[repo_name]
+        if kernel_meta in new_identities:
+            check_kernel_epoch(kernel_meta, new_identities[kernel_meta], previous_kernel_versions)
+
+    run('createrepo_c', '--no-database', '--checksum', 'sha256', work)
+    repodata = work / 'repodata'
+    repomd = repodata / 'repomd.xml'
+    sig = sign(repomd, key, armor=True)
+    if store:
+        verify(repomd, sig, keyring)
+    immutable = list(pool.iterdir()) + [
+        path for path in repodata.iterdir()
+        if path.is_file() and path.name not in ('repomd.xml', 'repomd.xml.asc')
+    ]
+    mutable = [repomd, sig]
+    return prefix, immutable, mutable
+
+
 def prepare_publication(args, store=None, *, digests=None, history=None):
     """Build and verify local indexes before making any repository writes."""
     if args.repo not in REPOSITORIES:
@@ -454,7 +580,12 @@ def prepare_publication(args, store=None, *, digests=None, history=None):
         raise ValueError('Pass a nonempty package list with unique filenames')
     if digests is not None and set(digests) != names:
         raise ValueError('Package checksums do not match the files selected for publication')
-    pattern = DEBIAN_ARCHIVE if args.repo in APT_REPOSITORIES else PACMAN_ARCHIVE
+    if args.repo in APT_REPOSITORIES:
+        pattern = DEBIAN_ARCHIVE
+    elif args.repo in RPM_REPOSITORIES:
+        pattern = RPM_ARCHIVE
+    else:
+        pattern = PACMAN_ARCHIVE
     for path in packages:
         if not path.is_file() or not pattern.fullmatch(path.name):
             raise ValueError('Invalid package filename: ' + path.name)
@@ -467,6 +598,9 @@ def prepare_publication(args, store=None, *, digests=None, history=None):
         prefix, immutable, mutable = apt_index(
             work, packages, args.key, store, digests=digests, history=history,
             prefix=args.repo, suite=APT_REPOSITORIES[args.repo])
+    elif args.repo in RPM_REPOSITORIES:
+        prefix, immutable, mutable = rpm_index(
+            work, packages, args.repo, args.key, store, digests=digests, history=history)
     else:
         prefix, immutable, mutable, retired = pacman_index(
             work, packages, args.repo, args.key, store, digests=digests, history=history)

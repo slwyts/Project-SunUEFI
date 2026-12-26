@@ -1,0 +1,763 @@
+#!/usr/bin/env python3
+"""Build full-featured Fedora 45 ARM64 (GNOME Workstation & KDE Plasma) overlays and product images."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import build_piano_runtime_helpers as runtime
+import build_release_rootfs as release
+import stage_piano_full_userspace as userspace
+import stage_piano_kernel_modules as modules
+import stage_piano_ram_hardware as hardware
+from assemble_rootfs import product_fstab
+from build import mesa, overlay_packages, overlay_release, sensors
+from package import camera, keyboard_auth
+from package.archive import rpm_identity
+from package.rpm_builder import build_rpm
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / 'config/fedora.json'
+REPO_NAME = 'rpm-fedora45'
+OVERLAY_TARGET = 'fedora-gnome'
+DESKTOPS = ('gnome', 'kde')
+
+
+def policy(root=ROOT):
+    root = Path(root)
+    data = json.loads((root / 'config/fedora.json').read_text())
+    if data.get('schema_version') != 1 or data.get('releasever') != '45' or data.get('arch') != 'aarch64':
+        raise ValueError('config/fedora.json must configure Fedora 45 ARM64')
+    for name, url in data.get('mirrors', {}).items():
+        if not url.startswith('https://'):
+            raise ValueError(f'Fedora mirror {name} must use HTTPS')
+    key_cfg = data['gpg_key']
+    key_path = root / key_cfg['path']
+    if not key_path.is_file():
+        raise ValueError('Missing vendored Fedora 45 GPG key: ' + str(key_path))
+    if hashlib.sha256(key_path.read_bytes()).hexdigest() != key_cfg['sha256']:
+        raise ValueError('Fedora 45 GPG key SHA256 mismatch')
+    if 'workstation-product-environment' not in data['desktops']['gnome']['environment_groups']:
+        raise ValueError('Fedora GNOME must install the full workstation-product-environment')
+    if 'kde-desktop-environment' not in data['desktops']['kde']['environment_groups']:
+        raise ValueError('Fedora KDE must install the full kde-desktop-environment')
+    return data
+
+
+def fedora_repo_config(cfg, key_path, *, include_sunuefi=False, sunuefi_key=None):
+    lines = [
+        '[main]',
+        'gpgcheck=1',
+        'installonly_limit=3',
+        'clean_requirements_on_remove=True',
+        'best=True',
+        'skip_if_unavailable=False',
+        'max_parallel_downloads=8',
+        '',
+        '[fedora]',
+        'name=Fedora $releasever - $basearch',
+        f"baseurl={cfg['mirrors']['fedora']}",
+        'enabled=1',
+        'gpgcheck=1',
+        f'gpgkey=file://{key_path}',
+        '',
+        '[updates]',
+        'name=Fedora $releasever - $basearch - Updates',
+        f"baseurl={cfg['mirrors']['updates']}",
+        'enabled=1',
+        'gpgcheck=1',
+        f'gpgkey=file://{key_path}',
+        '',
+    ]
+    if include_sunuefi:
+        repo = cfg['rpm_repository']
+        lines.extend([
+            f"[{repo['id']}]",
+            'name=Project SunUEFI Piano Fedora $releasever ($basearch)',
+            f"baseurl={repo['url']}/",
+            'enabled=1',
+            'gpgcheck=1',
+            'repo_gpgcheck=1',
+            f"gpgkey=file://{sunuefi_key or '/etc/pki/rpm-gpg/RPM-GPG-KEY-sunuefi'}",
+            'priority=10',
+            '',
+        ])
+    return '\n'.join(lines)
+
+
+def sunuefi_repo_file(cfg):
+    repo = cfg['rpm_repository']
+    return (
+        f"[{repo['id']}]\n"
+        'name=Project SunUEFI Piano Fedora $releasever ($basearch)\n'
+        f"baseurl={repo['url']}/\n"
+        'enabled=1\n'
+        'gpgcheck=1\n'
+        'repo_gpgcheck=1\n'
+        'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-sunuefi\n'
+        'priority=10\n'
+    )
+
+
+def desktop_install_specs(cfg, desktop):
+    if desktop not in DESKTOPS:
+        raise ValueError('Unknown Fedora desktop: ' + str(desktop))
+    desk = cfg['desktops'][desktop]
+    groups = [f'@{g}' for g in (*desk['environment_groups'], *desk.get('extra_groups', ()))]
+    packages = list(dict.fromkeys([*cfg['common_packages'], *desk['packages']]))
+    return groups, packages
+
+
+def read_fedora_overlay_manifest(path):
+    path = Path(path).resolve()
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('Fedora overlay manifest is missing: ' + str(path))
+    record = json.loads(path.read_text())
+    if (record.get('schema_version') != 1 or record.get('target') != OVERLAY_TARGET or
+            record.get('repo') != REPO_NAME or not record.get('packages')):
+        raise ValueError('Fedora overlay manifest does not match fedora-gnome / rpm-fedora45')
+    return record
+
+
+def plan(desktop, kernel, source, output, *, kernel_build=None, root=ROOT, resume=False,
+         packages_only=None, published_packages=None):
+    if desktop not in DESKTOPS:
+        raise ValueError('Select --desktop gnome or kde')
+    root = Path(root).resolve()
+    cfg = policy(root)
+    rel_cfg = json.loads((root / 'config/release.json').read_text())
+    target = cfg['desktops'][desktop]['target']
+    kernel, source, output = [Path(p).resolve() for p in (kernel, source, output)]
+    if packages_only and published_packages:
+        raise ValueError('--packages-only and --published-packages are mutually exclusive')
+    package_output = None
+    if packages_only:
+        if desktop != 'gnome':
+            raise ValueError('Build shared Fedora 45 overlay packages via fedora-gnome (--desktop gnome)')
+        package_output = Path(packages_only).resolve()
+        if (package_output.exists() or not package_output.is_relative_to(root / 'artifacts/packages') or
+                package_output == root / 'artifacts/packages'):
+            raise ValueError('Use a new project artifacts/packages directory for Fedora overlay packages')
+        if output == root / 'build/distros' / (target + '-piano'):
+            output = root / 'build/distros/overlays' / OVERLAY_TARGET
+        if output == root / 'build/distros/overlays' or not output.is_relative_to(root / 'build/distros/overlays'):
+            raise ValueError('Use a separate build/distros/overlays directory for package builds')
+    if published_packages:
+        read_fedora_overlay_manifest(published_packages)
+    if not output.is_relative_to(root / 'build/distros') or output.is_symlink() or (output.exists() and not resume):
+        raise ValueError('Output must be a new project build/distros directory')
+    if not kernel.is_relative_to(root / 'artifacts/kernels') or not source.is_relative_to(root / 'build/kernel-worktrees'):
+        raise ValueError('Use project release kernel source and artifacts')
+
+    missing = []
+    if not (kernel / 'manifest.json').is_file():
+        missing.append('kernel manifest')
+    if not (source / 'Makefile').is_file():
+        missing.append('kernel source')
+    if not packages_only:
+        firmware_dir = root / rel_cfg['firmware']['components']
+        if not next(iter(sorted(firmware_dir.glob('*/manifest.json'))), None):
+            missing.append('firmware')
+    if not (root / cfg['selinux']['policy_source']).is_file():
+        missing.append('SELinux piano-hardware policy')
+
+    desk_name = cfg['desktops'][desktop]['display_name']
+    steps = (
+        ['bootstrap signed Fedora 45 ARM64 RPM build root via dnf --installroot',
+         'compile native Mesa 27, Piano sensors, Goodix libfprint and libwacom RPM packages',
+         'export sealed rpm-fedora45 overlay manifest']
+        if packages_only else
+        [f'bootstrap signed {desk_name} ARM64 rootfs via dnf --installroot',
+         'install full Fedora desktop environment, Chinese language packs, input methods and Flatpak',
+         'install Piano kernel, BSP + SELinux policy, firmware, camera, keyboard-auth and Fedora overlays',
+         'apply desktop defaults, configure Wayland autologin, SELinux enforcing relabel, initramfs and seal manifest']
+    )
+    return {
+        'status': 'PLAN_ONLY',
+        'target': target,
+        'distro': 'fedora',
+        'releasever': cfg['releasever'],
+        'desktop': desktop,
+        'resume': resume,
+        'root_policy': 'LABEL=PIANOROOT',
+        'selinux_mode': cfg['selinux']['mode'],
+        'kernel': str(kernel),
+        'source': str(source),
+        'kernel_build': str(Path(kernel_build or root / 'build/kernels/release').resolve()),
+        'output': str(output),
+        'rootfs': str(output / 'rootfs'),
+        'packages_only': str(package_output) if package_output else None,
+        'published_packages': str(Path(published_packages).resolve()) if published_packages else None,
+        'fedora_config': cfg,
+        'release_config': rel_cfg,
+        'missing_inputs': missing,
+        'steps': steps,
+    }
+
+
+def _run(argv, log, *, env=None, input_text=None):
+    with log.open('a') as stream:
+        stream.write('+ ' + ' '.join(map(str, argv)) + '\n')
+        stream.flush()
+        subprocess.run(list(map(str, argv)), stdout=stream, stderr=subprocess.STDOUT,
+                       env=env, input=input_text, text=input_text is not None, check=True)
+
+
+def _dnf_host(rootfs, dnf_conf, cfg, args, log):
+    dnf_bin = shutil.which('dnf5') or shutil.which('dnf')
+    if not dnf_bin:
+        raise ValueError('Host dnf/dnf5 is required to bootstrap Fedora 45')
+    _run([
+        dnf_bin, '-y',
+        '--config=' + str(dnf_conf),
+        '--installroot=' + str(rootfs),
+        '--releasever=' + cfg['releasever'],
+        '--forcearch=' + cfg['arch'],
+        '--setopt=install_weak_deps=True',
+        '--setopt=tsflags=nodocs',
+        *args,
+    ], log)
+
+
+def _dnf_guest(rootfs, args, log):
+    _run(['chroot', rootfs, '/usr/bin/env', 'LC_ALL=C.UTF-8', 'LANG=C.UTF-8',
+          'dnf5', '-y', *args], log)
+
+
+def bootstrap_fedora(rootfs, work, cfg, desktop, log, *, builder_only=False):
+    rootfs.mkdir(parents=True, exist_ok=True)
+    key_src = ROOT / cfg['gpg_key']['path']
+    key_tmp = work / 'RPM-GPG-KEY-fedora-45-primary'
+    shutil.copyfile(key_src, key_tmp)
+    dnf_conf = work / 'dnf-bootstrap.conf'
+    dnf_conf.write_text(fedora_repo_config(cfg, key_tmp))
+
+    # Import Fedora 45 primary GPG key into target RPM database before installing.
+    _run(['rpm', '--root', str(rootfs), '--initdb'], log)
+    _run(['rpm', '--root', str(rootfs), '--import', str(key_tmp)], log)
+
+    if builder_only:
+        base_pkgs = [
+            'fedora-release', 'fedora-repos', 'dnf5', 'bash', 'coreutils', 'tar', 'gzip',
+            'zstd', 'xz', 'patch', 'git', 'curl', 'pkgconf-pkg-config', 'rpm-build',
+            'gcc', 'gcc-c++', 'clang', 'lld', 'llvm-devel', 'meson', 'ninja-build',
+            'cmake', 'make', 'python3', 'python3-mako', 'python3-pyyaml', 'rust', 'cargo',
+            'bindgen-cli', 'glslang', 'spirv-tools', 'bison', 'flex',
+        ]
+        _dnf_host(rootfs, dnf_conf, cfg, ['install', *base_pkgs], log)
+    else:
+        groups, pkgs = desktop_install_specs(cfg, desktop)
+        _dnf_host(rootfs, dnf_conf, cfg, ['group', 'install', '--with-optional', *groups], log)
+        _dnf_host(rootfs, dnf_conf, cfg, ['install', *pkgs], log)
+
+    if platform.machine() not in ('aarch64', 'arm64'):
+        qemu = shutil.which('qemu-aarch64-static')
+        if not qemu:
+            raise ValueError('Cross Fedora build requires qemu-aarch64-static')
+        shutil.copy2(qemu, rootfs / 'usr/bin/qemu-aarch64-static')
+
+    # Install SunUEFI RPM signing key and repo configuration.
+    sun_key = release.target(rootfs, 'etc/pki/rpm-gpg/RPM-GPG-KEY-sunuefi')
+    sun_key.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / 'config/keys/sunuefi-archive-keyring.asc', sun_key)
+    release.put(rootfs, 'etc/yum.repos.d/sunuefi.repo', sunuefi_repo_file(cfg))
+
+
+def _collect_rpms(directory, component):
+    found = {}
+    for rpm_path in sorted(Path(directory).glob('*.rpm')):
+        name, version, arch = rpm_identity(rpm_path)
+        if name.endswith(('-debuginfo', '-debugsource')) or arch not in ('aarch64', 'noarch'):
+            continue
+        found[rpm_path.name] = (rpm_path, {
+            'name': name, 'version': version, 'architecture': arch,
+            'sha256': release.digest(rpm_path), 'component': component,
+        })
+    if not found:
+        raise ValueError(f'Fedora {component} build produced no .rpm packages in {directory}')
+    return found
+
+
+def build_fedora_mesa(rootfs, work, cfg, log):
+    """Build pinned Mesa 27.0.0-devel ARM64 RPMs for Fedora 45."""
+    patches = mesa.patch_proof()
+    ov = cfg['overlay_versions']
+    rel = overlay_release.pacman_release('1') + '.fc45'
+    stage = rootfs / 'tmp/fedora-mesa'
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    _dnf_guest(rootfs, [
+        'install', 'libdrm-devel', 'wayland-devel', 'wayland-protocols-devel',
+        'libglvnd-devel', 'libX11-devel', 'libXext-devel', 'libXfixes-devel',
+        'libXrandr-devel', 'libXxf86vm-devel', 'libxshmfence-devel', 'libxcb-devel',
+        'xcb-util-keysyms-devel', 'expat-devel', 'zlib-ng-compat-devel', 'libzstd-devel',
+        'elfutils-libelf-devel', 'libunwind-devel', 'libsensors-devel', 'libclc-devel',
+        'spirv-llvm-translator-devel', 'libdisplay-info-devel', 'vulkan-loader-devel',
+        'glslang', 'spirv-tools', 'rust', 'cargo', 'bindgen-cli', 'python3-mako', 'python3-pyyaml',
+    ], log)
+    src = stage / 'src'
+    src.mkdir()
+    mesa.extract_source(src)
+    for row in patches:
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
+                        '-p1', '-i', str(ROOT / row['path'])],
+                       cwd=src, env={**os.environ, 'LC_ALL': 'C'}, check=True)
+    mesa.subprojects(src)
+    jobs = max(1, os.cpu_count() or 4)
+    _run(['chroot', rootfs, 'bash', '-euc',
+          f'cd /tmp/fedora-mesa/src && '
+          'meson setup _build --prefix=/usr --libdir=/usr/lib64 --buildtype=release '
+          '-Dplatforms=wayland,x11 '
+          '-Dgallium-drivers=freedreno,llvmpipe,softpipe,zink,virgl '
+          '-Dvulkan-drivers=freedreno,swrast '
+          '-Dglvnd=enabled -Dgbm=enabled -Dgles1=disabled -Dgles2=enabled '
+          '-Dopengl=true -Dshared-glapi=enabled -Dllvm=enabled -Dvalgrind=disabled && '
+          f'ninja -C _build -j{jobs} && '
+          'DESTDIR=/tmp/fedora-mesa/pkg ninja -C _build install'], log)
+    out = work / 'mesa'
+    out.mkdir(parents=True, exist_ok=True)
+    build_rpm(
+        out, stage / 'pkg',
+        name='mesa-piano-overlay',
+        version=ov['mesa_version'],
+        release=rel,
+        arch='aarch64',
+        summary='Project SunUEFI Mesa 27.0 Freedreno/Turnip overlay for Fedora 45',
+        license_id='MIT',
+        provides=(
+            f"mesa-dri-drivers = {ov['mesa_version']}-{rel}",
+            f"mesa-vulkan-drivers = {ov['mesa_version']}-{rel}",
+            f"mesa-libEGL = {ov['mesa_version']}-{rel}",
+            f"mesa-libGL = {ov['mesa_version']}-{rel}",
+            f"mesa-libgbm = {ov['mesa_version']}-{rel}",
+        ),
+        conflicts=('mesa-dri-drivers < 27', 'mesa-vulkan-drivers < 27'),
+        obsoletes=('mesa-dri-drivers < 27', 'mesa-vulkan-drivers < 27'),
+    )
+    shutil.rmtree(stage)
+    return _collect_rpms(out, 'mesa')
+
+
+def build_fedora_libwacom(rootfs, work, cfg, log):
+    """Build libwacom with Piano SPI digitizer/stylus patch as Fedora 45 RPM."""
+    series = ROOT / 'patches/libwacom/2.20/series.json'
+    series_data = json.loads(series.read_text())
+    patches = runtime.source_patches(series)
+    ov = cfg['overlay_versions']
+    rel = overlay_release.pacman_release('1') + '.fc45'
+    stage = rootfs / 'tmp/fedora-libwacom'
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    _dnf_guest(rootfs, ['install', 'libgudev-devel', 'libevdev-devel', 'glib2-devel',
+                        'libxml2-devel', 'python3-pytest'], log)
+    archive = work / 'libwacom.tar.gz'
+    if not archive.is_file():
+        _run(['curl', '--fail', '--location', '--retry', '3', '-o', str(archive),
+              series_data['source']['url']], log)
+    if release.digest(archive) != series_data['source']['sha256']:
+        raise ValueError('libwacom source tarball SHA256 mismatch')
+    _run(['tar', '-xf', str(archive), '-C', str(stage)], log)
+    src = next(p for p in stage.iterdir() if p.is_dir())
+    for patch in patches:
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
+                        '-p1', '-i', str(patch)], cwd=src, check=True)
+    jobs = max(1, os.cpu_count() or 4)
+    _run(['chroot', rootfs, 'bash', '-euc',
+          f'cd /{src.relative_to(rootfs).as_posix()} && '
+          'meson setup _build --prefix=/usr --libdir=/usr/lib64 --buildtype=release -Dtests=disabled && '
+          f'ninja -C _build -j{jobs} && DESTDIR=/tmp/fedora-libwacom/pkg ninja -C _build install'], log)
+    out = work / 'libwacom'
+    out.mkdir(parents=True, exist_ok=True)
+    build_rpm(
+        out, stage / 'pkg',
+        name='libwacom',
+        epoch=ov['libwacom_epoch'],
+        version=ov['libwacom_version'],
+        release=rel,
+        arch='aarch64',
+        summary='Tablet/stylus identification library with Xiaomi Pad 8 Pro SPI support',
+        license_id='MIT',
+        provides=(f"libwacom-data = {ov['libwacom_epoch']}:{ov['libwacom_version']}-{rel}",),
+        obsoletes=('libwacom-data < 1:2.20.0',),
+    )
+    shutil.rmtree(stage)
+    return _collect_rpms(out, 'libwacom')
+
+
+def build_fedora_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, commit, log):
+    """Build Goodix UIO libfprint RPM for Fedora 45."""
+    from build_piano_fingerprint import prepare_desktop_backend, source as fp_source
+    from build_release_helpers import export_uapi
+
+    fp_cfg = json.loads((ROOT / 'config/fingerprint.json').read_text())
+    lib_cfg = fp_cfg['desktop']['libfprint']
+    ov = cfg['overlay_versions']
+    rel = overlay_release.pacman_release('1') + '.fc45'
+
+    uapi = work / 'uapi'
+    export_uapi(kernel_source, kernel_build, commit, uapi)
+    backend_work = work / 'fp-backend'
+    if backend_work.exists():
+        shutil.rmtree(backend_work)
+    backend_work.mkdir(parents=True)
+    prepare_desktop_backend(backend_work, uapi)
+    backend_tar = backend_work / 'fingerprint/piano-goodix-sources.tar'
+
+    stage = rootfs / 'tmp/fedora-libfprint'
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    _dnf_guest(rootfs, ['install', 'glib2-devel', 'libgusb-devel', 'libgudev-devel',
+                        'pixman-devel', 'nss-devel', 'openssl-devel', 'gobject-introspection-devel',
+                        'systemd-devel', 'systemd-udev'], log)
+    upstream = fp_source('libfprint', lib_cfg)
+    src = stage / 'src'
+    src.mkdir()
+    tar_path = stage / 'libfprint.tar'
+    subprocess.run(['git', '-C', str(upstream), 'archive', '--format=tar',
+                    '--output=' + str(tar_path), lib_cfg['commit']], check=True)
+    subprocess.run(['tar', '-xf', str(tar_path), '-C', str(src)], check=True)
+    tar_path.unlink()
+    goodix_dir = src / 'libfprint/drivers/piano_goodix_backend'
+    goodix_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['tar', '-xf', str(backend_tar), '-C', str(goodix_dir)], check=True)
+    for patch in runtime.source_patches(ROOT / lib_cfg['patch_series']):
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
+                        '-p1', '-i', str(patch)], cwd=src, check=True)
+    jobs = max(1, os.cpu_count() or 4)
+    _run(['chroot', rootfs, 'bash', '-euc',
+          'cd /tmp/fedora-libfprint/src && '
+          'meson setup _build --prefix=/usr --libdir=/usr/lib64 --buildtype=release '
+          '-Ddoc=false -Dgtk-examples=false -Dinstalled-tests=false && '
+          f'ninja -C _build -j{jobs} && DESTDIR=/tmp/fedora-libfprint/pkg ninja -C _build install'], log)
+    out = work / 'fingerprint'
+    out.mkdir(parents=True, exist_ok=True)
+    build_rpm(
+        out, stage / 'pkg',
+        name='libfprint',
+        epoch=ov['libfprint_epoch'],
+        version=ov['libfprint_version'],
+        release=rel,
+        arch='aarch64',
+        summary='Fingerprint library with Xiaomi Pad 8 Pro Goodix UIO backend',
+        license_id='LGPL-2.1-or-later',
+    )
+    shutil.rmtree(stage)
+    return _collect_rpms(out, 'fingerprint')
+
+
+def build_fedora_sensors(rootfs, work, cfg, rel_cfg, log):
+    """Build piano-sensors integration RPM for Fedora 45 from the verified upstream source."""
+    sensor_src, _ = sensors.source_workspace(work / 'sensors-src', rel_cfg['sensors'])
+    policy_data = json.loads(sensors.POLICY.read_text())
+    ov = cfg['overlay_versions']
+    rel = overlay_release.pacman_release('1') + '.fc45'
+    upstream = sensor_src / 'piano-sensors'
+    pkg_dir = work / 'sensors-pkg'
+    if pkg_dir.exists():
+        shutil.rmtree(pkg_dir)
+    helpers = pkg_dir / 'usr/lib/piano-sensors'
+    units = pkg_dir / 'usr/lib/systemd/system'
+    helpers.mkdir(parents=True)
+    units.mkdir(parents=True)
+
+    for name in ('piano-sensors-import', 'piano-sensors-lp-table', 'piano-sensors-wait'):
+        dst = helpers / name
+        text = (upstream / name).read_text().replace('/usr/libexec/piano-sensors/', '/usr/lib/piano-sensors/')
+        dst.write_text(text)
+        dst.chmod(0o755)
+    for name in ('piano-sensors-import', 'adsprpcd-sensorspd'):
+        text = (upstream / f'debian/piano-sensors.{name}.service').read_text()
+        text = text.replace('/usr/libexec/piano-sensors/', '/usr/lib/piano-sensors/')
+        text = text.replace('/usr/sbin/', '/usr/bin/')
+        text = re.sub(r'(?m)^(After=.*) piano-adsp\.service$', r'\1', text)
+        text = text.replace('[Unit]\n', '[Unit]\nConditionFirmware=device-tree-compatible(xiaomi,piano)\n', 1)
+        dst = units / f'{name}.service'
+        dst.write_text(text)
+        dst.chmod(0o644)
+    for name in ('adsprpcd', 'adsprpcd_audiopd'):
+        dropin = units / f'{name}.service.d/60-piano.conf'
+        dropin.parent.mkdir(parents=True, exist_ok=True)
+        dropin.write_text('[Unit]\nConditionFirmware=!device-tree-compatible(xiaomi,piano)\n')
+        dropin.chmod(0o644)
+    iio_dropin = units / 'iio-sensor-proxy.service.d/piano.conf'
+    iio_dropin.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(upstream / 'iio-sensor-proxy-piano.conf', iio_dropin)
+    iio_dropin.chmod(0o644)
+    udev_dst = pkg_dir / 'usr/lib/udev/rules.d/81-piano-sensors.rules'
+    udev_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(upstream / 'debian/piano-sensors.udev', udev_dst)
+    udev_dst.chmod(0o644)
+    lic_dst = pkg_dir / 'usr/share/licenses/piano-sensors/LICENSE'
+    lic_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(sensor_src / 'LICENSE', lic_dst)
+    lic_dst.chmod(0o644)
+    doc_dst = pkg_dir / 'usr/share/doc/piano-sensors/source.json'
+    doc_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(sensor_src / 'SOURCE', doc_dst)
+    doc_dst.chmod(0o644)
+
+    out = work / 'sensors'
+    out.mkdir(parents=True, exist_ok=True)
+    build_rpm(
+        out, pkg_dir,
+        name='piano-sensors',
+        epoch=ov['sensors_epoch'],
+        version=policy_data['native_version'],
+        release=rel,
+        arch='noarch',
+        summary='Xiaomi Pad 8 Pro sensor data import and SensorProxy integration for Fedora 45',
+        license_id='MIT',
+        requires=('iio-sensor-proxy', 'systemd', 'python3', 'erofs-utils'),
+    )
+    shutil.rmtree(pkg_dir)
+    return _collect_rpms(out, 'sensors')
+
+
+def export_overlays(package_output, packages, components):
+    package_output = Path(package_output).resolve()
+    package_output.mkdir(parents=True)
+    (package_output / '.incomplete').write_text('Fedora 45 overlay export in progress.\n')
+    exported = {}
+    for filename, (path, meta) in sorted(packages.items()):
+        shutil.copy2(path, package_output / filename)
+        exported[filename] = meta
+    manifest = {
+        'schema_version': 1,
+        'target': OVERLAY_TARGET,
+        'repo': REPO_NAME,
+        'packages': exported,
+        'components': components,
+    }
+    (package_output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    (package_output / '.incomplete').unlink()
+    return manifest
+
+
+def execute(record):
+    release.require_host()
+    out = Path(record['output'])
+    rootfs = Path(record['rootfs'])
+    cfg = record['fedora_config']
+    rel_cfg = record['release_config']
+    desktop = record['desktop']
+    kernel = Path(record['kernel'])
+    source = Path(record['source'])
+    kernel_build = Path(record['kernel_build'])
+    packages_only = Path(record['packages_only']) if record.get('packages_only') else None
+    published = Path(record['published_packages']) if record.get('published_packages') else None
+    log = out / 'build.log'
+    out.mkdir(parents=True, exist_ok=True)
+
+    kernel_manifest, kernel_hash = modules.inspect(kernel)
+    work = out / 'work'
+    work.mkdir(exist_ok=True)
+
+    if not (rootfs / 'etc/os-release').is_file():
+        bootstrap_fedora(rootfs, work, cfg, desktop, log, builder_only=bool(packages_only))
+
+    if packages_only:
+        with release.build_devices(rootfs), release.build_resolver(rootfs):
+            all_packages = {}
+            components = {}
+            for name, fn in (
+                ('mesa', lambda: build_fedora_mesa(rootfs, work, cfg, log)),
+                ('libwacom', lambda: build_fedora_libwacom(rootfs, work, cfg, log)),
+                ('fingerprint', lambda: build_fedora_fingerprint(
+                    rootfs, work, cfg, source, kernel_build, kernel_manifest['source_commit'], log)),
+                ('sensors', lambda: build_fedora_sensors(rootfs, work, cfg, rel_cfg, log)),
+            ):
+                built = fn()
+                all_packages.update(built)
+                components[name] = {'packages': {meta['name']: {**meta, 'file': filename}
+                                                 for filename, (_, meta) in built.items()}}
+        return export_overlays(packages_only, all_packages, components)
+
+    # Full Fedora 45 GNOME Workstation or KDE Plasma assembly
+    with release.build_devices(rootfs), release.build_resolver(rootfs):
+        # Install Piano kernel RPMs.
+        from package.kernel import install as install_kernel
+        install_kernel(rootfs, 'rpm', kernel, published=bool(published))
+
+        # Install Fedora 45 native overlay RPMs.
+        if published:
+            pub_manifest = read_fedora_overlay_manifest(published)
+            _dnf_guest(rootfs, ['makecache', '--repo=sunuefi'], log)
+            pkg_specs = [f"{row['name']}-{row['version']}" for row in pub_manifest['packages'].values()]
+            _dnf_guest(rootfs, ['install', '--allowerasing', '--repo=sunuefi', *pkg_specs], log)
+        else:
+            rpms = []
+            for fn in (
+                lambda: build_fedora_mesa(rootfs, work, cfg, log),
+                lambda: build_fedora_libwacom(rootfs, work, cfg, log),
+                lambda: build_fedora_fingerprint(
+                    rootfs, work, cfg, source, kernel_build, kernel_manifest['source_commit'], log),
+                lambda: build_fedora_sensors(rootfs, work, cfg, rel_cfg, log),
+            ):
+                for _, (path, _) in fn().items():
+                    dst = rootfs / 'tmp' / path.name
+                    shutil.copy2(path, dst)
+                    rpms.append('/tmp/' + path.name)
+            _run(['chroot', rootfs, 'rpm', '-Uvh', '--replacepkgs', '--nodeps', *rpms], log)
+            for p in rpms:
+                (rootfs / p.lstrip('/')).unlink(missing_ok=True)
+
+        # Install shared Piano BSP (+ SELinux piano-hardware.pp), topology, power, camera, keyboard-auth.
+        bsp_archive, bsp = (overlay_packages.shared_bsp('rpm') if published
+                            else overlay_packages.build_bsp(out / 'bsp', 'rpm'))
+        topo_archive, topology = (overlay_packages.shared_topology('rpm') if published
+                                  else overlay_packages.build_bsp(out / 'topo', 'rpm', component='audio-topology'))
+        pwr_archive, power = (overlay_packages.shared_bsp('rpm', component='power-profiles') if published
+                              else overlay_packages.build_bsp(out / 'power', 'rpm', component='power-profiles'))
+        cam_archive, cam_record = (camera.shared_package('rpm') if published else camera.ensure('rpm'))
+        kbd_archive, kbd_record = (keyboard_auth.shared_package('rpm') if published else keyboard_auth.ensure('rpm'))
+        local_rpms = []
+        for arch_path in (bsp_archive, topo_archive, pwr_archive, cam_archive, kbd_archive):
+            dst = rootfs / 'tmp' / arch_path.name
+            shutil.copy2(arch_path, dst)
+            local_rpms.append('/tmp/' + arch_path.name)
+        _run(['chroot', rootfs, 'rpm', '-Uvh', '--replacepkgs', '--nodeps', *local_rpms], log)
+        for p in local_rpms:
+            (rootfs / p.lstrip('/')).unlink(missing_ok=True)
+
+    # Stage shared Piano userspace defaults, adapters, runtime helpers, firmware.
+    userspace.stage(rootfs, ROOT / rel_cfg['debian']['source'], desktop=desktop)
+    adapters = out / 'adapters'
+    if adapters.exists():
+        shutil.rmtree(adapters)
+    hardware.build(adapters, ROOT / rel_cfg['debian']['source'], rootfs)
+    bundle = out / 'runtime'
+    if not (bundle / 'manifest.json').is_file():
+        with release.runtime_build_sysroot(rootfs, out, lambda cmd, **kw: _run(cmd, log)) as sysroot:
+            _run([sys.executable, ROOT / 'tools/build_release_helpers.py',
+                  '--kernel', kernel, '--source', source,
+                  '--kernel-build', kernel_build, '--output', bundle,
+                  '--sysroot', sysroot], log)
+    runtime.stage(bundle, rootfs)
+    from stage_piano_firmware import stage as stage_firmware, verify_firmware_packages
+    firmware = stage_firmware(ROOT / rel_cfg['firmware']['components'], rootfs, 'rpm',
+                              shared=bool(published), run=lambda cmd, **kw: _run(cmd, log))
+    release.apply_policy(rootfs, out, rel_cfg)
+
+    # Configure locale, timezone, user, Wayland autologin, SELinux Enforcing + relabel.
+    with release.build_devices(rootfs):
+        release.put(rootfs, 'etc/locale.conf', 'LANG=zh_CN.UTF-8\n')
+        release.put(rootfs, 'etc/hostname', 'piano\n')
+        release.put(rootfs, 'etc/fstab', product_fstab(pacman=False))
+        release.put(rootfs, 'etc/selinux/config',
+                    f"SELINUX={cfg['selinux']['mode']}\nSELINUXTYPE=targeted\n")
+        (rootfs / '.autorelabel').write_text('')
+        localtime = release.target(rootfs, 'etc/localtime')
+        localtime.unlink(missing_ok=True)
+        localtime.symlink_to('/usr/share/zoneinfo/Asia/Shanghai')
+
+        if subprocess.run(['chroot', rootfs, 'id', 'piano'], capture_output=True).returncode != 0:
+            _run(['chroot', rootfs, 'useradd', '-m', '-u', '1000', '-s', '/bin/bash', 'piano'], log)
+        _run(['chroot', rootfs, 'usermod', '-aG', 'wheel,audio,video,input,render,dialout', 'piano'], log)
+        _run(['chroot', rootfs, 'chpasswd'], log, input_text='piano:' + rel_cfg['login']['password'] + '\n')
+
+        if desktop == 'gnome':
+            release.put(rootfs, 'etc/gdm/custom.conf',
+                        '[daemon]\nWaylandEnable=true\nAutomaticLoginEnable=true\nAutomaticLogin=piano\n')
+            _run(['chroot', rootfs, 'dconf', 'update'], log)
+        else:
+            release.put(rootfs, 'etc/sddm.conf.d/10-piano-autologin.conf',
+                        '[Autologin]\nUser=piano\nSession=plasma\nRelogin=false\n')
+
+        dm = cfg['desktops'][desktop]['display_manager']
+        _run(['chroot', rootfs, 'systemctl', 'enable', 'NetworkManager', 'sshd', 'bluetooth',
+              dm, 'tuned-ppd.service', 'piano-camerad', 'xiaomi-keyboard-auth',
+              'adsprpcd-sensorspd', 'systemd-boot-update.service'], log)
+        _run(['chroot', rootfs, 'systemctl', 'set-default', 'graphical.target'], log)
+
+    boot_request = release.native_boot_request(rootfs, out)
+    release.sanitize(rootfs, out)
+    from package.v4l2loopback import verify_installed
+    verify_installed(rootfs, 'rpm', kernel_manifest['kernel_release'])
+    overlay_packages.verify_bsp_files(rootfs, 'rpm')
+    overlay_packages.verify_bsp_files(rootfs, 'rpm', component='power-profiles')
+    overlay_packages.verify_topology(rootfs, 'rpm', topology)
+    verify_firmware_packages(rootfs, 'rpm', firmware['packages'])
+    camera.verify_installed(rootfs, 'rpm', cam_archive)
+    keyboard_auth.verify_installed(rootfs, 'rpm', kbd_archive)
+
+    packages = release.capture(['chroot', rootfs, 'rpm', '-qa',
+                                '--qf', '%{NAME}\t%|EPOCH?{%{EPOCH}:}:{}|%{VERSION}-%{RELEASE}\t%{ARCH}\n'])
+    (out / 'packages.tsv').write_text('\n'.join(sorted(packages.splitlines())) + '\n')
+    boot = release.bootstrap(kernel, out, kernel_manifest['kernel_release'])
+    clock = release.clock_epoch(rootfs)
+    result = {
+        'status': f'HOST_BUILT_FEDORA_45_{desktop.upper()}_ROOT_NOT_BOOT_VERIFIED',
+        'distro': 'fedora',
+        'releasever': cfg['releasever'],
+        'desktop': desktop,
+        'target': record['target'],
+        'rootfs': str(rootfs),
+        'root_policy': 'LABEL=PIANOROOT',
+        'selinux_mode': cfg['selinux']['mode'],
+        'kernel_release': kernel_manifest['kernel_release'],
+        'kernel_commit': kernel_manifest['source_commit'],
+        'kernel_manifest_sha256': kernel_hash,
+        'packages_sha256': release.digest(out / 'packages.tsv'),
+        'device_configuration': bsp,
+        'audio_topology_package': topology,
+        'power_profiles_package': power,
+        'camera_package': cam_record,
+        'keyboard_auth_package': kbd_record,
+        'firmware_packages': firmware['packages'],
+        'boot_request': boot_request,
+        'initramfs': boot,
+        'clock_epoch': clock,
+        'login': rel_cfg['login'],
+    }
+    if published:
+        result['overlay_manifest_sha256'] = release.digest(published)
+    (out / 'manifest.json').write_text(json.dumps(result, indent=2) + '\n')
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--desktop', choices=DESKTOPS, default='gnome')
+    parser.add_argument('--kernel', type=Path, default=ROOT / 'artifacts/kernels/release')
+    parser.add_argument('--source', type=Path)
+    parser.add_argument('--kernel-build', type=Path, default=ROOT / 'build/kernels/release')
+    parser.add_argument('--output', type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--plan', action='store_true')
+    mode.add_argument('--execute', action='store_true')
+    pkg_mode = parser.add_mutually_exclusive_group()
+    pkg_mode.add_argument('--packages-only', type=Path, metavar='DIRECTORY')
+    pkg_mode.add_argument('--published-packages', type=Path, metavar='MANIFEST')
+    parser.add_argument('--resume', action='store_true')
+    parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    source = args.source
+    if source is None:
+        source = Path(json.loads((ROOT / 'build/release/source-manifest.json').read_text())['worktree'])
+    output = args.output or (ROOT / 'build/distros' / f'fedora-{args.desktop}-piano')
+    do_execute = args.execute or not args.plan
+    if do_execute and not args.worker:
+        raise SystemExit(subprocess.run(
+            ['unshare', '--mount', '--propagation', 'private',
+             sys.executable, __file__, *sys.argv[1:], '--worker']).returncode)
+    try:
+        rec = plan(args.desktop, args.kernel, source, output, kernel_build=args.kernel_build,
+                   resume=args.resume, packages_only=args.packages_only,
+                   published_packages=args.published_packages)
+        print(json.dumps(execute(rec) if do_execute else rec, indent=2))
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise SystemExit(str(exc))
+
+
+if __name__ == '__main__':
+    main()

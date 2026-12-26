@@ -1,0 +1,100 @@
+"""Verify Fedora 45 ARM64 (GNOME Workstation & KDE Plasma) configuration, SELinux policy and RPM tooling."""
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools'))
+import build_fedora_rootfs as fedora
+from package import camera, keyboard_auth, rpm_builder
+
+
+class FedoraRootfsTests(unittest.TestCase):
+    def test_policy_verifies_signed_fedora_45_mirrors_key_and_full_desktops(self):
+        cfg = fedora.policy()
+        self.assertEqual(cfg['releasever'], '45')
+        self.assertEqual(cfg['arch'], 'aarch64')
+        self.assertEqual(cfg['rpm_repository']['name'], 'rpm-fedora45')
+        self.assertEqual(cfg['selinux']['mode'], 'enforcing')
+        self.assertTrue((ROOT / cfg['selinux']['policy_source']).is_file())
+        self.assertTrue((ROOT / cfg['gpg_key']['path']).is_file())
+
+        gnome_groups, gnome_pkgs = fedora.desktop_install_specs(cfg, 'gnome')
+        self.assertIn('@workstation-product-environment', gnome_groups)
+        self.assertIn('gnome-shell', gnome_pkgs)
+        self.assertIn('ibus-libpinyin', gnome_pkgs)
+        self.assertIn('langpacks-zh_CN', gnome_pkgs)
+        self.assertIn('selinux-policy-targeted', gnome_pkgs)
+
+        kde_groups, kde_pkgs = fedora.desktop_install_specs(cfg, 'kde')
+        self.assertIn('@kde-desktop-environment', kde_groups)
+        self.assertIn('@kde-apps', kde_groups)
+        self.assertIn('@kde-media', kde_groups)
+        self.assertIn('plasma-desktop', kde_pkgs)
+        self.assertIn('plasma-camera', kde_pkgs)
+        self.assertIn('fcitx5-chinese-addons', kde_pkgs)
+
+    def test_repo_config_enforces_gpgcheck_and_signed_sunuefi_rpm_repo(self):
+        cfg = fedora.policy()
+        text = fedora.fedora_repo_config(cfg, '/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary',
+                                         include_sunuefi=True)
+        self.assertIn('gpgcheck=1', text)
+        self.assertIn('repo_gpgcheck=1', text)
+        self.assertIn('https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/aarch64/os', text)
+        self.assertIn('https://sunuefi-repo.okassets.uk/rpm/fedora-45/aarch64/', text)
+        self.assertNotIn('gpgcheck=0', text)
+
+    def test_plan_dry_runs_gnome_kde_and_packages_only_modes(self):
+        with tempfile.TemporaryDirectory(prefix='sunuefi-fedora-plan-') as tmp:
+            root = Path(tmp)
+            for rel in ('config', 'linux/bsp/fedora/selinux', 'config/keys',
+                        'artifacts/kernels/release', 'build/kernel-worktrees/src',
+                        'vendor/firmware/piano-touch'):
+                (root / rel).mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / 'config/fedora.json', root / 'config/fedora.json')
+            shutil.copy2(ROOT / 'config/release.json', root / 'config/release.json')
+            shutil.copy2(ROOT / 'config/keys/fedora-45-primary.asc',
+                         root / 'config/keys/fedora-45-primary.asc')
+            shutil.copy2(ROOT / 'linux/bsp/fedora/selinux/piano-hardware.te',
+                         root / 'linux/bsp/fedora/selinux/piano-hardware.te')
+            (root / 'artifacts/kernels/release/manifest.json').write_text('{}')
+            (root / 'build/kernel-worktrees/src/Makefile').write_text('')
+            (root / 'vendor/firmware/piano-touch/manifest.json').write_text('{}')
+
+            gnome_plan = fedora.plan(
+                'gnome', root / 'artifacts/kernels/release', root / 'build/kernel-worktrees/src',
+                root / 'build/distros/fedora-gnome-piano', root=root)
+            self.assertEqual(gnome_plan['target'], 'fedora-gnome')
+            self.assertEqual(gnome_plan['selinux_mode'], 'enforcing')
+            self.assertEqual(gnome_plan['missing_inputs'], [])
+
+            kde_plan = fedora.plan(
+                'kde', root / 'artifacts/kernels/release', root / 'build/kernel-worktrees/src',
+                root / 'build/distros/fedora-kde-piano', root=root)
+            self.assertEqual(kde_plan['target'], 'fedora-kde')
+            self.assertEqual(kde_plan['missing_inputs'], [])
+
+            ov_plan = fedora.plan(
+                'gnome', root / 'artifacts/kernels/release', root / 'build/kernel-worktrees/src',
+                root / 'build/distros/fedora-gnome-piano', root=root,
+                packages_only=root / 'artifacts/packages/overlays/fedora-gnome')
+            self.assertEqual(ov_plan['output'], str(root / 'build/distros/overlays/fedora-gnome'))
+
+            with self.assertRaisesRegex(ValueError, 'fedora-gnome'):
+                fedora.plan(
+                    'kde', root / 'artifacts/kernels/release', root / 'build/kernel-worktrees/src',
+                    root / 'build/distros/fedora-kde-piano', root=root,
+                    packages_only=root / 'artifacts/packages/overlays/fedora-kde')
+
+    def test_rpm_filenames_and_version_helpers(self):
+        self.assertEqual(camera.filename('rpm', '1.0-1'), 'piano-camera-1.0-1.aarch64.rpm')
+        self.assertEqual(keyboard_auth.filename('rpm', '1.0-1'), 'xiaomi-keyboard-auth-1.0-1.aarch64.rpm')
+        self.assertEqual(rpm_builder.split_rpm_version('1:1.94.100-2.fc45'), ('1', '1.94.100', '2.fc45'))
+        self.assertEqual(rpm_builder.split_rpm_version('27.0.0~devel-1'), (None, '27.0.0~devel', '1'))
+
+
+if __name__ == '__main__':
+    unittest.main()

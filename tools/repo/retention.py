@@ -7,8 +7,10 @@ import re
 import subprocess
 import tempfile
 
-from publish import (APT_INDEX_HASHES, APT_REPOSITORIES, DEBIAN_ARCHIVE, PACMAN_ARCHIVE, REPOSITORIES,
-                     apt_index_hashes, field, pacman_metadata, pacman_index_paths, stanzas)
+from publish import (APT_INDEX_HASHES, APT_REPOSITORIES, DEBIAN_ARCHIVE, PACMAN_ARCHIVE,
+                     REPOSITORIES, RPM_ARCHIVE, RPM_REPOSITORIES,
+                     apt_index_hashes, field, pacman_metadata, pacman_index_paths,
+                     rpm_primary_packages, rpm_repomd_entries, stanzas)
 
 
 KEEP = 5
@@ -93,10 +95,17 @@ class History:
             raise ValueError('Package publication requires a GitHub workflow run ID')
         self.repo = repository
         self.apt_suite = APT_REPOSITORIES.get(repository)
-        self.prefix = (f'{repository}/' if self.apt_suite else
-                       f'pacman/{repository}/os/aarch64/')
+        self.rpm_prefix = RPM_REPOSITORIES.get(repository)
+        if self.apt_suite:
+            self.prefix = f'{repository}/'
+        elif self.rpm_prefix:
+            self.prefix = f'{self.rpm_prefix}/'
+        else:
+            self.prefix = f'pacman/{repository}/os/aarch64/'
         self.apt_pool = f'{repository}/pool/main/' if self.apt_suite else ''
         self.apt_dist = f'{repository}/dists/{self.apt_suite}/' if self.apt_suite else ''
+        self.rpm_pool = f'{self.rpm_prefix}/Packages/' if self.rpm_prefix else ''
+        self.rpm_repodata = f'{self.rpm_prefix}/repodata/' if self.rpm_prefix else ''
         self.store = store
         self.id = publication_id
         self.started_at = started_at
@@ -117,6 +126,8 @@ class History:
     def is_archive(self, key):
         if self.apt_suite:
             return key.startswith(self.apt_pool) and DEBIAN_ARCHIVE.fullmatch(key.removeprefix(self.apt_pool))
+        if self.rpm_prefix:
+            return key.startswith(self.rpm_pool) and RPM_ARCHIVE.fullmatch(key.removeprefix(self.rpm_pool))
         return key.startswith(self.prefix) and PACMAN_ARCHIVE.fullmatch(
             key.removeprefix(self.prefix).removesuffix('.sig'))
 
@@ -124,6 +135,8 @@ class History:
         if self.apt_suite:
             return re.fullmatch(re.escape(self.apt_dist) + r'main/binary-arm64/by-hash/'
                                 r'(?:SHA256/[0-9a-f]{64}|SHA512/[0-9a-f]{128})', key)
+        if self.rpm_prefix:
+            return re.fullmatch(re.escape(self.rpm_repodata) + r'[0-9a-f]{64}-[A-Za-z0-9._-]+', key)
         return re.fullmatch(re.escape(self.prefix) + r'by-hash/SHA256/[0-9a-f]{64}', key)
 
     def manages(self, key):
@@ -146,7 +159,12 @@ class History:
                 not 0 < len(history['publications']) <= KEEP):
             raise ValueError(f'Invalid package publication history for {self.repo}')
         runs = set()
-        pattern = DEBIAN_ARCHIVE if self.apt_suite else PACMAN_ARCHIVE
+        if self.apt_suite:
+            pattern = DEBIAN_ARCHIVE
+        elif self.rpm_prefix:
+            pattern = RPM_ARCHIVE
+        else:
+            pattern = PACMAN_ARCHIVE
         for record in history['publications']:
             if (not isinstance(record, dict) or
                     not isinstance(record.get('run'), str) or
@@ -164,7 +182,18 @@ class History:
     def package_objects(self, archives):
         if self.apt_suite:
             return {self.apt_pool + name for name in archives}
+        if self.rpm_prefix:
+            return {self.rpm_pool + name for name in archives}
         return {self.prefix + name + suffix for name in archives for suffix in ('', '.sig')}
+
+    def rpm_objects(self, entries, rows):
+        archives = {Path(href).name for _, _, href, _ in rows}
+        indexes = {self.prefix + href for href, _, _ in entries.values()}
+        return self.package_objects(archives) | indexes
+
+    def observe_rpm(self, entries, rows):
+        if self.releases:
+            self.previous_index_objects = self.rpm_objects(entries, rows)
 
     def apt_objects(self, rows, release):
         return self.package_objects(debian_filename(row) for row in rows) | {
@@ -211,6 +240,11 @@ class History:
             dist = work / 'dists' / self.apt_suite
             rows = stanzas((dist / 'main/binary-arm64/Packages').read_text())
             current_objects = self.apt_objects(rows, dist / 'Release')
+        elif self.rpm_prefix:
+            entries = rpm_repomd_entries(work / 'repodata/repomd.xml')
+            primary_href = entries['primary'][0]
+            rows = rpm_primary_packages(work / primary_href)
+            current_objects = self.rpm_objects(entries, rows)
         else:
             current_objects = self.pacman_objects(work)
         keep_archives = self.package_objects(self.recent) | {
@@ -246,8 +280,12 @@ class History:
         if len(self.releases) < KEEP:
             return ()
         cutoff = min(record['started_at'] for record in self.releases)
-        prefixes = (self.apt_pool, self.apt_dist + 'main/binary-arm64/by-hash/') if self.apt_suite else (
-            self.prefix,)
+        if self.apt_suite:
+            prefixes = (self.apt_pool, self.apt_dist + 'main/binary-arm64/by-hash/')
+        elif self.rpm_prefix:
+            prefixes = (self.rpm_pool, self.rpm_repodata)
+        else:
+            prefixes = (self.prefix,)
         existing = dict(item for prefix in prefixes for item in self.store.list_objects(prefix))
         if missing := current_objects - existing.keys():
             raise ValueError(f'{self.repo}: cannot clean up; published object is missing: {min(missing)}')

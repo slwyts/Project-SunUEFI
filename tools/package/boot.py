@@ -108,6 +108,25 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
             f'Types: deb\nURIs: {PUBLIC_REPOSITORY_URL}/apt\n'
             'Suites: sid\nComponents: main\nArchitectures: arm64\n'
             'Signed-By: /usr/share/keyrings/sunuefi-archive-keyring.gpg\n')
+    elif plan['format'] == 'rpm':
+        dependencies = ('systemd >= 258', 'dracut', 'python3')
+        install['etc/kernel/install.conf'] += 'initrd_generator=dracut\n'
+        install['etc/dracut.conf.d/zz-piano.conf'] = (
+            'add_drivers+=" arm_smmu ufs_qcom phy_qcom_qmp_ufs pinctrl_sm8750 hid_nanosic_wn8030 "\n'
+            'install_optional_items+=" '
+            '/usr/lib/firmware/adsp.mdt /usr/lib/firmware/adsp.b* '
+            '/usr/lib/firmware/adsp_dtb.mdt /usr/lib/firmware/adsp_dtb.b* '
+            '/usr/lib/firmware/cdsp.mdt /usr/lib/firmware/cdsp.b* '
+            '/usr/lib/firmware/cdsp_dtb.mdt /usr/lib/firmware/cdsp_dtb.b* "\n')
+        install['etc/yum.repos.d/sunuefi.repo'] = (
+            '[sunuefi]\n'
+            'name=Project SunUEFI Piano Fedora $releasever ($basearch)\n'
+            f'baseurl={PUBLIC_REPOSITORY_URL}/rpm/fedora-$releasever/$basearch/\n'
+            'enabled=1\n'
+            'gpgcheck=1\n'
+            'repo_gpgcheck=1\n'
+            'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-sunuefi\n'
+            'priority=10\n')
     else:
         dependencies = "'systemd>=258' systemd-ukify mkinitcpio python"
         install['etc/kernel/install.conf'] += 'initrd_generator=mkinitcpio\n'
@@ -207,6 +226,12 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
                 target.symlink_to('/dev/null')
         if plan['format'] == 'debian':
             keyring = config / 'usr/share/keyrings/sunuefi-archive-keyring.gpg'
+            keyring.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / 'config/keys/sunuefi-archive-keyring.gpg', keyring)
+        elif plan['format'] == 'rpm':
+            keyring = config / 'etc/pki/rpm-gpg/RPM-GPG-KEY-sunuefi'
+            keyring.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / 'config/keys/sunuefi-archive-keyring.asc', keyring)
         else:
             keyring = config / 'usr/share/pacman/keyrings/sunuefi.gpg'
             keyring.parent.mkdir(parents=True, exist_ok=True)
@@ -216,8 +241,7 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
             primary = next(row.split(':')[9] for row in fingerprint.splitlines() if row.startswith('fpr:'))
             (keyring.parent / 'sunuefi-trusted').write_text(primary + ':4:\n')
             (keyring.parent / 'sunuefi-revoked').touch()
-        keyring.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / 'config/keys/sunuefi-archive-keyring.gpg', keyring)
+            shutil.copyfile(ROOT / 'config/keys/sunuefi-archive-keyring.gpg', keyring)
         trees.append(('piano-boot-config', config, 'Piano standard kernel-install integration', dependencies))
         if plan['format'] == 'debian':
             for kind in ('image', 'headers'):
@@ -231,6 +255,19 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
                                        for package, module_version in image_modules)
                 trees.append(('linux-' + kind + '-piano', meta,
                               'Latest Piano Linux ' + kind, depends))
+        elif plan['format'] == 'rpm':
+            base = 'linux-piano-' + release.lower().replace('_', '-')
+            for kind in ('image', 'headers'):
+                meta = work / ('meta-' + kind)
+                meta.mkdir()
+                reqs = [f'{base}{"-headers" if kind == "headers" else ""} = {abi_version}-{revision}']
+                if kind == 'image':
+                    reqs.append(f'{name} = {version}-{revision}')
+                    reqs.append(f'piano-boot-config >= {version}-{revision}')
+                    reqs.extend(f'{package} = {module_version}'
+                                for package, module_version in image_modules)
+                trees.append(('linux-piano' + ('-headers' if kind == 'headers' else ''),
+                              meta, 'Latest Piano Linux ' + kind, tuple(reqs)))
         else:
             base = plan['environment']['PACMAN_PKGBASE']
             # Versioned native packages keep old modules/headers available for
@@ -280,6 +317,32 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
                 archive = output / f'{package_name}_{version}-{revision}_all.deb'
                 subprocess.run(['dpkg-deb', '--root-owner-group', '--build', payload, archive],
                                env=env, check=True)
+            elif plan['format'] == 'rpm':
+                from package.rpm_builder import build_rpm
+
+                reqs = list(depends) if isinstance(depends, (tuple, list)) else ([depends] if depends else [])
+                post = None
+                if package_name == name:
+                    post = (
+                        f'kernel=/usr/lib/modules/{release}/vmlinuz\n'
+                        'if [ -f "$kernel" ] && command -v bootctl >/dev/null 2>&1 && '
+                        'bootctl is-installed --quiet 2>/dev/null; then\n'
+                        f'  kernel-install add {release} "$kernel" || true\n'
+                        'fi\n'
+                    )
+                archive = build_rpm(
+                    output, payload,
+                    name=package_name,
+                    version=version,
+                    release=str(revision),
+                    arch='noarch',
+                    summary=description,
+                    license_id='GPL-2.0-only',
+                    requires=reqs,
+                    post=post,
+                    source_date_epoch=int(epoch),
+                    env=env,
+                )
             else:
                 archive_source = work / (package_name + '.tar')
                 with tarfile.open(archive_source, 'w') as archive:

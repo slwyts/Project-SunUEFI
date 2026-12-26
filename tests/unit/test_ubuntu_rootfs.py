@@ -49,14 +49,13 @@ class UbuntuRootfsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             for rel in ('config', 'artifacts/kernels/release', 'build/kernel-worktrees/release-kernel',
-                        'vendor/firmware/piano-touch', 'upstream/piano-sensors-current/scripts'):
+                        'vendor/firmware/piano-touch', 'upstream/piano-sensors-current/piano-sensors'):
                 (root / rel).mkdir(parents=True)
             (root / 'config/ubuntu.json').write_bytes((ROOT / 'config/ubuntu.json').read_bytes())
             (root / 'config/release.json').write_bytes((ROOT / 'config/release.json').read_bytes())
             (root / 'artifacts/kernels/release/manifest.json').write_text('{}')
             (root / 'build/kernel-worktrees/release-kernel/Makefile').write_text('x')
             (root / 'vendor/firmware/piano-touch/manifest.json').write_text('{}')
-            (root / 'upstream/piano-sensors-current/scripts/build-sensors-debs.sh').write_text('#!/bin/sh\n')
 
             pkg_out = root / 'artifacts/packages/overlays/ubuntu-26.10'
             rec_pkg = ubuntu.plan(

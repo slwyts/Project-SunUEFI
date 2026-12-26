@@ -79,6 +79,26 @@
       "dependency_resolution_tested": false,
       "device_tested": false,
       "native_layer_abi_verified": false
+    },
+    "fedora": {
+      "default_suite": "45",
+      "depends": [
+        "systemd",
+        "systemd-udev",
+        "kmod",
+        "coreutils",
+        "alsa-ucm",
+        "alsa-utils",
+        "bluez",
+        "python3",
+        "python3-gobject",
+        "util-linux",
+        "iproute",
+        "policycoreutils"
+      ],
+      "dependency_resolution_tested": false,
+      "device_tested": false,
+      "native_layer_abi_verified": false
     }
   }
 }

@@ -10,7 +10,7 @@ import subprocess
 import tarfile
 
 from prepare_linux_modules import modinfo
-from package.archive import debian_identity, pacman_identity
+from package.archive import debian_identity, pacman_identity, rpm_extract_tar_bytes, rpm_identity
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'upstream/v4l2loopback'
@@ -151,6 +151,43 @@ def package_pacman(work, output, module, payload, name, version, kernel, env):
     return archive
 
 
+def package_rpm(work, output, module, payload, name, version, release, kernel, env):
+    from package.rpm_builder import build_rpm
+
+    tree = work / 'rpm'
+    destination = tree / payload
+    destination.parent.mkdir(parents=True)
+    shutil.copyfile(module, destination)
+    destination.chmod(0o644)
+    license_dst = tree / 'usr/share/licenses' / name / 'COPYING'
+    license_dst.parent.mkdir(parents=True)
+    shutil.copyfile(module.parent / 'COPYING', license_dst)
+    license_dst.chmod(0o644)
+    upstream_version, revision = version.rsplit('-', 1)
+    refresh = f'[ ! -d /usr/lib/modules/{release} ] || depmod -a {release}\n'
+    archive = build_rpm(
+        output, tree,
+        name=name,
+        version=upstream_version,
+        release=revision,
+        arch='aarch64',
+        summary=DESCRIPTION,
+        license_id='GPL-2.0-or-later',
+        url=source_pin()['url'],
+        requires=(f'{kernel[0]} = {kernel[1]}', 'kmod'),
+        post=refresh,
+        postun=refresh,
+        source_date_epoch=int(env.get('SOURCE_DATE_EPOCH', '0')),
+        env=env,
+    )
+    data = rpm_extract_tar_bytes(archive)
+    with tarfile.open(fileobj=io.BytesIO(data)) as package:
+        member = package.getmember('./' + payload.as_posix())
+        if not member.isfile() or package.extractfile(member).read() != module.read_bytes():
+            raise ValueError('RPM package changed the camera module')
+    return archive
+
+
 def build_package(plan, kernel_archive, env):
     """Return the native archive, package name and full version."""
     from build_piano_runtime_helpers import kernel_identity
@@ -164,6 +201,8 @@ def build_package(plan, kernel_archive, env):
         read_identity, image_name, architecture = debian_identity, 'linux-image-' + suffix, 'arm64'
     elif package_format == 'pacman':
         read_identity, image_name, architecture = pacman_identity, 'linux-piano-' + suffix, 'aarch64'
+    elif package_format == 'rpm':
+        read_identity, image_name, architecture = rpm_identity, 'linux-piano-' + suffix, 'aarch64'
     else:
         raise ValueError('Unknown camera module package format: ' + package_format)
     kernel, kernel_version, actual_arch = read_identity(kernel_archive)
@@ -195,6 +234,9 @@ def build_package(plan, kernel_archive, env):
             version += f".{plan['revision']}"
             archive = package_debian(work, output, module, payload, name, version, release,
                                      image_identity, package_env)
+        elif package_format == 'rpm':
+            archive = package_rpm(work, output, module, payload, name, version, release,
+                                  image_identity, package_env)
         else:
             archive = package_pacman(work, output, module, payload, name, version,
                                      image_identity, package_env)
@@ -215,6 +257,8 @@ def verify_installed(root, package_format, release):
         command = ('dpkg-query', '-L', name)
     elif package_format == 'pacman':
         command = ('pacman', '-Qlq', name)
+    elif package_format == 'rpm':
+        command = ('rpm', '-ql', name)
     else:
         raise ValueError('Unknown camera module package format: ' + package_format)
     owned = subprocess.check_output(['chroot', root, *command], text=True).splitlines()

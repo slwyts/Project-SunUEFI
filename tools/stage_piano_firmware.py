@@ -42,6 +42,9 @@ def verify_firmware_package(rootfs, package_format, metadata):
     if package_format == 'debian':
         query = ['dpkg-query', '-W', '-f=${db:Status-Status} ${Version}', name]
         expected = 'installed ' + metadata['version']
+    elif package_format == 'rpm':
+        query = ['rpm', '-q', '--qf', '%{NAME} %{VERSION}-%{RELEASE}', name]
+        expected = name + ' ' + metadata['version']
     else:
         query = ['pacman', '-Q', name]
         expected = name + ' ' + metadata['version']
@@ -105,6 +108,10 @@ def install_firmware_package(source, rootfs, package_format, component, *, share
                     run(['chroot', rootfs, 'env', 'DEBIAN_FRONTEND=noninteractive',
                          'apt-get', 'install', '-y', '--no-install-recommends',
                          '--reinstall', '--allow-downgrades', guest_archive])
+            elif package_format == 'rpm':
+                from build_release_rootfs import build_devices
+                with build_devices(rootfs):
+                    run(['chroot', rootfs, 'rpm', '-Uvh', '--replacepkgs', '--nodeps', guest_archive])
             else:
                 from build_nyarch_apps import guest_environment
                 with guest_environment(rootfs) as guest:

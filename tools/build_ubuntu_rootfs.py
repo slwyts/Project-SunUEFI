@@ -122,7 +122,7 @@ def plan(kernel, source, output, *, kernel_build=None, root=ROOT, resume=False,
         firmware_dir = root / rel_cfg['firmware']['components']
         if not next(iter(sorted(firmware_dir.glob('*/manifest.json'))), None):
             missing.append('firmware')
-    if not (root / rel_cfg['sensors']['source'] / 'scripts/build-sensors-debs.sh').is_file():
+    if not (root / rel_cfg['sensors']['source'] / 'piano-sensors').is_dir():
         missing.append('fixed Piano sensors source')
 
     steps = (
@@ -263,7 +263,7 @@ def build_ubuntu_mesa(rootfs, work, log):
 
 
 def build_ubuntu_sensors(rootfs, work, rel_cfg, log):
-    """Build fastrpc, libssc, and iio-sensor-proxy against Ubuntu 26.10 ABI."""
+    """Build piano-sensors, libssc, and iio-sensor-proxy against Ubuntu 26.10 ABI."""
     sensor_src, _ = sensors.source_workspace(work / 'sensors-src', rel_cfg['sensors'])
     stage = rootfs / 'tmp/ubuntu-sensors'
     if stage.exists():
@@ -274,11 +274,46 @@ def build_ubuntu_sensors(rootfs, work, rel_cfg, log):
                         'libglib2.0-dev', 'libgudev-1.0-dev', 'libpolkit-gobject-1-dev',
                         'libqrtr-glib-dev', 'protobuf-c-compiler', 'libprotobuf-c-dev',
                         'libprotobuf-dev', 'protobuf-compiler', 'systemd', 'gtk-doc-tools'], log)
+    from build import debian as deb_helper
+    policy_data = json.loads(sensors.POLICY.read_text())
+    native_ver = overlay_release.debian_version(policy_data['native_version'] + 'ubuntu1')
+    piano_dir = stage / 'piano-sensors'
+    deb_helper.add_patches(piano_dir, [], 'piano-sensors', native_ver,
+                           'Build Piano sensor integration for Ubuntu 26.10.')
+    jobs = max(1, os.cpu_count() or 4)
     _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
-          'bash', '-euc', 'cd /tmp/ubuntu-sensors && bash scripts/build-sensors-debs.sh /tmp/ubuntu-sensors/out'], log)
+          'DEB_BUILD_OPTIONS=nocheck', 'bash', '-euc',
+          f'cd /tmp/ubuntu-sensors/piano-sensors && dpkg-buildpackage -b -us -uc -j{jobs}'], log)
+    for name in ('libssc', 'iio-sensor-proxy'):
+        patches = sorted((stage / 'patches' / name).glob('*.patch'))
+        sub = stage / name
+        sub.mkdir(exist_ok=True)
+        _guest_apt(rootfs, ['build-dep', '-y', name], log)
+        _run(['chroot', rootfs, 'bash', '-euc',
+              f'cd /tmp/ubuntu-sensors/{name} && apt-get source {name}'], log)
+        src = next(p for p in sub.iterdir() if p.is_dir() and p.name.startswith(name + '-'))
+        orig_ver = subprocess.check_output(
+            ['chroot', rootfs, 'dpkg-parsechangelog', '-l',
+             '/' + (src / 'debian/changelog').relative_to(rootfs).as_posix(), '-SVersion'],
+            text=True).strip()
+        ver = overlay_release.debian_version(orig_ver + '+sunuefi1')
+        deb_helper.add_patches(src, patches, name, ver,
+                               f'Apply Piano SSC sensor patches for Ubuntu 26.10 ({name}).')
+        if name == 'libssc':
+            install = src / 'debian/libssc-bin.install'
+            if install.is_file() and 'usr/bin/piano-ssc-vector' not in install.read_text().splitlines():
+                install.write_text(install.read_text().rstrip() + '\nusr/bin/piano-ssc-vector\n')
+        _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
+              'DEB_BUILD_OPTIONS=nocheck', 'bash', '-euc',
+              f'cd /{src.relative_to(rootfs).as_posix()} && dpkg-buildpackage -B -us -uc -j{jobs}'], log)
+        if name == 'libssc':
+            dev_debs = ['/' + p.relative_to(rootfs).as_posix() for p in sub.glob('*.deb')
+                        if p.name.startswith(('libssc-dev_', 'libssc2_', 'gir1.2-ssc-2_'))]
+            if dev_debs:
+                _guest_apt(rootfs, ['install', '-y', *dev_debs], log)
     out = work / 'sensors'
     out.mkdir(parents=True, exist_ok=True)
-    for deb in (stage / 'out').rglob('*.deb'):
+    for deb in stage.rglob('*.deb'):
         shutil.copy2(deb, out / deb.name)
     shutil.rmtree(stage)
     return _collect_debs(out, 'sensors')

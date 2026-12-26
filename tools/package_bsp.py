@@ -256,7 +256,7 @@ def inspect_stock_firmware(args, suite, package, source):
     component, manifest_path = STOCK_FIRMWARE[package]
     description = component.replace('-', ' ')
     published = package in PUBLISHED_STOCK_FIRMWARE
-    require(args.target in ('debian', 'arch'), 'Use --target debian or arch for ' + description)
+    require(args.target in ('debian', 'arch', 'fedora'), 'Use --target debian, arch or fedora for ' + description)
     require(published or overlay_release.ENVIRONMENT not in os.environ,
             f'Local {description} cannot be built as a publication generation')
     manifest, rows = local_firmware_payload(source, manifest_path, description)
@@ -268,13 +268,14 @@ def inspect_stock_firmware(args, suite, package, source):
                                 adopt_identical=published,
                                 packaged_compressed_aliases=args.target == 'arch' and published)
                  if args.against else {'performed': False, 'required_before_install': True})
+    pkg_arch = {'arch': 'any', 'fedora': 'noarch'}.get(args.target, 'all')
     report = {
         'schema_version': 1,
         'component': component,
         'package': package,
         'version': version,
         'target': {'distro': args.target, 'suite': suite, 'arch': args.arch},
-        'package_architecture': 'any' if args.target == 'arch' else 'all',
+        'package_architecture': pkg_arch,
         'source': provenance,
         'public_distribution': published,
         'depends': [],
@@ -288,13 +289,14 @@ def inspect_stock_firmware(args, suite, package, source):
 
 def inspect_audio_topology(args, suite):
     source, rows = topology_payload(args.speaker_acdb, args.speaker_dax)
+    pkg_arch = {'arch': 'any', 'fedora': 'noarch'}.get(args.target, 'all')
     report = {
         'schema_version': 1,
         'component': 'audio-topology',
         'package': TOPOLOGY_PACKAGE,
         'version': overlay_release.debian_version(args.version) if args.format == 'deb' else args.version,
         'target': {'distro': args.target, 'suite': suite, 'arch': args.arch},
-        'package_architecture': 'any' if args.target == 'arch' else 'all',
+        'package_architecture': pkg_arch,
         'source': source,
         'public_distribution': args.speaker_acdb is None,
         'depends': [],
@@ -338,9 +340,10 @@ def inspect(args):
     version = args.version
     if args.format == 'deb':
         version = overlay_release.debian_version(version)
+    pkg_arch = {'arch': 'any', 'fedora': 'noarch'}.get(args.target, 'all')
     report = {'schema_version': 1, 'component': 'config', 'package': NAME, 'version': version,
               'status': 'HOST_CONFIG_NOT_DEVICE_TESTED', 'target': {'distro': args.target, 'suite': suite, 'arch': args.arch},
-              'package_architecture': 'any' if args.target == 'arch' else 'all',
+              'package_architecture': pkg_arch,
               'source': source['source'], 'required_layers': layers,
               'depends': profile['depends'],
               'dependency_resolution_tested': False, 'native_layer_abi_verified': False, 'device_tested': False,
@@ -367,14 +370,15 @@ def power_profiles_payload():
 
 
 def inspect_power_profiles(args, suite):
-    require(args.target in ('debian', 'arch'), 'Power profiles require Debian or Arch')
+    require(args.target in ('debian', 'arch', 'fedora'), 'Power profiles require Debian, Arch or Fedora')
     rows = power_profiles_payload()
     package = POWER_PROFILES_PACKAGE
     version = overlay_release.debian_version(args.version) if args.format == 'deb' else args.version
+    pkg_arch = {'arch': 'any', 'fedora': 'noarch'}.get(args.target, 'all')
     return {
         'schema_version': 1, 'component': 'power-profiles', 'package': package,
         'version': version, 'target': {'distro': args.target, 'suite': suite, 'arch': args.arch},
-        'package_architecture': 'any' if args.target == 'arch' else 'all',
+        'package_architecture': pkg_arch,
         'source': {'license': 'MIT', 'path': POWER_PROFILES.relative_to(ROOT).as_posix()},
         'depends': ['tuned-ppd'], 'package_ready': False,
         'conflict_check': (conflict_check(args.against, rows, package, adopt_identical=True)
@@ -687,6 +691,45 @@ def pacman_package(output, tree, report, configuration):
         return target, version
 
 
+def rpm_package(output, tree, report, configuration):
+    from package.rpm_builder import build_rpm, compile_selinux_module
+
+    package = report['package']
+    architecture = report['package_architecture']
+    release = overlay_release.pacman_release('2' if package == KEYBOARD_PACKAGE else '1')
+    license_ids = {name: 'LicenseRef-Proprietary' for name in STOCK_FIRMWARE}
+    license_ids[TOPOLOGY_PACKAGE] = 'BSD-3-Clause'
+    license_ids[POWER_PROFILES_PACKAGE] = 'MIT'
+    license_ids[FINGERPRINT_TOOLS] = 'BSD-3-Clause'
+    post = None
+    if package == NAME:
+        te_path = BSP / 'fedora/selinux/piano-hardware.te'
+        pp_path = tree / 'usr/share/selinux/packages/piano-hardware.pp'
+        compile_selinux_module(te_path, pp_path)
+        pp_path.chmod(0o644)
+        post = (
+            'if [ -d /etc/selinux/targeted/policy ] && command -v semodule >/dev/null 2>&1; then\n'
+            '    semodule -i /usr/share/selinux/packages/piano-hardware.pp >/dev/null 2>&1 || true\n'
+            'fi\n'
+            + reload_systemd()
+        )
+    artifact = build_rpm(
+        output, tree,
+        name=package,
+        version=report['version'],
+        release=release,
+        arch=architecture,
+        summary=package_description(package),
+        license_id=license_ids.get(package, 'MIT'),
+        requires=report['depends'],
+        config_paths=configuration,
+        post=post,
+        source_date_epoch=0,
+    )
+    version = f"{report['version']}-{release}"
+    return artifact, version
+
+
 def build(args):
     fingerprint_tools = args.fingerprint_tools
     if fingerprint_tools is not None:
@@ -694,10 +737,12 @@ def build(args):
     if args.command == 'inspect':
         return inspect(args)[0]
     if args.command == 'package':
-        require(args.format, 'Select --format deb or pacman')
+        require(args.format, 'Select --format deb, pacman or rpm')
         require((args.format == 'pacman') == (args.target == 'arch'),
                 'Use --format pacman for Arch and --format deb for Debian derivatives')
-        backend = 'makepkg' if args.format == 'pacman' else 'dpkg-deb'
+        require((args.format == 'rpm') == (args.target == 'fedora'),
+                'Use --format rpm for Fedora targets')
+        backend = {'pacman': 'makepkg', 'rpm': 'rpmbuild'}.get(args.format, 'dpkg-deb')
         require(shutil.which(backend), 'Missing package backend: ' + backend)
         if args.format == 'pacman':
             require(shutil.which('tar'), 'Missing tar')
@@ -714,6 +759,8 @@ def build(args):
                 # Let ALPM adopt the previously unpackaged file and keep local replacements.
                 configuration.extend(row['path'] for row, _ in rows)
             artifact, version = pacman_package(output, tree, report, configuration)
+        elif args.format == 'rpm':
+            artifact, version = rpm_package(output, tree, report, configuration)
         else:
             artifact = debian_package(output, tree, report, configuration)
             version = report['version']
@@ -732,10 +779,10 @@ def build(args):
 def parser():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('command', choices=('inspect', 'stage', 'package'))
-    ap.add_argument('--target', choices=('debian', 'ubuntu', 'deepin', 'arch'), default='debian')
+    ap.add_argument('--target', choices=('debian', 'ubuntu', 'deepin', 'arch', 'fedora'), default='debian')
     ap.add_argument('--suite')
     ap.add_argument('--arch', choices=('aarch64',), default='aarch64')
-    ap.add_argument('--format', choices=('deb', 'pacman'))
+    ap.add_argument('--format', choices=('deb', 'pacman', 'rpm'))
     ap.add_argument('--against', type=Path, help='Readonly target-root conflict/ownership check')
     component = ap.add_mutually_exclusive_group()
     component.add_argument('--touch-firmware', type=Path, metavar='DIRECTORY',

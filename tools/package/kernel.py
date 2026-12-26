@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from build_piano_full_kernel import (kernel_build_environment, kernel_release_matches,
                                      release_kernel_policy, toolchain)
 from package import download
-from package.archive import debian_identity, pacman_identity
+from package.archive import debian_identity, pacman_identity, rpm_extract_tar_bytes, rpm_identity
 from stage_piano_kernel_modules import inspect
 
 DEBIAN_REVISION = 2
@@ -52,7 +52,7 @@ def package_versions(kernel_version, release, package_format, epoch):
     if epoch < int(abi_epoch):
         raise ValueError('Package epoch precedes the sealed ABI epoch')
     base = re.sub(r'^(\d+\.\d+\.\d+)-rc',
-                  r'\1~rc' if package_format == 'debian' else r'\1rc', kernel_version)
+                  r'\1~rc' if package_format in ('debian', 'rpm') else r'\1rc', kernel_version)
     if package_format == 'pacman':
         base = base.replace('-', '_')
     return (base + '+' + abi_epoch + '.' + digest,
@@ -116,6 +116,9 @@ def package_plan(kernel, build, output, package_format, jobs):
         profiles = os.environ.get('DEB_BUILD_PROFILES', '').split()
         environment['DEB_BUILD_PROFILES'] = ' '.join(dict.fromkeys(
             [*profiles, 'pkg.linux-piano.nokerneldbg']))
+    elif package_format == 'rpm':
+        environment['RPM_PKGBASE'] = 'linux-piano-' + release.lower().replace('_', '-')
+        command += ['INSTALL_MOD_STRIP=0', 'modules_install']
     else:
         environment.update(PACMAN_PKGBASE='linux-piano-' + release.lower().replace('_', '-'),
                            PACMAN_EXTRAPACKAGES='headers',
@@ -131,12 +134,21 @@ def package_plan(kernel, build, output, package_format, jobs):
             'abi_version': abi_version, 'revision': revision, 'package_epoch': release_epoch}
 
 
-def verify_headers(archive, package_format, *, release=None, symbols=None):
+def _open_package_tar(archive, package_format):
+    if package_format == 'rpm':
+        import io
+        return None, tarfile.open(fileobj=io.BytesIO(rpm_extract_tar_bytes(archive)), mode='r:')
     command = (['dpkg-deb', '--fsys-tarfile', archive] if package_format == 'debian'
                else ['zstd', '-dc', archive])
+    process = subprocess.Popen(command, stdout=subprocess.PIPE)
+    return process, tarfile.open(fileobj=process.stdout, mode='r|')
+
+
+def verify_headers(archive, package_format, *, release=None, symbols=None):
+    process, stream = _open_package_tar(archive, package_format)
     release_header, packaged_symbols = None, None
-    with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
-        with tarfile.open(fileobj=process.stdout, mode='r|') as stream:
+    try:
+        with stream:
             members = {}
             for row in stream:
                 if not row.isfile():
@@ -147,8 +159,12 @@ def verify_headers(archive, package_format, *, release=None, symbols=None):
                     packaged_symbols = hashlib.sha256(members[row.name] + payload.read()).hexdigest()
                 elif row.name.endswith('/include/generated/utsrelease.h'):
                     release_header = members[row.name] + payload.read()
-    if process.returncode:
-        raise subprocess.CalledProcessError(process.returncode, command)
+    finally:
+        if process is not None:
+            process.stdout.close()
+            process.wait()
+            if process.returncode:
+                raise subprocess.CalledProcessError(process.returncode, process.args)
     for suffix in ('/include/config/auto.conf', '/Module.symvers', '/include/generated/utsrelease.h',
                    '/scripts/basic/fixdep', '/scripts/mod/modpost'):
         if not any(name.endswith(suffix) for name in members):
@@ -166,12 +182,11 @@ def verify_image(archive, package_format, release, expected, modules=()):
     """Verify the packaged EFI image and every release module against the sealed build."""
     prefix = 'lib/modules/' + release + '/'
     relative = 'boot/vmlinuz-' + release if package_format == 'debian' else prefix + 'vmlinuz'
-    command = (['dpkg-deb', '--fsys-tarfile', archive] if package_format == 'debian'
-               else ['zstd', '-dc', archive])
     missing = {row['path']: row['sha256'] for row in modules}
     data = b''
-    with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
-        with tarfile.open(fileobj=process.stdout, mode='r|') as stream:
+    process, stream = _open_package_tar(archive, package_format)
+    try:
+        with stream:
             for member in stream:
                 path = member.name.removeprefix('./').removeprefix('usr/')
                 if not member.isfile():
@@ -185,8 +200,12 @@ def verify_image(archive, package_format, release, expected, modules=()):
                     if digest is None or hashlib.file_digest(
                             stream.extractfile(member), 'sha256').hexdigest() != digest:
                         raise ValueError('Packaged module differs from the sealed build: ' + path)
-    if process.returncode:
-        raise subprocess.CalledProcessError(process.returncode, command)
+    finally:
+        if process is not None:
+            process.stdout.close()
+            process.wait()
+            if process.returncode:
+                raise subprocess.CalledProcessError(process.returncode, process.args)
     if missing:
         raise ValueError('Packaged kernel is missing sealed modules: ' + ', '.join(sorted(missing)[:3]))
     pe = int.from_bytes(data[60:64], 'little') if len(data) >= 64 else 0
@@ -283,6 +302,15 @@ def install(root, package_format, kernel, *, published=False):
                             lambda args, **kwargs: subprocess.run(args, check=True, **kwargs))
                     apt('install', '-y', '--no-install-recommends',
                         *(['--reinstall'] if published else []), *paths)
+            elif package_format == 'rpm':
+                with build_devices(root):
+                    subprocess.run(guest_command(root, [
+                        '/usr/bin/env', 'SYSTEMD_OFFLINE=1', 'SYSTEMD_IN_CHROOT=1',
+                        'SUNUEFI_OFFLINE_ROOTFS=1', 'PATH=/usr/sbin:/usr/bin:/sbin:/bin',
+                        'rpm', '-Uvh', '--replacepkgs', '--nodeps', *paths]), check=True)
+                    subprocess.run(guest_command(root, [
+                        '/usr/bin/env', 'PATH=/usr/sbin:/usr/bin:/sbin:/bin',
+                        'depmod', '-a', manifest['kernel_release']]), check=True)
             else:
                 with guest_environment(root) as guest:
                     # Rootfs construction has no ESP; the shared startup image
@@ -359,7 +387,79 @@ def build_packages(plan):
         # ABI releases already identify source/config; keep #1 in the binary
         # as in the shared kernel rather than recompiling it as build #2.
         (build / '.version').write_text('0\n')
-    subprocess.run(command, env=env, check=True)
+    if plan['format'] == 'rpm':
+        import tempfile
+        from package.rpm_builder import build_rpm
+
+        release = plan['kernel_release']
+        base = plan['environment']['RPM_PKGBASE']
+        with tempfile.TemporaryDirectory(prefix='sunuefi-kernel-rpm-', dir=build) as tmp:
+            stage_root = Path(tmp)
+            image_tree = stage_root / 'image'
+            mod_prefix = image_tree / 'usr'
+            mod_prefix.mkdir(parents=True)
+            mod_cmd = [*command[:-1], 'INSTALL_MOD_PATH=' + str(mod_prefix), command[-1]]
+            subprocess.run(mod_cmd, env=env, check=True)
+            mod_dir = mod_prefix / 'lib/modules' / release
+            for link in ('build', 'source'):
+                (mod_dir / link).unlink(missing_ok=True)
+            shutil.copyfile(build / 'arch/arm64/boot/Image', mod_dir / 'vmlinuz')
+            (mod_dir / 'vmlinuz').chmod(0o644)
+            image_rpm = build_rpm(
+                output, image_tree,
+                name=base,
+                version=plan['abi_version'],
+                release=str(plan['revision']),
+                arch='aarch64',
+                summary='Project SunUEFI Linux kernel image and modules for Piano',
+                license_id='GPL-2.0-only',
+                post=(
+                    f'depmod -a {release} || true\n'
+                    'if [ "${SUNUEFI_OFFLINE_ROOTFS:-0}" != 1 ] && command -v bootctl >/dev/null 2>&1 && '
+                    'bootctl is-installed --quiet 2>/dev/null; then\n'
+                    f'  kernel-install add {release} /usr/lib/modules/{release}/vmlinuz || true\n'
+                    'fi\n'
+                ),
+                preun=(
+                    'if [ "$1" = 0 ] && [ "${SUNUEFI_OFFLINE_ROOTFS:-0}" != 1 ] && '
+                    'command -v bootctl >/dev/null 2>&1 && bootctl is-installed --quiet 2>/dev/null; then\n'
+                    f'  kernel-install remove {release} || true\n'
+                    'fi\n'
+                ),
+                source_date_epoch=int(plan['package_epoch']),
+                env=env,
+            )
+            headers_tree = stage_root / 'headers'
+            hdr_root = headers_tree / 'usr/src/kernels' / release
+            hdr_root.mkdir(parents=True)
+            for item in ('Makefile', 'Module.symvers', '.config'):
+                shutil.copy2(build / item, hdr_root / item)
+            for sub in ('include', 'scripts', 'arch/arm64/include'):
+                for base_dir in (source, build):
+                    src_sub = base_dir / sub
+                    if src_sub.is_dir():
+                        shutil.copytree(src_sub, hdr_root / sub, dirs_exist_ok=True, symlinks=True)
+            (hdr_root / 'arch/arm64/Makefile').parent.mkdir(parents=True, exist_ok=True)
+            if (source / 'arch/arm64/Makefile').is_file():
+                shutil.copy2(source / 'arch/arm64/Makefile', hdr_root / 'arch/arm64/Makefile')
+            mod_build_link = headers_tree / 'usr/lib/modules' / release / 'build'
+            mod_build_link.parent.mkdir(parents=True, exist_ok=True)
+            mod_build_link.symlink_to('/usr/src/kernels/' + release)
+            headers_rpm = build_rpm(
+                output, headers_tree,
+                name=base + '-headers',
+                version=plan['abi_version'],
+                release=str(plan['revision']),
+                arch='aarch64',
+                summary='Project SunUEFI Linux kernel headers for Piano external modules',
+                license_id='GPL-2.0-only',
+                requires=(f'{base} = {plan["abi_version"]}-{plan["revision"]}',),
+                source_date_epoch=int(plan['package_epoch']),
+                env=env,
+            )
+            selected = [image_rpm, headers_rpm]
+    else:
+        subprocess.run(command, env=env, check=True)
     if sha(build / 'arch/arm64/boot/Image') != image_digest:
         raise ValueError('Packaging rebuilt a different kernel; rebuild the shared kernel before publishing')
     if sha(build / '.config') != plan['config_sha256'] or (
@@ -383,7 +483,7 @@ def build_packages(plan):
                 selected.append(output / path.name)
         if len(selected) != 2:
             raise ValueError('bindeb-pkg did not produce the matching image and headers')
-    else:
+    elif plan['format'] == 'pacman':
         selected = sorted(output.glob('*.pkg.tar.zst'))
         if len(selected) != 2:
             raise ValueError('pacman-pkg did not produce only the image and headers packages')
@@ -416,7 +516,7 @@ def build_packages(plan):
 def main():
     from desktop.package_build import default_jobs
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--format', choices=('debian', 'pacman'), required=True)
+    parser.add_argument('--format', choices=('debian', 'pacman', 'rpm'), required=True)
     parser.add_argument('--kernel', type=Path, default=ROOT / 'artifacts/kernels/release')
     parser.add_argument('--build', type=Path, default=ROOT / 'build/kernels/release')
     parser.add_argument('--output', type=Path, required=True)

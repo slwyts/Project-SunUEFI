@@ -19,6 +19,8 @@ case "$command" in
   arch-kde-rootfs) python3 tools/build_nyarch_rootfs.py --desktop kde "$@" ;;
   denial-os-rootfs) python3 tools/build_nyarch_rootfs.py --desktop denial-os "$@" ;;
   ubuntu-26.10-rootfs) python3 tools/build_ubuntu_rootfs.py "$@" ;;
+  fedora-gnome-rootfs) python3 tools/build_fedora_rootfs.py --desktop gnome "$@" ;;
+  fedora-kde-rootfs) python3 tools/build_fedora_rootfs.py --desktop kde "$@" ;;
   gsd) python3 tools/build_gsd_packages.py "$@" ;;
   gdm) python3 tools/desktop/build_gdm_packages.py "$@" ;;
   gnome-shell) python3 tools/build_gnome_shell_packages.py "$@" ;;
@@ -78,7 +80,7 @@ case "$command" in
   install) python3 tools/install_piano.py "$@" ;;
   installer) python3 tools/export_installer.py "$@" ;;
   help|-h|--help)
-    printf '%s\n' 'Usage: ./build.sh sources|check|uefi|trampoline|module|module-package|boot-request|boot-repack|linux|linux-package|camera-package|keyboard-auth-package|mesa|sensors|display-calibration|ffmpeg|gsd|gdm|gnome-shell|gnome-control-center|bluez|libcamera|droidloom-package|pipewire|kwin|qt-multimedia|plasma-camera|libwacom|mutter|bsp|repo|rootfs|release-rootfs|ubuntu-26.10-rootfs|nyarch-gnome-rootfs|arch-kde-rootfs|denial-os-rootfs|steamos-rootfs|package|all|installer|install' \
+    printf '%s\n' 'Usage: ./build.sh sources|check|uefi|trampoline|module|module-package|boot-request|boot-repack|linux|linux-package|camera-package|keyboard-auth-package|mesa|sensors|display-calibration|ffmpeg|gsd|gdm|gnome-shell|gnome-control-center|bluez|libcamera|droidloom-package|pipewire|kwin|qt-multimedia|plasma-camera|libwacom|mutter|bsp|repo|rootfs|release-rootfs|ubuntu-26.10-rootfs|fedora-gnome-rootfs|fedora-kde-rootfs|nyarch-gnome-rootfs|arch-kde-rootfs|denial-os-rootfs|steamos-rootfs|package|all|installer|install' \
       'Full builds need the documented builder environment; rootfs/Mesa/sensors run in a root ARM64 build container.' \
       'release-rootfs reads its kernel source worktree from build/release/source-manifest.json.' \
       'Building never partitions or flashes a tablet. install is a separate explicit command.' ;;

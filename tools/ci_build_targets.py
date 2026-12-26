@@ -9,13 +9,14 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 
-DISTROS = ['debian-gnome', 'debian-kde', 'ubuntu-26.10', 'nyarch-gnome',
-           'arch-kde', 'denial-os', 'steamos']
+DISTROS = ['debian-gnome', 'debian-kde', 'ubuntu-26.10', 'fedora-gnome', 'fedora-kde',
+           'nyarch-gnome', 'arch-kde', 'denial-os', 'steamos']
 DEBIAN_TARGETS = ('debian-gnome', 'debian-kde')
 UBUNTU_TARGETS = ('ubuntu-26.10',)
+FEDORA_TARGETS = ('fedora-gnome', 'fedora-kde')
 ARCH_TARGETS = ('nyarch-gnome', 'arch-kde', 'denial-os')
-GNOME_TARGETS = ('debian-gnome', 'ubuntu-26.10', 'nyarch-gnome')
-KDE_TARGETS = ('debian-kde', 'arch-kde')
+GNOME_TARGETS = ('debian-gnome', 'ubuntu-26.10', 'fedora-gnome', 'nyarch-gnome')
+KDE_TARGETS = ('debian-kde', 'fedora-kde', 'arch-kde')
 TARGETS = ('uefi', 'linux', *DISTROS)
 
 # Files that never affect any product artifact.
@@ -195,6 +196,15 @@ SCOPED_RULES = (
         (),
         UBUNTU_TARGETS,
     ),
+    # Fedora 45 specific
+    (
+        {
+            'config/fedora.json', 'config/keys/fedora-45-primary.asc',
+            'tools/build_fedora_rootfs.py',
+        },
+        ('linux/bsp/fedora/',),
+        FEDORA_TARGETS,
+    ),
     # Debian-family shared build scripts
     (
         {
@@ -237,6 +247,8 @@ def overlay_targets(targets):
     result = ['debian-gnome'] if any(name.startswith('debian-') for name in selected) else []
     if 'ubuntu-26.10' in selected:
         result.append('ubuntu-26.10')
+    if any(name.startswith('fedora-') for name in selected):
+        result.append('fedora-gnome')
     # The shared Arch sensor package must have an ABI-matched SSC provider in both repositories.
     if selected & {'nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'}:
         result.extend(('nyarch-gnome', 'steamos'))
@@ -248,6 +260,7 @@ def filter_publication(requested_overlays, requested_rootfs, available_overlays)
     available = set(available_overlays)
     debian_ready = 'debian-gnome' in available
     ubuntu_ready = 'ubuntu-26.10' in available
+    fedora_ready = 'fedora-gnome' in available
     arch_ready = {'nyarch-gnome', 'steamos'} <= available
 
     publishable_overlays = set()
@@ -255,6 +268,8 @@ def filter_publication(requested_overlays, requested_rootfs, available_overlays)
         publishable_overlays.add('debian-gnome')
     if ubuntu_ready:
         publishable_overlays.add('ubuntu-26.10')
+    if fedora_ready:
+        publishable_overlays.add('fedora-gnome')
     if arch_ready:
         publishable_overlays.update(('nyarch-gnome', 'steamos'))
 
@@ -268,6 +283,8 @@ def filter_publication(requested_overlays, requested_rootfs, available_overlays)
             ok = 'debian-gnome' in publishable_overlays
         elif target in UBUNTU_TARGETS:
             ok = 'ubuntu-26.10' in publishable_overlays
+        elif target in FEDORA_TARGETS:
+            ok = 'fedora-gnome' in publishable_overlays
         elif target in (*ARCH_TARGETS, 'steamos'):
             ok = {'nyarch-gnome', 'steamos'} <= publishable_overlays
         else:
@@ -296,6 +313,9 @@ def select(files, manual=None):
         if name.startswith(('docs/', 'tests/')) and name not in FULL_FILES:
             continue
         if name.endswith(('.md', '.txt')) and name not in FULL_FILES and not name.startswith(('linux/bsp/', 'config/')):
+            continue
+        if name == 'config/keys/fedora-45-primary.asc' or name.startswith('linux/bsp/fedora/'):
+            selected.update(FEDORA_TARGETS)
             continue
         if name in FULL_FILES or _matches_prefix(name, FULL_PREFIXES):
             return DISTROS.copy()

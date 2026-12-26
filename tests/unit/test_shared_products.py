@@ -183,16 +183,17 @@ class SharedProductsTests(unittest.TestCase):
 
     def test_matrix_builds_common_products_once_without_changing_root_targets(self):
         self.assertEqual(ci_build_targets.DISTROS,
-                         ['debian-gnome', 'debian-kde', 'ubuntu-26.10', 'nyarch-gnome',
-                          'arch-kde', 'denial-os', 'steamos'])
+                         ['debian-gnome', 'debian-kde', 'ubuntu-26.10', 'fedora-gnome', 'fedora-kde',
+                          'nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'])
         self.assertEqual(ci_build_targets.shared_kinds(ci_build_targets.DISTROS), ['firmware', 'kernel'])
         self.assertEqual(ci_build_targets.shared_kinds(['uefi']), ['firmware'])
         self.assertEqual(ci_build_targets.shared_kinds(['linux']), ['kernel'])
         self.assertEqual(ci_build_targets.shared_kinds([]), [])
         self.assertEqual(ci_build_targets.overlay_targets(ci_build_targets.DISTROS),
-                         ['debian-gnome', 'ubuntu-26.10', 'nyarch-gnome', 'steamos'])
+                         ['debian-gnome', 'ubuntu-26.10', 'fedora-gnome', 'nyarch-gnome', 'steamos'])
         self.assertEqual(ci_build_targets.overlay_targets(['debian-kde']), ['debian-gnome'])
         self.assertEqual(ci_build_targets.overlay_targets(['ubuntu-26.10']), ['ubuntu-26.10'])
+        self.assertEqual(ci_build_targets.overlay_targets(['fedora-kde']), ['fedora-gnome'])
         self.assertEqual(ci_build_targets.overlay_targets(['arch-kde']), ['nyarch-gnome', 'steamos'])
         self.assertEqual(ci_build_targets.overlay_targets(['denial-os']), ['nyarch-gnome', 'steamos'])
         self.assertEqual(ci_build_targets.overlay_targets(['linux', 'uefi']), [])

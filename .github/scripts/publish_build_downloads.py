@@ -34,6 +34,8 @@ SYSTEM_TITLES = {
     'debian-gnome': 'Debian GNOME',
     'debian-kde': 'Debian KDE',
     'ubuntu-26.10': 'Ubuntu 26.10（Stonking Stingray）',
+    'fedora-gnome': 'Fedora 45 Workstation（GNOME）',
+    'fedora-kde': 'Fedora 45 KDE Plasma',
     'nyarch-gnome': 'Arch Linux ARM + GNOME（Nyarch）',
     'arch-kde': 'Arch Linux ARM + KDE Plasma',
     'denial-os': 'Denial OS',

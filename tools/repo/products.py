@@ -21,16 +21,17 @@ from build import sensors
 from build.overlay_packages import (ARCH_REPOSITORIES, PACMAN_CAMERA, bsp_package,
                                     read_debian, read_pacman, topology_package)
 from package import camera, keyboard_auth
-from package.archive import debian_identity, pacman_identity
+from package.archive import debian_identity, pacman_identity, rpm_identity
 from package.boot import PUBLIC_REPOSITORY_URL
 
 
 KERNEL_REPOSITORIES = {'debian': 'apt', 'pacman': 'sunuefi'}
-PUBLICATION_ORDER = ('apt', 'apt-ubuntu', 'sunuefi-steamos', 'sunuefi')
+PUBLICATION_ORDER = ('apt', 'apt-ubuntu', 'rpm-fedora45', 'sunuefi-steamos', 'sunuefi')
 OVERLAY_REPOSITORIES = {
     'debian-gnome': 'apt',
     'debian-kde': 'apt',
     'ubuntu-26.10': 'apt-ubuntu',
+    'fedora-gnome': 'rpm-fedora45',
     'nyarch-gnome': 'sunuefi',
     'steamos': 'sunuefi-steamos',
 }
@@ -56,13 +57,20 @@ def packages(directory, **identity):
 
 def verify_kernel_abi(directory, public_url=PUBLIC_REPOSITORY_URL):
     """Stop a proven version conflict before building distribution overlays."""
-    for package_format, repository in KERNEL_REPOSITORIES.items():
+    checks = list(KERNEL_REPOSITORIES.items())
+    if (directory / 'rpm/manifest.json').is_file():
+        checks.append(('rpm', 'rpm-fedora45'))
+    for package_format, repository in checks:
         name = KERNEL_META_PACKAGES[repository]
         archives = packages(directory / package_format, format=package_format)
         if package_format == 'debian':
             candidates = [path for filename, (path, _) in archives.items()
                           if filename.startswith(name + '_')]
             read_identity = debian_identity
+        elif package_format == 'rpm':
+            candidates = [path for filename, (path, _) in archives.items()
+                          if filename.endswith('.rpm') and rpm_identity(path)[0] == name]
+            read_identity = rpm_identity
         else:
             candidates = [path for filename, (path, _) in archives.items()
                           if filename.partition('.pkg.tar.')[0].rsplit('-', 3)[0] == name]
@@ -96,6 +104,13 @@ def overlay_set(directory, target):
             row = entries[name]
             if debian_identity(path) != (row['name'], row['version'], row['architecture']):
                 raise ValueError('Ubuntu overlay archive differs from the package set: ' + name)
+    elif repo == 'rpm-fedora45':
+        record = json.loads((directory / 'manifest.json').read_text())
+        entries = record['packages']
+        for name, (path, _) in archives.items():
+            row = entries[name]
+            if rpm_identity(path) != (row['name'], row['version'], row['architecture']):
+                raise ValueError('Fedora overlay archive differs from the package set: ' + name)
     else:
         _, entries, _ = read_pacman(directory / 'manifest.json', target)
         for name, (path, _) in archives.items():
@@ -159,6 +174,23 @@ def publication_batches(root, *, kernel, overlays):
             shared.add(path.name)
         if 'ubuntu-26.10' in overlays or not overlays:
             groups['apt-ubuntu'].update(groups['apt'])
+        if 'fedora-gnome' in overlays or (not overlays and (root / 'kernel/rpm/manifest.json').is_file()):
+            groups['rpm-fedora45'].update(packages(root / 'kernel/rpm', format='rpm'))
+            for path, metadata in (bsp_package(root / 'bsp/rpm', 'rpm'),
+                                   topology_package(root / 'bsp', 'rpm'),
+                                   bsp_package(root / 'bsp/power-profiles/rpm',
+                                               'rpm', component='power-profiles'),
+                                   bsp_package(root / 'bsp/keyboard-firmware/rpm',
+                                               'rpm', component='keyboard-firmware'),
+                                   bsp_package(root / 'bsp/touch-firmware/rpm',
+                                               'rpm', component='touch-firmware'),
+                                   camera.shared_package('rpm', root / 'camera/rpm'),
+                                   keyboard_auth.shared_package(
+                                       'rpm', root / 'keyboard-auth/rpm')):
+                if path.name in groups['rpm-fedora45']:
+                    raise ValueError('Common package duplicated in rpm-fedora45: ' + path.name)
+                groups['rpm-fedora45'][path.name] = (path, metadata['sha256'])
+                shared.add(path.name)
     arch_records = {}
     for target in overlays:
         repository = OVERLAY_REPOSITORIES[target]
@@ -259,6 +291,9 @@ def main():
     if args.verify_bsp:
         if args.kernel or args.overlay_matrix or args.verify_target:
             parser.error('Use --verify-bsp without other operations')
+        formats = list(KERNEL_REPOSITORIES)
+        if (args.output / 'rpm/manifest.json').is_file():
+            formats.append('rpm')
         rows = {package_format: {
             'device_configuration': bsp_package(args.output / package_format, package_format)[1],
             'audio_topology': topology_package(args.output, package_format)[1],
@@ -271,7 +306,7 @@ def main():
             'touch_firmware': bsp_package(args.output / 'touch-firmware' / package_format,
                                           package_format, component='touch-firmware')[1],
         }
-                for package_format in KERNEL_REPOSITORIES}
+                for package_format in formats}
         rows['pacman']['sensors'] = sensors.pacman_package(args.output / 'sensors')[1]
         print(json.dumps(rows, indent=2))
         return

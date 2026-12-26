@@ -1,0 +1,34 @@
+module piano-hardware 1.0;
+
+require {
+    type init_t;
+    type initrc_t;
+    type unconfined_service_t;
+    type udev_t;
+    type fprintd_t;
+    type device_t;
+    type tee_device_t;
+    type v4l_device_t;
+    type dri_device_t;
+    type sysfs_t;
+    type proc_t;
+    type tmpfs_t;
+    type var_run_t;
+    class chr_file { getattr ioctl lock map open read write };
+    class blk_file { getattr ioctl open read write };
+    class file { getattr ioctl map open read write };
+    class dir { getattr open read search };
+    class lnk_file { getattr read };
+}
+
+# Allow Piano hardware services (touch, sensors, DSP, MiAuth keyboard, camera)
+# and fprintd (Goodix UIO/TEE fingerprint backend) to access board device nodes
+# (/dev/uio*, /dev/tee0, /dev/nanosic_auth, /dev/bsg/*, /dev/dma_heap/*, /dev/video*)
+# while keeping SELinux Enforcing active system-wide.
+allow { init_t initrc_t unconfined_service_t udev_t fprintd_t } device_t:chr_file { getattr ioctl lock map open read write };
+allow { init_t initrc_t unconfined_service_t fprintd_t } tee_device_t:chr_file { getattr ioctl lock map open read write };
+allow { init_t initrc_t unconfined_service_t } v4l_device_t:chr_file { getattr ioctl map open read write };
+allow { init_t initrc_t unconfined_service_t } dri_device_t:chr_file { getattr ioctl map open read write };
+allow fprintd_t sysfs_t:file { getattr open read write };
+allow fprintd_t sysfs_t:dir { getattr open read search };
+allow fprintd_t sysfs_t:lnk_file { getattr read };

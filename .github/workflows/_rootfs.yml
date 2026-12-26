@@ -22,7 +22,7 @@ jobs:
       matrix: ${{ fromJSON(inputs.matrix) }}
     env:
       SUNUEFI_BUILD_TARGET: ${{ matrix.target }}
-      SUNUEFI_OVERLAY_TARGET: ${{ startsWith(matrix.target, 'debian-') && 'debian-gnome' || (matrix.target == 'arch-kde' || matrix.target == 'denial-os') && 'nyarch-gnome' || matrix.target }}
+      SUNUEFI_OVERLAY_TARGET: ${{ startsWith(matrix.target, 'debian-') && 'debian-gnome' || startsWith(matrix.target, 'fedora-') && 'fedora-gnome' || (matrix.target == 'arch-kde' || matrix.target == 'denial-os') && 'nyarch-gnome' || matrix.target }}
       SUNUEFI_BUILD_ENVIRONMENT_ID: ${{ inputs.image_id }}
       SUNUEFI_CACHE_WORKSPACE: /workspace
     steps:
@@ -105,6 +105,12 @@ jobs:
                   root="build/distros/ubuntu-26.10-piano"
                   ./build.sh package --rootfs "$root/rootfs" --rootfs-manifest "$root/manifest.json" \
                     --initramfs "$root/initramfs/initramfs.cpio.gz" --root-size-mib 12288
+                  ;;
+                fedora-gnome|fedora-kde)
+                  ./build.sh "$SUNUEFI_BUILD_TARGET-rootfs" --execute --published-packages "$packages"
+                  root="build/distros/$SUNUEFI_BUILD_TARGET-piano"
+                  ./build.sh package --rootfs "$root/rootfs" --rootfs-manifest "$root/manifest.json" \
+                    --initramfs "$root/initramfs/initramfs.cpio.gz" --root-size-mib 14336
                   ;;
               esac
               python3 tools/package_sparse_images.py --bundle artifacts/release --output artifacts/fastboot-sparse

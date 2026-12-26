@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "targets": ["debian-gnome", "debian-kde", "ubuntu-26.10", "steamos", "nyarch-gnome", "arch-kde", "denial-os"],
+  "targets": ["debian-gnome", "debian-kde", "ubuntu-26.10", "fedora-gnome", "fedora-kde", "steamos", "nyarch-gnome", "arch-kde", "denial-os"],
   "upstream": {
     "status": "downstream",
     "url": "https://gitlab.freedesktop.org/libfprint/libfprint",
