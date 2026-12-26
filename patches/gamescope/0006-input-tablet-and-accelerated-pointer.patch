@@ -1,10 +1,5 @@
-From: slwyts <slwyts@foxmail.com>
-Subject: [PATCH] input: forward tablets and preserve accelerated pointer motion
-
-Use libinput acceleration for pointer navigation while retaining raw relative
-motion for games. Handle absolute pointers and tablet-v2 pressure/tilt input,
-with pointer fallback for clients without tablet support.
-
+diff --git a/src/wlserver.cpp b/src/wlserver.cpp
+index 9891818..d0127d5 100644
 --- a/src/wlserver.cpp
 +++ b/src/wlserver.cpp
 @@ -46,6 +46,8 @@
@@ -16,7 +11,7 @@ with pointer fallback for clients without tablet support.
  #include <wlr/types/wlr_drm.h>
  #include <wlr/util/log.h>
  #include <wlr/xwayland/server.h>
-@@ -367,11 +369,17 @@
+@@ -367,11 +369,17 @@ static void wlserver_handle_key(struct wl_listener *listener, void *data)
  	bump_input_counter();
  }
  
@@ -36,7 +31,7 @@ with pointer fallback for clients without tablet support.
  }
  
  static void wlserver_handle_pointer_motion(struct wl_listener *listener, void *data)
-@@ -380,7 +388,27 @@
+@@ -380,7 +388,27 @@ static void wlserver_handle_pointer_motion(struct wl_listener *listener, void *d
  
  	wlserver.physical_cursor_move = true;
  
@@ -65,7 +60,7 @@ with pointer fallback for clients without tablet support.
  }
  
  void wlserver_open_steam_menu( bool qam )
-@@ -529,6 +557,7 @@
+@@ -529,6 +557,7 @@ static void wlserver_handle_pointer_destroy(struct wl_listener *listener, void *
  	struct wlserver_pointer *pointer = wl_container_of( listener, pointer, destroy );
  
  	wl_list_remove( &pointer->motion.link );
@@ -73,7 +68,7 @@ with pointer fallback for clients without tablet support.
  	wl_list_remove( &pointer->button.link );
  	wl_list_remove( &pointer->axis.link );
  	wl_list_remove( &pointer->frame.link );
-@@ -547,6 +576,165 @@
+@@ -547,6 +576,165 @@ static void wlserver_handle_touch_destroy(struct wl_listener *listener, void *da
  	free( touch );
  }
  
@@ -236,10 +231,10 @@ with pointer fallback for clients without tablet support.
 +	delete tablet;
 +}
 +
- // SteamOS-ARM: dual-screen handhelds (AYN Thor, AYANEO Pocket DS) have a
+ // Zaviya: dual-screen handhelds (AYN Thor, AYANEO Pocket DS) have a
  // second touchscreen on the panel the main gamescope does not drive. Both are
  // I2C, so the heuristic above would map the second one onto the main screen and
-@@ -664,6 +852,8 @@
+@@ -689,6 +877,8 @@ static void wlserver_new_input(struct wl_listener *listener, void *data)
  
  			pointer->motion.notify = wlserver_handle_pointer_motion;
  			wl_signal_add( &pointer->wlr->events.motion, &pointer->motion );
@@ -248,7 +243,7 @@ with pointer fallback for clients without tablet support.
  			pointer->button.notify = wlserver_handle_pointer_button;
  			wl_signal_add( &pointer->wlr->events.button, &pointer->button );
  			pointer->axis.notify = wlserver_handle_pointer_axis;
-@@ -674,6 +864,27 @@
+@@ -699,6 +889,27 @@ static void wlserver_new_input(struct wl_listener *listener, void *data)
  			wl_signal_add( &device->events.destroy, &pointer->destroy);
  		}
  		break;
@@ -276,7 +271,7 @@ with pointer fallback for clients without tablet support.
  		case WLR_INPUT_DEVICE_TOUCH:
  		{
  			if ( wlserver_touch_ignored( device ) )
-@@ -2799,6 +3010,9 @@
+@@ -2824,6 +3035,9 @@ bool wlserver_init( void ) {
  	}
  
  	wlserver.wlr.seat = wlr_seat_create(wlserver.display, "seat0");
@@ -286,7 +281,7 @@ with pointer fallback for clients without tablet support.
  	wlr_seat_set_capabilities( wlserver.wlr.seat, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD | WL_SEAT_CAPABILITY_TOUCH );
  
  	wl_log.infof("Running compositor on wayland display '%s'", wlserver.wl_display_name);
-@@ -3582,14 +3796,15 @@
+@@ -3607,14 +3821,15 @@ static bool wlserver_apply_constraint( double *dx, double *dy )
  	return true;
  }
  
@@ -304,7 +299,7 @@ with pointer fallback for clients without tablet support.
  
  	if ( !wlserver_apply_constraint( &dx, &dy ) )
  	{
-@@ -3615,6 +3830,11 @@
+@@ -3640,6 +3855,11 @@ void wlserver_mousemotion( double dx, double dy, uint32_t time )
  	wlr_seat_pointer_notify_frame( wlserver.wlr.seat );
  }
  
@@ -316,9 +311,11 @@ with pointer fallback for clients without tablet support.
  void wlserver_mousewarp( double x, double y, uint32_t time, bool bSynthetic )
  {
  	assert( wlserver_is_lock_held() );
+diff --git a/src/wlserver.hpp b/src/wlserver.hpp
+index f7ae0c6..8167c98 100644
 --- a/src/wlserver.hpp
 +++ b/src/wlserver.hpp
-@@ -231,6 +231,7 @@
+@@ -231,6 +231,7 @@ struct wlserver_pointer {
  	struct wlr_pointer *wlr;
  	
  	struct wl_listener motion;

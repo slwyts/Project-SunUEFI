@@ -3,7 +3,7 @@
   "architecture": "aarch64",
   "reference": {
     "repository": "https://github.com/hashtagbasit/SteamOS-ARM-Port",
-    "commit": "e54dac93afccf76e5fefe998399b6c1b1a23f3a1",
+    "commit": "93cdeab9d79d6fb1b0df08f86df8b9dcf08715e9",
     "extractor": "scripts/extract_rootfs.py",
     "extractor_sha256": "f6e5840a6d14b08b026e20442ab4597af1d780bb779fea91cdd8c11fe2ffb378",
     "license": "GPL-2.0",

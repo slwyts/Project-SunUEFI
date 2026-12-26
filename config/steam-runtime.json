@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
   "proton": {
-    "filename": "GE-Proton11-11-aarch64.tar.gz",
-    "url": "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-11/GE-Proton11-11-aarch64.tar.gz",
-    "bytes": 648071663,
-    "sha256": "c70eb3cc1c48a4cf1719d643c86fc069060fc6a1fecb490ec03295f2f7541ad1",
-    "directory": "GE-Proton11-11-aarch64",
-    "source_tag": "GE-Proton11-11",
-    "fex_commit": "741e146fdf5a89517e1a67e3c899907cfba6131a",
-    "dxvk_commit": "2cb40186c43d617b5bd349a3756721aa4bd24b6d",
-    "vkd3d_proton_commit": "0bb64c56c8f0dcc11ecc0f6c56e00e4f7bd8d506"
+    "filename": "GE-Proton11-20-aarch64.tar.gz",
+    "url": "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-20/GE-Proton11-20-aarch64.tar.gz",
+    "bytes": 683076966,
+    "sha256": "bc8b7ad6aba1995cd80f232e90b192dba5a56321fa753f6cedcaa60e56da9cb5",
+    "directory": "GE-Proton11-20-aarch64",
+    "source_tag": "GE-Proton11-20",
+    "fex_commit": "1a5f14aa06f4afc078faaf7ac24455f6da3680b3",
+    "dxvk_commit": "104cf5c72298db77b12e86bb5159b1b6c077c1dc",
+    "vkd3d_proton_commit": "f5210c14b390d2d8000f5d234a3e4d97b3e6d415"
   },
   "runtime": {
     "filename": "SteamLinuxRuntime_4-arm64.tar.xz",

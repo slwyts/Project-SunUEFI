@@ -1,7 +1,7 @@
 {
-  "version": "23.1.5",
-  "release_url": "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.5",
-  "download_base": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/",
+  "version": "23.1.8",
+  "release_url": "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8",
+  "download_base": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/",
   "members": [
     "bin/clang", "bin/clang++", "bin/clang-23", "bin/ld.lld", "bin/lld",
     "bin/llvm-ar", "bin/llvm-ranlib", "bin/llvm-nm", "bin/llvm-link",
@@ -11,16 +11,16 @@
   ],
   "platforms": {
     "x86_64": {
-      "archive": "LLVM-23.1.5-Linux-X64.tar.zst",
-      "directory": "LLVM-23.1.5-Linux-X64",
-      "bytes": 1198896522,
-      "sha256": "c3107384835f788768f614db610e87fba7077f125ca950eb02a78bab0a308065"
+      "archive": "LLVM-23.1.8-Linux-X64.tar.zst",
+      "directory": "LLVM-23.1.8-Linux-X64",
+      "bytes": 1196156092,
+      "sha256": "d14d3b1a4aa77813d489e79ea27c9dd8f9d560f6be416ece307dffaf8e3a4c0b"
     },
     "aarch64": {
-      "archive": "LLVM-23.1.5-Linux-ARM64.tar.zst",
-      "directory": "LLVM-23.1.5-Linux-ARM64",
-      "bytes": 1102367349,
-      "sha256": "830ceb70edf63849ce66e97bf85310a3bf2bdd04c860a9f2fa4ef1560e290cef"
+      "archive": "LLVM-23.1.8-Linux-ARM64.tar.zst",
+      "directory": "LLVM-23.1.8-Linux-ARM64",
+      "bytes": 1098681983,
+      "sha256": "788ba56506544d98bb5a29e59ac1c80055d879faeb5b1c6c74c199a39ad68f38"
     }
   }
 }

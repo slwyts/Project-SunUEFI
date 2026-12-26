@@ -12,7 +12,7 @@ import build_arch_package
 import build_piano_runtime_helpers as runtime_helpers
 
 ROOT = Path(__file__).resolve().parents[1]
-REFERENCE = 'e54dac93afccf76e5fefe998399b6c1b1a23f3a1'
+REFERENCE = '93cdeab9d79d6fb1b0df08f86df8b9dcf08715e9'
 UPSTREAM = 'ad2763da1c48860f649abfe842a087188dcb6e20'  # Valve 3.16.30
 SUBPROJECTS = ('wlroots', 'libliftoff', 'vkroots', 'libdisplay-info')
 SERIES = ROOT / 'patches/gamescope/series.json'

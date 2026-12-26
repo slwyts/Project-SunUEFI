@@ -1,30 +1,30 @@
 {
   "Mu-Silicium": {
-    "commit": "8471e47f5248ebbffc2e6196b683204163efe155",
+    "commit": "afbb34fc538b63ded6b767e644f800c55313e854",
     "url": "https://github.com/Project-Silicium/Mu-Silicium.git"
   },
   "Mu-Silicium/Mu_Basecore": {
-    "commit": "64f478939955e45faa632c160ae2a75a5ff7ef7f",
+    "commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
     "url": "https://github.com/microsoft/mu_basecore.git"
   },
   "Mu-Silicium/Common/Mu": {
-    "commit": "566cf5c8c2c8adf8e1a337ced1d147bc6246856f",
+    "commit": "e9bae897ea93e43cec6cc8a98d490b4b48adce48",
     "url": "https://github.com/microsoft/mu_plus.git"
   },
   "Mu-Silicium/Common/Mu_OEM_Sample": {
-    "commit": "9292f9254adb94c5e5bb09a370b9662fcd66a953",
+    "commit": "9b94609629aa407ee35dd94149529e6b75818677",
     "url": "https://github.com/microsoft/mu_oem_sample.git"
   },
   "Mu-Silicium/Binaries": {
-    "commit": "9f4dbfd7d61acdae69fd5bb48720ce7e53711e25",
+    "commit": "8a0af9f69b01d126f016753f8909bf2d5b4ed3b0",
     "url": "https://github.com/Project-Silicium/Device-Binaries.git"
   },
   "Mu-Silicium/Silicium-ACPI": {
-    "commit": "f50bc115dccdea12e44efb550fd783d1daafc739",
+    "commit": "5c65aab91a82952b5556adc38733096f120ac35e",
     "url": "https://github.com/Project-Silicium/Silicium-ACPI.git"
   },
   "dtc": {
-    "commit": "54e547173bf0f2a4cc35eba8b5738caf38b9230f",
+    "commit": "81891f1efd3abd9b2eeba0d3ad6afc4424767351",
     "url": "https://github.com/dgibson/dtc.git"
   },
   "simple-init": {
@@ -40,11 +40,11 @@
     "url": "https://github.com/blu-sharky/piano-sensors.git"
   },
   "Mu-Silicium/Mu_Basecore/BaseTools/Source/C/BrotliCompress/brotli": {
-    "commit": "e230f474b87134e8c6c85b630084c612057f253e",
+    "commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d",
     "url": "https://github.com/google/brotli"
   },
   "Mu-Silicium/Mu_Basecore/MdeModulePkg/Library/BrotliCustomDecompressLib/brotli": {
-    "commit": "e230f474b87134e8c6c85b630084c612057f253e",
+    "commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d",
     "url": "https://github.com/google/brotli"
   },
   "Mu-Silicium/Mu_Basecore/MdeModulePkg/Universal/RegularExpressionDxe/oniguruma": {
@@ -73,10 +73,10 @@
   },
   "audioreach-topology": {
     "url": "https://github.com/linux-msm/audioreach-topology.git",
-    "commit": "d6bb205aca5f4b8fa6b2f44cf8b5f6a081cbf037"
+    "commit": "592149f12d1606ba905f4a70dfa4d436c3aac160"
   },
   "v4l2loopback": {
     "url": "https://github.com/umlaeute/v4l2loopback.git",
-    "commit": "442d720262e150084e7923068fb3c01acc42a253"
+    "commit": "10231486c47a264f850f148051bc23325034bcb7"
   }
 }

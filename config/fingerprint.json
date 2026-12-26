@@ -4,13 +4,13 @@
   "desktop": {
     "libfprint": {
       "url": "https://gitlab.freedesktop.org/libfprint/libfprint.git",
-      "commit": "80a4b5ec612892c5c056c48dddaa561452cf37ec",
+      "commit": "e7d5dff00aec813df43ed8d13dcd5b5e6ee1ca9b",
       "version": "1.94.100",
       "patch_series": "patches/libfprint/1.94.100/series.json"
     },
     "fprintd": {
       "url": "https://gitlab.freedesktop.org/libfprint/fprintd.git",
-      "commit": "b54a007ccf58ac0ae074c7151b223f35cbd17306",
+      "commit": "fb6b95453791ae9a322f10e0e5da0850675f7099",
       "version": "1.94.5"
     }
   },
@@ -29,7 +29,7 @@
   },
   "protocol_reference": {
     "url": "https://github.com/qualcomm/minkipc.git",
-    "commit": "ce145804d9e994e0a7913f8d224d52e84bce6608",
+    "commit": "c10101a7a2a2361d607f9a9ee40ce79985f2f39c",
     "files": [
       "libminkadaptor/include/object.h",
       "listeners/libfsservice/fs/fs_msg.h",
@@ -39,7 +39,7 @@
   "sources": {
     "qcbor": {
       "url": "https://github.com/laurencelundblade/QCBOR.git",
-      "commit": "590a23daf65af068cee81555c597063150e23539",
+      "commit": "d38b27141766c17f1a2e85747277d5c9af578452",
       "license": "LICENSE"
     }
   }

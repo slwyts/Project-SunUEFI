@@ -58,7 +58,7 @@
     {
       "file": "0006-input-tablet-and-accelerated-pointer.patch",
       "scope": "board",
-      "sha256": "5a9f6313a9080a93b7b50c920689209f086fd39c71490be7800b49b61b7dcecc",
+      "sha256": "2fe4fc928c3bf0215c42f1ab1596cbdcf6ff1c6516f872149e2a3ba07c64db1e",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
