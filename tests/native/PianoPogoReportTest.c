@@ -155,6 +155,23 @@ STATIC VOID TestTouchPointer(VOID) {
   assert(PianoPogoReadPointer(&C,&M)==EFI_NOT_READY);
   C.NowUs=900000; TouchFrame(F,2,1,6,10,10); assert(PianoPogoFeedFrame(&C,F,68)==EFI_SUCCESS);
   assert(PianoPogoReadPointer(&C,&M)==EFI_SUCCESS && M.RightButton && !M.LeftButton);
+  // Two-finger vertical drag emits RelativeMovementZ scroll without moving cursor X/Y
+  C.NowUs=1000000; Frame(F); F[3]=0x19; F[4]=0; Contact(F+5,8,400,500); Contact(F+13,9,600,500); F[29]=2;
+  assert(PianoPogoFeedFrame(&C,F,68)==EFI_SUCCESS);
+  assert(PianoPogoReadPointer(&C,&M)==EFI_SUCCESS && !M.RightButton); // release prior pad button
+  C.NowUs=1020000; Frame(F); F[3]=0x19; F[4]=0; Contact(F+5,8,410,602); Contact(F+13,9,610,602); F[29]=2;
+  assert(PianoPogoFeedFrame(&C,F,68)==EFI_SUCCESS);
+  assert(PianoPogoReadPointer(&C,&M)==EFI_SUCCESS && M.RelativeMovementX==0 && M.RelativeMovementY==0 && M.RelativeMovementZ==2);
+  C.NowUs=1050000; TouchFrame(F,0,0,0,0,0); assert(PianoPogoFeedFrame(&C,F,68)==EFI_SUCCESS);
+  assert(PianoPogoReadPointer(&C,&M)==EFI_NOT_READY); // scroll travel suppresses tap
+  // Short two-finger tap emits right-click press then release on next read
+  C.NowUs=1100000; Frame(F); F[3]=0x19; F[4]=0; Contact(F+5,10,400,500); Contact(F+13,11,600,500); F[29]=2;
+  assert(PianoPogoFeedFrame(&C,F,68)==EFI_SUCCESS);
+  assert(PianoPogoReadPointer(&C,&M)==EFI_NOT_READY);
+  C.NowUs=1140000; TouchFrame(F,0,0,0,0,0); assert(PianoPogoFeedFrame(&C,F,68)==EFI_SUCCESS);
+  assert(PianoPogoReadPointer(&C,&M)==EFI_SUCCESS && M.RightButton && !M.LeftButton);
+  assert(PianoPogoReadPointer(&C,&M)==EFI_SUCCESS && !M.RightButton && !M.LeftButton);
+  assert(PianoPogoReadPointer(&C,&M)==EFI_NOT_READY);
 }
 
 STATIC PIANO_POGO_ADAPTER *Active;

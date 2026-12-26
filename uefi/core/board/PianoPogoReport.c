@@ -157,22 +157,53 @@ STATIC VOID Mouse(PIANO_POGO_INPUT *Input, CONST UINT8 *P) {
 #define TAP_TRAVEL 80U // about 2 mm of finger travel on the cover touchpad
 
 // One tracked finger moves the pointer by its coordinate change; changing the
-// tracked contact restarts tracking without a jump. A light single-finger
-// touch shorter than TAP_US is one left click (press now, release on the next
-// GetState); the pad's own buttons map directly
+// tracked contact restarts tracking without a jump. Two confident fingers
+// scrolling vertically produce wheel deltas on RelativeMovementZ without
+// moving the cursor. A light single-finger tap shorter than TAP_US is one left
+// click and a light two-finger tap is one right click (press now, release on
+// the next GetState); the pad's own buttons map directly
 STATIC VOID TouchPointer(PIANO_POGO_INPUT *Input, CONST UINT8 *P, INTN Pick, BOOLEAN Lifted) {
   UINT8 Buttons=(UINT8)(P[1]&3);
+  UINTN Confident=0, I;
+  UINT32 SumY=0;
   if (Buttons!=Input->TouchButtons) {
     Input->TouchButtons=Buttons; Input->Relative.LeftButton=(Buttons&1)!=0; Input->Relative.RightButton=(Buttons&2)!=0;
     Input->RelativePending=TRUE; if (Buttons) { Input->TouchClicked=TRUE; }
   }
+  if (P[26]) {
+    for (I=0; I<P[26] && I<3; I++) {
+      if ((Input->Contacts[I].Flags&7)==7) { Confident++; SumY+=Input->Contacts[I].Y; }
+    }
+  }
   if (Pick>=0 && P[26]) {
     CONST PIANO_POGO_CONTACT *C=&Input->Contacts[Pick];
     if (!Input->TouchDown) {
-      Input->TouchDown=TRUE; Input->TouchDownUs=Input->NowUs; Input->TouchTravel=0; Input->MaxContacts=0; Input->TouchYRemainder=0;
+      Input->TouchDown=TRUE; Input->TouchDownUs=Input->NowUs; Input->TouchTravel=0; Input->MaxContacts=0;
+      Input->TouchYRemainder=0; Input->ScrollZRemainder=0; Input->ScrollKnown=FALSE;
       Input->TouchClicked=Buttons!=0;
     }
     if (P[26]>Input->MaxContacts) { Input->MaxContacts=P[26]; }
+    if (Confident>=2) {
+      UINT16 AvgY=(UINT16)(SumY/Confident);
+      if (Input->ScrollKnown) {
+        INT32 Dy=(INT32)AvgY-(INT32)Input->ScrollY;
+        INT32 Total=Dy+Input->ScrollZRemainder;
+        INT32 Dz=Total/PIANO_POGO_TOUCH_COUNTS_PER_MM_Y;
+        Input->ScrollZRemainder=Total%PIANO_POGO_TOUCH_COUNTS_PER_MM_Y;
+        if (Dz) {
+          Input->Relative.RelativeMovementZ=AddBounded(Input->Relative.RelativeMovementZ,Dz);
+          Input->RelativePending=TRUE;
+        }
+        if (Dy) {
+          UINT32 Step=(UINT32)(Dy<0?-Dy:Dy);
+          Input->TouchTravel=Input->TouchTravel>MAX_UINT32-Step?MAX_UINT32:Input->TouchTravel+Step;
+        }
+      }
+      Input->ScrollKnown=TRUE; Input->ScrollY=AvgY;
+      Input->TrackKnown=FALSE;
+      return;
+    }
+    Input->ScrollKnown=FALSE; Input->ScrollZRemainder=0;
     if (Input->TrackKnown && Input->TrackId==C->Id) {
       INT32 Dx=(INT32)C->X-(INT32)Input->TrackX, Dy=(INT32)C->Y-(INT32)Input->TrackY;
       // Y has 51 counts per mm against 34 on X; rescale so both axes move
@@ -193,11 +224,15 @@ STATIC VOID TouchPointer(PIANO_POGO_INPUT *Input, CONST UINT8 *P, INTN Pick, BOO
   // Only a lift (no contact with Tip Switch, descriptor bit 0) ends the touch;
   // a frame without a confident contact keeps the previous state
   if (!Lifted) { return; }
-  if (Input->TouchDown && !Input->TouchClicked && Input->MaxContacts==1 && Input->TouchTravel<TAP_TRAVEL &&
-      Input->NowUs>=Input->TouchDownUs && Input->NowUs-Input->TouchDownUs<TAP_US && !Input->Relative.LeftButton) {
-    Input->Relative.LeftButton=TRUE; Input->TapRelease=TRUE; Input->RelativePending=TRUE;
+  if (Input->TouchDown && !Input->TouchClicked && Input->TouchTravel<TAP_TRAVEL &&
+      Input->NowUs>=Input->TouchDownUs && Input->NowUs-Input->TouchDownUs<TAP_US) {
+    if (Input->MaxContacts==1 && !Input->Relative.LeftButton) {
+      Input->Relative.LeftButton=TRUE; Input->TapRelease=TRUE; Input->RelativePending=TRUE;
+    } else if (Input->MaxContacts==2 && !Input->Relative.RightButton) {
+      Input->Relative.RightButton=TRUE; Input->RightTapRelease=TRUE; Input->RelativePending=TRUE;
+    }
   }
-  Input->TouchDown=FALSE; Input->TrackKnown=FALSE;
+  Input->TouchDown=FALSE; Input->TrackKnown=FALSE; Input->ScrollKnown=FALSE;
 }
 
 STATIC EFI_STATUS Touch(PIANO_POGO_INPUT *Input, CONST UINT8 *P) {
@@ -248,7 +283,8 @@ STATIC BOOLEAN Vendor(PIANO_POGO_INPUT *Input, CONST UINT8 *P, UINTN Len) {
         Input->Relative.RelativeMovementX=Input->Relative.RelativeMovementY=Input->Relative.RelativeMovementZ=0;
         Input->Relative.LeftButton=Input->Relative.RightButton=FALSE; Input->RelativePending=TRUE;
         Input->Absolute.ActiveButtons=0; Input->AbsolutePending=TRUE; Input->PrimaryContactKnown=FALSE;
-        Input->TouchDown=Input->TrackKnown=Input->TapRelease=FALSE; Input->TouchButtons=0;
+        Input->TouchDown=Input->TrackKnown=Input->TapRelease=Input->RightTapRelease=Input->ScrollKnown=FALSE;
+        Input->TouchButtons=0; Input->ScrollZRemainder=0;
       }
       break;
     case 0x64:
@@ -316,8 +352,11 @@ EFI_STATUS PianoPogoReadPointer(PIANO_POGO_INPUT *Input, EFI_SIMPLE_POINTER_STAT
   if(Input==NULL||State==NULL) { return EFI_INVALID_PARAMETER; } if(!Input->RelativePending) { return EFI_NOT_READY; }
   *State=Input->Relative; Input->Relative.RelativeMovementX=Input->Relative.RelativeMovementY=Input->Relative.RelativeMovementZ=0;
   // A tap reports one press; the following read reports the release
-  if(Input->TapRelease) { Input->TapRelease=FALSE; Input->Relative.LeftButton=(Input->TouchButtons&1)!=0; Input->RelativePending=TRUE; }
-  else { Input->RelativePending=FALSE; }
+  if(Input->TapRelease || Input->RightTapRelease) {
+    if(Input->TapRelease) { Input->TapRelease=FALSE; Input->Relative.LeftButton=(Input->TouchButtons&1)!=0; }
+    if(Input->RightTapRelease) { Input->RightTapRelease=FALSE; Input->Relative.RightButton=(Input->TouchButtons&2)!=0; }
+    Input->RelativePending=TRUE;
+  } else { Input->RelativePending=FALSE; }
   return EFI_SUCCESS;
 }
 EFI_STATUS PianoPogoReadAbsolute(PIANO_POGO_INPUT *Input, EFI_ABSOLUTE_POINTER_STATE *State) {

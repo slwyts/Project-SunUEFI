@@ -59,13 +59,15 @@ typedef struct {
   UINT32 AcceptedFrames, RejectedFrames, QueueOverflows, DroppedControls;
   // Touchpad as a relative pointer: the caller stores the frame time in NowUs
   // before feeding; one finger moving produces deltas, a short light tap
-  // produces one left click, the pad buttons map to left/right
+  // produces one left click, two fingers scrolling vertically produce wheel
+  // deltas on Z, a short two-finger tap produces a right click, and pad
+  // buttons map directly to left/right
   UINT64 NowUs, TouchDownUs;
-  BOOLEAN TrackKnown, TouchDown, TouchClicked, TapRelease;
+  BOOLEAN TrackKnown, TouchDown, TouchClicked, TapRelease, RightTapRelease, ScrollKnown;
   UINT8 TrackId, TouchButtons, MaxContacts;
-  UINT16 TrackX, TrackY;
+  UINT16 TrackX, TrackY, ScrollY;
   UINT32 TouchTravel;
-  INT32 TouchYRemainder;
+  INT32 TouchYRemainder, ScrollZRemainder;
 } PIANO_POGO_INPUT;
 
 VOID PianoPogoReset(IN OUT PIANO_POGO_INPUT *Input);
