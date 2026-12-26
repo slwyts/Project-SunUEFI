@@ -6,15 +6,13 @@
   so all three remain intact in RAM.
 
   Before leaving UEFI this application:
-  1. Invokes SunUEFI's PIANO_ANDROID_QUIESCE_PROTOCOL (when present) to cleanly
-     stop UEFI touch (QUP1 SE2 GPI1 DMA & owned SMMU domain), Pogo keyboard,
-     USB services, and UFS while Boot Services are active.
+  1. Validates the stock kernel entry and device tree.
   2. Releases TrustZone SCM listeners via QCOM_SCM_PROTOCOL so qseecomd can
      reclaim the RPMB listener and bring up keystore and ADSP.
   3. Stops Qualcomm's USB device protocol if active.
-  4. Calls ExitBootServices.
-  5. Quiesces any remaining QUP1 touch SMMU streams (SID 0xB6 / 0xA3) that
-     ABL never mapped, and restores any saved ABL SMMU baseline snapshot.
+  4. Calls ExitBootServices. SunUEFI validates this application and stops
+     touch DMA, USB, UFS and input through the common handoff path.
+  5. On Visor boots only, restores the SMMU state recorded by Visor.
   6. Cleans/invalidates data caches, turns off MMU/caches, and branches to
      Android's primary_entry with ABL's FDT in x0.
 
@@ -36,39 +34,12 @@
 
 #include "PianoAndroidHandoff.h"
 
-STATIC CONST EFI_GUID  mPianoAndroidQuiesceGuid = PIANO_ANDROID_QUIESCE_PROTOCOL_GUID;
-
 // AndroidBootJump.S: clean/invalidate caches, disable MMU, branch to Entry.
 VOID
 AndroidBootJump (
   IN UINT64  Entry,
   IN UINT64  Fdt
   );
-
-STATIC
-EFI_STATUS
-QuiesceProductHardware (
-  VOID
-  )
-{
-  PIANO_ANDROID_QUIESCE_PROTOCOL  *Quiesce;
-  EFI_STATUS                      Status;
-
-  Quiesce = NULL;
-  Status  = gBS->LocateProtocol ((EFI_GUID *)&mPianoAndroidQuiesceGuid, NULL, (VOID **)&Quiesce);
-  if (EFI_ERROR (Status) || (Quiesce == NULL)) {
-    // Standalone launch outside PianoProductCore; continue with direct teardown.
-    return EFI_SUCCESS;
-  }
-
-  if ((Quiesce->Revision != PIANO_ANDROID_QUIESCE_PROTOCOL_REVISION) ||
-      (Quiesce->PrepareForAndroid == NULL))
-  {
-    return EFI_UNSUPPORTED;
-  }
-
-  return Quiesce->PrepareForAndroid (Quiesce);
-}
 
 //
 // UEFI's UFS driver serves TrustZone's RPMB requests through a listener.
@@ -157,7 +128,7 @@ IsTouchStreamId (
 STATIC
 VOID
 QuiesceTouchSmmuStreams (
-  IN CONST PIANO_VISOR_SMMU_SNAPSHOT  *Baseline OPTIONAL
+  IN CONST PIANO_VISOR_SMMU_SNAPSHOT  *Baseline
   )
 {
   UINT32   Id0;
@@ -167,7 +138,7 @@ QuiesceTouchSmmuStreams (
   BOOLEAN  Changed;
 
   Id0     = MmioRead32 (PIANO_SMMU_MMIO + PIANO_SMMU_GR0_ID0);
-  NumSmrg = Id0 & 0xFFU;
+  NumSmrg = MIN (Id0 & 0xFFU, Baseline->NumSmrg);
   if (NumSmrg > PIANO_VISOR_SMMU_MAX) {
     NumSmrg = PIANO_VISOR_SMMU_MAX;
   }
@@ -179,7 +150,7 @@ QuiesceTouchSmmuStreams (
       continue;
     }
 
-    if ((Baseline != NULL) && (I < Baseline->NumSmrg) && ((Baseline->Smr[I] & PIANO_SMMU_SMR_VALID) != 0)) {
+    if ((Baseline->Smr[I] & PIANO_SMMU_SMR_VALID) != 0) {
       continue;
     }
 
@@ -280,21 +251,34 @@ KernelAndFdtValid (
 STATIC
 BOOLEAN
 ResolveAndroidHandoff (
-  OUT UINT64  *BaseOut,
-  OUT UINT64  *EntryOut,
-  OUT UINT64  *FdtOut
+  OUT UINT64                           *BaseOut,
+  OUT UINT64                           *EntryOut,
+  OUT UINT64                           *FdtOut,
+  OUT CONST PIANO_VISOR_SMMU_SNAPSHOT  **SmmuSnapshot
   )
 {
   CONST PIANO_SUNUEFI_ANDROID_HANDOFF  *SunAndr;
   CONST PIANO_VISOR_HANDOFF            *Visor;
   CONST PIANO_SUNUEFI_EMBED_HANDOFF    *Embed;
   CONST PIANO_SUNUEFI_BOOT_HANDOFF     *Boot;
+  CONST PIANO_VISOR_SMMU_SNAPSHOT      *Snapshot;
+  BOOLEAN                              HasEmbed;
   STATIC CONST CHAR8                   AndrMagic[16]  = PIANO_SUNUEFI_ANDROID_MAGIC;
   STATIC CONST CHAR8                   EmbedMagic[16] = PIANO_SUNUEFI_EMBED_MAGIC;
 
+  // BootShim invalidates the embedded record on standalone boots. Do not
+  // follow a stale Android entry left in RAM by an earlier combined boot.
+  *SmmuSnapshot = NULL;
+  Embed         = (CONST PIANO_SUNUEFI_EMBED_HANDOFF *)(UINTN)PIANO_SUNUEFI_EMBED_BASE;
+  Boot          = (CONST PIANO_SUNUEFI_BOOT_HANDOFF *)(UINTN)PIANO_SUNUEFI_HANDOFF_BASE;
+  HasEmbed      = CompareMem (Embed->Magic, EmbedMagic, sizeof (EmbedMagic)) == 0;
+
   // 1. SunUEFI explicit Android handoff record (0xA7FFF180)
   SunAndr = (CONST PIANO_SUNUEFI_ANDROID_HANDOFF *)(UINTN)PIANO_SUNUEFI_ANDROID_BASE;
-  if ((CompareMem (SunAndr->Magic, AndrMagic, sizeof (AndrMagic)) == 0) &&
+  if (HasEmbed && ((Embed->Version == 1U) || (Embed->Version == 2U)) &&
+      (Embed->HeaderBytes == sizeof (PIANO_SUNUEFI_EMBED_HANDOFF)) &&
+      (Boot->Magic == PIANO_SUNUEFI_HANDOFF_MAGIC) &&
+      (CompareMem (SunAndr->Magic, AndrMagic, sizeof (AndrMagic)) == 0) &&
       (SunAndr->Version == PIANO_SUNUEFI_ANDROID_VERSION) &&
       (SunAndr->HeaderBytes == sizeof (PIANO_SUNUEFI_ANDROID_HANDOFF)))
   {
@@ -302,6 +286,14 @@ ResolveAndroidHandoff (
     // Jumping to the image base or that patched branch re-enters bootselect.
     if ((SunAndr->Entry == SunAndr->Base) || (SunAndr->Entry == SunAndr->Base + 4)) {
       Print (L"Android entry 0x%lx is the patched selector header, not the stock primary_entry.\n", SunAndr->Entry);
+      return FALSE;
+    }
+
+    if ((SunAndr->Base != Embed->ImageBase) || (SunAndr->Fdt != Boot->Fdt) ||
+        (SunAndr->ImageSize > Embed->ImageBytes) || (SunAndr->Entry < SunAndr->Base) ||
+        ((SunAndr->Entry & 3U) != 0) || (SunAndr->Entry - SunAndr->Base < 64) ||
+        (SunAndr->Entry - SunAndr->Base >= SunAndr->ImageSize))
+    {
       return FALSE;
     }
 
@@ -315,6 +307,12 @@ ResolveAndroidHandoff (
     return FALSE;
   }
 
+  // SunUEFI uses the Visor addresses as DXE heap, including on standalone boots.
+  if (HasEmbed || (Boot->Magic == PIANO_SUNUEFI_HANDOFF_MAGIC)) {
+    Print (L"Android stock entry record SUNUEFI-ANDRv1 is missing or invalid. Restart and choose Android.\n");
+    return FALSE;
+  }
+
   // 2. piano-uefi Visor handoff record (0xD7FFF000)
   Visor = (CONST PIANO_VISOR_HANDOFF *)(UINTN)PIANO_VISOR_HANDOFF_BASE;
   if (Visor->Magic == PIANO_VISOR_HANDOFF_MAGIC) {
@@ -322,21 +320,14 @@ ResolveAndroidHandoff (
       *BaseOut  = Visor->Base;
       *EntryOut = Visor->Entry;
       *FdtOut   = Visor->Fdt;
+      Snapshot  = (CONST PIANO_VISOR_SMMU_SNAPSHOT *)(UINTN)PIANO_VISOR_SMMU_BASE;
+      if (Snapshot->Magic == PIANO_VISOR_SMMU_MAGIC) {
+        *SmmuSnapshot = Snapshot;
+      }
+
       return TRUE;
     }
 
-    return FALSE;
-  }
-
-  // 3. SunUEFI combined-boot selector record (0xA7FFF100) + BootHandoff (0xA7FFF000)
-  Embed = (CONST PIANO_SUNUEFI_EMBED_HANDOFF *)(UINTN)PIANO_SUNUEFI_EMBED_BASE;
-  Boot  = (CONST PIANO_SUNUEFI_BOOT_HANDOFF *)(UINTN)PIANO_SUNUEFI_HANDOFF_BASE;
-  if ((CompareMem (Embed->Magic, EmbedMagic, sizeof (EmbedMagic)) == 0) &&
-      ((Embed->Version == 1U) || (Embed->Version == 2U)) &&
-      (Embed->HeaderBytes == sizeof (PIANO_SUNUEFI_EMBED_HANDOFF)) &&
-      (Boot->Magic == PIANO_SUNUEFI_HANDOFF_MAGIC))
-  {
-    Print (L"Android stock entry record SUNUEFI-ANDRv1 is missing; refusing to jump to the patched image header.\n");
     return FALSE;
   }
 
@@ -390,16 +381,9 @@ AndroidBootMain (
   Base  = 0;
   Entry = 0;
   Fdt   = 0;
-  if (!ResolveAndroidHandoff (&Base, &Entry, &Fdt)) {
+  if (!ResolveAndroidHandoff (&Base, &Entry, &Fdt, &SmmuSnapshot)) {
     gBS->Stall (5000000);
     return EFI_NOT_FOUND;
-  }
-
-  Status = QuiesceProductHardware ();
-  if (EFI_ERROR (Status)) {
-    Print (L"Could not quiesce UEFI hardware (touch/SMMU/USB/UFS): %r\n", Status);
-    gBS->Stall (5000000);
-    return Status;
   }
 
   Status = ReleaseTrustZone ();
@@ -410,11 +394,6 @@ AndroidBootMain (
   }
 
   StopUsbDevice ();
-
-  SmmuSnapshot = (CONST PIANO_VISOR_SMMU_SNAPSHOT *)(UINTN)PIANO_VISOR_SMMU_BASE;
-  if (SmmuSnapshot->Magic != PIANO_VISOR_SMMU_MAGIC) {
-    SmmuSnapshot = NULL;
-  }
 
   // ExitBootServices needs the current map key; retry if the map changes.
   Map = NULL;
@@ -439,10 +418,16 @@ AndroidBootMain (
     Status = gBS->GetMemoryMap (&MapSize, Map, &MapKey, &DescSize, &DescVersion);
     if (!EFI_ERROR (Status)) {
       Status = gBS->ExitBootServices (ImageHandle, MapKey);
-      if (!EFI_ERROR (Status)) {
-        QuiesceTouchSmmuStreams (SmmuSnapshot);
-        RestoreSmmu (SmmuSnapshot);
+      if (Status == EFI_SUCCESS) {
+        if (SmmuSnapshot != NULL) {
+          QuiesceTouchSmmuStreams (SmmuSnapshot);
+          RestoreSmmu (SmmuSnapshot);
+        }
+
         AndroidBootJump (Entry, Fdt);
+      }
+      if (Status != EFI_INVALID_PARAMETER) {
+        break;
       }
     }
   }

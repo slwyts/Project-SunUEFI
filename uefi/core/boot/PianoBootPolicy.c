@@ -31,8 +31,6 @@ STATIC EFI_GUID mRuntimeGuid=PIANO_PRODUCT_RUNTIME_PROTOCOL_GUID;
 STATIC EFI_GUID mSetupGuid={0x462caa21,0x7614,0x4503,{0x83,0x6e,0x8a,0xb6,0xf4,0x66,0x23,0x31}};
 STATIC EFI_GUID mShellGuid={0x7c04a583,0x9e3e,0x4f1c,{0xad,0x65,0xe0,0x52,0x68,0xd0,0xb4,0xd1}};
 STATIC EFI_GUID mBootPickerGuid={0xeec25bdc,0x67f2,0x4d95,{0xb1,0xd5,0xf8,0x1b,0x20,0x39,0xd1,0x1d}};
-// AndroidBoot.inf FILE_GUID 2F6C1A4E-8B3D-4C57-A1E9-6D0B7F3C5A21
-STATIC EFI_GUID mAndroidBootGuid={0x2f6c1a4e,0x8b3d,0x4c57,{0xa1,0xe9,0x6d,0x0b,0x7f,0x3c,0x5a,0x21}};
 STATIC PIANO_BOOT_POLICY_REPORT mReport;
 STATIC EFI_HANDLE mParent,mProtocolHandle;
 STATIC EFI_EVENT mExitEvent,mKeyEvent;
@@ -89,8 +87,7 @@ STATIC BOOLEAN UsbBulkInProgress(VOID) {
 }
 STATIC BOOLEAN UiAction(UINT32 Action) {
   return (Action>=PIANO_PRODUCT_ACTION_SIMPLEINIT && Action<=PIANO_PRODUCT_ACTION_SHELL)
-    || Action==PIANO_PRODUCT_ACTION_BOOT_PICKER
-    || Action==PIANO_PRODUCT_ACTION_ANDROID_BOOT;
+    || Action==PIANO_PRODUCT_ACTION_BOOT_PICKER;
 }
 STATIC EFI_STATUS QueueAction(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT32 Action,
   PIANO_BOOT_SELECTION Selection,UINT16 Number) {
@@ -98,13 +95,17 @@ STATIC EFI_STATUS QueueAction(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT32 Action
      Action>PIANO_PRODUCT_ACTION_ANDROID_BOOT)return EFI_INVALID_PARAMETER;
   UINT32 ResetTarget=Action>=PIANO_PRODUCT_ACTION_REQUEST_SHUTDOWN &&
     Action<=PIANO_PRODUCT_ACTION_REQUEST_EDL?Action-PIANO_PRODUCT_ACTION_REQUEST_SHUTDOWN+1:0;
+  // AndroidBoot exits Boot Services. The menu must unwind before Core starts it.
+  BOOLEAN Android=Action==PIANO_PRODUCT_ACTION_ANDROID_BOOT;
+  if(Android)Selection=PianoBootStockAndroid;
   PIANO_USB_SERVICE_ACTION Reason=(Action==PIANO_PRODUCT_ACTION_REQUEST_REBOOT||ResetTarget)?PianoUsbServiceActionReboot:
     Action==PIANO_PRODUCT_ACTION_REQUEST_CONTINUE?PianoUsbServiceActionContinue:
-    Action==PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE?PianoUsbServiceActionBoot:PianoUsbServiceActionNone;
+    (Android || Action==PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE)?PianoUsbServiceActionBoot:PianoUsbServiceActionNone;
   BOOLEAN Typed=Reason!=PianoUsbServiceActionNone;
   if(Typed)Action=PIANO_PRODUCT_ACTION_RETURN_CORE;
   UINT64 Mask=Critical();EFI_STATUS S=EFI_SUCCESS;
   if(!mAlive)S=EFI_ABORTED;
+  else if(Android && mReport.ActiveAction!=PIANO_PRODUCT_ACTION_SIMPLEINIT)S=EFI_ACCESS_DENIED;
   else if(Typed && Reason!=PianoUsbServiceActionBoot && !UiAction(mReport.ActiveAction))S=EFI_ACCESS_DENIED;
   else if(Typed && mReport.PendingAction==PIANO_PRODUCT_ACTION_RETURN_CORE && mReport.RequestedCoreAction!=Reason)S=EFI_ACCESS_DENIED;
   else if(Typed && mReport.PendingAction==PIANO_PRODUCT_ACTION_RETURN_CORE && mReport.RequestedResetTarget!=ResetTarget)S=EFI_ACCESS_DENIED;
@@ -594,8 +595,7 @@ EFI_STATUS PianoBootPolicyDispatchPending(VOID) {
     }
     if(S==EFI_SUCCESS){BOOLEAN Previous=PianoSetStandardKeyNavigation(TRUE);
       CONST EFI_GUID *File=Action==PIANO_PRODUCT_ACTION_SETUP?&mSetupGuid:
-        Action==PIANO_PRODUCT_ACTION_BOOT_PICKER?&mBootPickerGuid:
-        Action==PIANO_PRODUCT_ACTION_ANDROID_BOOT?&mAndroidBootGuid:&mShellGuid;
+        Action==PIANO_PRODUCT_ACTION_BOOT_PICKER?&mBootPickerGuid:&mShellGuid;
       S=PianoFvApplicationRun(mParent,File,
         Action==PIANO_PRODUCT_ACTION_SHELL?L"Shell.efi -nostartup -nointerrupt -nomap":NULL,0x2000000,&mReport.Application);
       RequireAlive();if(!mReport.Application.Retained)PianoSetStandardKeyNavigation(Previous);
@@ -653,7 +653,7 @@ EFI_STATUS PianoBootPolicyRun(VOID) {
     }
     if(Action==PIANO_PRODUCT_ACTION_BOOT_PICKER) {
       Get=QueueStartupDefault();if(Get!=EFI_SUCCESS)return Get;
-    } else if(Action==PIANO_PRODUCT_ACTION_SETUP || Action==PIANO_PRODUCT_ACTION_SHELL || Action==PIANO_PRODUCT_ACTION_ANDROID_BOOT) {
+    } else if(Action==PIANO_PRODUCT_ACTION_SETUP || Action==PIANO_PRODUCT_ACTION_SHELL) {
       Get=Pending(&mRuntime,&Action,&Sequence);RequireAlive();if(Get!=EFI_SUCCESS)return Get;
       if(Action==PIANO_PRODUCT_ACTION_NONE){Get=Request(&mRuntime,PIANO_PRODUCT_ACTION_SIMPLEINIT);if(Get!=EFI_SUCCESS)return Get;}
     }

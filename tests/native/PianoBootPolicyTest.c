@@ -270,6 +270,17 @@ static EFI_STATUS EFIAPI start(EFI_HANDLE Handle,UINTN *Bytes,CHAR16 **Data){
     free(image_base);image_base=NULL;image_live=FALSE;return file_case==6?EFI_DEVICE_ERROR:EFI_SUCCESS;
   }
   assert(runtime->Pump(runtime,PIANO_PRODUCT_PUMP_GUI,1000)==EFI_SUCCESS);
+  if(scenario==178){
+    if(current_action==PIANO_PRODUCT_ACTION_SETUP){
+      assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_ANDROID_BOOT)==EFI_ACCESS_DENIED);
+      assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_SIMPLEINIT)==EFI_SUCCESS);
+    }else{
+      assert(current_action==PIANO_PRODUCT_ACTION_SIMPLEINIT && starts==2);
+      assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_ANDROID_BOOT)==EFI_SUCCESS);
+      assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE)==EFI_ACCESS_DENIED);
+      assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_REQUEST_REBOOT)==EFI_ACCESS_DENIED);
+    }
+  }
   if(scenario==156)assert(runtime->OpenSimpleInit(runtime)==EFI_ACCESS_DENIED);
   if(scenario==157){
     assert(current_action==PIANO_PRODUCT_ACTION_BOOT_PICKER);
@@ -391,7 +402,7 @@ EFI_STATUS PianoUsbControllerServiceGetStatus(PIANO_DWC3_SERVICE_STATUS *S){
 }
 EFI_STATUS PianoUsbControllerServiceStop(EFI_STATUS Reason,PIANO_USB_SERVICE_RETIRE_REPORT *Report){(void)Reason;(void)Report;++stops;assert(!"UI return must not stop shared USB");return EFI_DEVICE_ERROR;}
 int main(int argc,char **argv){
-  assert(argc==2);scenario=(UINT32)strtoul(argv[1],NULL,10);assert(scenario<=177);
+  assert(argc==2);scenario=(UINT32)strtoul(argv[1],NULL,10);assert(scenario<=178);
   gST=&system_table;if(scenario==151)gST->ConsoleInHandle=(VOID *)201;
   gBS=mmap(NULL,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);assert(gBS!=MAP_FAILED);
   *gBS=(EFI_BOOT_SERVICES){.RaiseTPL=raise,.RestoreTPL=restore,.CreateEventEx=create_ex,.CreateEvent=create,.CloseEvent=close_event,
@@ -407,6 +418,17 @@ int main(int argc,char **argv){
   if(scenario==13){assert(S==EFI_COMPROMISED_DATA && PianoBootPolicyReport()->Retained);goto Done;}
   if(scenario>=23 && scenario<=25){assert(S==EFI_COMPROMISED_DATA && PianoBootPolicyReport()->Retained && !starts);goto Done;}
   assert(S==EFI_SUCCESS && runtime && key_reg==1);
+  if(scenario==178){
+    assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_ANDROID_BOOT)==EFI_ACCESS_DENIED);
+    assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_SETUP)==EFI_SUCCESS);
+    assert(PianoBootPolicyRun()==EFI_END_OF_FILE);
+    const PIANO_BOOT_POLICY_REPORT *Report=PianoBootPolicyReport();
+    assert(Report->BootSelection==PianoBootStockAndroid && Report->RequestedCoreAction==PianoUsbServiceActionBoot);
+    assert(Report->ActiveAction==PIANO_PRODUCT_ACTION_NONE && !Report->Dispatching && !Report->Pumping);
+    assert(starts==2 && releases==1 && !image_live && !loan && !stops);
+    assert(PianoBootPolicyStop()==EFI_SUCCESS);
+    goto Done;
+  }
   if(scenario>=174){
     assert(PianoBootPolicyLoaderReset(PIANO_PRODUCT_ACTION_SETUP)==EFI_ACCESS_DENIED);
     assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE)==EFI_SUCCESS);

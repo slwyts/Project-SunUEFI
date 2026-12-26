@@ -5,7 +5,8 @@
 typedef enum {
   PianoBootSystems,
   PianoBootAutomatic,
-  PianoBootSelected
+  PianoBootSelected,
+  PianoBootStockAndroid
 } PIANO_BOOT_SELECTION;
 
 typedef struct {

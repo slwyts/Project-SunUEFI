@@ -1,5 +1,5 @@
 /** @file
-  Handoff records, SMMU snapshot layout, and UEFI touch SMMU quiesce protocol
+  Handoff records and SMMU snapshot layout
   for rebootless AndroidBoot.efi on Xiaomi Pad 8 Pro (piano / SM8750).
 
   Supports:
@@ -68,25 +68,6 @@
 // (documented in android_device_xiaomi_piano-uefi commit 79995a2).
 #define PIANO_TOUCH_SMMU_SID_GPI1        0x00B6U
 #define PIANO_TOUCH_SMMU_SID_QUP1_ALT    0x00A3U
-
-// Optional protocol published by PianoProductCore so AndroidBoot.efi can
-// cleanly retire UEFI touch (GPI1 + owned SMMU), Pogo keyboard, USB, and UFS
-// while Boot Services are still active.
-#define PIANO_ANDROID_QUIESCE_PROTOCOL_GUID   { 0x6B4C8D21, 0x9E5A, 0x4F30, { 0x8A, 0x17, 0xC3, 0x5E, 0x42, 0x91, 0xD0, 0x7B } }
-#define PIANO_ANDROID_QUIESCE_PROTOCOL_REVISION  1U
-
-typedef struct _PIANO_ANDROID_QUIESCE_PROTOCOL PIANO_ANDROID_QUIESCE_PROTOCOL;
-
-typedef
-EFI_STATUS
-(EFIAPI *PIANO_ANDROID_PREPARE_FN)(
-  IN PIANO_ANDROID_QUIESCE_PROTOCOL  *This
-  );
-
-struct _PIANO_ANDROID_QUIESCE_PROTOCOL {
-  UINT32                    Revision;
-  PIANO_ANDROID_PREPARE_FN  PrepareForAndroid;
-};
 
 #pragma pack(1)
 typedef struct {

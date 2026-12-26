@@ -54,35 +54,8 @@ CONST CHAR8 *PianoUfsStartupDiagnostic(VOID);
 EFI_STATUS PianoStartKeys(CONST VOID *Fdt);
 BOOLEAN PianoSetStandardKeyNavigation(BOOLEAN Enable);
 STATIC PIANO_PRODUCT_OWNERS mOwners;
-// Optional protocol consumed by AndroidBoot.efi to cleanly retire UEFI touch
-// (QUP1 SE2 GPI1 DMA + owned SMMU domain 0xB6) and Pogo keyboard before
-// ExitBootServices, preventing stale QUP1 SMMU streams from blocking Android.
-typedef struct _PIANO_ANDROID_QUIESCE_PROTOCOL PIANO_ANDROID_QUIESCE_PROTOCOL;
-typedef EFI_STATUS (EFIAPI *PIANO_ANDROID_PREPARE_FN)(IN PIANO_ANDROID_QUIESCE_PROTOCOL *This);
-struct _PIANO_ANDROID_QUIESCE_PROTOCOL {
-  UINT32 Revision;
-  PIANO_ANDROID_PREPARE_FN PrepareForAndroid;
-};
-STATIC CONST EFI_GUID mPianoAndroidQuiesceGuid = {
-  0x6B4C8D21, 0x9E5A, 0x4F30, { 0x8A, 0x17, 0xC3, 0x5E, 0x42, 0x91, 0xD0, 0x7B }
-};
-STATIC EFI_STATUS EFIAPI AndroidPrepareQuiesce(IN PIANO_ANDROID_QUIESCE_PROTOCOL *This) {
-  (VOID)This;
-  EFI_STATUS NvStatus = PianoNvFileSave(TRUE);
-  if (EFI_ERROR(NvStatus) && NvStatus != EFI_NOT_STARTED) return NvStatus;
-  EFI_STATUS FsStatus = PianoStorageCloseFilesystems();
-  if (EFI_ERROR(FsStatus)) return FsStatus;
-  PIANO_PRODUCT_INPUT_RETIRE_REPORT TouchReport;
-  PIANO_PRODUCT_INPUT_RETIRE_REPORT PogoReport;
-  ZeroMem(&TouchReport, sizeof(TouchReport));
-  ZeroMem(&PogoReport, sizeof(PogoReport));
-  EFI_STATUS TouchStatus = PianoTouchStop(NULL, &TouchReport);
-  EFI_STATUS PogoStatus  = PianoPogoStop(NULL, &PogoReport);
-  if (EFI_ERROR(TouchStatus) && TouchStatus != EFI_NOT_STARTED) return TouchStatus;
-  if (EFI_ERROR(PogoStatus) && PogoStatus != EFI_NOT_STARTED) return PogoStatus;
-  return EFI_SUCCESS;
-}
-STATIC PIANO_ANDROID_QUIESCE_PROTOCOL mAndroidQuiesce = { 1U, AndroidPrepareQuiesce };
+STATIC CONST EFI_GUID mAndroidBootGuid={0x2f6c1a4e,0x8b3d,0x4c57,{0xa1,0xe9,0x6d,0x0b,0x7f,0x3c,0x5a,0x21}};
+STATIC PIANO_FV_APPLICATION mAndroidApplication;
 STATIC PIANO_LATE_HANDOFF mLateHandoff;
 STATIC PIANO_FV_APPLICATION mLinuxApplication;
 STATIC EFI_HANDLE mLinuxBootDevice;
@@ -303,7 +276,8 @@ STATIC BOOLEAN FailureRebootSafe(VOID) {
     !O->RetiredMask && !O->PolicyStopped && O->Phase<PianoProductOwnersRetiring &&
     !mLateHandoff.Busy && !mLateHandoff.Retained && !mLateHandoff.RetireCalls &&
     mLateHandoff.Phase==PianoExitUnarmed && mLateHandoff.Env.ParentImage && !mLinuxActive &&
-    !mLinuxApplication.Busy && !mLinuxApplication.Retained;
+    !mLinuxApplication.Busy && !mLinuxApplication.Retained &&
+    !mAndroidApplication.Busy && !mAndroidApplication.Retained;
 }
 STATIC VOID RunFailureDiagnostics(VOID) {
   if(!FailureDiagnosticsSafe() || PianoUsbControllerRestrictToDiagnostics(FailureRebootSafe())!=EFI_SUCCESS)return;
@@ -470,6 +444,10 @@ STATIC BOOLEAN EfiLoadedValid(CONST EFI_LOADED_IMAGE_PROTOCOL *L){
     L->ImageBase && L->ImageSize && L->ImageSize<=MAX_UINTN-(UINTN)L->ImageBase &&
     L->ImageCodeType==EfiLoaderCode && L->ImageDataType==EfiLoaderData;
 }
+STATIC EFI_STATUS ValidateBootDeviceTree(CONST VOID *Tree){
+  if(!Tree||((UINTN)Tree&7)||FdtCheckHeader(Tree)||FdtTotalSize(Tree)>0x200000)return EFI_NOT_READY;
+  return PianoProductMemoryValidateDtb(Tree,FdtTotalSize(Tree));
+}
 STATIC EFI_STATUS ValidateEfiDeviceTree(VOID){
   if(gST->NumberOfTableEntries>1024 || (gST->NumberOfTableEntries&&!gST->ConfigurationTable))return EFI_COMPROMISED_DATA;
   CONST VOID *Tree=NULL;
@@ -478,8 +456,7 @@ STATIC EFI_STATUS ValidateEfiDeviceTree(VOID){
       if(Tree)return EFI_COMPROMISED_DATA;Tree=gST->ConfigurationTable[I].VendorTable;
     }
   }
-  if(!Tree||((UINTN)Tree&7)||FdtCheckHeader(Tree)||FdtTotalSize(Tree)>0x200000)return EFI_NOT_READY;
-  return PianoProductMemoryValidateDtb(Tree,FdtTotalSize(Tree));
+  return ValidateBootDeviceTree(Tree);
 }
 STATIC EFI_STATUS EfiImageResult(CONST CHAR8 *Stage,EFI_STATUS Status){
   mEfiImageStage=Stage;mEfiImageStatus=Status;
@@ -515,17 +492,36 @@ STATIC EFI_STATUS ValidateDirectKernel(CONST EFI_LOADED_IMAGE_PROTOCOL *Image){
   if(Status!=EFI_SUCCESS)return Status;
   return PianoUkiImageVerifyCode(&Source,Image->ImageBase,(UINTN)Image->ImageSize);
 }
+STATIC BOOLEAN ApplicationRunning(CONST PIANO_FV_APPLICATION *App) {
+  return App->Image && App->Busy && App->StartCalled && !App->StartReturned &&
+    !App->EbsObserved && !App->Retained;
+}
 STATIC BOOLEAN InstalledSystemRunning(VOID) {
-  return mLinuxActive && mLinuxBootDevice && mLinuxApplication.Image &&
-    mLinuxApplication.Busy && mLinuxApplication.StartCalled && !mLinuxApplication.StartReturned &&
-    !mLinuxApplication.EbsObserved && !mLinuxApplication.Retained;
+  return mLinuxActive && mLinuxBootDevice && ApplicationRunning(&mLinuxApplication);
+}
+STATIC EFI_STATUS ValidateAndroidImage(EFI_HANDLE Parent,EFI_HANDLE Image,CONST EFI_LOADED_IMAGE_PROTOCOL *Identity){
+  // Only the firmware-volume application started by Core may hand over to
+  // the stock kernel. The application never launches a child EFI loader.
+  CONST PIANO_FV_APPLICATION *App=&mAndroidApplication;
+  if(mLinuxActive || !ApplicationRunning(App) || Image!=App->Image || Identity!=App->LoadedIdentity)
+    return EfiImageResult("android-state",EFI_ACCESS_DENIED);
+  EFI_LOADED_IMAGE_PROTOCOL *Loaded=NULL;
+  EFI_STATUS Status=gBS->HandleProtocol(Image,&gEfiLoadedImageProtocolGuid,(VOID **)&Loaded);
+  if(!BootLogAlive())return EFI_ABORTED;
+  if(Status!=EFI_SUCCESS)return EfiImageResult("android-protocol",Status);
+  if(!EfiLoadedValid(Loaded) || Loaded!=Identity || Loaded->ParentHandle!=Parent ||
+     Loaded->ImageBase!=App->BaseIdentity || Loaded->ImageSize!=App->SizeIdentity)
+    return EfiImageResult("android-identity",EFI_ACCESS_DENIED);
+  // Android uses the ABL device tree, not an EFI configuration table.
+  return EfiImageResult("android-device-tree",ValidateBootDeviceTree(mOwners.Config.Fdt));
 }
 STATIC EFI_STATUS ValidateInstalledEfiImage(VOID *Context,EFI_HANDLE Image,CONST EFI_LOADED_IMAGE_PROTOCOL *Identity){
-  if(!InstalledSystemRunning() || !Image || Image==Context)
-    return EfiImageResult("uki-state",EFI_ACCESS_DENIED);
+  if(!Context || !Image || Image==Context)return EfiImageResult("image",EFI_ACCESS_DENIED);
   CONST PIANO_BOOT_POLICY_REPORT *Policy=PianoBootPolicyReport();
   if(!Policy || Policy->RequestedCoreAction!=PianoUsbServiceActionBoot || Policy->Retained || Policy->ServicesLost ||
      Policy->Dispatching || Policy->Pumping || Policy->ActiveAction!=PIANO_PRODUCT_ACTION_NONE)return EfiImageResult("policy",EFI_NOT_READY);
+  if(Policy->BootSelection==PianoBootStockAndroid)return ValidateAndroidImage(Context,Image,Identity);
+  if(!InstalledSystemRunning())return EfiImageResult("uki-state",EFI_ACCESS_DENIED);
   EFI_LOADED_IMAGE_PROTOCOL *Uki=NULL,*Current=NULL;
   EFI_STATUS Status=gBS->HandleProtocol(mLinuxApplication.Image,&gEfiLoadedImageProtocolGuid,(VOID **)&Uki);
   if(!BootLogAlive())return EFI_ABORTED;if(Status!=EFI_SUCCESS)return EfiImageResult("uki-protocol",Status);
@@ -620,9 +616,9 @@ STATIC EFI_STATUS PrepareInstalledSystem(CONST EFI_DEVICE_PATH_PROTOCOL *Path) {
   (VOID)PianoProductBootLogMessage(L"Starting the system",L"Please wait",EFI_SUCCESS,FALSE);
   return EFI_SUCCESS;
 }
-STATIC VOID FinishInstalledSystemAttempt(EFI_STATUS Status) {
+STATIC VOID FinishSystemAttempt(CONST PIANO_FV_APPLICATION *App,EFI_STATUS Status) {
   mLinuxActive=FALSE;
-  if(!gBS || !BootLogAlive() || mLinuxApplication.Retained || mLinuxApplication.EbsObserved ||
+  if(!gBS || !BootLogAlive() || App->Retained || App->EbsObserved ||
      mLateHandoff.Retained || mLateHandoff.RetireCalls || mLateHandoff.Phase==PianoExitClean)
     FailStop(Status);
   if(mLateHandoff.Phase==PianoExitArmed){
@@ -631,7 +627,7 @@ STATIC VOID FinishInstalledSystemAttempt(EFI_STATUS Status) {
   }
 }
 STATIC BOOLEAN CanTryNextInstalledSystem(EFI_STATUS Status) {
-  FinishInstalledSystemAttempt(Status);
+  FinishSystemAttempt(&mLinuxApplication,Status);
   if(mLateHandoff.Phase!=PianoExitUnarmed || mLateHandoff.Busy ||
      mOwners.Report.Phase!=PianoProductOwnersRunning || mOwners.Report.Busy ||
      mOwners.Report.Clean || mOwners.Report.Retained || mOwners.Report.RetiredMask ||
@@ -665,6 +661,20 @@ STATIC EFI_STATUS ReturnToBootMenu(EFI_STATUS Status,CONST CHAR16 *Title,CONST C
   if(Cancel!=EFI_SUCCESS)FailStop(Cancel);
   return EFI_NOT_READY;
 }
+STATIC EFI_STATUS StartAndroid(EFI_HANDLE Image){
+  mHandoffStage="android-boot";mHandoffFailure=L"System boot loader did not load or hand over";
+  EFI_STATUS Status=PianoUsbControllerServiceLeaveHost();
+  if(Status==EFI_NOT_READY)return ReturnToBootMenu(Status,L"USB device still in use",L"Unplug the USB device and try again");
+  if(Status!=EFI_SUCCESS)FailStop(Status);
+  mEfiImageStage="not-started";mEfiImageStatus=EFI_NOT_STARTED;
+  Status=PianoFvApplicationRun(Image,&mAndroidBootGuid,NULL,0x2000000,&mAndroidApplication);
+  FinishSystemAttempt(&mAndroidApplication,Status);
+  EFI_STATUS Pending=PianoProductOwnersResolveReturnedAction(&mOwners);
+  if(Pending!=EFI_NOT_READY)return Pending;
+  if(Status==EFI_NOT_FOUND)return ReturnToBootMenu(Status,L"Could not start the system",L"Boot files unavailable");
+  FailStop(Status==EFI_SUCCESS?EFI_ABORTED:Status);
+  return EFI_ABORTED;
+}
 STATIC EFI_STATUS StartInstalledLinux(EFI_HANDLE Image){
   mHandoffStage="linux-boot-manager";mHandoffFailure=L"System boot loader did not load or hand over";
   mEfiImageStage="not-started";mEfiImageStatus=EFI_NOT_STARTED;
@@ -678,7 +688,7 @@ STATIC EFI_STATUS StartInstalledLinux(EFI_HANDLE Image){
     BOOLEAN PreviousNavigation=PianoSetStandardKeyNavigation(TRUE);
     mLinuxActive=FALSE;
     Status=PianoStartBootOption(Image,&mLinuxBootDevice,&mLinuxApplication,&Dispatch);
-    FinishInstalledSystemAttempt(Status);
+    FinishSystemAttempt(&mLinuxApplication,Status);
     PianoSetStandardKeyNavigation(PreviousNavigation);
   }
   DEBUG((DEBUG_WARN,"PIANO_BOOT_MANAGER_RETURN status=%r\n",Status));
@@ -864,15 +874,6 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
     .DisplayContext=mDisplayStartup.LeaseContext,.StopDisplay=PianoProductDisplayStop,.DisplayStartup=mDisplayStartup};
   Status=PianoProductOwnersInitialize(&mOwners,&Config);if(Status!=EFI_SUCCESS)FailStop(Status);
   mEarlyPogoStop=NULL;
-  if (gBS != NULL && gBS->InstallMultipleProtocolInterfaces != NULL) {
-    EFI_HANDLE QuiesceHandle = Image;
-    (VOID)gBS->InstallMultipleProtocolInterfaces(
-      &QuiesceHandle,
-      (EFI_GUID *)&mPianoAndroidQuiesceGuid,
-      &mAndroidQuiesce,
-      NULL
-    );
-  }
   PIANO_LATE_HANDOFF_ENV Late={.Context=Image,.Services=gBS,.SystemTable=SystemTable,
     .ParentImage=Image,.Owners=&mOwners,.BootServicesAlive=LateServicesAlive,
     .CheckMemory=PianoProductMemoryCheck,.ValidateMemory=PianoProductMemoryValidate,.FailStop=LateFailStop,
@@ -916,7 +917,7 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
       // Observe its real service ledger before using an older UI reason.
       Status=PianoProductOwnersResolveReturnedAction(&mOwners);
       if(Status==EFI_NOT_READY && PianoBootPolicyReport()->RequestedCoreAction==PianoUsbServiceActionBoot) {
-        Status=StartInstalledLinux(Image);
+        Status=Policy->BootSelection==PianoBootStockAndroid?StartAndroid(Image):StartInstalledLinux(Image);
         if(Status==EFI_NOT_READY)continue;
       }
       if(Status!=EFI_SUCCESS)FailStop(Status);

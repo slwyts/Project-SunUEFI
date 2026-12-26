@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,17 +46,18 @@ class UnixnuAndAndroidBootTests(unittest.TestCase):
             self.assertIn('!ifdef UNIXNU', fdf)
             self.assertIn('DarwinBootPkg/Driver/DarwinBoot.inf', fdf)
 
-    def test_android_boot_quiesces_touch_smmu_and_tz(self):
-        c_src = (ROOT / 'uefi/components/android-boot/Applications/AndroidBoot/AndroidBoot.c').read_text()
-        h_src = (ROOT / 'uefi/components/android-boot/Include/PianoAndroidHandoff.h').read_text()
-        self.assertIn('PIANO_TOUCH_SMMU_SID_GPI1', h_src)
-        self.assertIn('0x00B6U', h_src)
-        self.assertIn('0x00A3U', h_src)
-        self.assertIn('QuiesceProductHardware', c_src)
-        self.assertIn('QuiesceTouchSmmuStreams', c_src)
-        self.assertIn('ReleaseTrustZone', c_src)
-        self.assertIn('RestoreSmmu', c_src)
-        self.assertIn('AndroidBootJump', c_src)
+    def test_android_boot_validates_current_records_and_exits_before_jump(self):
+        ws = ROOT / 'upstream/Mu-Silicium'
+        includes = [ws / 'Mu_Basecore/MdePkg/Include', ws / 'Mu_Basecore/MdePkg/Include/X64',
+                    ws / 'Silicon/Qualcomm/QcomPkg/Include', ROOT / 'uefi/components/android-boot/Include']
+        with tempfile.TemporaryDirectory(prefix='android-boot-') as directory:
+            executable = Path(directory) / 'android-boot'
+            subprocess.run(
+                ['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
+                 '-fshort-wchar', '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+                 *['-I' + str(path) for path in includes],
+                 ROOT / 'tests/native/AndroidBootTest.c', '-o', executable], check=True)
+            subprocess.run([executable], check=True)
 
     def test_payload_dxe_supports_hob_and_sunuefi_handoff(self):
         c_src = (ROOT / 'uefi/components/unixnu/Drivers/PianoPayloadDxe/PianoPayloadDxe.c').read_text()
@@ -91,13 +93,6 @@ class UnixnuAndAndroidBootTests(unittest.TestCase):
         self.assertIn('movz x3, #0xf100', recovery)
         self.assertIn('movk x3, #0xa7ff, lsl #16', recovery)
 
-    def test_android_boot_does_not_jump_to_patched_image_base(self):
-        source = (ROOT / 'uefi/components/android-boot/Applications/AndroidBoot/AndroidBoot.c').read_text()
-        self.assertNotIn('*EntryOut = Embed->ImageBase', source)
-        self.assertNotIn('*EntryOut = Embed->ImageBase;', source)
-        self.assertIn('SUNUEFI-ANDRv1 is missing', source)
-        self.assertIn('SunAndr->Entry == SunAndr->Base + 4', source)
-
     def test_simpleinit_menu_launches_android_boot_from_fv(self):
         cfg = (ROOT / 'config/simpleinit.static.uefi.cfg').read_text()
         self.assertIn('boot.configs.android {', cfg)
@@ -108,9 +103,9 @@ class UnixnuAndAndroidBootTests(unittest.TestCase):
         self.assertNotIn('boot.default = "android"', cfg)
         ui = (ROOT / 'tools/prepare_product_ui.py').read_text()
         self.assertIn('strcmp(bi->cfg.ident,"android")==0?PIANO_PRODUCT_ACTION_ANDROID_BOOT', ui)
-        policy = (ROOT / 'uefi/core/boot/PianoBootPolicy.c').read_text()
-        self.assertIn('mAndroidBootGuid={0x2f6c1a4e,0x8b3d,0x4c57,{0xa1,0xe9,0x6d,0x0b,0x7f,0x3c,0x5a,0x21}}', policy)
-        self.assertIn('Action==PIANO_PRODUCT_ACTION_ANDROID_BOOT?&mAndroidBootGuid', policy)
+        core = (ROOT / 'uefi/core/product/PianoProductCore.c').read_text()
+        self.assertIn('mAndroidBootGuid={0x2f6c1a4e,0x8b3d,0x4c57,{0xa1,0xe9,0x6d,0x0b,0x7f,0x3c,0x5a,0x21}}', core)
+        self.assertIn('PianoFvApplicationRun(Image,&mAndroidBootGuid', core)
         runtime = (ROOT / 'uefi/core/Protocol/PianoProductRuntime.h').read_text()
         self.assertIn('#define PIANO_PRODUCT_ACTION_ANDROID_BOOT 13U', runtime)
 

@@ -62,9 +62,7 @@ STATIC UINT32 Retires,ResetArms;
 STATIC PIANO_USB_SERVICE_ACTION DiagnosticAction;
 STATIC BOOLEAN DiagnosticResetBlocked;
 STATIC CONST CHAR16 *FailureDetail;
-STATIC EFI_STATUS AndroidNvStatus,AndroidFsStatus,AndroidTouchStatus,AndroidPogoStatus;
-STATIC UINT32 AndroidOrder[4],AndroidSteps;
-STATIC BOOLEAN AndroidTesting;
+STATIC EFI_STATUS TreeStatus;
 STATIC BOOLEAN RequestReset,RejectExit,AtRuntime;
 STATIC EFI_TPL CurrentTpl;
 STATIC EFI_RESET_TYPE LoaderType;
@@ -115,13 +113,9 @@ EFI_STATUS PianoBootPolicyLoaderReset(UINT32 Action){
 }
 
 EFI_STATUS PianoNvFileSave(BOOLEAN Freeze){
-  if(!Freeze){++VariableSaves;return SaveStatus;}
-  if(AndroidTesting){assert(AndroidSteps<ARRAY_SIZE(AndroidOrder));AndroidOrder[AndroidSteps++]=1;}
-  return AndroidNvStatus;
-}
-EFI_STATUS PianoStorageCloseFilesystems(VOID){
-  if(AndroidTesting){assert(AndroidSteps<ARRAY_SIZE(AndroidOrder));AndroidOrder[AndroidSteps++]=2;}
-  return AndroidFsStatus;
+  assert(!Freeze);
+  ++VariableSaves;
+  return SaveStatus;
 }
 
 STATIC EFI_STATUS EFIAPI Handle(EFI_HANDLE Image,EFI_GUID *Guid,VOID **Interface){
@@ -136,7 +130,7 @@ VOID *EFIAPI CopyMem(VOID *D,CONST VOID *S,UINTN N){return memmove(D,S,N);}
 VOID *EFIAPI ZeroMem(VOID *D,UINTN N){return memset(D,0,N);}
 UINT32 EFIAPI Fdt32ToCpu(UINT32 V){return __builtin_bswap32(V);}
 INT32 EFIAPI FdtCheckHeader(CONST VOID *Tree){assert(Tree==DeviceTree);return 0;}
-EFI_STATUS PianoProductMemoryValidateDtb(CONST VOID *Tree,UINTN Bytes){assert(Tree==DeviceTree&&Bytes==sizeof(DeviceTree));return EFI_SUCCESS;}
+EFI_STATUS PianoProductMemoryValidateDtb(CONST VOID *Tree,UINTN Bytes){assert(Tree==DeviceTree&&Bytes==sizeof(DeviceTree));return TreeStatus;}
 EFI_STATUS PianoProductMemoryValidateCode(CONST VOID *Base,UINT64 Bytes){assert((Base==ManagerLoaded.ImageBase&&Bytes==ManagerLoaded.ImageSize)||(Base==mLinuxApplication.BaseIdentity&&Bytes==mLinuxApplication.SizeIdentity));return CodeStatus;}
 BOOLEAN PianoUsbControllerHostFailed(VOID){return FALSE;}
 VOID PianoProductMemoryGetDiagnostic(PIANO_PRODUCT_MEMORY_DIAGNOSTIC *Report){memset(Report,0,sizeof(*Report));Report->CaptureStatus=Report->DtbStatus=EFI_NOT_STARTED;}
@@ -239,6 +233,7 @@ VOID EFIAPI CpuDeadLoop(VOID){longjmp(Escape,1);}
 STATIC VOID Reset(VOID){
   memset(&Services,0,sizeof(Services));memset(&System,0,sizeof(System));
   memset(&mOwners,0,sizeof(mOwners));memset(&mLateHandoff,0,sizeof(mLateHandoff));
+  memset(&mAndroidApplication,0,sizeof(mAndroidApplication));TreeStatus=EFI_SUCCESS;
   memset(&mLinuxApplication,0,sizeof(mLinuxApplication));memset(&Policy,0,sizeof(Policy));
   memset(&Runtime,0,sizeof(Runtime));Runtime.Pump=UnexpectedRuntimePump;mOwners.Config.Runtime=&Runtime;
   memset(&ChildLoaded,0,sizeof(ChildLoaded));
@@ -446,28 +441,6 @@ STATIC VOID PrepareErrorDiagnostics(VOID){
   mOwners.Report.Initialized=TRUE;mOwners.Report.Phase=PianoProductOwnersRunning;
   mOwners.Config.StartedOwnerMask=PIANO_OWNER_USB|PIANO_OWNER_UFS;
 }
-EFI_STATUS PianoTouchStop(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){
-  (VOID)Context;
-  if(AndroidTesting){
-    assert(Report);
-    assert(AndroidSteps<ARRAY_SIZE(AndroidOrder));
-    AndroidOrder[AndroidSteps++]=3;
-    return AndroidTouchStatus;
-  }
-  if(Report){Report->Started=Report->Returned=FALSE;Report->Clean=TRUE;Report->Retained=FALSE;Report->Status=EFI_NOT_STARTED;}
-  return EFI_NOT_STARTED;
-}
-EFI_STATUS PianoPogoStop(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){
-  (VOID)Context;
-  if(AndroidTesting){
-    assert(Report);
-    assert(AndroidSteps<ARRAY_SIZE(AndroidOrder));
-    AndroidOrder[AndroidSteps++]=4;
-    return AndroidPogoStatus;
-  }
-  if(Report){Report->Started=Report->Returned=FALSE;Report->Clean=TRUE;Report->Retained=FALSE;Report->Status=EFI_NOT_STARTED;}
-  return EFI_NOT_STARTED;
-}
 STATIC UINTN EarlyStops;
 STATIC EFI_STATUS StopEarlyPogo(VOID *Context,PIANO_PRODUCT_INPUT_RETIRE_REPORT *Report){
   assert(!Context && !mOwners.Report.Initialized && !Restricts && !mEarlyPogoStop);
@@ -558,27 +531,43 @@ STATIC VOID ErrorDiagnostics(VOID){
   if(!setjmp(Escape))FailStop(EFI_DEVICE_ERROR);
   assert(Restricts==1&&DiagnosticPumps==3&&DiagnosticResetBlocked&&!Retires&&!ResetReached);
 }
-STATIC VOID AndroidQuiesce(VOID){
-  AndroidTesting=TRUE;
-  AndroidNvStatus=EFI_SUCCESS;AndroidFsStatus=EFI_SUCCESS;
-  AndroidTouchStatus=EFI_SUCCESS;AndroidPogoStatus=EFI_SUCCESS;
-  AndroidSteps=0;memset(AndroidOrder,0,sizeof(AndroidOrder));
-  assert(mAndroidQuiesce.PrepareForAndroid(&mAndroidQuiesce)==EFI_SUCCESS);
-  assert(AndroidSteps==4 && AndroidOrder[0]==1 && AndroidOrder[1]==2 && AndroidOrder[2]==3 && AndroidOrder[3]==4);
-
-  AndroidNvStatus=EFI_NOT_STARTED;AndroidSteps=0;
-  assert(mAndroidQuiesce.PrepareForAndroid(&mAndroidQuiesce)==EFI_SUCCESS);
-  assert(AndroidSteps==4);
-
-  AndroidNvStatus=EFI_DEVICE_ERROR;AndroidSteps=0;
-  assert(mAndroidQuiesce.PrepareForAndroid(&mAndroidQuiesce)==EFI_DEVICE_ERROR);
-  assert(AndroidSteps==1);
-
-  AndroidNvStatus=EFI_SUCCESS;AndroidFsStatus=EFI_DEVICE_ERROR;AndroidSteps=0;
-  assert(mAndroidQuiesce.PrepareForAndroid(&mAndroidQuiesce)==EFI_DEVICE_ERROR);
-  assert(AndroidSteps==2);
-  AndroidTesting=FALSE;
+STATIC VOID PrepareAndroid(VOID){
+  Reset();
+  // ABL supplied the tree directly. No Linux config table is installed.
+  System.ConfigurationTable=NULL;System.NumberOfTableEntries=0;
+  mOwners.Config.Fdt=DeviceTree;
+  Policy.BootSelection=PianoBootStockAndroid;
+  mAndroidApplication=mLinuxApplication;
+  memset(&mLinuxApplication,0,sizeof(mLinuxApplication));
+  mLinuxBootDevice=NULL;mLinuxActive=FALSE;
 }
+STATIC VOID AndroidAdmission(VOID){
+  PrepareAndroid();
+  assert(ValidateInstalledEfiImage(CORE,MANAGER,&ManagerLoaded)==EFI_SUCCESS && Handles==1);
+  assert(ValidateInstalledEfiImage(CORE,CHILD,&ChildLoaded)==EFI_ACCESS_DENIED);
+  assert(ValidateInstalledEfiImage(CORE,MANAGER,&ChildLoaded)==EFI_ACCESS_DENIED);
+  assert(ValidateInstalledEfiImage(OTHER,MANAGER,&ManagerLoaded)==EFI_ACCESS_DENIED);
+#define BAD_ANDROID(Change) do{PrepareAndroid();Change;assert(ValidateInstalledEfiImage(CORE,MANAGER,&ManagerLoaded)!=EFI_SUCCESS);}while(0)
+  BAD_ANDROID(Policy.Dispatching=TRUE);
+  BAD_ANDROID(Policy.ActiveAction=PIANO_PRODUCT_ACTION_SETUP);
+  BAD_ANDROID(Policy.RequestedCoreAction=PianoUsbServiceActionReboot);
+  BAD_ANDROID(Policy.BootSelection=PianoBootSystems);
+  BAD_ANDROID(mLinuxActive=TRUE);
+  BAD_ANDROID(mAndroidApplication.StartCalled=FALSE);
+  BAD_ANDROID(mAndroidApplication.StartReturned=TRUE);
+  BAD_ANDROID(mAndroidApplication.EbsObserved=TRUE);
+  BAD_ANDROID(mAndroidApplication.Retained=TRUE);
+  BAD_ANDROID(mAndroidApplication.Busy=FALSE);
+  BAD_ANDROID(ManagerLoaded.ImageBase=&OtherId);
+  BAD_ANDROID(ManagerLoaded.ImageSize++);
+  BAD_ANDROID(ManagerLoaded.ParentHandle=OTHER);
+  BAD_ANDROID(ManagerLoaded.SystemTable=NULL);
+  BAD_ANDROID(HandleStatus=EFI_NOT_FOUND);
+  BAD_ANDROID(mOwners.Config.Fdt=NULL);
+  BAD_ANDROID(TreeStatus=EFI_ACCESS_DENIED);
+#undef BAD_ANDROID
+}
+
 int main(int Argc,char **Argv){
   assert(Argc==2);
   if(!strcmp(Argv[1],"efi-admission"))EfiAdmission();
@@ -586,7 +575,7 @@ int main(int Argc,char **Argv){
   else if(!strcmp(Argv[1],"uki-load-failure"))UkiLoadFailure();
   else if(!strcmp(Argv[1],"boot-fallback"))BootFallback();
   else if(!strcmp(Argv[1],"error-diagnostics"))ErrorDiagnostics();
-  else if(!strcmp(Argv[1],"android-quiesce"))AndroidQuiesce();
+  else if(!strcmp(Argv[1],"android-admission"))AndroidAdmission();
   else assert(!"unknown test case");
   puts("Actual resident Core UKI admission and failure diagnostics passed");return 0;
 }
