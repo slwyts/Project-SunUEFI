@@ -338,13 +338,11 @@ class InstallerTests(unittest.TestCase):
         if compiler is None:self.skipTest('Host C compiler unavailable')
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory);image = tmp / 'fixture.bin';image.write_bytes(superblocks(100000))
-            source = tmp / 'check.c'
-            source.write_text('#define main helper_main\n#include "' + str(ROOT / 'tools/android/piano_resize_f2fs.c') + '"\n#undef main\n'
-                              'int main(int argc,char **argv){uint64_t n=0,s=0;int f=open(argv[1],O_RDONLY);'
-                              '(void)argc;if(f<0||supers(f,&n,&s)||n!=100000||s!=512)return 1;close(f);return 0;}\n')
+            source = ROOT / 'tests/native/PianoResizeF2fsTest.c'
             executable = tmp / 'check'
-            subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', str(source),
-                            str(ROOT / 'tools/android/piano_f2fs_grow.c'), '-o', str(executable)], check=True)
+            subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
+                            '-I', ROOT / 'tools/android', source,
+                            ROOT / 'tools/android/piano_f2fs_grow.c', '-o', str(executable)], check=True)
             subprocess.run([str(executable), str(image)], check=True)
             raw = bytearray(image.read_bytes());raw[5120 + 36] ^= 1;image.write_bytes(raw)
             result = subprocess.run([str(executable), str(image)], check=False)

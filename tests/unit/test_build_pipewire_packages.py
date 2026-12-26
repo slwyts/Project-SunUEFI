@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+NATIVE = ROOT / 'tests/native'
 sys.path.insert(0, str(ROOT / 'tools'))
 from desktop import build_libcamera_packages, build_pipewire_packages as builder, libcamera_arch, pipewire_arch
 
@@ -37,12 +38,9 @@ class DebianPipeWirePackagesTests(unittest.TestCase):
                 with self.subTest(abi=abi):
                     library = root / f'libcamera.so.{abi}'
                     subprocess.run(['cc', '-shared', '-fPIC', f'-Wl,-soname,{library.name}',
-                                    '-x', 'c', '-o', library, '-'],
-                                   input='int camera(void) { return 0; }\n', text=True, check=True)
-                    subprocess.run(['cc', '-shared', '-fPIC', '-x', 'c', '-',
-                                    '-x', 'none', library, '-o', plugin],
-                                   input='int camera(void); int source(void) { return camera(); }\n',
-                                   text=True, check=True)
+                                    NATIVE / 'PipeWireLibcameraStub.c', '-o', library], check=True)
+                    subprocess.run(['cc', '-shared', '-fPIC', NATIVE / 'PipeWireCameraPluginTest.c',
+                                    library, '-o', plugin], check=True)
                     subprocess.run(['dpkg-deb', '--build', '--root-owner-group', package, archive],
                                    check=True, capture_output=True)
                     if abi == '0.8':

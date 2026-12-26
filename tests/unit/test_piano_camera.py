@@ -37,9 +37,8 @@ class PianoCameraTests(unittest.TestCase):
             flags = shlex.split(os.environ.get('YUV_CFLAGS', ''))
             libraries = shlex.split(os.environ.get('YUV_LIBS', '-lyuv'))
             dependency = subprocess.run(
-                [*compiler, '-x', 'c++', '-', *flags, *libraries,
-                 *shlex.split(jpeg.stdout), '-o', str(work / 'dependencies')],
-                input='#include <stdio.h>\n#include <jpeglib.h>\n#include <libyuv.h>\nint main() { return 0; }\n',
+                [*compiler, ROOT / 'tests/native/PianoCameraDependenciesTest.cpp',
+                 *flags, *libraries, *shlex.split(jpeg.stdout), '-o', work / 'dependencies'],
                 capture_output=True, text=True)
             if dependency.returncode:
                 self.skipTest('Native libyuv/libjpeg development files unavailable')

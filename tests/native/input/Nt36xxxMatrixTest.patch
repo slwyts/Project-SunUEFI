@@ -1,0 +1,15 @@
+Count calls to the filter in the tested decoder. Disable the quiet-frame
+shortcut in the reference decoder to compare the results on identical input.
+
+--- a/nt36xxx-matrix.c
++++ b/nt36xxx-matrix.c
+@@ -236,2 +236,6 @@
+ static s32 nvt_matrix_filter(struct nvt_matrix *matrix)
+ {
++	extern unsigned int nvt_test_filter_calls;
++
++	if (NVT_TEST_SHORTCUT)
++		nvt_test_filter_calls++;
+@@ -497 +501 @@
+-	if (maximum - minimum < NVT_MATRIX_THRESHOLD / 4)
++	if (NVT_TEST_SHORTCUT && maximum - minimum < NVT_MATRIX_THRESHOLD / 4)
