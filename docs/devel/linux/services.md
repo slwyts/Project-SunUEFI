@@ -17,7 +17,7 @@
 | 音频 UCM、模块加载参数、udev 配置 | [`linux/bsp/common/`](../../../linux/bsp/common/) | 按目录布局安装；文件清单在 `linux/bsp/manifest.json` |
 | Linux 调试入口与引导脚本 | [`linux/userspace/`](../../../linux/userspace/) | 包含 `piano-debug-bootstrap`、debug/serial unit、磁盘与 RAM 引导脚本 |
 | GNOME 电源键与保护套合盖 | 内核输入事件、发行版 udev、logind 和 GNOME | 无项目专用服务；产品的默认设置与升级行为见[电源键和合盖](../hardware/power-button.md) |
-| 内核配置与板级设备树 | [`linux/configs/`](../../../linux/configs/) 与[板级 DTS](kernel.md#板级设备树) | 内核源码由 `patches/linux/7.3/series.json` 从公开稳定版重建，补丁来源见内核角色说明 |
+| 内核配置与板级设备树 | [`piano_defconfig`](../../../linux/configs/piano_defconfig) 与[板级 DTS](kernel.md#板级设备树) | `./build.sh linux`，见[修改内核配置](kernel.md#修改内核配置) |
 
 手指输入由 `nt36532e` 直接处理，不需要用户空间读取者。矩阵核心与 SPI、固件和输入上报分开，使用整数完成帧校验、基线、行列去噪、局部峰值、接触面积和质心计算；输入层保留十个槽位和掌压锁存。掌压不按下 `BTN_TOUCH`，笔帧取消手指时先报告掌压类型再释放槽位。掌压判定的限制见[笔输入说明](../../../linux/userspace/pen/README.md#对照用的用户态笔输入)。
 

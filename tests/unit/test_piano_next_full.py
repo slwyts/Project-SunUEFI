@@ -16,26 +16,28 @@ CANDIDATE = ROOT / 'artifacts/kernels/next-full/498569101e34'
 
 
 class PianoNextFullTests(unittest.TestCase):
-    def setUp(self):
+    def test_next_uses_the_release_defconfig(self):
+        name = next_full.full.DEFCONFIG
+        self.assertEqual(next_full.input_hashes()[name], next_full.sha(ROOT / name))
+
+    def require_candidate(self):
         if not (next_full.WORK / '.git').exists() or not (CANDIDATE / 'manifest.json').exists():
             self.skipTest('needs the Next kernel worktree and its build from tools/build_piano_next_full.py')
 
     def test_actual_canonical_source_and_complete_config(self):
+        self.require_candidate()
         proof = next_full.source_proof()
         self.assertEqual(proof['source_commit'], next_full.COMMIT)
         self.assertEqual(len(proof['canonical_device_patch_commits']), 17)
         self.assertEqual(len(proof['upstream_generic_patches_omitted']), 8)
-        public = (next_full.WORK / 'arch/arm64/configs/piano_rootfs.config').read_text()
         config = (CANDIDATE / 'config').read_text()
-        self.assertEqual(len(next_full.full.validate_config(config, public)), len(next_full.full.REQUIRED))
-        for name in ('BATTERY_PIANO_MCA', 'CHARGER_SC8541', 'HID_NANOSIC_WN8030', 'VIDEO_QCOM_CAMSS'):
-            with self.subTest(symbol=name), self.assertRaises(ValueError):
-                next_full.full.validate_config(config.replace('CONFIG_' + name + '=m', '# CONFIG_' + name + ' is not set'), public)
+        next_full.full.validate_boot_config(next_full.full.config_values(config))
 
     def test_actual_sealed_candidate_readonly_recheck(self):
+        self.require_candidate()
         before = next_full.sha(CANDIDATE / 'manifest.json')
         result = next_full.check_candidate(CANDIDATE)
-        self.assertEqual(result['module_summary']['count'], 1672)
+        self.assertGreaterEqual(result['module_summary']['count'], len(next_full.REQUIRED_MODULES))
         self.assertTrue(result['module_summary']['complete_modules_dep_verified'])
         self.assertTrue(result['module_summary']['all_modinfo_dependencies_resolved'])
         self.assertEqual(before, next_full.sha(CANDIDATE / 'manifest.json'))
@@ -43,18 +45,15 @@ class PianoNextFullTests(unittest.TestCase):
     def test_real_git_rejects_hidden_flags_changed_bytes_and_lineage(self):
         with tempfile.TemporaryDirectory(prefix='next-source-') as directory:
             work = Path(directory)
-            for name in next_full.full.SOURCE_PINS:
-                path = work / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(next_full.WORK / name, path)
+            name = 'Makefile'
+            (work / name).write_text('VERSION = 7\n')
             def git(*args):
                 return subprocess.check_output(['git', '-C', str(work), *args], text=True, stderr=subprocess.STDOUT).strip()
-            git('init', '-q');git('add', 'arch')
+            git('init', '-q');git('add', name)
             git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
             commit = git('rev-parse', 'HEAD')
             with patch.object(next_full, 'COMMIT', commit), patch.object(next_full, 'OFFICIAL_BASE', commit), patch.object(next_full, 'UPSTREAM_OMITTED', {}):
                 next_full.source_proof(work, commit)
-                name = next(iter(next_full.full.SOURCE_PINS))
                 git('update-index', '--assume-unchanged', name)
                 with self.assertRaisesRegex(ValueError, 'Hidden Git'):
                     next_full.source_proof(work, commit)
@@ -62,7 +61,7 @@ class PianoNextFullTests(unittest.TestCase):
                 (work / name).write_text((work / name).read_text() + '\n# drift\n')
                 with self.assertRaisesRegex(ValueError, 'dirty'):
                     next_full.source_proof(work, commit)
-                shutil.copyfile(next_full.WORK / name, work / name)
+                git('restore', name)
                 (work / 'new').write_text('reviewed future extension')
                 git('add', 'new');git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'descendant')
                 descendant = git('rev-parse', 'HEAD')
@@ -73,6 +72,7 @@ class PianoNextFullTests(unittest.TestCase):
                     next_full.source_proof(work, disconnected)
 
     def test_real_module_dependency_and_depmod_failures(self):
+        self.require_candidate()
         state = json.loads((CANDIDATE / 'manifest.json').read_text())
         library = CANDIDATE / 'modules/lib/modules' / state['kernel_release']
         chosen = next(row for row in state['modules'] if row['depends'])
@@ -98,15 +98,20 @@ class PianoNextFullTests(unittest.TestCase):
                 next_full.validate_modules(folder, state['kernel_release'])
 
     def test_existing_artifact_and_input_tool_drift_rejected(self):
-        with self.assertRaisesRegex(ValueError, 'exists'):
-            next_full.reserve_paths(next_full.WORK, ROOT / 'build/kernels/next-full/nonexistent-test', CANDIDATE)
+        with tempfile.TemporaryDirectory() as directory, patch.object(next_full, 'ROOT', Path(directory)):
+            artifacts = Path(directory) / 'artifacts/kernels/next-full/existing'
+            artifacts.mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, 'exists'):
+                next_full.reserve_paths(Path(directory) / 'build/kernel-worktrees/next',
+                                        Path(directory) / 'build/kernels/next-full/out', artifacts)
         with tempfile.TemporaryDirectory(prefix='next-input-') as directory:
             tool = Path(directory) / 'tool';tool.write_bytes(b'known tool')
             tools = {'paths': {'tool': str(tool)}, 'sha256': {'tool': next_full.sha(tool)}}
-            next_full.check_hashes({}, tools)
+            inputs = next_full.input_hashes()
+            next_full.check_hashes(inputs, tools)
             tool.write_bytes(b'drift')
             with self.assertRaisesRegex(ValueError, 'tool drifted'):
-                next_full.check_hashes({}, tools)
+                next_full.check_hashes(inputs, tools)
         with self.assertRaisesRegex(ValueError, 'input drifted'):
             next_full.check_hashes({'config/release.json': '0' * 64}, {'paths': {}, 'sha256': {}})
 

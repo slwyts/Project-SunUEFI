@@ -36,6 +36,35 @@ Linux 基线为上游稳定版 `v7.3.11`。Piano 的公开硬件适配来自
 屏幕停留在固件交接页不等于内核没有运行，定位需结合 pstore、initramfs
 日志、USB 状态与后续显示接管，而不是直接归因于固件死循环。
 
+### 修改内核配置
+
+各发行版共用 [`linux/configs/piano_defconfig`](../../../linux/configs/piano_defconfig)。
+`./build.sh linux` 把它复制到独立编译目录的 `.config`，再运行
+`make olddefconfig`，由 Kconfig 补齐默认值并处理依赖。完整配置随内核保存在
+`artifacts/kernels/release/config`。
+
+直接在内核源码中运行 `make piano_defconfig` 会加载 `arch/arm64/configs/piano_defconfig`。
+这份同名文件供[内核仓库的 CI](../../../patches/linux/7.3/0342-EXTERNAL-ci-linux-piano-dtb.patch)
+使用，修改它不会改变发行版的配置。RAM 救援内核也单独配置，见[本地输入](../local-inputs.md)。
+
+在仓库根目录运行以下命令，用单独的目录修改配置，保留上次发布构建的产物。
+先安装 `jq` 和 ncurses 开发包（Debian 上为 `libncurses-dev`）。下例从构建记录中
+读取 LLVM 路径和编译器参数，确保交叉编译时 Kconfig 也能找到目标系统的库。
+
+```sh
+out=build/kernels/menuconfig
+./build.sh linux --configure-only --build-dir "$out" --artifacts artifacts/kernels/menuconfig
+record="$out/full-build-pending.json"
+llvm=$(dirname "$(jq -r '.toolchain.paths.clang' "$record")")
+cc=$(jq -r '.toolchain.kernel_cc | join(" ")' "$record")
+make -C "$out" ARCH=arm64 LLVM="$llvm/" CC="$cc" LLVM_IAS=1 menuconfig savedefconfig
+diff -u linux/configs/piano_defconfig "$out/defconfig"
+```
+
+在菜单中保存并退出后，`savedefconfig` 只保留偏离默认值的选项。
+核对差异后，运行 `cp "$out/defconfig" linux/configs/piano_defconfig`，
+再用 `./build.sh linux` 重新构建，检查完整配置中的选项是否生效。
+
 ### 板级设备树
 
 运行 `./build.sh linux` 时，Kbuild 随内核和模块一起编译 `qcom/sm8750-xiaomi-piano.dtb`。
@@ -142,10 +171,10 @@ Alpha 通道的纵向像素扩展也使用对应的纵向寄存器配置。
 * 不另设 CPU 频率上限，不引入 x86 专用优化或已经不适用于当前 BORE 的
   sysctl 参数。300 Hz 也不等于屏幕刷新率或输入采样率。
 
-具体配置位于 [`piano-platform.config`](../../../linux/configs/piano-platform.config)，
+具体配置位于 [`piano_defconfig`](../../../linux/configs/piano_defconfig)，
 来源及许可见 [THIRD_PARTY.md](../../../THIRD_PARTY.md)。
 
-内核与外部相机模块使用固定的 LLVM 23.1.5，下载地址和摘要见
+内核与外部相机模块使用同一版 LLVM，版本、下载地址和摘要见
 [`kernel-llvm.json`](../../../config/kernel-llvm.json)。编译启用 `-O3`、
 ThinLTO、`-march=armv8.7-a` 和 `-mtune=oryon-1`。后者是 LLVM 提供的
 Oryon 调度模型，不表示它完整描述了 SM8750 的第二代核心。通用内核代码仍使用
@@ -154,19 +183,13 @@ SVE／SME，也不通过编译选项调整频率或温控。
 
 ## 可移动存储的文件系统
 
-原厂 `piano_defconfig` 只启用 `VFAT_FS`。FAT32 介质因此可以直接挂载，
-而消费级 U 盘更常见的 exFAT 和 NTFS 会在挂载阶段被拒绝，报
-`Filesystem type exfat not configured in kernel`。分区枚举本身是好的，
-`lsblk` 能看到设备，只有挂载失败。
+[内核配置](../../../linux/configs/piano_defconfig) 将 `EXFAT_FS`、`NTFS3_FS`
+和 `NLS_UTF8` 编进内核，插入 exFAT 或 NTFS 介质时无需手动加载模块。
+缺少文件系统驱动时，`lsblk` 仍能列出分区，但挂载会报
+`Filesystem type exfat not configured in kernel` 等错误。缺少 `NLS_UTF8` 时，
+文件系统检查可以通过，挂载时会报 `Unable to load IO charset utf8`。
 
-[`piano-filesystem.config`](../../../linux/configs/piano-filesystem.config)
-补齐 `EXFAT_FS`、`NTFS3_FS` 和两者挂载时都要读取的 `NLS_UTF8`。这些编进
-内核而不做成模块，理由与 `CONFIG_USB_HID` 相同：介质插入后应当直接可用，
-不应依赖之后手工加载模块。`NLS_UTF8` 是最容易漏的一项——缺它时文件系统
-检查能通过，挂载才失败，报的是 `Unable to load IO charset utf8`，看起来
-像另一个问题。
-
-新增配置只证明内核具备这些驱动，实际读写仍需插入介质确认。
+验证读写功能时，分别插入 exFAT 和 NTFS 介质，挂载后写入并读回文件。
 
 ## Gunyah
 
@@ -190,7 +213,7 @@ Gunyah 虚拟机运行仍需实机验证，不能以设备节点出现代替。
 
 [板级 DTS](#板级设备树) 使用 `sm8750.dtsi` 中的显示、相机、视频、音频和 USB 控制器。
 [电源配置](../../../patches/linux/7.3/0691-LOCAL-arm64-dts-qcom-sm8750-piano-limit-rpmh-votes-to-wired-supplies.patch) 只向 RPMh 请求板上外设使用的电源轨，
-保留固件对存储供电的控制。`piano-platform.config` 排除 NXP 的 SCMI 扩展，
+保留固件对存储供电的控制。内核配置排除 NXP 的 SCMI 扩展，
 保留 Qualcomm 使用的标准协议。
 
 SM8750 的全局时钟控制器（GCC）依赖 RPMh CX 电源域。
@@ -257,8 +280,8 @@ SoC 温区和 GPU 降温映射来自 `sm8750.dtsi` 的 `thermal-zones`。
 
 ### 游戏手柄
 
-[`piano-gamepad.config`](../../../linux/configs/piano-gamepad.config) 为四个
-系统启用主线 `xpad`、`hid-microsoft`、`hid-nintendo`、`hid-playstation`
+[内核配置](../../../linux/configs/piano_defconfig) 启用主线
+`xpad`、`hid-microsoft`、`hid-nintendo`、`hid-playstation`
 和 `hid-sony`，同时开启 joystick 设备接口、振动及驱动支持的指示灯功能。
 USB Xbox／XInput 设备使用 `xpad`；蓝牙 HID 通过 BlueZ、UHID／HIDP 和
 对应 HID 驱动进入 evdev，不使用 USB xpad。设备连接成功但 Steam 没有输入时，

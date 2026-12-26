@@ -57,7 +57,7 @@ def ancestor(work, first, last):
 
 
 def source_proof(work=WORK, commit=COMMIT):
-    """Require the frozen full migration lineage, clean bytes and public config."""
+    """Require the frozen full migration lineage and clean source bytes."""
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
         raise ValueError('Exact 40-digit canonical Next commit required')
     if git(work, 'rev-parse', 'HEAD') != commit:
@@ -90,9 +90,6 @@ def source_proof(work=WORK, commit=COMMIT):
             raise ValueError('Tracked source bytes drifted: ' + name)
         if mode != '120000' and bool(path.stat().st_mode & 0o111) != (mode == '100755'):
             raise ValueError('Tracked source executable mode drifted: ' + name)
-    for name, expected in full.SOURCE_PINS.items():
-        if sha(work / name) != expected:
-            raise ValueError('Pinned public full config changed: ' + name)
     for upstream_commit in UPSTREAM_OMITTED:
         if not ancestor(work, upstream_commit, OFFICIAL_BASE):
             raise ValueError('Missing positive upstream ancestry proof: ' + upstream_commit)
@@ -143,17 +140,13 @@ def validate_modules(folder, release, required=REQUIRED_MODULES):
 
 
 def input_hashes():
-    paths = (ROOT / 'config/release.json', ROOT / 'linux/configs/piano-bluetooth.config', Path(__file__),
-             ROOT / 'tools/build_piano_full_kernel.py', ROOT / 'tools/build_kernel.py',
-             ROOT / 'tools/prepare_linux_modules.py')
-    return {str(path.relative_to(ROOT)): sha(path) for path in paths}
+    return {**full.input_hashes(ROOT), 'config/release.json': sha(ROOT / 'config/release.json'),
+            'tools/build_piano_next_full.py': sha(Path(__file__))}
 
 
 def check_hashes(inputs, tools):
-    for name, value in inputs.items():
-        path = Path(name)
-        if path.is_absolute() or '..' in path.parts or sha(ROOT / path) != value:
-            raise ValueError('Next input drifted: ' + name)
+    if inputs != input_hashes():
+        raise ValueError('Next input drifted')
     for name, value in tools['sha256'].items():
         if sha(Path(tools['paths'][name])) != value:
             raise ValueError('Next tool drifted: ' + name)
@@ -171,23 +164,13 @@ def check_candidate(folder, work=WORK, commit=COMMIT):
     if base != OFFICIAL_BASE:
         raise ValueError('Candidate official base mismatch')
     check_hashes(state['inputs'], state['toolchain'])
-    public = (work / 'arch/arm64/configs/piano_rootfs.config').read_text()
-    root_policy = state.get('root_policy', 'ram')
     config_path = folder / 'config'
-    config_pin = state.get('config_sha256')
-    if config_pin is None:
-        legacy_pins = [value for name, value in state['inputs'].items() if name.endswith('/.config')]
-        if len(legacy_pins) != 1:
-            raise ValueError('Candidate config hash proof missing')
-        config_pin = legacy_pins[0]
-    if sha(config_path) != config_pin:
+    if sha(config_path) != state.get('config_sha256'):
         raise ValueError('Candidate config bytes drifted')
     declared_patches = state.get('canonical_device_patch_commits', state.get('canonical_patch_commits'))
     if declared_patches != proof['canonical_device_patch_commits']:
         raise ValueError('Candidate patch lineage mismatch')
-    requirements = full.validate_config(config_path.read_text(), public, state.get('local_module_overrides', {}))
-    if requirements != state['full_profile_requirements']:
-        raise ValueError('Candidate requirements mismatch')
+    full.validate_boot_config(full.config_values(config_path.read_text()))
     if image_info(folder / 'Image') != state['image'] or not state['image']['efi_stub']:
         raise ValueError('Candidate Image drifted')
     rows, summary, required = validate_modules(folder / 'modules', state['kernel_release'])
@@ -201,7 +184,7 @@ def check_candidate(folder, work=WORK, commit=COMMIT):
         raise ValueError('Candidate module metadata drifted')
     return {'status': 'SEALED_NEXT_CANDIDATE_RECHECKED_NOT_HARDWARE_VERIFIED',
             'source_proof': proof, 'image': state['image'],
-            'module_summary': summary, 'requirements': len(requirements)}
+            'module_summary': summary}
 
 
 def reserve_paths(work, out, artifacts):
@@ -237,9 +220,7 @@ def main():
         print(json.dumps(check_candidate(args.check_only.resolve(), work, args.commit), indent=2))
         return
     proof = source_proof(work, args.commit)
-    public = work / 'arch/arm64/configs/piano_rootfs.config'
     command_line = full.command_line(args.root)
-    modules = full.module_overrides((ROOT / 'linux/configs/piano-bluetooth.config').read_text())
     env, tools = full.toolchain()
     hashes = input_hashes()
     suffix = args.commit[:12] + '-' + uuid.uuid4().hex[:8]
@@ -250,7 +231,7 @@ def main():
              'build_id': str(uuid.uuid4()), 'source_worktree': str(work),
              'source_branch': git(work, 'branch', '--show-current'),
              'inputs': hashes, 'toolchain': tools, 'root_policy': args.root,
-             'command_line': command_line, 'local_module_overrides': modules, 'hardware_verified': False,
+             'command_line': command_line, 'hardware_verified': False,
              'device_operation_performed': False, 'android_userdata_selected': False,
              'safe_pianoinit_external_bundle_required': True, 'dtb': None,
              'dtb_reason': 'A separately audited explicit complete folded runtime DTB is required',
@@ -258,17 +239,12 @@ def main():
     pending = artifacts / 'pending.json'
     pending.write_text(json.dumps(state, indent=2) + '\n')
     command = ['make', '-C', str(work), 'O=' + str(out), 'ARCH=arm64', 'LLVM=1', 'LLVM_IAS=1']
-    effective = out / 'piano-full.effective.config'
-    effective_text = full.effective_config(modules)
-    effective.write_text(effective_text)
     log = artifacts / 'build.log'
     config_hash = None
 
     def fresh():
         source_proof(work, args.commit)
         check_hashes(hashes, tools)
-        if effective.read_text() != effective_text:
-            raise ValueError('Effective Next root fragment drifted')
         if config_hash is not None and sha(out / '.config') != config_hash:
             raise ValueError('Generated Next config drifted')
 
@@ -279,17 +255,14 @@ def main():
 
     try:
         fresh()
-        run(command + ['piano_defconfig'])
-        run(['bash', work / 'scripts/kconfig/merge_config.sh', '-m', '-O', out,
-             out / '.config', public, effective])
+        # This older snapshot lacks some release drivers. Check its actual
+        # hardware modules after the build, allowing Kconfig to skip unknowns.
+        shutil.copyfile(ROOT / full.DEFCONFIG, out / '.config')
         run(command + ['olddefconfig'])
-        state['full_profile_requirements'] = full.validate_config(
-            (out / '.config').read_text(), public.read_text(), modules)
+        full.validate_boot_config(full.config_values((out / '.config').read_text()))
         config_hash = sha(out / '.config')
         state['config_sha256'] = config_hash
         state['kernel_release'] = (out / 'include/config/kernel.release').read_text().strip() if (out / 'include/config/kernel.release').exists() else None
-        state['public_config_sha256'] = full.SOURCE_PINS
-        state['public_bt_le_enabled'] = full.config_values((out / '.config').read_text()).get('CONFIG_BT_LE') == 'y'
         fresh()
         shutil.copyfile(out / '.config', artifacts / 'config')
         if args.configure_only:
@@ -297,7 +270,6 @@ def main():
             (artifacts / 'manifest.json').write_text(json.dumps(state, indent=2) + '\n')
             pending.unlink()
             print(json.dumps({'status': state['status'], 'artifacts': str(artifacts),
-                              'requirements': len(state['full_profile_requirements']),
                               'config_sha256': config_hash}, indent=2))
             return
         state['status'] = 'BUILDING_NOT_HARDWARE_VERIFIED'

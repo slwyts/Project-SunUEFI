@@ -26,7 +26,7 @@ S5KJN1 的 `flash-leds` 引用两个配对节点，由
 `v4l2_async_register_subdev_sensor()` 建立关联，不增加用户空间设备或守护进程。
 绑定见 [qcom,spmi-flash-led.yaml](https://github.com/torvalds/linux/blob/master/Documentation/devicetree/bindings/leds/qcom,spmi-flash-led.yaml)。
 
-[内核配置](../../../linux/configs/piano-flash.config) 启用 `LEDS_CLASS_FLASH`、
+[内核配置](../../../linux/configs/piano_defconfig) 启用 `LEDS_CLASS_FLASH`、
 `LEDS_QCOM_FLASH`、`V4L2_FLASH_LED_CLASS` 和 `VIDEO_V4L2_SUBDEV_API`。
 驱动提供 torch brightness、flash brightness、timeout、strobe 和 fault。
 V4L2 wrapper 提供对应的标准控件；节点编号随探测顺序变化，应通过 media graph

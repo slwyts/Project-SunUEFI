@@ -82,7 +82,8 @@ docker run --rm -v "$PWD:/workspace" -w /workspace sunuefi-builder bash -euc '
 [发布配置](../../config/release.json)选择内核版本和[补丁系列](../../patches/linux/README.md)，
 其中包含硬件适配、Gunyah 和 CachyOS BORE 调度补丁。实际使用的提交记录在
 `build/release/source-manifest.json`，内核、模块和设备树输出到 `artifacts/kernels/release/`。
-具体改动见[内核与调度配置](linux/kernel.md)。
+各发行版共用 [`piano_defconfig`](../../linux/configs/piano_defconfig)，
+调整选项见[修改内核配置](linux/kernel.md#修改内核配置)。
 
 重建内核时，旧的产物清单先作废，编译完成后才原子发布新的，避免旧 Image 配新模块。
 

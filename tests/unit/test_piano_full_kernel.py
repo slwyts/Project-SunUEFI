@@ -1,6 +1,5 @@
-"""Real full public config and source/module identity checks; no rebuild/device."""
+"""Kernel configuration, source, cache and module checks."""
 from pathlib import Path
-import importlib.util
 import json
 import shutil
 import subprocess
@@ -11,12 +10,8 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tools'))
 import build_piano_full_kernel as full
-# Inspect the pinned configuration, not the moving reference submodule HEAD.
-MANIFEST=ROOT/'artifacts/kernels/release/manifest.json'
-RECORD=json.loads(MANIFEST.read_text()) if MANIFEST.exists() else {}
-KERNEL=Path(RECORD.get('prepared_source_worktree',full.WORK))
-CONFIG=ROOT/'artifacts/kernels/release/config'
-CONFIGURED='needs the release kernel build (./build.sh linux)'
+
+DEFCONFIG = ROOT / full.DEFCONFIG
 
 
 class KernelPolicyCacheTests(unittest.TestCase):
@@ -45,7 +40,7 @@ class KernelPolicyCacheTests(unittest.TestCase):
             tools={'sha256':{'clang':'compiler-sha256'}}
             record={'status':'HOST_BUILT_FULL_CANDIDATE_NOT_HARDWARE_VERIFIED',
                     'source_commit':'a'*40,'source_tree':'b'*40,'inputs':inputs,'kernel_policy':policy['policy'],
-                    'kernel_policy_sha256':policy['sha256'],'local_module_overrides':{'CONFIG_UHID':'m'},
+                    'kernel_policy_sha256':policy['sha256'],'pm_debug':False,
                     'root_policy':'LABEL=PIANOROOT','command_line':'rdinit=/pianoinit piano.root=LABEL=PIANOROOT',
                     'toolchain':tools,'config_sha256':full.sha(output/'.config'),
                     'module_symvers_sha256':full.sha(output/'Module.symvers')}
@@ -56,7 +51,7 @@ class KernelPolicyCacheTests(unittest.TestCase):
 
             def reusable():
                 return full.matching_build(record,'a'*40,inputs,full.kernel_policy_identity(root),
-                                           {'CONFIG_UHID':'m'},'LABEL=PIANOROOT',record['command_line'],tools,output,output/'artifacts')
+                                           False,'LABEL=PIANOROOT',record['command_line'],tools,output,output/'artifacts')
 
             self.assertTrue(reusable())
             release['login']['autologin']=not release['login']['autologin']
@@ -83,23 +78,23 @@ class KernelPolicyCacheTests(unittest.TestCase):
             (output/'.config').write_text('CONFIG_MODULES=y\n')
             (output/'Module.symvers').write_text('kernel symbols\n')
             policy=full.kernel_policy_identity(ROOT)
-            hashes={'recipe.py':'source-digest'};modules={'CONFIG_UHID':'m'}
+            hashes={full.DEFCONFIG: full.sha(DEFCONFIG)}
             tools={'sha256':{'clang':'compiler-digest'}}
             record={'status':'HOST_BUILT_FULL_CANDIDATE_NOT_HARDWARE_VERIFIED',
                     'source_commit':'a'*40,'source_tree':'b'*40,'inputs':hashes,'kernel_policy':policy['policy'],
-                    'kernel_policy_sha256':policy['sha256'],'local_module_overrides':modules,
+                    'kernel_policy_sha256':policy['sha256'],'pm_debug':False,
                     'root_policy':'LABEL=PIANOROOT','command_line':'piano.root=LABEL=PIANOROOT',
                     'toolchain':tools,'config_sha256':full.sha(output/'.config'),
                     'module_symvers_sha256':full.sha(output/'Module.symvers')}
             self.bind_release(record, output)
 
             def reusable(candidate):
-                return full.matching_build(candidate,'a'*40,hashes,policy,modules,
+                return full.matching_build(candidate,'a'*40,hashes,policy,False,
                                            'LABEL=PIANOROOT',record['command_line'],tools,output,output/'artifacts')
 
             self.assertTrue(reusable(record))
             for key,value in (('source_commit','c'*40),('source_tree','c'*40),
-                              ('inputs',{}),('local_module_overrides',{}),('kernel_release','7.3.3-piano'),
+                              ('inputs',{}),('pm_debug',True),('pm_debug',None),('kernel_release','7.3.3-piano'),
                               ('root_policy','ram'),('command_line','changed'),
                               ('toolchain',{'sha256':{'clang':'other-compiler'}}),
                               ('config_sha256','0'*64),('module_symvers_sha256','0'*64),
@@ -160,91 +155,38 @@ class KernelPolicyCacheTests(unittest.TestCase):
             {'kernel_policy':policy['policy'],'kernel_policy_sha256':'0'*64},policy))
 
 
-class KernelConfigurationFragmentTests(unittest.TestCase):
-    def test_platform_fragment_matches_reviewed_overrides(self):
-        fragment=(ROOT/'linux/configs/piano-platform.config').read_text()
-        modules=full.module_overrides(fragment,'platform')
-        self.assertEqual(modules,full.PLATFORM_OVERRIDES)
-        effective=full.config_values(full.effective_config(modules))
-        for key in ('CONFIG_PM_DEVFREQ','CONFIG_ARM_QCOM_RPMH_MEMORY_DEVFREQ','CONFIG_SCSI_UFS_CRYPTO'):
-            self.assertEqual(effective[key],'y')
-            with self.subTest(symbol=key),self.assertRaises(ValueError):
-                full.module_overrides(fragment.replace(key+'=y',key+'=n'),'platform')
-
-
 class PianoFullKernelTests(unittest.TestCase):
-    def setUp(self):
-        if not (KERNEL/'arch/arm64/configs/piano_defconfig').exists():
-            self.skipTest('pinned kernel source not fetched (./build.sh sources)')
+    def test_validator_reads_every_defconfig_setting_once(self):
+        raw = DEFCONFIG.read_text()
+        settings = [line for line in raw.splitlines() if line.startswith(('CONFIG_', '# CONFIG_'))]
+        self.assertTrue(settings)
+        self.assertEqual(len(full.config_values(raw)), len(settings))
 
-    def test_uhid_fragment_is_the_only_local_module_override(self):
-        fragment=(ROOT/'linux/configs/piano-bluetooth.config').read_text()
-        modules={**RECORD.get('local_module_overrides',{}),**full.module_overrides(fragment)}
-        public=(KERNEL/'arch/arm64/configs/piano_rootfs.config').read_text()
-        if not CONFIG.exists():self.skipTest(CONFIGURED)
-        config=CONFIG.read_text()
-        values=full.config_values(config)
-        old='CONFIG_UHID='+values['CONFIG_UHID']if values['CONFIG_UHID']!='n'else '# CONFIG_UHID is not set'
-        updated=config.replace(old,'CONFIG_UHID=m')
-        requirements=full.validate_config(updated,public,modules)
-        self.assertEqual(requirements['UHID'],'m')
-        self.assertEqual(full.config_values(full.effective_config(modules))['CONFIG_UHID'],'m')
-        with self.assertRaisesRegex(ValueError,'module requirement'):
-            full.validate_config(updated.replace('CONFIG_UHID=m','# CONFIG_UHID is not set'),public,modules)
-        for bad in ('CONFIG_UHID=y\n','CONFIG_UHID=n\n','CONFIG_UHID=m\nCONFIG_BT_LE=y\n','CONFIG_UHID=m\nCONFIG_UHID=n\n'):
-            with self.subTest(fragment=bad),self.assertRaises(ValueError):full.module_overrides(bad)
-        with self.assertRaises(ValueError):full.validate_config(updated,public,{'CONFIG_BT_LE':'y'})
-        for name,value in full.config_values(public).items():
-            if name in ('CONFIG_CMDLINE','CONFIG_CMDLINE_FORCE','CONFIG_CMDLINE_FROM_BOOTLOADER'):continue
-            value=modules.get(name,value)
-            changed=updated.replace(name+'='+value,name+'='+('n'if value!='n'else 'y'))
-            if changed!=updated:
-                with self.subTest(symbol=name),self.assertRaises(ValueError):full.validate_config(changed,public,modules)
+    def test_config_rejects_lost_settings_and_wrong_debug_mode(self):
+        boot = 'CONFIG_CMDLINE=""\nCONFIG_EFI_STUB=y\nCONFIG_BLK_DEV_INITRD=y\nCONFIG_MODULES=y\n'
+        requested = 'CONFIG_FONT_TER16x32=y\n# CONFIG_LOCALVERSION_AUTO is not set\n'
+        config = boot + requested
+        full.validate_config(config, requested)
+        for name, changed in (
+                ('CONFIG_FONT_TER16x32', boot),
+                ('CONFIG_LOCALVERSION_AUTO', config + 'CONFIG_LOCALVERSION_AUTO=y\n'),
+                ('CONFIG_PM_SLEEP_DEBUG', config + 'CONFIG_PM_SLEEP_DEBUG=y\n')):
+            with self.subTest(symbol=name), self.assertRaisesRegex(ValueError, name):
+                full.validate_config(changed, requested)
+        with self.assertRaisesRegex(ValueError, 'PM_SLEEP_DEBUG'):
+            full.validate_config(config, requested, pm_debug=True)
 
-    def test_filesystem_fragment_matches_overrides(self):
-        fragment=(ROOT/'linux/configs/piano-filesystem.config').read_text()
-        modules=full.module_overrides(fragment,'filesystem')
-        disk_options=('CONFIG_EXFAT_FS','CONFIG_NTFS3_FS','CONFIG_NTFS3_LZX_XPRESS','CONFIG_NLS_UTF8')
-        for symbol in disk_options:
-            self.assertEqual(modules[symbol],'y')
-            self.assertEqual(full.REQUIRED[symbol.removeprefix('CONFIG_')],'y')
-        self.assertEqual(modules['CONFIG_EROFS_FS'],'m')
-        self.assertEqual(modules['CONFIG_EROFS_FS_ZIP'],'y')
-        self.assertEqual(len(modules),len(full.FILESYSTEM_OVERRIDES))
-        for bad in ('CONFIG_EXFAT_FS=m\n',
-                    'CONFIG_EXFAT_FS=y\nCONFIG_NTFS3_FS=y\nCONFIG_NTFS3_LZX_XPRESS=y\nCONFIG_NLS_UTF8=m\n'):
-            with self.subTest(fragment=bad),self.assertRaises(ValueError):full.module_overrides(bad,'filesystem')
-        for key,value in modules.items():
-            self.assertEqual(full.ALLOWED_OVERRIDES[key],value)
-
-    def test_filesystem_and_bluetooth_in_allowed_overrides(self):
-        for key,value in full.FILESYSTEM_OVERRIDES.items():
-            self.assertIn(key,full.ALLOWED_OVERRIDES)
-            self.assertEqual(full.ALLOWED_OVERRIDES[key],value)
-        for key,value in full.BLUETOOTH_OVERRIDES.items():
-            self.assertIn(key,full.ALLOWED_OVERRIDES)
-            self.assertEqual(full.ALLOWED_OVERRIDES[key],value)
-
-    def test_real_generated_full_config_preserves_public_profile(self):
-        path=CONFIG
-        if not path.exists():self.skipTest(CONFIGURED)
-        # The installed build may predate the pinned release series.
-        head=full.text(['git','rev-parse','HEAD'],KERNEL)
-        tree=full.text(['git','rev-parse','HEAD^{tree}'],KERNEL)
-        self.assertEqual((head,tree),(RECORD['source_commit'],RECORD['source_tree']))
-        self.assertFalse(full.text(['git','status','--porcelain=v1','--untracked-files=all'],KERNEL))
-        for name,digest in full.SOURCE_PINS.items():
-            self.assertEqual(full.sha(KERNEL/name),digest)
-        public=(KERNEL/'arch/arm64/configs/piano_rootfs.config').read_text()
-        config=path.read_text();modules=RECORD['local_module_overrides'];requirements=full.validate_config(config,public,modules)
-        self.assertEqual(requirements['VIDEO_QCOM_CAMSS'],'m');self.assertEqual(requirements['DRM_MSM'],'m');self.assertEqual(requirements['SND_SOC_SC8280XP'],'m')
-        for symbol in ('VIDEO_OV32D40','HID_NANOSIC_WN8030','BATTERY_PIANO_MCA','CHARGER_SC8541',
-                       'QCOM_SPMI_BCL','QCOM_Q6V5_PAS','NVMEM_FM19511','NFC_NDEF','NVMEM_SYSFS','COUNTER',
-                       'QCOM_INLINE_CRYPTO_ENGINE'):
-            value = 'y' if symbol == 'NVMEM_SYSFS' else 'm'
-            disabled = config.replace(f'CONFIG_{symbol}={value}', f'# CONFIG_{symbol} is not set')
-            with self.subTest(symbol=symbol),self.assertRaises(ValueError):
-                full.validate_config(disabled,public,modules)
+    def test_real_generated_release_config(self):
+        folder = ROOT / 'artifacts/kernels/release'
+        manifest = folder / 'manifest.json'
+        if not manifest.is_file():
+            self.skipTest('needs ./build.sh linux')
+        record = json.loads(manifest.read_text())
+        if record['inputs'].get(full.DEFCONFIG) != full.sha(DEFCONFIG):
+            self.skipTest('release build predates the current defconfig')
+        config = folder / 'config'
+        self.assertEqual(full.sha(config), record['config_sha256'])
+        full.validate_config(config.read_text(), DEFCONFIG.read_text(), record['pm_debug'])
 
     def test_boot_arguments_are_external_and_protect_android(self):
         command=full.command_line('LABEL=PIANO_EXTERNAL')
@@ -254,29 +196,21 @@ class PianoFullKernelTests(unittest.TestCase):
         for flag in ('rdinit=/pianoinit','pd_ignore_unused','clk_ignore_unused','iommu.passthrough=1','kfence.deferrable=1'):self.assertIn(flag,command)
         for bad in ('PARTLABEL=userdata','/dev/sda','ram root=PARTLABEL=userdata','LABEL=userdata'):
             with self.subTest(root=bad),self.assertRaises(ValueError):full.command_line(bad)
-        values=full.config_values(full.effective_config({}))
-        self.assertEqual(values['CONFIG_CMDLINE'],'""')
-        self.assertEqual(values['CONFIG_CMDLINE_FORCE'],'n')
-        public=(KERNEL/'arch/arm64/configs/piano_rootfs.config').read_text()
         for bad in ('CONFIG_CMDLINE="console=tty0"\n','CONFIG_CMDLINE_FORCE=y\n'):
             with self.assertRaisesRegex(ValueError,'must not embed or force'):
-                full.validate_config(bad,public)
+                full.validate_boot_config(full.config_values(bad))
 
-    def test_real_git_clean_head_and_independent_public_hash_guards(self):
+    def test_real_git_clean_head_and_baseline(self):
         with tempfile.TemporaryDirectory(prefix='full-source-')as directory:
             work=Path(directory)
-            for name in full.SOURCE_PINS:
-                path=work/name;path.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(KERNEL/name,path)
+            (work/'Makefile').write_text('VERSION = 7\n')
             def git(*args):return subprocess.check_output(['git','-C',str(work),*args],stderr=subprocess.STDOUT,text=True).strip()
-            git('init','-q');git('add','arch');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+            git('init','-q');git('add','Makefile');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
             commit=git('rev-parse','HEAD')
             with patch.object(full,'COMMIT',commit):
                 full.verify_source(work);path=work/'untracked';path.write_text('drift')
                 with self.assertRaisesRegex(ValueError,'dirty'):full.verify_source(work)
-                path.unlink();name=next(iter(full.SOURCE_PINS));git('update-index','--assume-unchanged',name)
-                (work/name).write_text((work/name).read_text()+'\n# hidden drift\n');self.assertFalse(git('status','--porcelain'))
-                with self.assertRaisesRegex(ValueError,'config changed'):full.verify_source(work)
-                shutil.copyfile(KERNEL/name,work/name);git('update-index','--no-assume-unchanged',name)
+                path.unlink()
                 (work/'new').write_text('new');git('add','new');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','new head')
                 with self.assertRaisesRegex(ValueError,'HEAD drifted'):full.verify_source(work)
                 descendant=git('rev-parse','HEAD');full.verify_source(work,descendant)

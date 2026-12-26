@@ -17,7 +17,9 @@ Goodix 的设备访问和状态目录由 `piano-device-config` 的 fprintd 配�
 
 键盘背光走内核 LED 与 UPower 标准接口。`upower.service.d/20-piano-keyboard.conf` 让 UPower 等待键盘初始化，避免初次扫描漏掉背光节点；这份文件也由 Debian release 适配工具安装。服务和程序的具体来源见 [Linux 服务源码地图](../../docs/devel/linux/services.md)。
 
-蓝牙 HID 使用标准 `etc/modules-load.d/piano-bluetooth.conf` 加载 `uhid`，这是 Project SunUEFI 的本地配置。内核对应 `linux/configs/piano-bluetooth.config`，Full / Next 构建只允许新增 `CONFIG_UHID=m`；模块必须匹配目标内核。该配置解决 BlueZ 创建 HID 输入设备的前提，不代表笔尖坐标、压力或倾斜已经支持。
+[内核配置](../configs/piano_defconfig) 将 `uhid` 和 `hid_xiaomi` 编译为模块。
+`etc/modules-load.d/piano-bluetooth.conf` 在启动时加载这两个模块，
+供 BlueZ 创建蓝牙 HID 输入设备并由小米 HID 驱动处理[笔的压感和按键](../../docs/devel/hardware/pen-protocol.md)。
 
 `usr/lib/piano/bluetooth-address.py` 由现有无线初始化脚本运行一次，只为缺少地址的板载控制器读取原厂 persist。原厂地址不可用时使用 SoC 型号与序列号派生稳定地址；已配置的控制器直接跳过。该程序使用标准 Bluetooth MGMT，不增加常驻服务，也不写原厂分区。Python 和挂载工具由发行版配方声明，手工刷写通用 ESP 不再需要预先填写地址。
 

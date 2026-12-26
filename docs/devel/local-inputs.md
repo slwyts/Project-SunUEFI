@@ -7,8 +7,8 @@
 | 目标 | 必需输入 | 校验来源 | 准备方式 |
 | --- | --- | --- | --- |
 | 产品固件 | `vendor/piano/`（板级 DTB、xbl-config DTB、原生 PE/DEPEX） | `tools/piano_vendor_inputs.py` 核对哈希 | 仓库已内置清理后的板级文件；通过 `python3 tools/piano_vendor_inputs.py` 验证 |
-| 救援 RAM 内核 | 对应提交的内核源码、config、编译器，静态 ARM64 BusyBox | `linux/kernel-profiles.json` | `python3 tools/build_kernel.py` |
-| Linux 内核、模块和[板级设备树](linux/kernel.md#板级设备树) | 稳定版内核源码、[补丁系列](../../patches/linux/7.3/series.json)、内核配置和编译器 | `build/release/source-manifest.json`、`artifacts/kernels/release/manifest.json` | `./build.sh linux` |
+| 救援 RAM 内核 | 对应提交的内核源码、[`piano-ram.config`](../../linux/configs/piano-ram.config) 和编译器 | `linux/kernel-profiles.json` | `python3 tools/build_kernel.py --profile stable --mode ram` |
+| Linux 内核、模块和[板级设备树](linux/kernel.md#板级设备树) | 稳定版内核源码、[补丁系列](../../patches/linux/7.3/series.json)、[`piano_defconfig`](../../linux/configs/piano_defconfig) 和编译器 | `build/release/source-manifest.json`、`artifacts/kernels/release/manifest.json` | `./build.sh linux` |
 | 磁盘根系统与 ESP | ARM64 根文件系统、内核与模块、BusyBox、`artifacts/kernels/release/board.dtb` | `tools/package_release.py` 配套校验 | `./build.sh package` |
 
 ## 原厂提取与原生模块

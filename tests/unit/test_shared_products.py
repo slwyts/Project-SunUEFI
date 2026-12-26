@@ -98,13 +98,13 @@ class SharedProductsTests(unittest.TestCase):
         (self.root / 'config').mkdir()
         (self.root / 'tools').mkdir()
         (self.root / 'config/release.json').write_bytes((ROOT / 'config/release.json').read_bytes())
-        helpers = ('tools/fdt.py',
+        helpers = ('linux/configs/piano_defconfig', 'tools/fdt.py',
                    'tools/package/85-piano-boot-space.install', 'tools/package/boot.py',
                    'tools/package/95-piano-boot-history.install',
                    'tools/package/kernel.py', 'tools/package/v4l2loopback.py',
                    'tools/package/archive.py', 'tools/package/download.py',
                    'tools/build/cache.py')
-        not_inputs = ('tools/check_host.py', 'tools/prepare_nv_runtime_guard.py',
+        not_inputs = ('linux/configs/piano-ram.config', 'tools/check_host.py', 'tools/prepare_nv_runtime_guard.py',
                       'tools/build/overlay_packages.py', 'tools/build/overlay_cache.py')
         for name in (*helpers, *not_inputs):
             path = self.root / name
@@ -172,6 +172,33 @@ class SharedProductsTests(unittest.TestCase):
                 toolchain.assert_not_called()
                 command.assert_not_called()
             self.assertEqual(marker.read_bytes(),before)
+
+    def test_kernel_restore_requires_release_defconfig_and_normal_pm(self):
+        import build_piano_full_kernel as kernel
+        artifact = self.root / 'artifacts/kernels/release'
+        source = self.root / 'build/release'
+        artifact.mkdir(parents=True)
+        source.mkdir(parents=True)
+        (source / 'source-manifest.json').write_text(json.dumps({'actual_commit': 'a' * 40}))
+        policy = kernel.kernel_policy_identity(ROOT)
+        (self.root / 'config').mkdir()
+        (self.root / 'config/release.json').write_bytes((ROOT / 'config/release.json').read_bytes())
+        inputs = kernel.input_hashes(ROOT)
+        for name in inputs:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((ROOT / name).read_bytes())
+        record = {'source_commit': 'a' * 40, 'kernel_policy': policy['policy'],
+                  'kernel_policy_sha256': policy['sha256'], 'inputs': inputs, 'pm_debug': True}
+        marker = artifact / 'manifest.json'
+        marker.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError, 'power management'):
+            shared.check_kernel_hot_inputs(self.root)
+        record['pm_debug'] = False
+        del inputs['linux/configs/piano_defconfig']
+        marker.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError, 'inputs differ'):
+            shared.check_kernel_hot_inputs(self.root)
 
     def test_failed_build_never_publishes_a_cache_receipt(self):
         with patch.object(shared, 'identity', return_value=({'kind': 'firmware'}, 'key')), \

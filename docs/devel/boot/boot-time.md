@@ -83,10 +83,10 @@ UFS ext4 根分区，initramfs 不解压 root tar。
 | `basic.target`，PID1 之后 | 48.395 s | 35.155 s |
 | `piano-display.service` 自身 | 15.796 s | 14.802 s |
 
-CPUCP 是 SM8750 SCMI mailbox 的供应驱动。默认构建现在合入
-`linux/configs/piano-cpucp-early.config` 的 `CONFIG_QCOM_CPUCP_MBOX=y`，
-使其在 `core_initcall` 注册；SCMI 协议、mailbox transport 和 cpufreq 也为
-builtin。磁盘 initramfs 的模块依赖处理同时接受 module 与 builtin。
+CPUCP 为 SM8750 的 SCMI 提供 mailbox 通道。
+[内核配置](../../../linux/configs/piano_defconfig) 通过 `CONFIG_QCOM_CPUCP_MBOX=y`
+将驱动编进内核，使其在 `core_initcall` 注册。SCMI 协议、mailbox 传输和
+cpufreq 驱动也编进内核。磁盘 initramfs 检查依赖时同时识别模块和内置驱动。
 
 a8 的原始 journal 字段确认 SCMI bus 在 **1.405523 秒**注册，协议在
 **15.649120 秒**成功通信，早于 PID1 的 45.667 秒。之前文本中的
