@@ -51,6 +51,24 @@ class ProductBuilderTests(unittest.TestCase):
         for forbidden in ('SetTimer','TimerRelative','ResetSystem','UnloadImage','RamAppEntry'):
             self.assertNotIn(forbidden,source)
 
+    def test_smbios_modules_and_library_wiring(self):
+        self.assertEqual(
+            product.SMBIOS_MODULES,
+            ('MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf',
+             'SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf'),
+        )
+        smbios_dir = ROOT / 'uefi/components/smbios'
+        inf = (smbios_dir / 'PianoSmBiosTableLib.inf').read_text()
+        src = (smbios_dir / 'PianoSmBiosTableLib.c').read_text()
+        self.assertIn('LIBRARY_CLASS                  = SmBiosTableLib|DXE_DRIVER', inf)
+        self.assertIn('MiscChassisTablet', src)
+        self.assertIn('"Xiaomi Pad"', src)
+        self.assertIn('"Qualcomm"', src)
+        builder_src = (ROOT / 'tools/prepare_product.py').read_text()
+        self.assertIn('SmBiosTableLib|pianoProductPkg/Library/PianoSmBiosTableLib/PianoSmBiosTableLib.inf', builder_src)
+        self.assertIn('PcdFirmwareVendor|L"Project SunUEFI"', builder_src)
+        self.assertIn('PcdFirmwareVersionString|L"SunUEFI"', builder_src)
+
     def test_actual_prepared_manifest_if_present_has_all_shared_bindings(self):
         path=ROOT/'build/product/prepared-manifest.json'
         if not path.exists():self.skipTest('product source not prepared')

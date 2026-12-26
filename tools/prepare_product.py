@@ -86,6 +86,8 @@ HOST_MODULES=('MdeModulePkg/Bus/Pci/XhciDxe/XhciDxe.inf','MdeModulePkg/Bus/Usb/U
     'MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf')
 ACPI_MODULES=('MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf',
               'MdeModulePkg/Universal/Acpi/AcpiPlatformDxe/AcpiPlatformDxe.inf')
+SMBIOS_MODULES=('MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf',
+                'SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf')
 ACPI_TABLES='pianoProductPkg/AcpiTables/AcpiTables.inf'
 
 
@@ -503,6 +505,7 @@ def prepare(root=ROOT):
     shutil.copytree(root/'uefi/components/unixnu/Drivers/PianoPayloadDxe',target/'Drivers/PianoPayloadDxe',dirs_exist_ok=True)
     shutil.copyfile(root/'uefi/components/unixnu/Include/PianoUnixnuHandoff.h',target/'Drivers/PianoPayloadDxe/PianoUnixnuHandoff.h')
     shutil.copytree(root/'uefi/components/acpi',target/'AcpiTables')
+    shutil.copytree(root/'uefi/components/smbios',target/'Library/PianoSmBiosTableLib')
     app=target/'Applications/ProductCore';app.mkdir(parents=True)
     for name in SOURCE_NAMES:shutil.copyfile(core_source(name, root),app/name)
     from fdt import read_fdt
@@ -577,7 +580,11 @@ def prepare(root=ROOT):
   PianoProductPumpLib|MdePkg/Library/PianoProductPumpLib/PianoProductPumpLib.inf
 [LibraryClasses.common.DXE_CORE]
   PianoProductExitLib|MdePkg/Library/PianoProductExitLib/PianoProductExitLib.inf
+[PcdsFixedAtBuild]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"Project SunUEFI"
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"SunUEFI"
 [LibraryClasses]
+  SmBiosTableLib|pianoProductPkg/Library/PianoSmBiosTableLib/PianoSmBiosTableLib.inf
   RealTimeClockLib|pianoProductPkg/Library/UnsupportedRealTimeClockLib/UnsupportedRealTimeClockLib.inf
   BootLogoLib|MdeModulePkg/Library/BootLogoLib/BootLogoLib.inf
   ShellLib|ShellPkg/Library/UefiShellLib/UefiShellLib.inf
@@ -637,7 +644,7 @@ def prepare(root=ROOT):
     dsc.write_text(text)
     fdf=target/'pianoProduct.fdf';text=fdf.read_text().replace('# Host-only stage-0 diagnostic; NOT hardware validated.','# Single PianoUEFI product integration candidate; INCOMPLETE_NOT_RELEASE.')
     text=text.replace('SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf','pianoProductPkg/Drivers/PianoGopDxe/PianoGopDxe.inf')
-    modules=DISK_MODULES+HOST_MODULES+ACPI_MODULES+SETUP_FV_MODULES+(
+    modules=DISK_MODULES+HOST_MODULES+ACPI_MODULES+SMBIOS_MODULES+SETUP_FV_MODULES+(
         BOOT_PICKER_MODULE,'pianoProductPkg/'+SIMPLEINIT_BOOT_MODULE,'pianoProductPkg/'+ANDROID_BOOT_MODULE,'MdeModulePkg/Logo/LogoDxe.inf',
         'ShellPkg/Application/Shell/Shell.inf','pianoProductPkg/Applications/ProductCore/ProductCore.inf')
     text=text.replace('!include SiliciumPkg/Common.fdf.inc',''.join('  INF '+module+'\n' for module in modules)+
