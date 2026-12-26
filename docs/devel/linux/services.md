@@ -11,8 +11,8 @@
 | DMA 状态诊断 | [`linux/userspace/piano-ram-hardware-prepare`](../../../linux/userspace/piano-ram-hardware-prepare) | 仅用于显式诊断，不阻止模块自动探测 |
 | 手指帧解码与多点输入 | [`0499-LOCAL-input-nt36532e-matrix.patch`](../../../patches/linux/7.3/0499-LOCAL-input-nt36532e-matrix.patch) | 编入 `nt36532e_ts`，在现有 SPI 中断线程中直接上报标准输入事件 |
 | 内核笔解码与 BLE 融合 | [`0532-LOCAL-input-nt36532e-pen.patch`](../../../patches/linux/7.3/0532-LOCAL-input-nt36532e-pen.patch) | 编入 `nt36532e_ts`；从标准固件目录加载数字校准，由物理 SPI tablet-tool 上报输入 |
-| 原始帧诊断 | [`upstream/debian-piano-current/initramfs/touch-view/piano-touch-view.c`](../../../upstream/debian-piano-current/initramfs/touch-view/piano-touch-view.c) | 派生后编译为 `/usr/bin/piano-touch-view`；由开发者手动运行 |
-| 触屏程序的本地观测补丁 | [`tools/patches/piano-touch-view-observability.patch`](../../../tools/patches/piano-touch-view-observability.patch) | `build_piano_runtime_helpers.py` 派生源码，`build_release_helpers.py` 编译 |
+| 触屏诊断与 USB PD 定位工具的入口 | [`linux/userspace/runtime/`](../../../linux/userspace/runtime/) | 运行库和发行包共用同一份 Makefile，分别安装到 `/usr/bin/piano-touch-view` 和 `/usr/sbin/piano-pd-locator` |
+| 触屏原始帧诊断 | [上游触屏程序](../../../upstream/debian-piano-current/initramfs/touch-view/piano-touch-view.c)和[本地观测补丁](../../../tools/patches/piano-touch-view-observability.patch) | `build_piano_runtime_helpers.py` 在构建目录里给上游副本打补丁，Make 将其与入口和笔解码库链接 |
 | 相机服务、图像处理与控制接口 | [`linux/bsp/optional/camera/`](../../../linux/bsp/optional/camera/) 与 [`linux/userspace/camera/`](../../../linux/userspace/camera/) | 共用 Makefile 编译服务与客户端，两条运行库构建入口使用同一份源码 |
 | 音频 UCM、模块加载参数、udev 配置 | [`linux/bsp/common/`](../../../linux/bsp/common/) | 按目录布局安装；文件清单在 `linux/bsp/manifest.json` |
 | Linux 调试入口与引导脚本 | [`linux/userspace/`](../../../linux/userspace/) | 包含 `piano-debug-bootstrap`、debug/serial unit、磁盘与 RAM 引导脚本 |

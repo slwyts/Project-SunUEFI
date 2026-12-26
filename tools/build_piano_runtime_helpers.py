@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """One reproducible Piano runtime build/stage entry; no device or global install.
 
-Small generated main wrappers add a --help path to external helpers. Camera
-sources provide their own main entry and are built through their Makefile. Touch
-diagnostics are applied to a copied, pinned public source. A new output directory
-is mandatory; the public checkout and device remain untouched.
+The runtime, pen and camera Makefiles build the native programs. Touch
+diagnostics are applied to a copy of the pinned source in a new output directory.
 """
 import argparse
 import hashlib
@@ -62,6 +60,9 @@ TOUCH_PEN_PATCH=ROOT/'tools/patches/piano-touch-view-pen-owner.patch'
 TOUCH_EPOCH_PATCH=ROOT/'tools/patches/piano-touch-view-epoch-reset.patch'
 TOUCH_LINE_NOISE_PATCH=ROOT/'tools/patches/piano-touch-view-line-noise.patch'
 TOUCH_PALM_PATCH=ROOT/'tools/patches/piano-touch-view-palm-rejection.patch'
+TOUCH_PATCHES = (TOUCH_DIAGNOSTICS_PATCH, TOUCH_CAPTURE_PATCH, TOUCH_PEN_PATCH,
+                 TOUCH_EPOCH_PATCH, TOUCH_LINE_NOISE_PATCH, TOUCH_PALM_PATCH)
+HELPER_SOURCE = ROOT / 'linux/userspace/runtime'
 
 
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -128,15 +129,6 @@ def source_patches(series):
     return patches
 
 
-def entry_source(name):
-    if name not in PUBLIC_SOURCES:raise ValueError('Unknown runtime helper')
-    signature='int PianoOriginalMain(int,char **);'if name=='piano-touch-view'else'int PianoOriginalMain(void);'
-    normal='return PianoOriginalMain(argc,argv);'if name=='piano-touch-view'else'if(argc!=1){fprintf(stderr,"Use --help or no arguments.\\n");return 2;} return PianoOriginalMain();'
-    description=' Optional --diagnostics N emits touch JSON; --capture FILE saves this reader\'s complete raw records with --capture-seconds N (1..10, default5, max16MiB). Both default off.'if name=='piano-touch-view'else''
-    if name=='piano-touch-view':description+=' --pen-ini ACTUAL.ini --pen-pressure-max-age-ms N enables the calibrated pen owner; add --pen-input in input mode for tablet-tool events, or --pen-json for diagnostics. No pen options means no pen/HID setup.'
-    return '#include <stdio.h>\n#include <string.h>\n'+signature+'\nint main(int argc,char **argv){if(argc==2 && !strcmp(argv[1],"--help")){puts("'+name+': Linux Piano runtime helper; --help performs no device access.'+description+'");return 0;}'+normal+'}\n'
-
-
 def derive_touch_source(public, output):
     """Apply diagnostics/capture and the pen bridge to one public source copy."""
     relative,pin,_=PUBLIC_SOURCES['piano-touch-view'];original=Path(public)/relative
@@ -144,7 +136,7 @@ def derive_touch_source(public, output):
     folder=Path(output)/'piano-touch-source';target=folder/relative
     target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(original,target)
     patches=[]
-    for patch in (TOUCH_DIAGNOSTICS_PATCH,TOUCH_CAPTURE_PATCH,TOUCH_PEN_PATCH,TOUCH_EPOCH_PATCH,TOUCH_LINE_NOISE_PATCH,TOUCH_PALM_PATCH):
+    for patch in TOUCH_PATCHES:
         if patch in (TOUCH_PEN_PATCH,TOUCH_PALM_PATCH):
             subprocess.run(['patch','--batch','--forward','--fuzz=0',
                             '--no-backup-if-mismatch','-p1','-i',str(patch)],cwd=folder,check=True)
@@ -425,27 +417,50 @@ def build_pen_core(output, cc_flags, sysroot=None, env=None, emulator=None, *, k
     return files,record
 
 
-def build_touch_binary(output, cc_flags, uapi, source, pen_record, env=None, linker_flags=()):
-    """Keep the public touch/entry C ABI; link the shared C++ pen archive last."""
-    output=Path(output);env=os.environ.copy() if env is None else env
-    entry=output/'piano-touch-view-entry.c';entry.write_text(entry_source('piano-touch-view'))
-    obj=output/'piano-touch-view.o';entry_obj=output/'piano-touch-view-entry.o'
-    binary=output/'piano-touch-view';log=output/'build.log'
-    archive=output/pen_record['archive']['file']
-    run([*cc_flags,'-isystem',Path(uapi)/'include','-I',output/'pen-source',
-         '-Dmain=PianoOriginalMain','-c',source,'-o',obj],env,log)
-    # A C++ link driver must not compile the C wrapper: its external entry
-    # would otherwise be mangled and fail to match PianoOriginalMain.
-    run([*cc_flags,'-c',entry,'-o',entry_obj],env,log)
-    run([*pen_record['cxx_command'],*linker_flags,'-static',entry_obj,obj,archive,
-         '-lm','-o',binary],env,log)
-    row=verify_elf(binary)
-    row.update(entry_sha256=sha(entry),entry_compile_language='c',final_link_language='c++',
-               pen_archive_sha256=pen_record['archive']['sha256'],
-               pen_source_files={str(Path(path).relative_to(ROOT)):digest
-                                 for path,digest in pen_record['inputs'].items()
-                                 if Path(path).is_relative_to(ROOT/'linux/userspace/pen')})
-    return row
+def helper_inputs(public):
+    paths = [HELPER_SOURCE / 'Makefile', *TOUCH_PATCHES]
+    for name, (relative, _, _) in PUBLIC_SOURCES.items():
+        paths.extend((HELPER_SOURCE / (name + '-entry.c'), public / relative))
+    return {str(path): sha(path) for path in paths}
+
+
+def build_public_helpers(public, output, cc_flags, uapi, pen_record, emulator=None,
+                         env=None, linker_flags=()):
+    """Build both external programs and check their device-free help paths."""
+    inputs = helper_inputs(public)
+    for name, (relative, digest, _) in PUBLIC_SOURCES.items():
+        if inputs[str(public / relative)] != digest:
+            raise ValueError('Runtime helper source changed: ' + name)
+    touch, touch_record = derive_touch_source(public, output)
+    pd = public / PUBLIC_SOURCES['piano-pd-locator'][0]
+    command = ['make', '-C', HELPER_SOURCE, 'OUT=' + str(output),
+               'TOUCH_SOURCE=' + str(touch), 'PD_SOURCE=' + str(pd),
+               'PEN_LIB=' + str(output / pen_record['archive']['file']),
+               'CC=' + shlex.join(map(str, cc_flags)),
+               'CXX=' + shlex.join(pen_record['cxx_command']),
+               'CPPFLAGS=' + shlex.join(['-isystem', str(uapi / 'include')]),
+               'CFLAGS=', 'LDFLAGS=' + shlex.join(['-static', *linker_flags])]
+    run(command, env, output / 'build.log')
+    files = {}
+    for name, (_, digest, destination) in PUBLIC_SOURCES.items():
+        binary = output / name
+        item = verify_elf(binary)
+        check = ([str(emulator)] if emulator else []) + [str(binary), '--help']
+        subprocess.run(check, env=env, capture_output=True, timeout=10, check=True)
+        entry = HELPER_SOURCE / (name + '-entry.c')
+        item.update(file=name, mode=0o755, source_sha256=digest,
+                    entry_sha256=inputs[str(entry)], entry_compile_language='c',
+                    compile_exit_code=0, help_exit_code=0, help_no_device_access=True)
+        if name == 'piano-touch-view':
+            item.update(touch_record, final_link_language='c++',
+                        pen_archive_sha256=pen_record['archive']['sha256'],
+                        pen_source_files={str(Path(path).relative_to(ROOT)): pin
+                                          for path, pin in pen_record['inputs'].items()
+                                          if Path(path).is_relative_to(ROOT / 'linux/userspace/pen')})
+        files[destination] = item
+    if inputs != helper_inputs(public) or sha(touch) != touch_record['effective_source_sha256']:
+        raise ValueError('Runtime helper sources changed during the build')
+    return files, inputs
 
 
 def stage(output,destination,*,ram_boot=False):
@@ -496,10 +511,6 @@ def build(args):
     inputs={str(Path(__file__).resolve()):sha(Path(__file__).resolve())}
     for path in (Path(prepare_kernel_llvm.__file__),prepare_kernel_llvm.POLICY):
         inputs[str(path)]=sha(path)
-    inputs[str(TOUCH_DIAGNOSTICS_PATCH)]=sha(TOUCH_DIAGNOSTICS_PATCH)
-    inputs[str(TOUCH_CAPTURE_PATCH)]=sha(TOUCH_CAPTURE_PATCH)
-    inputs[str(TOUCH_PEN_PATCH)]=sha(TOUCH_PEN_PATCH)
-    inputs[str(TOUCH_EPOCH_PATCH)]=sha(TOUCH_EPOCH_PATCH)
     for patch in [Path(v4l2loopback.__file__),ROOT/'sources.lock.json',
                   v4l2loopback.PATCH_SERIES,*source_patches(v4l2loopback.PATCH_SERIES)]:
         inputs[str(patch)]=sha(patch)
@@ -527,33 +538,20 @@ def build(args):
         for path in (sysroot/folder).rglob('*'):
             if path.is_file()and path.suffix in ('.h','.a','.o'):inputs[str(path)]=sha(path)
     if not(sysroot/'usr/lib/aarch64-linux-gnu/libc.a').is_file():raise ValueError('Verified official ARM64 static sysroot unavailable')
-    for name,(path,pin,_)in PUBLIC_SOURCES.items():
-        p=public/path
-        if sha(p)!=pin:raise ValueError('Public helper source changed: '+name)
-        inputs[str(p)]=pin
     for folder in (public/'topology',args.macros.resolve()/'audioreach'):
         inputs.update({str(folder/name):digest for name,digest in tree_files(folder).items()})
     inputs[str(public/'scripts/build-topology.sh')]=sha(public/'scripts/build-topology.sh')
-    inputs.update(identity['inputs']);output.mkdir(parents=True);log=output/'build.log';files={};commands=[]
+    inputs.update(identity['inputs']);output.mkdir(parents=True);log=output/'build.log';files={}
     flags=[tools/'clang','--target=aarch64-linux-gnu','--sysroot='+str(sysroot),'--gcc-toolchain='+str(sysroot/'usr'),'-O2','-Wall','-Wextra','-Werror']
-    touch_source,touch_provenance=derive_touch_source(public,output)
     pen_files,pen_record=build_pen_core(
         output,flags,sysroot,env,qemu,kernel=identity,firmware_root=args.firmware_root)
     files.update(pen_files);inputs.update(pen_record['inputs'])
     camera_files,camera_record=build_camera(output,flags,pen_record['cxx_command'],uapi,sysroot,env,qemu,('-fuse-ld=lld',))
     files.update(camera_files);inputs.update(camera_record['inputs'])
-    for name,(path,pin,destination)in PUBLIC_SOURCES.items():
-        entry=output/(name+'-entry.c');entry.write_text(entry_source(name));obj=output/(name+'.o');binary=output/name
-        effective_source=touch_source if name=='piano-touch-view'else public/path
-        if name=='piano-touch-view':
-            row=build_touch_binary(output,flags,uapi,effective_source,pen_record,env,('-fuse-ld=lld',))
-        else:
-            run([*flags,'-isystem',uapi/'include','-Dmain=PianoOriginalMain','-c',effective_source,'-o',obj],env,log)
-            run([*flags,'-fuse-ld=lld','-static',entry,obj,'-lm','-o',binary],env,log)
-            row=verify_elf(binary)
-        help_result=subprocess.run([str(qemu),str(binary),'--help'],capture_output=True,text=True,timeout=10,check=True)
-        row.update({'file':name,'mode':0o755,'source_sha256':pin,'entry_sha256':sha(entry),'compile_exit_code':0,'help_exit_code':help_result.returncode,'help_no_device_access':True});files[destination]=row
-        if name=='piano-touch-view':row.update(touch_provenance)
+    helper_files, helper_sources = build_public_helpers(
+        public, output, flags, uapi, pen_record, qemu, env, ('-fuse-ld=lld',))
+    files.update(helper_files)
+    inputs.update(helper_sources)
     wrapper=output/'host-bin';wrapper.mkdir();exe=wrapper/'alsatplg';launch=[alsa['loader'],'--library-path',str(alsa_root/'usr/lib/x86_64-linux-gnu'),str(alsa_root/'usr/bin/alsatplg')]
     import shlex
     exe.write_text('#!/bin/sh\nexec '+shlex.join(launch)+' "$@"\n');exe.chmod(0o755);top_env=env.copy();top_env['PATH']=str(wrapper)+os.pathsep+top_env['PATH']

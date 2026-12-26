@@ -32,6 +32,7 @@ def inputs_current(output):
                  *[ROOT / name for name in runtime.PEN_CALIBRATION_PATHS.values()]]
     return (
         record.get('producer', {}).get('sha256') == runtime.sha(Path(__file__))
+        and record.get('inputs') == runtime.helper_inputs(ROOT / 'upstream/debian-piano-current')
         and all(pen.get('inputs', {}).get(str(path)) == runtime.sha(path)
                 for path in pen_paths)
         and record.get('fingerprint', {}).get('inputs')
@@ -92,8 +93,6 @@ def build(kernel, source, kernel_build, output, cc, sysroot, firmware_root=None)
             flags += ['--sysroot=' + str(sysroot), '--gcc-toolchain=' + str(sysroot / 'usr')]
     if sysroot and 'clang' not in Path(compiler).name:
         flags += ['--sysroot=' + str(sysroot)]
-    files = {}
-    touch, touch_record = runtime.derive_touch_source(public, output)
     native = platform.machine() in ('aarch64', 'arm64')
     emulator = None if native else shutil.which('qemu-aarch64-static') or shutil.which('qemu-aarch64')
     if not native and not emulator:
@@ -101,33 +100,15 @@ def build(kernel, source, kernel_build, output, cc, sysroot, firmware_root=None)
     pen_files, pen_record = runtime.build_pen_core(
         output, flags, sysroot, emulator=emulator, kernel=identity,
         firmware_root=firmware_root)
+    files, inputs = runtime.build_public_helpers(public, output, flags, uapi, pen_record, emulator)
     files.update(pen_files)
-    for name, (relative, digest, destination) in runtime.PUBLIC_SOURCES.items():
-        original = public / relative
-        if runtime.sha(original) != digest:
-            raise ValueError('Runtime helper source changed: ' + name)
-        source_file = touch if name == 'piano-touch-view' else original
-        entry, obj, binary = output / (name + '-entry.c'), output / (name + '.o'), output / name
-        entry.write_text(runtime.entry_source(name))
-        if name == 'piano-touch-view':
-            item = runtime.build_touch_binary(output, flags, uapi, source_file, pen_record)
-        else:
-            run([*flags, '-isystem', uapi / 'include', '-Dmain=PianoOriginalMain',
-                 '-c', source_file, '-o', obj])
-            run([*flags, '-static', entry, obj, '-lm', '-o', binary])
-            item = runtime.verify_elf(binary)
-        run(([emulator] if emulator else []) + [binary, '--help'])
-        item.update(file=name, mode=0o755, source_sha256=digest, help_no_device_access=True)
-        if name == 'piano-touch-view':
-            item.update(touch_record)
-        files[destination] = item
     fingerprint = build_piano_fingerprint.prepare_desktop_backend(output, uapi)
     if runtime.kernel_identity(kernel_build, source, commit, release) != identity:
         raise ValueError('Kernel source/ABI changed during runtime helper build')
     result = {'status': 'RUNTIME_COMPILED_NOT_DEVICE_TESTED', 'kernel': identity,
         'public_commit': runtime.PUBLIC_COMMIT, 'runtime_files': files, 'pen_core': pen_record,
         'producer': {'file': 'tools/build_release_helpers.py', 'sha256': runtime.sha(Path(__file__))},
-        'fingerprint': fingerprint,
+        'fingerprint': fingerprint, 'inputs': inputs,
         'uapi_sha256': uapi_digest, 'uapi_source_commit': commit,
         'hardware_verified': False,
         'toolchain': {'compiler': compiler, 'compiler_sha256': runtime.sha(Path(compiler)),

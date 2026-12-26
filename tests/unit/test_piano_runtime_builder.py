@@ -1,6 +1,5 @@
 """Actual runtime compilation and exact kernel/stage refusal, no live root edit."""
 from pathlib import Path
-import json
 import shutil
 import subprocess
 import sys
@@ -27,15 +26,37 @@ class PianoRuntimeBuilderTests(unittest.TestCase):
             destination=Path(directory)/'unused-stage'
             with self.assertRaisesRegex(ValueError,'derived'):runtime.stage(output,destination)
 
-    def test_actual_kernel_release_mismatch_and_entry_help_branch(self):
+    def test_actual_kernel_release_mismatch(self):
         source=ROOT/'build/kernel-worktrees/piano-full-integration';build=ROOT/'build/kernels/full-integration'
         if not(build/'Module.symvers').exists():self.skipTest('Full candidate kernel not built')
         with self.assertRaisesRegex(ValueError,'release differs'):runtime.kernel_identity(build,source,runtime.UAPI_COMMIT,'7.2.6-wrong')
         identity=runtime.kernel_identity(build,source,runtime.UAPI_COMMIT,runtime.DEFAULT_RELEASE);self.assertEqual(identity['commit'],runtime.UAPI_COMMIT)
-        for name in ('piano-pd-locator',):
-            text=runtime.entry_source(name);self.assertIn('PianoOriginalMain(void)',text)
-            self.assertLess(text.index('"--help"'),text.index('return PianoOriginalMain()'))
-        with self.assertRaises(ValueError):runtime.entry_source('untrusted-program')
+
+    def test_helper_help_and_invalid_arguments(self):
+        public = ROOT / 'upstream/debian-piano-current'
+        if not all((public / source).is_file() for source, _, _ in runtime.PUBLIC_SOURCES.values()):
+            self.skipTest('Runtime sources not prepared')
+        if not all(shutil.which(cmd) for cmd in ('make', 'cc', 'g++')):
+            self.skipTest('Native build tools unavailable')
+        with tempfile.TemporaryDirectory(prefix='runtime-helpers-') as directory:
+            output = Path(directory)
+            pen = ROOT / 'linux/userspace/pen'
+            archive = output / 'pen-core/libpiano-pen-core.a'
+            subprocess.run(['make', '-C', pen, 'OUT=' + str(archive.parent), archive], check=True)
+            touch, _ = runtime.derive_touch_source(public, output)
+            pd = public / runtime.PUBLIC_SOURCES['piano-pd-locator'][0]
+            subprocess.run(['make', '-C', runtime.HELPER_SOURCE, 'OUT=' + str(output),
+                            'PEN_INCLUDE=' + str(pen), 'TOUCH_SOURCE=' + str(touch),
+                            'PD_SOURCE=' + str(pd)], check=True)
+            for name in runtime.PUBLIC_SOURCES:
+                with self.subTest(name=name):
+                    help_result = subprocess.run([output / name, '--help'], capture_output=True,
+                                                 text=True, timeout=5, check=True)
+                    self.assertIn(name, help_result.stdout)
+                    invalid = subprocess.run([output / name, '--invalid'], capture_output=True,
+                                             text=True, timeout=5)
+                    self.assertEqual(invalid.returncode, 2)
+                    self.assertTrue(invalid.stderr)
 
 
 if __name__=='__main__':unittest.main()
