@@ -1,4 +1,4 @@
-"""Actual Git change lists select public product builds, without device inputs."""
+"""Actual Git change lists select only affected product builds; full builds stay explicit."""
 from pathlib import Path
 import os
 import subprocess
@@ -22,6 +22,43 @@ class CiBuildTargetsTests(unittest.TestCase):
             self.assertEqual(targets.overlay_targets(selected), ['nyarch-gnome', 'steamos'])
         self.assertEqual(targets.overlay_targets(['debian-kde']), ['debian-gnome'])
         self.assertEqual(targets.overlay_targets(['linux']), [])
+        self.assertEqual(targets.overlay_targets(['uefi']), [])
+
+    def test_incremental_routing_builds_only_affected_targets(self):
+        # UEFI-only changes must not rebuild Linux or any distribution rootfs.
+        self.assertEqual(targets.select(['uefi/core/product/PianoProductCore.c']), ['uefi'])
+        self.assertEqual(targets.select(['tools/build_simpleinit.sh']), ['uefi'])
+        self.assertEqual(targets.select(['patches/firmware/series.json']), ['uefi'])
+        self.assertEqual(targets.shared_kinds(['uefi']), ['firmware'])
+
+        # Kernel-only changes build only linux (kernel + repo packages), not all rootfs images.
+        self.assertEqual(
+            targets.select(['patches/linux/7.3/0665-LOCAL-arm64-dts-qcom-sm8750-piano-match-firmware-memory-reservations.patch']),
+            ['linux'],
+        )
+        self.assertEqual(targets.select(['config/kernel-llvm.json']), ['linux'])
+        self.assertEqual(targets.shared_kinds(['linux']), ['kernel'])
+
+        # Combined UEFI + kernel change builds both shared layers without rebuilding distros.
+        self.assertEqual(
+            targets.select(['uefi/core/product/PianoProductCore.c', 'patches/linux/7.3/series.json']),
+            ['uefi', 'linux'],
+        )
+        self.assertEqual(targets.shared_kinds(['uefi', 'linux']), ['firmware', 'kernel'])
+
+        # Per-distro and per-desktop changes route strictly to affected distros.
+        self.assertEqual(targets.select(['tools/build_gnome_shell_packages.py']), ['debian-gnome'])
+        self.assertEqual(targets.select(['tools/build_control_center_packages.py']), ['debian-gnome'])
+        self.assertEqual(targets.select(['tools/desktop/build_kwin_package.py']), ['debian-kde'])
+        self.assertEqual(targets.select(['linux/desktops/gnome/defaults.ini']), ['debian-gnome', 'nyarch-gnome'])
+        self.assertEqual(targets.select(['config/nyarch.json']), ['nyarch-gnome'])
+        self.assertEqual(targets.select(['linux/desktops/kde/config/kwinoutputconfig.json']), ['debian-kde'])
+        self.assertEqual(targets.select(['config/steamos.json']), ['steamos'])
+        self.assertEqual(targets.select(['patches/gamescope/series.json']), ['steamos'])
+        self.assertEqual(targets.select(['tools/build_release_rootfs.py']),
+                         ['debian-gnome', 'debian-kde', 'debian-denial'])
+        self.assertEqual(targets.select(['tools/build_nyarch_rootfs.py']),
+                         ['nyarch-gnome', 'arch-denial'])
 
     def test_denial_overlays_do_not_select_unrelated_images(self):
         self.assertEqual(targets.overlay_targets(['debian-denial']), ['debian-gnome', 'debian-denial'])
@@ -30,24 +67,26 @@ class CiBuildTargetsTests(unittest.TestCase):
                          ['debian-denial', 'arch-denial'])
         self.assertEqual(targets.select(['containers/denial.Dockerfile']),
                          ['debian-denial', 'arch-denial'])
-        self.assertEqual(targets.select(['config/denial.json', 'patches/linux/7.3/series.json']), PRODUCTS)
+        # Combining UEFI + a single distro stays incremental because kernel ABI is unchanged.
+        self.assertEqual(targets.select(['config/denial.json', 'uefi/core/product/PianoProductCore.c']),
+                         ['debian-denial', 'arch-denial'])
+        # Mixing kernel changes with any distro image rebuilds all distros so ESP and rootfs share one kernel ABI.
+        self.assertEqual(targets.select(['config/denial.json', 'patches/linux/7.3/series.json']),
+                         PRODUCTS)
 
-    def test_domains_and_shared_inputs(self):
+    def test_shared_cross_cutting_inputs_and_manual_targets(self):
         self.assertEqual(targets.select(['tools/build/check_patch_series.py']), [])
-        self.assertEqual(targets.select(['uefi/core/product/PianoProductCore.c']), PRODUCTS)
-        self.assertEqual(targets.select(['patches/linux/7.3/0665-LOCAL-arm64-dts-qcom-sm8750-piano-match-firmware-memory-reservations.patch']), PRODUCTS)
         self.assertEqual(targets.select(['config/release.json']), PRODUCTS)
         self.assertEqual(targets.select(['sources.lock.json']), PRODUCTS)
-        self.assertEqual(targets.select(['tools/build_simpleinit.sh']), PRODUCTS)
-        self.assertEqual(targets.select(['patches/firmware/series.json']), PRODUCTS)
         self.assertEqual(targets.select(['config/mesa.json']), PRODUCTS)
         self.assertEqual(targets.select(['patches/piano-sensors/import.patch']), PRODUCTS)
+        self.assertEqual(targets.select(['linux/bsp/manifest.json']), PRODUCTS)
         self.assertEqual(targets.select(['android/native/piano-boot-request.c']), PRODUCTS)
         self.assertEqual(targets.select(['uefi/handoff/bootselect/BootRequest.h']), PRODUCTS)
         self.assertEqual(targets.select(['tools/export_installer.py']), PRODUCTS)
         self.assertEqual(targets.select(['docs/user/install-from-artifact.md']), PRODUCTS)
-        self.assertEqual(targets.select(['uefi/core/product/PianoProductCore.c', 'linux/config']), PRODUCTS)
         self.assertEqual(targets.select(['README.md', 'docs/status.md']), [])
+        self.assertEqual(targets.select([], 'all'), PRODUCTS)
         self.assertEqual(targets.select([], 'debian-gnome'), ['debian-gnome'])
         self.assertEqual(targets.select(['linux/config'], 'uefi'), ['uefi'])
         self.assertEqual(targets.select(['config/release.json'], 'linux'), ['linux'])
@@ -115,9 +154,9 @@ class CiBuildTargetsTests(unittest.TestCase):
         documentation = ['LICENSE.md', 'patches/linux/LICENSE', 'patches/linux/AGENTS.md',
                          'patches/linux/README.md', 'patches/linux/7.3/README.md']
         self.assertEqual(targets.select(documentation), [])
-        self.assertEqual(targets.select([*documentation, 'patches/linux/7.3/series.json']), PRODUCTS)
+        self.assertEqual(targets.select([*documentation, 'patches/linux/7.3/series.json']), ['linux'])
         self.assertEqual(targets.select([*documentation, 'patches/linux/7.3/0001-LOCAL-fix.patch']),
-                         PRODUCTS)
+                         ['linux'])
 
     def test_snapshot_refresh_workflow_changes_alone_do_not_rebuild_products(self):
         self.assertEqual(targets.select([

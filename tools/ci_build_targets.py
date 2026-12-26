@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select the real product builds affected by a push; manual targets stay explicit."""
+"""Select only the real product builds affected by a push; full builds stay explicit."""
 import argparse
 import json
 import os
@@ -8,45 +8,213 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-FULL_FILES = {'.github/workflows/build-products.yml', '.gitmodules',
-              'build.sh', 'Makefile', 'sources.lock.json',
-              'android/native/piano-boot-request.c',
-              'uefi/handoff/bootselect/BootRequest.c',
-              'uefi/handoff/bootselect/BootRequest.h',
-              'docs/user/install-from-artifact.md'}
-FULL_PREFIXES = ('.github/workflows/_', '.github/actions/', '.github/scripts/',
-                 'tools/', 'config/', 'containers/', 'linux/',
-                 'vendor/firmware/', 'patches/', 'upstream/')
-UEFI_FILES = {'requirements-build.txt', 'tools/build_android_product_module.py',
-              'tools/build_android_module.py', 'tools/build_boot_repack.py',
-              'tools/build_boot_request.py', 'tools/build_storage.py',
-              'tools/build_resize_f2fs.py', 'tools/build_e2fs_tools.py',
-              'tools/android/piano_resize_f2fs.c', 'upstream/Mu-Silicium', 'upstream/simple-init',
-              'tools/build_product.sh', 'tools/build_simpleinit.sh', 'tools/build_stage0.sh',
-              'tools/firmware_workspace.py', 'tools/apply_firmware_patches.py',
-              'tools/prepare_simpleinit.py', 'tools/simpleinit_build_identity.py',
-              'tools/prepare_product.py', 'tools/prepare_nv_runtime_guard.py', 'tools/firmware/prepare_ext4.py',
-              'tools/package_product.py', 'tools/build_integrity.py',
-              'tools/product_payload_digest.py', 'tools/piano_vendor_inputs.py'}
-UEFI_PREFIXES = ('android/', 'uefi/', 'vendor/piano/', 'patches/firmware/',
-                 'tools/prepare_product_')
+
 DISTROS = ['debian-gnome', 'debian-kde', 'debian-denial', 'nyarch-gnome',
            'arch-denial', 'steamos']
+DEBIAN_TARGETS = ('debian-gnome', 'debian-kde', 'debian-denial')
+ARCH_TARGETS = ('nyarch-gnome', 'arch-denial')
 DENIAL_TARGETS = ('debian-denial', 'arch-denial')
-DENIAL_FILES = {'config/denial.json', 'config/keys/denial-repo-key.asc',
-                'containers/denial.Dockerfile', 'tools/build/denial.py',
-                'tools/build/denial_manifest.py', 'tools/build/denial_overlay.py',
-                'tools/desktop/build_denial.py', 'tools/desktop/denial_packages.py'}
+GNOME_TARGETS = ('debian-gnome', 'nyarch-gnome')
+KDE_TARGETS = ('debian-kde',)
 TARGETS = ('uefi', 'linux', *DISTROS)
+
+# Files that never affect any product artifact.
 NON_PRODUCT_FILES = {
     '.github/workflows/_checks.yml', '.github/workflows/_downloads.yml',
     '.github/workflows/refresh-debian-snapshot.yml',
+    '.github/workflows/publish-release-images.yml',
+    '.github/workflows/retry-downloads.yml',
     '.github/scripts/publish_build_downloads.py', '.github/scripts/publish_release_images.py',
     'tools/check_host.py', 'tools/build/check_patch_series.py',
     'tools/build/refresh_debian_snapshot.py', 'tools/ci_build_targets.py',
     'patches/linux/AGENTS.md', 'patches/linux/LICENSE', 'patches/linux/README.md',
     'patches/linux/7.3/README.md',
 }
+
+# Changes here genuinely affect every product target.
+FULL_FILES = {
+    '.github/workflows/build-products.yml',
+    '.github/workflows/_shared.yml',
+    '.github/workflows/_overlays.yml',
+    '.github/workflows/_publish.yml',
+    '.github/workflows/_rootfs.yml',
+    '.gitmodules',
+    'build.sh', 'Makefile', 'sources.lock.json', 'requirements-build.txt',
+    'config/release.json', 'config/build-container.json',
+    'config/mesa.json', 'config/libcamera.json', 'config/pipewire.json',
+    'config/fingerprint.json', 'config/plasma-camera.json',
+    'containers/Dockerfile',
+    'android/native/piano-boot-request.c',
+    'uefi/handoff/bootselect/BootRequest.c',
+    'uefi/handoff/bootselect/BootRequest.h',
+    'docs/user/install-from-artifact.md',
+}
+FULL_PREFIXES = (
+    '.github/actions/',
+    'config/keys/',
+    'linux/bsp/',
+    'linux/userspace/',
+    'vendor/firmware/',
+    'patches/mesa/',
+    'patches/libcamera/',
+    'patches/bluez/',
+    'patches/libwacom/',
+    'patches/libfprint/',
+    'patches/ffmpeg/',
+    'patches/piano-sensors/',
+    'patches/demosaic/',
+    'upstream/audioreach-topology',
+    'upstream/piano-sensors-current',
+)
+
+# Changes scoped strictly to UEFI firmware / Android assistant module.
+UEFI_FILES = {
+    'config/piano-product.json', 'config/uefi-ext4.json',
+    'config/simpleinit.static.uefi.cfg',
+    'tools/build_android_product_module.py', 'tools/build_android_module.py',
+    'tools/build_boot_repack.py', 'tools/build_boot_request.py',
+    'tools/build_storage.py', 'tools/build_resize_f2fs.py',
+    'tools/build_e2fs_tools.py', 'tools/build_product.sh',
+    'tools/build_simpleinit.sh', 'tools/build_stage0.sh',
+    'tools/firmware_workspace.py', 'tools/apply_firmware_patches.py',
+    'tools/prepare_simpleinit.py', 'tools/simpleinit_build_identity.py',
+    'tools/prepare_product.py', 'tools/prepare_nv_runtime_guard.py',
+    'tools/prepare_gui_profile.py', 'tools/product_contract.py',
+    'tools/package_product.py', 'tools/package_product_trampoline.py',
+    'tools/build_integrity.py', 'tools/product_payload_digest.py',
+    'tools/piano_vendor_inputs.py', 'tools/piano_display_mapping.py',
+    'tools/piano_inherited_clock.py', 'tools/core_source.py',
+    'upstream/Mu-Silicium', 'upstream/simple-init', 'upstream/dtc',
+}
+UEFI_PREFIXES = (
+    'android/', 'uefi/', 'vendor/piano/', 'patches/firmware/',
+    'patches/f2fs-tools/', 'tools/prepare_product_', 'tools/android/',
+    'tools/firmware/',
+)
+
+# Changes scoped strictly to the Linux kernel and kernel packages.
+KERNEL_FILES = {
+    'config/kernel-llvm.json',
+    'tools/prepare_release_kernel.py', 'tools/build/kernel.py',
+    'tools/build/kernel_worktree.py', 'tools/build_piano_full_kernel.py',
+    'tools/build_kernel.py', 'tools/prepare_linux_modules.py',
+    'tools/stage_piano_kernel_modules.py', 'tools/desktop/prepare_kernel_llvm.py',
+    'tools/package/kernel.py', 'tools/package/kernel-debian.mk',
+    'tools/package/v4l2loopback.py', 'tools/fdt.py',
+    'upstream/v4l2loopback',
+}
+KERNEL_PREFIXES = (
+    'patches/linux/', 'patches/v4l2loopback/', 'linux/configs/',
+)
+
+# Denial-specific files (both Debian & Arch Denial until Stage 4 replaces them).
+DENIAL_FILES = {
+    'config/denial.json', 'config/droidloom.json', 'config/keys/denial-repo-key.asc',
+    'containers/denial.Dockerfile', 'tools/build/denial.py',
+    'tools/build/denial_manifest.py', 'tools/build/denial_overlay.py',
+    'tools/desktop/build_denial.py', 'tools/desktop/denial_packages.py',
+    'tools/package/droidloom.py',
+}
+DENIAL_PREFIXES = ('patches/denial/',)
+
+# Per-distro / per-desktop narrow routing rules (checked in order after full/non-product).
+SCOPED_RULES = (
+    # Debian GNOME specific
+    (
+        {
+            'tools/build_gnome_shell_packages.py',
+            'tools/build_control_center_packages.py',
+            'tools/build_gsd_packages.py',
+            'tools/build_mutter_packages.py',
+            'tools/desktop/build_gdm_packages.py',
+        },
+        ('patches/gnome-shell/51.0/',),
+        ('debian-gnome',),
+    ),
+    # Debian KDE specific
+    (
+        {
+            'tools/desktop/build_kwin_package.py',
+            'tools/desktop/build_qt_multimedia_packages.py',
+        },
+        ('patches/kwin/6.7.4/', 'patches/qt6-multimedia/'),
+        ('debian-kde',),
+    ),
+    # Shared GNOME desktop patches/defaults
+    (
+        set(),
+        (
+            'linux/desktops/gnome/defaults.ini',
+            'linux/desktops/gnome/ambient-policy/',
+            'linux/desktops/gnome/patches/',
+            'patches/gnome-settings-daemon/',
+            'patches/gnome-control-center/',
+            'patches/mutter/',
+            'patches/gdm/',
+        ),
+        GNOME_TARGETS,
+    ),
+    # Nyarch GNOME specific
+    (
+        {
+            'config/nyarch.json',
+            'tools/build_nyarch_apps.py',
+            'tools/prepare_nyarch_material.py',
+            'tools/stage_nyarch_desktop.py',
+        },
+        (
+            'linux/desktops/gnome/arch/',
+            'patches/gnome-shell/51.2/',
+            'patches/blur-my-shell/',
+            'patches/material-you-colors/',
+        ),
+        ('nyarch-gnome',),
+    ),
+    # Shared KDE desktop defaults
+    (
+        set(),
+        ('linux/desktops/kde/',),
+        KDE_TARGETS,
+    ),
+    # SteamOS specific
+    (
+        {
+            'config/steamos.json', 'config/steam-client.json', 'config/steam-runtime.json',
+            'tools/build_steamos_rootfs.py', 'tools/prepare_steamos_rootfs.py',
+        },
+        (
+            'patches/gamescope/', 'patches/steamos-manager/',
+            'patches/kwin/6.6.5/', 'patches/kscreen/', 'patches/powerdevil/',
+            'patches/gtk/', 'patches/ibus/', 'patches/webrtc-audio-processing/',
+            'patches/pipewire/1.6.9/',
+        ),
+        ('steamos',),
+    ),
+    # Debian-family shared build scripts
+    (
+        {
+            'tools/build_release_rootfs.py', 'tools/prepare_debian_desktop.py',
+            'tools/desktop/debian_package.py', 'tools/build/debian.py',
+            'tools/build/debian_snapshot.py', 'upstream/debian-piano-current',
+        },
+        ('patches/pipewire/1.6.11/',),
+        DEBIAN_TARGETS,
+    ),
+    # Arch-family shared build scripts
+    (
+        {
+            'tools/build_nyarch_rootfs.py', 'tools/stage_arch_piano.py',
+            'tools/build_arch_package.py', 'tools/build_arch_ffmpeg.py',
+            'tools/build/arch_mesa.py', 'tools/desktop/libcamera_arch.py',
+            'tools/desktop/pipewire_arch.py',
+        },
+        ('patches/pipewire/1.6.12/',),
+        ARCH_TARGETS,
+    ),
+)
+
+# Remaining unmapped paths under these prefixes conservatively trigger full builds.
+FALLBACK_FULL_PREFIXES = ('tools/', 'config/', 'containers/', 'linux/', 'patches/', 'upstream/')
 
 
 def shared_kinds(targets):
@@ -59,7 +227,7 @@ def shared_kinds(targets):
 
 
 def overlay_targets(targets):
-    """Build one set of Debian overlays and the matched pacman package sets."""
+    """Build only the overlay groups needed by the selected distribution targets."""
     selected = set(targets)
     result = ['debian-gnome'] if any(name.startswith('debian-') for name in selected) else []
     # The shared Arch sensor package must have an ABI-matched SSC provider in both repositories.
@@ -106,6 +274,10 @@ def filter_publication(requested_overlays, requested_rootfs, available_overlays)
     return published_overlays, published_rootfs, skipped_overlays, skipped_rootfs
 
 
+def _matches_prefix(name, prefixes):
+    return any(name == prefix or name.startswith(prefix) for prefix in prefixes)
+
+
 def select(files, manual=None):
     if manual:
         if manual == 'all':
@@ -113,26 +285,47 @@ def select(files, manual=None):
         if manual not in TARGETS:
             raise ValueError('Unknown manual product target')
         return [manual]
-    files = list(files)
-    full = DISTROS.copy()
-    uefi = False
-    denial = False
+
+    selected = set()
     for name in files:
-        if name in NON_PRODUCT_FILES:
+        if not name or name in NON_PRODUCT_FILES:
             continue
-        if name in DENIAL_FILES or name.startswith('patches/denial/'):
-            denial = True
+        if name.startswith(('docs/', 'tests/')) and name not in FULL_FILES:
             continue
-        if name in FULL_FILES:
-            return full
-        if name in UEFI_FILES or name.startswith(UEFI_PREFIXES):
-            uefi = True
-        elif name.startswith(FULL_PREFIXES):
-            # Full already builds UEFI, kernel, Mesa, sensors, root and installer.
-            return full
-    # A normal product push always delivers the matching module, ESP and root.
-    # Firmware/kernel-only builds remain explicit maintainer dispatch options.
-    return full if uefi else list(DENIAL_TARGETS) if denial else []
+        if name.endswith(('.md', '.txt')) and name not in FULL_FILES and not name.startswith(('linux/bsp/', 'config/')):
+            continue
+        if name in FULL_FILES or _matches_prefix(name, FULL_PREFIXES):
+            return DISTROS.copy()
+        if name in DENIAL_FILES or _matches_prefix(name, DENIAL_PREFIXES):
+            selected.update(DENIAL_TARGETS)
+            continue
+        if name in UEFI_FILES or _matches_prefix(name, UEFI_PREFIXES):
+            selected.add('uefi')
+            continue
+        if name in KERNEL_FILES or _matches_prefix(name, KERNEL_PREFIXES):
+            selected.add('linux')
+            continue
+        matched = False
+        for rule_files, rule_prefixes, rule_targets in SCOPED_RULES:
+            if name in rule_files or _matches_prefix(name, rule_prefixes):
+                selected.update(rule_targets)
+                matched = True
+                break
+        if matched:
+            continue
+        if _matches_prefix(name, FALLBACK_FULL_PREFIXES):
+            return DISTROS.copy()
+
+    # Keep SunUEFI-ESP and all published rootfs images on a single kernel release:
+    # a kernel-only (or kernel+uefi) push updates packages/firmware without rebuilding
+    # rootfs images, whereas mixing kernel changes with a distro image change rebuilds
+    # all distro images so inherited rootfs archives never mismatch the new ESP kernel.
+    distros = [target for target in DISTROS if target in selected]
+    if distros:
+        if 'linux' in selected:
+            return DISTROS.copy()
+        return distros
+    return [target for target in ('uefi', 'linux') if target in selected]
 
 
 def changed_files(root, before):

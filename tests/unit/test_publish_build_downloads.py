@@ -262,6 +262,66 @@ class BuildDownloadsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'changed after publication: SunUEFI-ESP'):
                 downloads.temporary_artifact_ids('owner/repo', 5, index, 100, COMMIT)
 
+    def test_incremental_inheritance_preserves_untouched_distros_and_protects_referenced_objects(self):
+        store = BuildBucket()
+        # Run 100 produced a full set (with debian-gnome + steamos + ESP).
+        prev_prefix = 'builds/100/1/'
+        prev_meta = {'build-run': '100', 'build-attempt': '1', 'source-commit': COMMIT}
+        prev_files = {}
+        for name in ('SunUEFI-Module', 'SunUEFI-UEFI-Fastboot', 'logs',
+                     'SunUEFI-ESP', 'SunUEFI-Root-debian-gnome', 'SunUEFI-Root-steamos'):
+            filename = f'{name}.zip'
+            store.add_object(prev_prefix + filename, 10, dict(prev_meta, sha256=DIGEST))
+            prev_files[name] = {
+                'file': filename, 'size': 500, 'sha256': DIGEST,
+                'url': f'https://sunuefi-repo.okassets.uk/{prev_prefix}{filename}',
+            }
+        prev_index = {
+            'schema_version': 1, 'storage': 'Cloudflare R2', 'source_sha': COMMIT,
+            'run_id': 100, 'run_attempt': 1, 'files': prev_files,
+        }
+        prev_bytes = json.dumps(prev_index).encode()
+        store.add_object(prev_prefix + 'downloads.json', 11,
+                         dict(prev_meta, sha256=hashlib.sha256(prev_bytes).hexdigest()), prev_bytes)
+
+        # Case 1: UEFI-only incremental run 101 inherits ESP + all distros.
+        latest = downloads.latest_published_index(store, exclude=(101, 1))
+        carried_uefi = downloads.inherited_entries(latest, requested=[], built=[])
+        self.assertEqual(set(carried_uefi), {'SunUEFI-ESP', 'SunUEFI-Root-debian-gnome', 'SunUEFI-Root-steamos'})
+        fresh_uefi = {name: github_artifact(name, i)
+                      for i, name in enumerate(downloads.artifact_names([]), 1)}
+        idx_uefi = downloads.make_index(fresh_uefi, 101, 1, COMMIT, inherited=carried_uefi)
+        self.assertTrue(downloads.valid_index(idx_uefi, 101, 1))
+        summary = downloads.download_summary(idx_uefi, downloads.public_url('builds/101/1/downloads.json'))
+        self.assertIn('沿用上轮成品', summary)
+
+        # Case 2: Single-distro incremental run 102 where requested debian-gnome FAILED
+        # still inherits steamos + ESP, but does NOT inherit failed debian-gnome.
+        carried_fail = downloads.inherited_entries(latest, requested=['debian-gnome'], built=[])
+        self.assertEqual(set(carried_fail), {'SunUEFI-ESP', 'SunUEFI-Root-steamos'})
+        idx_fail = downloads.make_index(fresh_uefi, 102, 1, COMMIT, inherited=carried_fail)
+        self.assertTrue(downloads.valid_index(idx_fail, 102, 1))
+
+        # Case 3: Prune keeps referenced objects from expired run 100 while deleting unreferenced ones.
+        for run, t in ((101, 20), (102, 30), (103, 40)):
+            prefix = f'builds/{run}/1/'
+            meta = {'build-run': str(run), 'build-attempt': '1', 'source-commit': COMMIT}
+            for name in ('SunUEFI-Module', 'SunUEFI-UEFI-Fastboot', 'logs'):
+                store.add_object(prefix + f'{name}.zip', t - 1, dict(meta, sha256=DIGEST))
+            idx = downloads.make_index(fresh_uefi, run, 1, COMMIT, inherited=carried_uefi)
+            data = json.dumps(idx).encode()
+            store.add_object(prefix + 'downloads.json', t,
+                             dict(meta, sha256=hashlib.sha256(data).hexdigest()), data)
+
+        downloads.prune_builds(store, (103, 1))
+        # Expired run 100's unreferenced archives (Module/Fastboot/logs/downloads.json) are deleted,
+        # while its inherited archives (ESP, Root-debian-gnome, Root-steamos) remain intact!
+        self.assertNotIn('builds/100/1/SunUEFI-Module.zip', store.objects)
+        self.assertNotIn('builds/100/1/downloads.json', store.objects)
+        self.assertIn('builds/100/1/SunUEFI-ESP.zip', store.objects)
+        self.assertIn('builds/100/1/SunUEFI-Root-debian-gnome.zip', store.objects)
+        self.assertIn('builds/100/1/SunUEFI-Root-steamos.zip', store.objects)
+
 
 if __name__ == '__main__':
     unittest.main()

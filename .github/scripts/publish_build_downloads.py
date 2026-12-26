@@ -133,7 +133,7 @@ def latest_log_id(artifacts, attempt):
     return max(logs, default=(0, 0))[1]
 
 
-def make_index(artifacts, run_id, attempt, source_sha):
+def make_index(artifacts, run_id, attempt, source_sha, *, inherited=None):
     prefix = build_location(run_id, attempt)
     files = {}
     for name, artifact in sorted(artifacts.items()):
@@ -142,10 +142,35 @@ def make_index(artifacts, run_id, attempt, source_sha):
             'file': filename, 'url': public_url(prefix + filename),
             'sha256': artifact['digest'].removeprefix('sha256:'), 'size': artifact['size_in_bytes'],
         }
+    for name, entry in sorted((inherited or {}).items()):
+        if name not in files:
+            files[name] = dict(entry)
     return {
         'schema_version': 1, 'storage': 'Cloudflare R2', 'source_sha': source_sha,
         'run_id': run_id, 'run_attempt': attempt, 'files': files,
     }
+
+
+def inherited_entries(previous, requested, built=()):
+    """Carry forward untouched distro/ESP archives from the previous build index."""
+    if not previous:
+        return {}
+    requested_set = set(requested)
+    prev_origin = {
+        'run_id': previous['run_id'],
+        'run_attempt': previous['run_attempt'],
+        'source_sha': previous['source_sha'],
+    }
+    carried = {}
+    for name, entry in previous.get('files', {}).items():
+        if name.startswith('SunUEFI-Root-'):
+            target = name.removeprefix('SunUEFI-Root-')
+            if target in DISTROS and target not in requested_set:
+                carried[name] = {**entry, 'inherited_from': entry.get('inherited_from', prev_origin)}
+    if not built and carried and 'SunUEFI-ESP' in previous.get('files', {}):
+        esp = previous['files']['SunUEFI-ESP']
+        carried['SunUEFI-ESP'] = {**esp, 'inherited_from': esp.get('inherited_from', prev_origin)}
+    return carried
 
 
 def valid_index(index, run_id, attempt):
@@ -165,9 +190,22 @@ def valid_index(index, run_id, attempt):
     for name, file in files.items():
         if (not re.fullmatch(rf'logs|{PRODUCT_NAME}', name) or not isinstance(file, dict)
                 or file.get('file') != f'{name}.zip'
-                or file.get('url') != public_url(f'{prefix}{name}.zip')
                 or not isinstance(file.get('sha256'), str) or not re.fullmatch(SHA256, file['sha256'])
                 or type(file.get('size')) is not int or file['size'] <= 0):
+            return False
+        origin = file.get('inherited_from')
+        if origin is not None:
+            if (name in FIRMWARE_ARCHIVES or name == 'logs'
+                    or not isinstance(origin, dict)
+                    or type(origin.get('run_id')) is not int or origin['run_id'] < 1
+                    or type(origin.get('run_attempt')) is not int or origin['run_attempt'] < 1
+                    or not isinstance(origin.get('source_sha'), str)
+                    or not re.fullmatch(r'[0-9a-f]{40}', origin['source_sha'])):
+                return False
+            expected_url = public_url(build_location(origin['run_id'], origin['run_attempt']) + f'{name}.zip')
+        else:
+            expected_url = public_url(f'{prefix}{name}.zip')
+        if file.get('url') != expected_url:
             return False
     return True
 
@@ -183,6 +221,9 @@ def stage_downloads(store, index_path, index, artifacts, repository):
     prefix = build_location(index['run_id'], index['run_attempt'])
     with TemporaryDirectory(dir=index_path.parent) as directory:
         for name, file in index['files'].items():
+            if file.get('inherited_from') is not None:
+                print(f"Inheriting {file['file']} from {file['url']}", flush=True)
+                continue
             location = {'Bucket': store.bucket, 'Key': prefix + file['file']}
             metadata = object_metadata(index, file['sha256'])
             if already_uploaded(store.client, location, file['size'], metadata):
@@ -203,7 +244,8 @@ def download_summary(index, index_url, *, failed_targets=()):
     files = index['files']
 
     def link(name, title):
-        return f'[{title}]({files[name]["url"]})'
+        suffix = '（沿用上轮成品）' if files[name].get('inherited_from') else ''
+        return f'[{title}]({files[name]["url"]}){suffix}'
 
     lines = ['## 成品下载（Cloudflare R2）', '']
     module = link('SunUEFI-Module', '引导助手')
@@ -292,6 +334,21 @@ def owned_build_object(store, key, run_id, attempt, *, expected=None):
             and re.fullmatch(r'[0-9a-f]{40}', metadata.get('source-commit', '')))
 
 
+def latest_published_index(store, *, exclude=None):
+    groups = ordinary_objects(store)
+    completed = []
+    for (run_id, attempt), files in groups.items():
+        if (run_id, attempt) == exclude or INDEX not in files:
+            continue
+        key = build_location(run_id, attempt) + INDEX
+        if owned_build_object(store, key, run_id, attempt):
+            completed.append((files[INDEX], run_id, attempt, key))
+    if not completed:
+        return None
+    _, run_id, attempt, key = max(completed)
+    return read_index(store, key, run_id, attempt)
+
+
 def prune_builds(store, current):
     groups = ordinary_objects(store)
     indexes = {}
@@ -304,6 +361,13 @@ def prune_builds(store, current):
         (groups[run_id, attempt][INDEX], run_id, attempt) for run_id, attempt in indexes
     )
     kept = {(run_id, attempt) for _, run_id, attempt in completed[-KEEP_BUILDS:]}
+    referenced_keys = set()
+    public_prefix = PUBLIC_REPOSITORY_URL + '/'
+    for build_id in kept | {current}:
+        if build_id in indexes:
+            for file in indexes[build_id]['files'].values():
+                if file['url'].startswith(public_prefix):
+                    referenced_keys.add(file['url'].removeprefix(public_prefix))
     for (run_id, attempt), files in groups.items():
         if (run_id, attempt) in kept or (run_id, attempt) == current:
             continue
@@ -315,11 +379,13 @@ def prune_builds(store, current):
             archives = {
                 file['file']: object_metadata(index, file['sha256'])
                 for file in index['files'].values()
+                if file.get('inherited_from') is None
             }
         else:
             archives = dict.fromkeys(files)
         keys = [prefix + name for name in sorted(archives.keys() & files.keys())
-                if owned_build_object(store, prefix + name, run_id, attempt, expected=archives[name])]
+                if (prefix + name) not in referenced_keys
+                and owned_build_object(store, prefix + name, run_id, attempt, expected=archives[name])]
         if keys:
             result = store.client.delete_objects(
                 Bucket=store.bucket, Delete={'Objects': [{'Key': key} for key in keys]},
@@ -353,6 +419,8 @@ def temporary_artifact_ids(repository, repository_id, index, publication_run, pu
             continue
         if name in index['files'] and name != 'logs':
             expected = index['files'][name]
+            if expected.get('inherited_from') is not None:
+                continue
             if (artifact.get('digest') != f"sha256:{expected['sha256']}"
                     or artifact['size_in_bytes'] != expected['size']):
                 raise ValueError(f'The Actions archive changed after publication: {name}')
@@ -362,7 +430,9 @@ def temporary_artifact_ids(repository, repository_id, index, publication_run, pu
                 temporary.append(artifact['id'])
         elif name.startswith('build-logs-') or LOG_ARCHIVE.fullmatch(name):
             temporary.append(artifact['id'])
-    if 'SunUEFI-ESP' in index['files'] and esp_candidates:
+    if ('SunUEFI-ESP' in index['files']
+            and index['files']['SunUEFI-ESP'].get('inherited_from') is None
+            and esp_candidates):
         expected = index['files']['SunUEFI-ESP']
         legacy = [a for a in esp_candidates if a['name'] == 'SunUEFI-ESP']
         matched = any(
@@ -416,6 +486,7 @@ def main():
         failed = []
         if source_run:
             targets = recoverable_targets(repository, run)
+            requested = targets
         else:
             requested = json.loads(os.environ['ROOTFS_MATRIX'])['target']
             targets, failed = completed_targets(repository, run_id, attempt, requested)
@@ -426,7 +497,9 @@ def main():
             available, artifact_names(targets), log_id, run_id, repository_id, source_sha,
             targets=targets,
         )
-        index = make_index(artifacts, run_id, attempt, source_sha)
+        previous = latest_published_index(store, exclude=(run_id, attempt)) if set(requested) != set(DISTROS) else None
+        carried = inherited_entries(previous, requested, built=targets)
+        index = make_index(artifacts, run_id, attempt, source_sha, inherited=carried)
         stage_downloads(store, index_path, index, artifacts, repository)
         failed_path.write_text(json.dumps(failed))
     elif args.action == 'publish-index':
