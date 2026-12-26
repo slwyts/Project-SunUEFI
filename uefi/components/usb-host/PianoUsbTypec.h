@@ -9,3 +9,5 @@ typedef struct {
 } PIANO_USB_TYPEC_STATE;
 // Read-only. EFI_UNSUPPORTED: unknown PMIC/layout, keep the device role
 EFI_STATUS PianoUsbTypecRead(CONST VOID *Fdt,PIANO_USB_TYPEC_STATE *State);
+// True only for a connected sink with live USB input power.
+BOOLEAN PianoUsbExternalPower(CONST VOID *Fdt);

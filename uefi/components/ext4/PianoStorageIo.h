@@ -27,3 +27,5 @@ EFI_STATUS PianoStorageCloseFilesystemForWrite(EFI_HANDLE Partition);
 EFI_STATUS PianoStorageCheckFilesystemClosed(EFI_HANDLE Partition);
 // At application TPL, close filesystem drivers before parent disk teardown.
 EFI_STATUS PianoStorageCloseFilesystems(VOID);
+// Internal power-off path only. No writable partition handle escapes.
+EFI_STATUS PianoStoragePreparePowerOff(VOID);

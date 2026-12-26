@@ -23,6 +23,10 @@ EFI_STATUS PianoNvFileSave(BOOLEAN Freeze){(void)Freeze;return EFI_NOT_STARTED;}
 EFI_STATUS PianoStorageCloseFilesystems(VOID){return EFI_SUCCESS;}
 static EFI_STATUS StartupValidateStatus;static UINTN StartupValidations,StartupFailAt,UsbStatusReads;
 static VOID record(CHAR8 Step){assert(Calls<sizeof(Order)-1);Order[Calls++]=Step;Order[Calls]=0;}
+EFI_STATUS PianoStoragePreparePowerOff(VOID){
+  assert(Tpl==TPL_APPLICATION && !BridgeLive && Owners.Report.ProofAccepted && !Owners.Report.UfsStopped);
+  record('C');return EFI_SUCCESS;
+}
 VOID *EFIAPI ZeroMem(VOID *Buffer,UINTN Bytes){return memset(Buffer,0,Bytes);}
 #ifndef PIANO_PRODUCT_NATIVE_LATE
 INTN EFIAPI CompareMem(CONST VOID *A,CONST VOID *B,UINTN N){return memcmp(A,B,N);}
@@ -186,6 +190,11 @@ int main(void) {
   fresh();assert(PianoProductOwnersInitialize(&Owners,&Config)==EFI_SUCCESS);Policy.RequestedCoreAction=PianoUsbServiceActionContinue;UsbState.Revision=0;
   assert(PianoProductOwnersResolveReturnedAction(&Owners)==EFI_COMPROMISED_DATA && Owners.Report.Retained && !Calls);++Cases;
   assert(Cases==100); // Preserve every existing workflow/regression above.
+  fresh();assert(PianoProductOwnersInitialize(&Owners,&Config)==EFI_SUCCESS);
+  Policy.RequestedCoreAction=PianoUsbServiceActionReboot;
+  Policy.RequestedResetTarget=PIANO_PRODUCT_RESET_SHUTDOWN;
+  assert(PianoProductOwnersRequestUiReboot(&Owners)==EFI_SUCCESS);
+  assert(PianoProductOwnersRetire(&Owners)==EFI_SUCCESS && !strcmp(Order,"PURXACpsIM"));++Cases;
   for(UINTN I=PianoUsbServiceActionContinue;I<=PianoUsbServiceActionFault;++I){fresh();with_display();DisplayReentry=TRUE;initialize_action((PIANO_USB_SERVICE_ACTION)I);
     assert(PianoProductOwnersRetire(&Owners)==EFI_SUCCESS&&Owners.Report.DisplayStopped&&Owners.Report.Clean&&Owners.Report.RetiredMask==(PIANO_OWNER_SUPPORTED_MASK&~(PIANO_OWNER_POGO|PIANO_OWNER_TOUCH|PIANO_OWNER_GPI)));
     assert(!strcmp(Order,I==PianoUsbServiceActionBoot?"PUBRXApsIDM":"PURXApsIDM")&&Tpl==TPL_APPLICATION&&Owners.Report.Display.ReleaseAfterTotal[0]==9);

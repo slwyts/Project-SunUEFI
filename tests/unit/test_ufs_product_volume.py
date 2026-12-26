@@ -14,6 +14,7 @@ class UfsProductVolumeTests(unittest.TestCase):
     def test_actual_provider_reserved_and_original_cases(self):
         with tempfile.TemporaryDirectory(prefix='piano-product-volume-') as folder:
             out=Path(folder)
+            (out/'PianoUsbTypec.h').symlink_to(ROOT/'uefi/components/usb-host/PianoUsbTypec.h')
             for name in ('PianoStorageIo.h','PianoStorageIo.inc'):
                 (out/name).write_bytes((ROOT/'uefi/components/ext4'/name).read_bytes())
             sources=[ROOT/'tests/native/PianoUfsProductVolumeTest.c',ROOT/'uefi/core/storage/PianoUfsProductVolume.c',ROOT/'uefi/core/storage/PianoGpt.c']
@@ -30,6 +31,7 @@ class UfsProductVolumeTests(unittest.TestCase):
             subprocess.run(transport,check=True);subprocess.run([str(out/'transport')],check=True)
     def test_actual_aarch64_provider_and_transport_both_gates(self):
         with tempfile.TemporaryDirectory(prefix='piano-ext4-headers-') as folder:
+            (Path(folder)/'PianoUsbTypec.h').symlink_to(ROOT/'uefi/components/usb-host/PianoUsbTypec.h')
             for name in ('PianoStorageIo.h','PianoStorageIo.inc'):
                 (Path(folder)/name).write_bytes((ROOT/'uefi/components/ext4'/name).read_bytes())
             for enabled in (0,1):

@@ -20,6 +20,10 @@
 #define ARB_OBS  0x0C440000U
 #define PMIC_SID 7U
 #define TYPEC_STATUS 0x06U
+#define TYPEC_VBUS_DETECT BIT5
+#define TYPEC_SOURCE_MODE BIT6
+#define TYPEC_VBUS_ERROR BIT4
+#define USBIN_PLUGIN_RT_STS BIT4
 
 STATIC struct {
   BOOLEAN Tried,Ready;
@@ -104,7 +108,9 @@ STATIC EFI_STATUS Discover(CONST VOID *Fdt) {
   S=FindApid((UINT16)((PMIC_SID<<8)|(mTypec.Typec>>8)),&mTypec.TypecApid);
   if(S!=EFI_SUCCESS){DEBUG((DEBUG_WARN,"SUNUEFI_USB_TYPEC_UNSUPPORTED charger=%04x typec=%04x apid=%r\n",Best,mTypec.Typec,S));return EFI_UNSUPPORTED;}
   if(FindApid((UINT16)((PMIC_SID<<8)|((Best+Shift+0x100)>>8)),&mTypec.DcdcApid)!=EFI_SUCCESS)mTypec.DcdcApid=MAX_UINT16;
-  if(FindApid((UINT16)((PMIC_SID<<8)|((Best+Shift+0x300)>>8)),&mTypec.UsbinApid)!=EFI_SUCCESS)mTypec.UsbinApid=MAX_UINT16;
+  // PMIH0108 has a separate peripheral at 0x2800. USBIN is subtype 0xc1.
+  UINT16 Usbin=Best+Shift+(mTypec.Subtype==0xba?0x400:0x300);
+  if(FindApid((UINT16)((PMIC_SID<<8)|(Usbin>>8)),&mTypec.UsbinApid)!=EFI_SUCCESS)mTypec.UsbinApid=MAX_UINT16;
   UINT8 Block[2]={0};S=ObserverRead(mTypec.TypecApid,4,Block,2);
   DEBUG((DEBUG_WARN,"SUNUEFI_USB_TYPEC_LAYOUT model=%02x charger=%04x subtype=%02x typec=%04x typec_type=%02x typec_subtype=%02x read=%r readonly=1\n",
     mTypec.Model,Best,mTypec.Subtype,mTypec.Typec,Block[0],Block[1],S));
@@ -149,4 +155,23 @@ EFI_STATUS PianoUsbTypecRead(CONST VOID *Fdt,PIANO_USB_TYPEC_STATE *State) {
     LogPower();
   }
   return EFI_SUCCESS;
+}
+
+BOOLEAN PianoUsbExternalPower(CONST VOID *Fdt) {
+  PIANO_USB_TYPEC_STATE Port;
+  if(!Fdt || PianoUsbTypecRead(Fdt,&Port)!=EFI_SUCCESS || !Port.Attached ||
+     mTypec.Model!=0x56 || mTypec.Subtype!=0xba || mTypec.UsbinApid==MAX_UINT16)return FALSE;
+
+  // Require an unambiguous Rp and a live sink, even if VBUS is high in OTG.
+  // See qcom_pmic_typec_port.c and qcom_smbx.c for the status fields.
+  UINT8 Sink=Port.Raw[0x06-TYPEC_STATUS]&0x7f,Source=Port.Raw[0x08-TYPEC_STATUS]&0x1f;
+  UINT8 Misc=Port.Raw[0x0b-TYPEC_STATUS];
+  if((Sink!=BIT1 && Sink!=BIT2 && Sink!=BIT3) || Source ||
+     (Misc&(TYPEC_SOURCE_MODE|TYPEC_VBUS_DETECT|TYPEC_VBUS_ERROR))!=TYPEC_VBUS_DETECT)return FALSE;
+
+  UINT8 Id[2],Rt;
+  if(ObserverRead(mTypec.TypecApid,0x04,Id,2)!=EFI_SUCCESS || Id[0]!=0x02 || Id[1]!=0xc3 ||
+     ObserverRead(mTypec.UsbinApid,0x04,Id,2)!=EFI_SUCCESS || Id[0]!=0x02 || Id[1]!=0xc1 ||
+     ObserverRead(mTypec.UsbinApid,0x10,&Rt,1)!=EFI_SUCCESS)return FALSE;
+  return (Rt&USBIN_PLUGIN_RT_STS)!=0;
 }

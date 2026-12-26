@@ -138,6 +138,7 @@ EFI_STATUS PianoUsbControllerServiceStop(EFI_STATUS Why,PIANO_USB_SERVICE_RETIRE
 EFI_STATUS PianoDwc3ConsumeBootAction(PIANO_FB_BOOT_ACTION *A){(VOID)A;assert(FALSE);return EFI_UNSUPPORTED;}
 EFI_STATUS PianoNvFileSave(BOOLEAN Freeze){(VOID)Freeze;return EFI_NOT_STARTED;}
 EFI_STATUS PianoStorageCloseFilesystems(VOID){return EFI_SUCCESS;}
+EFI_STATUS PianoStoragePreparePowerOff(VOID){assert(!"Unexpected shutdown");return EFI_ABORTED;}
 EFI_STATUS PianoUsbControllerMakeRetiredUsbProof(CONST VOID *F,PIANO_SMMU_RETIRED_USB_PROOF *P){assert(F==(VOID *)1);Step('R');P->Valid=TRUE;return EFI_SUCCESS;}
 static EFI_STATUS Ready(VOID *C){(VOID)C;return EFI_SUCCESS;}
 static EFI_STATUS InfoStorage(VOID *C,CONST CHAR8 *N,PIANO_FB_PARTITION_INFO *R){(VOID)C;(VOID)N;(VOID)R;assert(FALSE);return EFI_UNSUPPORTED;}

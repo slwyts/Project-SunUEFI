@@ -337,6 +337,14 @@ lwext4 的固定来源在 [`config/uefi-ext4.json`](../../../config/uefi-ext4.js
 由固件直接启动的 EFI 引导程序
 调用 `ResetSystem` 请求普通重启或关机时，固件先退出引导程序，再走同一套退出流程。
 
+在小米平板 8 Pro 上，插电时选择关机会进入原厂充电界面。USB 控制器停止后、
+UFS 退出前，固件通过 PMIH0108 的只读寄存器确认 Type-C 处于受电状态、
+VBUS 有效且 USBIN 检测到输入。只有关机才检查[原厂充电标记](../linux/kernel.md#关机充电)。
+固件重新校验内部 UFS 的 GPT、唯一的 `charger` 分区和原厂分区头，写前再核对
+供电状态和原块。只将偏移 `0x1000` 的小端 32 位字段设为 1，刷盘后回读并比较整块。
+供电状态不明、格式不匹配或分区忙时跳过写入。写入或回读校验失败时停止关机。
+这个操作不向 Block I/O、文件系统或 Fastboot 提供原厂分区的写权限。
+
 在 systemd-boot 选择“Reboot Into Firmware Interface”会打开与 F12 相同的固件设置。
 临时启动的 SunUEFI 在整机重启后可能直接回到 Android，因此驻留核心在本次启动中打开设置。
 它只清除 `OsIndications` 中的 `BOOT_TO_FW_UI` 位，保留其他请求。启动时从变量文件
@@ -347,8 +355,6 @@ lwext4 的固定来源在 [`config/uefi-ext4.json`](../../../config/uefi-ext4.js
 
 Recovery／Bootloader 使用原厂设备树的 PMK8550 SDAM 重启原因字段；
 EDL 使用 TCSR／SCM 下载模式，代码位于 `uefi/components/reset/`。
-普通重启已完成实机检查；Recovery、Bootloader 和关机尚未执行实机检查，
-EDL 未在设备上执行。
 
 启动和退出失败时，屏幕说明失败步骤及返回 Android 的方法，状态码作为
 补充。USB 和固件服务仍正常时，错误页单独处理 Fastboot 的状态、日志和截图，

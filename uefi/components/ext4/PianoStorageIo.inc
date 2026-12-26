@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Included by the sole UFS owner; no second SMMU domain or DMA allocation.
 #include <Protocol/PianoRawPartitionWrite.h>
+#include "PianoUsbTypec.h"
 STATIC PIANO_STORAGE_PARTITION mFilePartitions[3];
 STATIC EFI_GUID mRawPartitionWriteGuid=PIANO_RAW_PARTITION_WRITE_GUID;
 EFI_STATUS PianoStorageOpenPersist(EFI_HANDLE Handle, PIANO_STORAGE_PARTITION *P) {
@@ -231,4 +232,84 @@ STATIC EFI_STATUS StorageFlush(CONST PIANO_STORAGE_PARTITION *P){
 }
 EFI_STATUS PianoStorageFlush(CONST PIANO_STORAGE_PARTITION *P){
   return FilePartition(P)?StorageFlush(P):EFI_INVALID_PARAMETER;
+}
+
+// Read the internal LUNs directly. Never put charger into mFilePartitions or
+// issue a token that could be passed to PianoStorageWrite or Fastboot.
+STATIC EFI_STATUS FindChargerPartition(UINT8 *Scratch,PIANO_STORAGE_PARTITION *Partition){
+  STATIC CONST EFI_GUID Empty={0};
+  UINTN Matches=0;
+  for(UINTN I=0;I<mLunCount;++I){
+    if(!mGpts[I].Entries)continue;
+    if(mLuns[I].Block!=4096)return EFI_UNSUPPORTED;
+    UINT8 Lun=mLuns[I].Id;
+    EFI_STATUS S=ServiceRead(NULL,Lun,1,4096,Scratch);
+    if(S!=EFI_SUCCESS)return S;
+    PIANO_GPT_HEADER Header;
+    S=PianoGptParseHeader(Scratch,4096,mLuns[I].Last,4096,&Header);
+    if(S!=EFI_SUCCESS)return S;
+    if(Header.HeaderCrc!=mGpts[I].HeaderCrc)return EFI_MEDIA_CHANGED;
+    S=ServiceRead(NULL,Lun,Header.EntryLba,ALIGN_VALUE(Header.ArrayBytes,4096),Scratch);
+    if(S!=EFI_SUCCESS)return S;
+    UINTN Active;
+    S=PianoGptCheckEntries(Scratch,Header.ArrayBytes,&Header,&Active);
+    if(S!=EFI_SUCCESS)return S;
+    for(UINTN J=0;J<Header.Entries;++J){
+      CONST EFI_PARTITION_ENTRY *Entry=(CONST VOID *)(Scratch+J*Header.EntryBytes);
+      if(CompareGuid(&Entry->PartitionTypeGUID,&Empty) ||
+         StrnCmp(Entry->PartitionName,L"charger",ARRAY_SIZE(Entry->PartitionName)))continue;
+      if(++Matches!=1 || CompareGuid(&Entry->UniquePartitionGUID,&Empty) ||
+         Entry->EndingLBA<=Entry->StartingLBA)return EFI_COMPROMISED_DATA;
+      if(StorageWriteProtected(I) || (Entry->Attributes&BIT60))return EFI_WRITE_PROTECTED;
+      *Partition=(PIANO_STORAGE_PARTITION){.Lun=Lun,.BlockBytes=4096,.First=Entry->StartingLBA,
+        .Blocks=Entry->EndingLBA-Entry->StartingLBA+1,.PartitionGuid=Entry->UniquePartitionGUID};
+    }
+  }
+  return Matches==1?EFI_SUCCESS:EFI_NOT_FOUND;
+}
+
+STATIC EFI_STATUS MarkPowerOffCharging(UINT32 *Block){
+  PIANO_STORAGE_PARTITION P;
+  EFI_STATUS S=FindChargerPartition((UINT8 *)Block,&P);
+  if(S!=EFI_SUCCESS)return S;
+  UINT32 Header[4],*Check=Block+4096/sizeof(*Block);
+  S=StorageTransfer(&P,0,4096,Check,FALSE);
+  if(S!=EFI_SUCCESS)return S;
+  if(Check[0]!=0x20240725 || Check[1]!=2 || Check[2]>1 || Check[3]!=1)return EFI_UNSUPPORTED;
+  CopyMem(Header,Check,sizeof(Header));
+  S=StorageTransfer(&P,1,4096,Block,FALSE);
+  if(S!=EFI_SUCCESS)return S;
+  if(Block[0]>2)return EFI_UNSUPPORTED;
+  if(Block[0]==1)return EFI_SUCCESS;
+
+  // ABL consumes the little-endian word at byte 0x1000 and changes it to 2.
+  // Recheck both the stock header and every byte sharing its logical block.
+  S=StorageTransfer(&P,0,4096,Check,FALSE);
+  if(S!=EFI_SUCCESS)return S;
+  if(CompareMem(Header,Check,sizeof(Header)))return EFI_MEDIA_CHANGED;
+  S=StorageTransfer(&P,1,4096,Check,FALSE);
+  if(S!=EFI_SUCCESS)return S;
+  if(CompareMem(Block,Check,4096))return EFI_MEDIA_CHANGED;
+  if(!PianoUsbExternalPower(mContext.Fdt))return EFI_NOT_READY;
+  Block[0]=1;
+  S=StorageTransfer(&P,1,4096,Block,TRUE);
+  if(S==EFI_SUCCESS)S=StorageFlush(&P);
+  if(S==EFI_SUCCESS)S=StorageTransfer(&P,1,4096,Check,FALSE);
+  if(S==EFI_SUCCESS && CompareMem(Block,Check,4096))S=EFI_DEVICE_ERROR;
+  if(S!=EFI_SUCCESS)mPartitionFailed=TRUE;
+  return S;
+}
+
+EFI_STATUS PianoStoragePreparePowerOff(VOID){
+  if(!mContext.RetiredUsbContract || !mContext.RetiredUsbContract->Valid ||
+     mExitRetained || mPartitionFailed || mProductRetained || mResetReport.Started)return EFI_ACCESS_DENIED;
+  if(!PianoUsbExternalPower(mContext.Fdt))return EFI_SUCCESS;
+  UINT32 *Scratch=AllocatePool(PIANO_GPT_MAX_ARRAY_BYTES);
+  EFI_STATUS S=Scratch?MarkPowerOffCharging(Scratch):EFI_OUT_OF_RESOURCES;
+  if(mExitRetained)return EFI_ABORTED;
+  if(Scratch)FreePool(Scratch);
+  DEBUG((DEBUG_WARN,"SUNUEFI_POWEROFF_CHARGING status=%r\n",S));
+  // Unrecognized media or a cable removal can skip the request. Never
+  // proceed with a failed write, unverifiable readback, or unsafe transport.
+  return mPartitionFailed || mProductRetained ? S : EFI_SUCCESS;
 }

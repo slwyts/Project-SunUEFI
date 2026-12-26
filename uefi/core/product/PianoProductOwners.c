@@ -412,6 +412,12 @@ EFI_STATUS PianoProductOwnersRetire(PIANO_PRODUCT_OWNERS *Owners) {
   Owners->Report.AcceptStatus=S=PianoUfsAcceptRetiredUsb(&Owners->UsbProof);
   if(S!=EFI_SUCCESS || Owners->Report.ServicesLost)return Retain(Owners,S==EFI_SUCCESS?EFI_ACCESS_DENIED:S);
   Owners->Report.ProofAccepted=TRUE;
+  if(Owners->Report.Origin==PianoProductRequestUi &&
+     Owners->Report.RequestedAction==PianoUsbServiceActionReboot &&
+     Owners->Report.ResetTarget==PIANO_PRODUCT_RESET_SHUTDOWN){
+    S=PianoStoragePreparePowerOff();
+    if(S!=EFI_SUCCESS || Owners->Report.ServicesLost)return Retain(Owners,S);
+  }
   Owners->OuterTpl=gBS->RaiseTPL(TPL_CALLBACK);Owners->Report.OuterTplHeld=TRUE;
   if(Owners->OuterTpl!=TPL_APPLICATION)return Retain(Owners,EFI_COMPROMISED_DATA);
   Owners->Report.PrepareStatus=S=PianoUfsBlockIoPrepareForReset();

@@ -22,6 +22,16 @@ static UINTN CorruptCapture;static UINT64 CorruptPage;
 static UINT32 CapacityBlockBytes;
 static BOOLEAN TranslateBad,PartialWrite,PartialRead,WrongReadLun,RetainOnRead,ResetAttempted;
 static UINT64 FakeUs,ReadDelay,WriteDelay,SyncDelay,DoorbellReadyUs;
+static UINTN PoweredSamples;
+static BOOLEAN CorruptReadback,ChangeBeforeWrite;
+BOOLEAN PianoUsbExternalPower(CONST VOID *Fdt){
+  assert(Fdt==mContext.Fdt);
+  if(!PoweredSamples)return FALSE;
+  --PoweredSamples;
+  return TRUE;
+}
+VOID *EFIAPI AllocatePool(UINTN Bytes){return malloc(Bytes);}
+VOID EFIAPI FreePool(VOID *Pointer){free(Pointer);}
 BOOLEAN EFIAPI DebugPrintEnabled(VOID){return FALSE;}BOOLEAN EFIAPI DebugPrintLevelEnabled(UINTN Level){(void)Level;return FALSE;}VOID EFIAPI DebugPrint(UINTN Level,CONST CHAR8 *Format,...){(void)Level;(void)Format;}
 VOID EFIAPI MemoryFence(VOID){}VOID EFIAPI CpuPause(VOID){}
 INTN EFIAPI AsciiStrCmp(CONST CHAR8 *A,CONST CHAR8 *B){return strcmp(A,B);}
@@ -107,6 +117,7 @@ UINT32 EFIAPI MmioWrite32(UINTN Address,UINT32 Value){
       LargestRead=MAX(LargestRead,LastReadBytes);
       ++NativeReads;
       for(UINTN Offset=0;Offset<LastReadBytes;Offset+=4096)physical_read(Lba+(UINT32)(Offset/4096),Data+Offset);
+      if((CorruptReadback && NativeSyncs) || (ChangeBeforeWrite && NativeReads==6))Data[4095]^=1;
       if(PartialRead){R[1]=0x20;Be32(R+12,4096);}
       if(WrongReadLun)++R[2];
       if(RetainOnRead){
@@ -299,7 +310,58 @@ static VOID partition_batches(VOID){
   assert(PianoStorageSetIoTiming(NULL)==&Timing && Timing.Read.Submitted==1 && !Timing.Read.Completed && !Timing.Read.WaitUs);
   puts("Actual product UFS: 1 MiB READ(10)/WRITE(10) FUA, timed doorbells, whole-range gate, interior DMA map and exit retention passed.");
 }
+static VOID poweroff_charging(VOID){
+  static UINT8 Original[8192];
+  static CONST PIANO_SMMU_RETIRED_USB_CONTRACT Retired={.Valid=TRUE};
+  enum {Ready,Offline,Replug,NoUsbProof,InvalidHeader,Busy,UnknownMode,AlreadySet,
+        Protected,Duplicate,Short,Checksum,Changed,Readback,WriteFailed};
+  for(UINTN Case=Ready;Case<=WriteFailed;++Case){
+    native_fresh(FALSE);
+    mContext.RetiredUsbContract=Case==NoUsbProof?NULL:&Retired;
+    PoweredSamples=Case==Offline?0:Case==Replug?1:2;
+    CorruptReadback=Case==Readback;
+    ChangeBeforeWrite=Case==Changed;
+    PartialWrite=Case==WriteFailed;
+    mCapabilities[4].WriteProtected=Case==Protected;
+    EFI_PARTITION_ENTRY *P=(VOID *)(entries+16*128);
+    P->PartitionTypeGUID.Data1=123;
+    P->UniquePartitionGUID.Data1=456;
+    memcpy(P->PartitionName,L"charger",sizeof(L"charger"));
+    P->StartingLBA=375168;
+    P->EndingLBA=P->StartingLBA+(Case==Short?0:1);
+    if(Case==Duplicate){
+      P[1]=*P;
+      ++P[1].UniquePartitionGUID.Data1;
+      P[1].StartingLBA+=2;
+      P[1].EndingLBA+=2;
+    }
+    reseal_gpt();
+    assert(PianoGptParseHeader(primary,4096,disk_last,4096,&mGpts[4])==EFI_SUCCESS);
+    if(Case==Checksum)entries[31]^=1;
+    UINT8 *Bytes=disk+(P->StartingLBA-375040)*4096;
+    memset(Bytes,0xa6,8192);
+    put32(Bytes,Case==InvalidHeader?0:0x20240725);
+    put32(Bytes+4,2);
+    put32(Bytes+8,0);
+    put32(Bytes+12,Case==Busy?0:1);
+    put32(Bytes+4096,Case==UnknownMode?3:Case==AlreadySet?1:2);
+    memcpy(Original,Bytes,sizeof(Original));
+    PIANO_STORAGE_PARTITION Denied;
+    assert(PianoStorageOpen(L"charger",&Denied)==EFI_ACCESS_DENIED);
+    EFI_STATUS S=PianoStoragePreparePowerOff();
+    if(Case==Ready || Case==Readback || Case==WriteFailed){
+      assert(NativeWrites==1 && LastWriteBytes==4096 && NativeSyncs==(Case!=WriteFailed));
+      put32(Original+4096,1);
+    }else assert(!NativeWrites && !NativeSyncs);
+    assert(!memcmp(Original,Bytes,sizeof(Original)) && mBlocks[4].Media.ReadOnly);
+    assert((S!=EFI_SUCCESS)==(Case==NoUsbProof || Case==Readback || Case==WriteFailed));
+    assert(mPartitionFailed==(Case==Readback || Case==WriteFailed));
+    assert(CurrentTpl==TPL_APPLICATION && !mBlockBusy && DmaBegins==DmaCompletes);
+  }
+  ZeroMem(mGpts,sizeof(mGpts));
+}
 int main(void){
+  poweroff_charging();
   filesystem_write_preparation();
   partition_batches();
   assert(PIANO_SMMU_FSR_FORMAT_MASK==0x600 && PIANO_SMMU_FSR_FAULT_MASK==0xC00001FE);
