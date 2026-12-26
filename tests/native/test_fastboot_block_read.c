@@ -188,10 +188,10 @@ static VOID test_partition_write_scope(VOID){
   for(UINTN I=0;I<4;++I)Sparse[16+I]=Sparse[32+I]=(UINT8)(Blocks>>(8*I));
   PIANO_FASTBOOT Fb;assert(PianoFastbootInit(&Fb,NULL,send,NULL)==EFI_SUCCESS && PianoFastbootSetStorage(&Fb,S)==EFI_SUCCESS);
   frame_count=0;
-  CONST CHAR8 Limit[]="getvar:max-fetch-size",Fetch[]="fetch:sunuefi_esp:0x0:0x40000";
-  assert(PianoFastbootPacket(&Fb,Limit,sizeof(Limit)-1)==EFI_SUCCESS && frame_count==1 && !memcmp(frames[0],"OKAY0x00040000",14));
+  CONST CHAR8 Limit[]="getvar:max-fetch-size",Fetch[]="fetch:sunuefi_esp:0x0:0x100000";
+  assert(PianoFastbootPacket(&Fb,Limit,sizeof(Limit)-1)==EFI_SUCCESS && frame_count==1 && !memcmp(frames[0],"OKAY0x00100000",14));
   frame_count=0;assert(PianoFastbootPacket(&Fb,Fetch,sizeof(Fetch)-1)==EFI_SUCCESS);
-  assert(frame_count==3 && frame_bytes[1]==256*1024 && !memcmp(frames[0],"DATA00040000",12));
+  assert(frame_count==3 && frame_bytes[1]==1024*1024 && !memcmp(frames[0],"DATA00100000",12));
   assert(read_calls==1 && last_bytes==frame_bytes[1] && !timing && !timing_reports && !write_calls);
   UINT64 Start=children[1].Info.Info.Gpt.StartingLBA*4096;
   for(UINTN I=0;I<frame_bytes[1];++I)assert(frames[1][I]==at(Start+I));

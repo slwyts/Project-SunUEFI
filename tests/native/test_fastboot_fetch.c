@@ -61,14 +61,15 @@ int main(void) {
   fetch(&S,0,65536);assert(reads==1);
   Storage.MaxFetchBytes=PIANO_FASTBOOT_MAX_FETCH_BYTES;
   assert(PianoFastbootSetStorage(&S,&Storage)==EFI_SUCCESS);
-  reply(&S,"getvar:max-fetch-size","OKAY0x00040000");
+  reply(&S,"getvar:max-fetch-size","OKAY0x00100000");
+  reply(&S,"getvar:partition-type:xbl_config_a","OKAYraw");
   fetch(&S,0,PIANO_FASTBOOT_MAX_FETCH_BYTES);assert(reads==1);
   fetch(&S,4094,5);assert(reads==2);
   fetch(&S,1,PIANO_FASTBOOT_MAX_FETCH_BYTES);assert(reads==3);
   fetch(&S,0x100000001ULL,19);assert(reads==1); // Above 32-bit offsets.
   fetch(&S,partition_bytes-1,1);assert(reads==1);
   partition_bytes=0xfffffffffffff000ULL;fetch(&S,partition_bytes-1,1); // No offset+size overflow.
-  const CHAR8 *Bad[]={"fetch:xbl_config_a", "fetch:xbl_config_a:0x0", "fetch:xbl_config_a:0x0:0x0", "fetch:xbl_config_a:0x0:0x40001",
+  const CHAR8 *Bad[]={"fetch:xbl_config_a", "fetch:xbl_config_a:0x0", "fetch:xbl_config_a:0x0:0x0", "fetch:xbl_config_a:0x0:0x100001",
     "fetch:xbl_config_a:0x0:0xffffffffffffffff", "fetch:xbl_config_a:0x10000000000000000:0x1", "fetch:xbl_config_a:0x:0x1",
     "fetch:xbl_config_a:-1:0x1", "fetch:xbl_config_a:0x0:0x1:0x2", "fetch:../xbl_config_a:0x0:0x1", "fetch:xbl_config_a:0x1g:0x1"};
   for(UINTN I=0;I<ARRAY_SIZE(Bad);++I){assert(packet(&S,Bad[I])==EFI_SUCCESS && frame_count==1 && !memcmp(frames[0],"FAIL",4) && !reads && !allocation);}
@@ -80,7 +81,7 @@ int main(void) {
   ++partition_bytes;reply(&S,"getvar:partition-size:xbl_config_a","FAILinvalid partition information");--partition_bytes;
   for(fail_read_at=1;fail_read_at<=3;++fail_read_at){
     // No DATA or partial payload, even if only the final block failed.
-    reply(&S,"fetch:xbl_config_a:0x1:0x40000","FAILpartition read failed");assert(reads==fail_read_at);
+    reply(&S,"fetch:xbl_config_a:0x1:0x100000","FAILpartition read failed");assert(reads==fail_read_at);
   }
   fail_read_at=0;
   fail_alloc=1;reply(&S,"fetch:xbl_config_a:0x0:0x1","FAILnot enough RAM");fail_alloc=0;

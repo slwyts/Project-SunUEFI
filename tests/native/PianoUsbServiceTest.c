@@ -672,7 +672,7 @@ static VOID run_reply_recovery(REPLY_CASE Test){
   assert(mBulkRx.Bytes==USB_FASTBOOT_BULK_BYTES && mBulkTx.Bytes==USB_FASTBOOT_BULK_BYTES);
   assert(mPosted[2]==BulkMps()); // Commands still occupy one USB packet.
   service_out("getvar:max-fetch-size");
-  assert(mPosted[3]==14 && !memcmp(mBulkTx.Cpu,"OKAY0x00040000",14));service_ack();
+  assert(mPosted[3]==14 && !memcmp(mBulkTx.Cpu,"OKAY0x00100000",14));service_ack();
   fake_now+=10*FASTBOOT_REPLY_IDLE_US;
   assert(PianoUsbControllerServicePumpApp(1,5000)==EFI_SUCCESS && mPending[2] && !mEnding[2]);
   UINTN AddressWrites=address_writes,SessionWrites=session_writes;
@@ -709,8 +709,8 @@ static VOID run_reply_recovery(REPLY_CASE Test){
       service_out("reboot");
       assert(mFastboot.RebootRequested && mPosted[3]==4 && !memcmp(mBulkTx.Cpu,"OKAY",4));
     }else{
-      service_out("fetch:xbl_config_a:0x0:0x40000");
-      assert(backend_reads==1 && mPosted[3]==12 && !memcmp(mBulkTx.Cpu,"DATA00040000",12));
+      service_out("fetch:xbl_config_a:0x0:0x100000");
+      assert(backend_reads==1 && mPosted[3]==12 && !memcmp(mBulkTx.Cpu,"DATA00100000",12));
       service_ack_one();
       assert(mPending[3] && mPosted[3]==USB_FASTBOOT_BULK_BYTES && mFrameCount==2);
     }
@@ -1428,7 +1428,7 @@ int USB_SERVICE_TEST_MAIN(void) {
   assert(PianoUsbControllerRestrictToDiagnostics(TRUE)==EFI_UNSUPPORTED && PianoUsbControllerPumpDiagnostics(1000)==EFI_UNSUPPORTED);
   assert(PianoDwc3ServiceRestrictToDiagnostics(TRUE)==EFI_UNSUPPORTED && PianoDwc3ServicePumpDiagnostics(1000)==EFI_UNSUPPORTED);
   assert(PianoUsbControllerServiceGetStatus(&S)==EFI_UNSUPPORTED && PianoUsbControllerServiceStop(EFI_SUCCESS,&R)==EFI_UNSUPPORTED);
-  model_init();configure();cmd("oem setup","FAILcommand disabled by RAM-only policy");cmd("oem shell","FAILcommand disabled by RAM-only policy");cmd("oem simpleinit","FAILcommand disabled by RAM-only policy");
+  model_init();configure();cmd("oem setup","FAILunsupported command");cmd("oem shell","FAILunsupported command");cmd("oem simpleinit","FAILunsupported command");
   assert(Halt()==EFI_SUCCESS);for(UINTN I=0;I<ARRAY_SIZE(all);++I){if(all[I]->Active)assert(PianoDmaComplete(all[I],EFI_SUCCESS,TRUE)==EFI_SUCCESS);assert(PianoDmaFree(all[I])==EFI_SUCCESS);}ClearFastboot();
   puts("USB persistent service default-off APIs and rejected OEM navigation PASS; no device.");
 #endif

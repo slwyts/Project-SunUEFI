@@ -98,7 +98,7 @@ static void diagnostics_only(void){
   command(&S,"getvar:max-fetch-size","FAILstorage backend not ready");
   command(&S,"getvar:partition-size:xbl_config_a","FAILstorage backend not ready");
   command(&S,"getvar:SunUEFI:ram-boot","OKAYdisabled");
-  command(&S,"getvar:all","OKAY");assert(calls==5 && !strcmp(replies[3],"INFOmax-download-size:0x00000000"));
+  command(&S,"getvar:all","OKAY");assert(calls==8 && !strcmp(replies[6],"INFOmax-download-size:0x00000000"));
   unsigned StorageQueries=storage_queries,BootQueries=boot_queries;
   const char *Blocked[]={"download:00000003","fetch:xbl_config_a:0x0:0x1","boot", "oem setup","oem shell","oem simpleinit","oem boot-stable","oem sha256","oem discard","oem log","flash:boot_a"};
   for(unsigned i=0;i<sizeof(Blocked)/sizeof(Blocked[0]);++i)
@@ -132,20 +132,24 @@ int main(void){
   assert(PianoFastbootInit(&S,(void *)123,NULL,NULL)==EFI_INVALID_PARAMETER);
   assert(PianoFastbootInit(&S,(void *)123,send_reply,log_reply)==EFI_SUCCESS);
   command(&S,"oem help","OKAY");
-  assert(calls==12 && !strcmp(replies[8],"INFOstage FILE - download a RAM payload (max 64 MiB)"));
+  assert(calls==12 && !strcmp(replies[8],"INFOstage FILE - download a RAM payload (max 128 MiB)"));
   command(&S,"getvar:version","OKAY0.4");
+  command(&S,"getvar:version-bootloader","OKAYSunUEFI-1.0");
+  command(&S,"getvar:unlocked","OKAYyes");
+  command(&S,"getvar:secure","OKAYno");
+  command(&S,"getvar:slot-count","OKAY0");
   command(&S,"getvar:SunUEFI:ram-boot","OKAYdisabled");
   command(&S,"getvar:version-malicious","FAILunknown variable");
-  command(&S,"getvar:all","OKAY");assert(calls==5);
+  command(&S,"getvar:all","OKAY");assert(calls==8);
   command(&S,"flash:boot_a","FAILstorage write backend not ready");
   command(&S,"erase:userdata","FAILstorage write backend not ready");
   const char *blocked[]={"flashing unlock","oem unlock",
     "set_active:b","oem edl","reboot-edl","reboot-bootloader","oem poke 1 2",
     "update-super:super","snapshot-update:merge","format:userdata"};
   for(size_t i=0;i<sizeof(blocked)/sizeof(blocked[0]);++i)
-    command(&S,blocked[i],"FAILcommand disabled by RAM-only policy");
+    command(&S,blocked[i],"FAILunsupported command");
   const char *bad[]={"download:","download:0000000g","download:000000001",
-    "download:+0000010","download:00000000","download:04000001","download:ffffffff"};
+    "download:+0000010","download:00000000","download:08000001","download:ffffffff"};
   for(size_t i=0;i<sizeof(bad)/sizeof(bad[0]);++i){calls=0;
     assert(PianoFastbootPacket(&S,bad[i],strlen(bad[i]))==EFI_SUCCESS);
     assert(calls==1 && strncmp(replies[0],"FAIL",4)==0 && !allocation && !S.Receiving);

@@ -44,7 +44,7 @@ STATIC EFI_STATUS Help(PIANO_FASTBOOT *S) {
   }
   if(S->DiagnosticsOnly)return Reply(S,"OKAY");
   STATIC CONST CHAR8 *Normal[]={
-    "INFOstage FILE - download a RAM payload (max 64 MiB)",
+    "INFOstage FILE - download a RAM payload (max 128 MiB)",
     "INFOoem sha256 - hash the downloaded payload",
     "INFOoem discard - discard staged RAM data"
   };
@@ -64,8 +64,9 @@ STATIC EFI_STATUS Help(PIANO_FASTBOOT *S) {
 #if PIANO_USB_SERVICE
   if(S->Diagnostic){
     STATIC CONST CHAR8 *Navigation[]={
-      "INFOoem setup / shell / simpleinit - open firmware UI",
-      "INFOoem boot-stable - start the configured OS boot order"
+      "INFOoem setup / shell / simpleinit / exit - open firmware UI",
+      "INFOoem boot-stable - start the configured OS boot order",
+      "INFOreboot-bootloader / reboot-recovery / oem poweroff"
     };
     for(UINTN I=0;I<ARRAY_SIZE(Navigation);++I) {
       EFI_STATUS Status=Reply(S,Navigation[I]);if(Status!=EFI_SUCCESS)return Status;
@@ -232,13 +233,22 @@ STATIC EFI_STATUS GetVar(PIANO_FASTBOOT *S, CONST CHAR8 *Name) {
     if(Status!=EFI_SUCCESS)return Reply(S,Status==EFI_NOT_FOUND?"FAILunknown partition":"FAILinvalid partition information");
     CHAR8 Result[23]="OKAY0x";Hex64(Info.Bytes,Result+6);return Reply(S,Result);
   }
+  if(!AsciiStrnCmp(Name,"partition-type:",15)) {
+    if(!StorageReady(S))return Reply(S,"FAILstorage backend not ready");
+    PIANO_FB_PARTITION_INFO Info;EFI_STATUS Status=PartitionInfo(S,Name+15,&Info);
+    if(Status!=EFI_SUCCESS)return Reply(S,Status==EFI_NOT_FOUND?"FAILunknown partition":"FAILinvalid partition information");
+    return Reply(S,Equal(Info.Name,"sunuefi_esp")?"OKAYvfat":"OKAYraw");
+  }
   if(Equal(Name,"version"))return Reply(S,"OKAY0.4");
   if(Equal(Name,"product"))return Reply(S,"OKAYpiano-sunuefi");
   if(Equal(Name,"serialno"))return Reply(S,"OKAYSunUEFI");
-  if(Equal(Name,"version-bootloader"))return Reply(S,"OKAYSunUEFI-debug-v1");
+  if(Equal(Name,"version-bootloader"))return Reply(S,"OKAYSunUEFI-1.0");
   if(Equal(Name,"is-userspace"))return Reply(S,"OKAYno");
+  if(Equal(Name,"unlocked"))return Reply(S,"OKAYyes");
+  if(Equal(Name,"secure"))return Reply(S,"OKAYno");
+  if(Equal(Name,"slot-count"))return Reply(S,"OKAY0");
   if(Equal(Name,"storage-policy"))return Reply(S,PianoFastbootStorageWritable(S)?"OKAYsunuefi-partition-writes":"OKAYread-only");
-  if(Equal(Name,"max-download-size"))return Reply(S,S->DiagnosticsOnly?"OKAY0x00000000":"OKAY0x04000000");
+  if(Equal(Name,"max-download-size"))return Reply(S,S->DiagnosticsOnly?"OKAY0x00000000":"OKAY0x08000000");
   if(Equal(Name,"SunUEFI:ram-boot")) {
     if(S->DiagnosticsOnly)return Reply(S,"OKAYdisabled");
 #if PIANO_USB_RAM_BOOT
@@ -254,10 +264,28 @@ STATIC EFI_STATUS GetVar(PIANO_FASTBOOT *S, CONST CHAR8 *Name) {
   }
   if(Equal(Name,"all")) {
     CONST CHAR8 *Rows[]={"INFOproduct:piano-sunuefi","INFOversion:0.4",
+      "INFOserialno:SunUEFI","INFOis-userspace:no","INFOunlocked:yes",
       PianoFastbootStorageWritable(S)?"INFOstorage-policy:sunuefi-partition-writes":"INFOstorage-policy:read-only",
-      S->DiagnosticsOnly?"INFOmax-download-size:0x00000000":"INFOmax-download-size:0x04000000"};
+      S->DiagnosticsOnly?"INFOmax-download-size:0x00000000":"INFOmax-download-size:0x08000000"};
     for(UINTN I=0;I<ARRAY_SIZE(Rows);++I) {
       EFI_STATUS Status=Reply(S,Rows[I]);if(EFI_ERROR(Status))return Status;
+    }
+    if(StorageReady(S)) {
+      CHAR8 FetchLine[31]="INFOmax-fetch-size:0x";
+      Hex32(FetchLimit(S),FetchLine+21);
+      EFI_STATUS Status=Reply(S,FetchLine);if(EFI_ERROR(Status))return Status;
+      STATIC CONST CHAR8 *Named[]={"sunuefi_esp","sunuefi_root"};
+      for(UINTN I=0;I<ARRAY_SIZE(Named);++I) {
+        PIANO_FB_PARTITION_INFO Info;
+        if(PartitionInfo(S,Named[I],&Info)==EFI_SUCCESS) {
+          CHAR8 Line[64]="INFOpartition-size:";
+          UINTN At=19,Nlen=AsciiStrLen(Named[I]);
+          CopyMem(Line+At,Named[I],Nlen);At+=Nlen;
+          CopyMem(Line+At,":0x",3);At+=3;
+          Hex64(Info.Bytes,Line+At);
+          Status=Reply(S,Line);if(EFI_ERROR(Status))return Status;
+        }
+      }
     }
     return Reply(S,"OKAY");
   }
@@ -410,13 +438,23 @@ EFI_STATUS PianoFastbootPacket(PIANO_FASTBOOT *S, CONST VOID *Data, UINTN Bytes)
   }
   if(Equal(Cmd,"oem sha256"))return HashDownload(S);
   if(Equal(Cmd,"oem discard")){PianoFastbootReset(S);return Reply(S,"OKAY");}
-  if(Equal(Cmd,"oem setup") || Equal(Cmd,"oem shell") || Equal(Cmd,"oem simpleinit") || Equal(Cmd,"oem boot-stable")) {
+  if(Equal(Cmd,"oem setup") || Equal(Cmd,"oem shell") || Equal(Cmd,"oem simpleinit") || Equal(Cmd,"oem exit") || Equal(Cmd,"oem boot-stable")) {
 #if PIANO_USB_SERVICE
     if(S->Diagnostic==NULL)return Reply(S,"FAILUI navigation backend unavailable");
     EFI_STATUS Status=S->Diagnostic(S->Context,S,Cmd);
     return Status==EFI_UNSUPPORTED?Reply(S,"FAILUI navigation backend unavailable"):Status;
 #else
-    return Reply(S,"FAILcommand disabled by RAM-only policy");
+    return Reply(S,"FAILunsupported command");
+#endif
+  }
+  if(Equal(Cmd,"reboot-bootloader") || Equal(Cmd,"reboot-recovery") || Equal(Cmd,"oem poweroff") || Equal(Cmd,"oem shutdown")) {
+    if(S->DiagnosticsRebootBlocked)return Reply(S,"FAILresource cleanup incomplete; read logs and hold power");
+#if PIANO_USB_SERVICE
+    if(S->Diagnostic==NULL)return Reply(S,"FAILpower control backend unavailable");
+    EFI_STATUS Status=S->Diagnostic(S->Context,S,Cmd);
+    return Status==EFI_UNSUPPORTED?Reply(S,"FAILpower control backend unavailable"):Status;
+#else
+    return Reply(S,"FAILunsupported command");
 #endif
   }
   if(Equal(Cmd,"oem status") || Equal(Cmd,"oem ramlog") || Equal(Cmd,"oem screenshot")) {
@@ -450,7 +488,6 @@ EFI_STATUS PianoFastbootPacket(PIANO_FASTBOOT *S, CONST VOID *Data, UINTN Bytes)
 #endif
   }
   // Unknown commands never imply a write, unlock or arbitrary OEM operation.
-  // This also excludes set_active, flashing,
-  // reboot-edl, reboot-bootloader, memory poke and unknown future commands.
-  return Reply(S,"FAILcommand disabled by RAM-only policy");
+  // This excludes set_active, flashing, reboot-edl, memory poke, etc.
+  return Reply(S,"FAILunsupported command");
 }
