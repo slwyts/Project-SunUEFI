@@ -23,7 +23,7 @@ bash tools/build_stage0.sh product
 
 ## 从 UEFI 菜单启动原厂 Android
 
-小米平板 8 Pro 从 UEFI 菜单启动 Android 时，原厂内核能输出早期日志，随后可能黑屏并自动重启。要进入 Android，可在开机的第一个选择页按音量上键。此操作只影响本次启动。
+小米平板 8 Pro 可以从 UEFI 菜单直接启动原厂 Android，无需重启。若菜单无法使用，长按电源键重启，在第一个选择页按音量上键也能进入 Android。两种选择都只影响本次启动。
 
 合体 BOOT 启动时，原厂引导器 ABL 已把 Android 内核、初始内存盘和设备树放进内存。选择 SimpleInit 的「启动 Android」后，菜单先退出并交还输入设备，常驻核心再从固件卷启动 `AndroidBoot.efi`。从固件设置回到 SimpleInit 后选择 Android 也走这条路径。菜单不会改写 BOOT 中的默认启动路线。
 
@@ -46,7 +46,9 @@ add x4, x4, x8, lsl #2
 
 `AndroidBoot.efi` 释放 TrustZone 的 RPMB 等监听器，通知高通 USB 设备协议停止，再调用 `ExitBootServices`。常驻核心只接受当前由它从固件卷启动的 Android 应用。它检查菜单已退出，核对应用句柄、父映像、已加载映像协议、基址和长度，并按 ABL 设备树检查内存布局。Android 不依赖为 Linux 安装的 EFI 设备树配置表。
 
-Android 与 Linux 共用设备退出流程。核心保存变量、关闭文件系统，停止触屏和键盘，恢复触屏 DMA 的 SMMU 映射，并关闭 USB 和 UFS。无法确认 DMA 已停止时保留资源，禁止跳转。
+Android 与 Linux 共用设备退出流程。核心保存变量、关闭文件系统，停止触屏和键盘，恢复触屏 DMA 的 SMMU 映射，并停止 USB 和 UFS 传输。无法确认 DMA 已停止时保留资源，禁止跳转。
+
+原厂引导器可能已经开启 UFS 主控电源域和 PHY 辅助时钟。SunUEFI 在申请时钟前读取当前状态，沿用由软件保持开启的电源域及其正在运行的辅助时钟。退出时只释放固件自己申请的资源。如果交接时关掉这两项，原厂内核初始化 UFS 时可能报 `ref_aux_clk enable failed`，随后在清理 SCSI 主机时崩溃。
 
 ABL 已把内核、设备树和内存盘写到内存。选择器单独写回[早期控制台](reboot-request.md#android-早期内核日志)修改的两处数据。`ExitBootServices` 成功后，`AndroidBootJump.S` 屏蔽中断、停用虚拟定时器，按地址写回关闭 MMU 后还要执行的指令。关闭 MMU 和数据缓存后不再访问栈，以 `x0` 传入 ABL 设备树，清零 `x1` 至 `x3` 并跳到原厂入口。
 

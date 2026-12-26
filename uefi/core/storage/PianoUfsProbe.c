@@ -8,6 +8,13 @@
 #include <Library/DebugLib.h>
 
 #define HCI 0x01D84000U
+#define GCC_UFS_PHY_GDSCR 0x00177004U
+#define GCC_UFS_PHY_PHY_AUX_CBCR 0x001770BCU
+#define GDSC_POWER_ON BIT31
+#define GDSC_HW_CONTROL BIT1
+#define GDSC_SW_COLLAPSE BIT0
+#define CBCR_CLK_OFF BIT31
+#define CBCR_CLK_ENABLE BIT0
 STATIC EFI_STATUS (*mProbeAction)(CONST VOID *Fdt);
 STATIC EFI_CLOCK_PROTOCOL *mHeldClock;
 STATIC UINTN mHeldDomain,mHeldIds[10],mHeldCount;
@@ -47,7 +54,7 @@ EFI_STATUS PianoUfsStopClocksForReset(VOID) {
     mDomainHeld=FALSE;
   }
   mHeldClock=NULL;mRetain=FALSE;mResetClockClean=TRUE;mResetClockStatus=EFI_SUCCESS;
-  DEBUG((DEBUG_WARN,"SUNUEFI_UFS_RESET_CLOCKS owner_refs_released=1 remaining=0 gdsc_released=1 global_clock_off_verified=0\n"));
+  DEBUG((DEBUG_WARN,"SUNUEFI_UFS_RESET_CLOCKS owner_refs_released=1 remaining=0 global_clock_off_verified=0\n"));
   return EFI_SUCCESS;
 }
 VOID PianoUfsSetProbeAction(EFI_STATUS (*Action)(CONST VOID *Fdt)){mProbeAction=Action;}
@@ -82,16 +89,30 @@ VOID PianoProbeUfs(CONST VOID *Fdt) {
      (VOID *)Clock->DisableClockPowerDomain!=(VOID *)Clock->DisableClock) {
     DEBUG((DEBUG_WARN,"SUNUEFI_UFS_CLOCK_ABI_REJECTED\n"));return;
   }
+  STATIC CONST CHAR8 AuxClock[]="gcc_ufs_phy_phy_aux_clk";
   STATIC CONST CHAR8 *Names[]={"gcc_ufs_phy_ahb_clk","gcc_aggre_ufs_phy_axi_clk", "gcc_ufs_phy_axi_clk",
-    "gcc_ufs_phy_unipro_core_clk","gcc_ufs_phy_ice_core_clk","gcc_ufs_phy_phy_aux_clk",
+    "gcc_ufs_phy_unipro_core_clk","gcc_ufs_phy_ice_core_clk",AuxClock,
     "gcc_ufs_phy_rx_symbol_0_clk","gcc_ufs_phy_rx_symbol_1_clk","gcc_ufs_phy_tx_symbol_0_clk","tcsr_ufs_clkref_en"};
   UINTN Domain=0,Ids[ARRAY_SIZE(Names)];
-  Status=Clock->GetClockPowerDomainID(Clock,"gcc_ufs_phy_gdsc",&Domain);
-  if(!EFI_ERROR(Status))Status=Clock->EnableClockPowerDomain(Clock,Domain);
-  DEBUG((DEBUG_WARN,"SUNUEFI_UFS_DOMAIN %r\n",Status));
-  if(EFI_ERROR(Status))return;
-  mHeldClock=Clock;mHeldDomain=Domain;mDomainHeld=TRUE;mHeldCount=0;
+  BOOLEAN InheritDomain=FALSE,InheritAux=FALSE;
+#if defined(PIANO_UFS_PRODUCT_STORAGE) && PIANO_UFS_PRODUCT_STORAGE
+  // ClockDxe counts only its own requests. Its last disable can collapse
+  // a domain or gate a clock that ABL had already enabled for the next OS.
+  UINT32 Gdsc=MmioRead32(GCC_UFS_PHY_GDSCR);
+  UINT32 Aux=MmioRead32(GCC_UFS_PHY_PHY_AUX_CBCR);
+  InheritDomain=(Gdsc & (GDSC_POWER_ON|GDSC_HW_CONTROL|GDSC_SW_COLLAPSE))==GDSC_POWER_ON;
+  InheritAux=InheritDomain && (Aux & (CBCR_CLK_OFF|CBCR_CLK_ENABLE))==CBCR_CLK_ENABLE;
+  DEBUG((DEBUG_INFO,"SUNUEFI_UFS_INHERITED domain=%u aux=%u\n",InheritDomain,InheritAux));
+#endif
+  if(!InheritDomain) {
+    Status=Clock->GetClockPowerDomainID(Clock,"gcc_ufs_phy_gdsc",&Domain);
+    if(Status==EFI_SUCCESS)Status=Clock->EnableClockPowerDomain(Clock,Domain);
+    DEBUG((DEBUG_WARN,"SUNUEFI_UFS_DOMAIN %r\n",Status));
+    if(Status!=EFI_SUCCESS)return;
+  }
+  mHeldClock=Clock;mHeldDomain=Domain;mDomainHeld=!InheritDomain;mHeldCount=0;
   for(UINTN I=0;I<ARRAY_SIZE(Names);++I) {
+    if(Names[I]==AuxClock && InheritAux)continue;
     Status=Clock->GetClockID(Clock,Names[I],&Ids[I]);
     if(!EFI_ERROR(Status))Status=Clock->EnableClock(Clock,Ids[I]);
     DEBUG((DEBUG_WARN,"SUNUEFI_UFS_CLOCK %a %r\n",Names[I],Status));
