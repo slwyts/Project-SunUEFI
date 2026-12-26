@@ -12,7 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 import prepare_gui_profile
-import prepare_product_ui
+from product_ui_fixture import simpleinit_source
 import prepare_simpleinit
 BASE = ROOT / 'upstream/Mu-Silicium/Mu_Basecore'
 CATALOG = ROOT / 'uefi/components/simple-init/zh_CN.po'
@@ -29,9 +29,10 @@ def product_labels():
     menu = (ROOT / 'uefi/components/simple-init/piano_bootmenu.c').read_text(encoding='utf-8')
     labels += re.findall(r'msgbox_alert\("([^"]+)"\)', menu)
     labels += re.findall(r'filepicker_create\(\w+, "([^"]+)"\)', menu)
-    hooks = (ROOT / 'tools/prepare_product_ui.py').read_text(encoding='utf-8')
-    labels += re.findall(r"msgbox_alert\(\"([^\"]+)\"\)", hooks)
-    labels += re.findall(r"'\"([^\"]+)\",\s+ms_dir,\s+ms_boot'\)$", hooks, re.M)
+    bootmenu = simpleinit_source('src/gui/interface/core/bootmenu.c')
+    labels += re.findall(r'msgbox_alert\("([^"]+)"\)', bootmenu)
+    efi_path = simpleinit_source('src/boot/efi_path.c')
+    labels += re.findall(r'"([^"]+)",\s+ms_dir,\s+ms_boot', efi_path)
     return labels
 
 
@@ -102,11 +103,7 @@ class SimpleInitLanguageTests(unittest.TestCase):
             self.assertTrue((si / 'src/main/piano_language.c').is_file())
 
     def test_boot_manager_dialogs_translate_the_label(self):
-        source = subprocess.check_output(['git', '-C', str(ROOT / 'upstream/simple-init'), 'show',
-                                          'HEAD:src/gui/interface/bootmgr/bootmgr.c'], text=True)
-        for relative, old, new in prepare_product_ui.HOOKS:
-            if relative.endswith('/bootmgr.c'):
-                source = prepare_product_ui.transform(source, old, new, relative)
+        source = simpleinit_source('src/gui/interface/bootmgr/bootmgr.c')
         self.assertEqual(source.count('?_(sel->cfg.desc):'), 2)
         self.assertNotIn('?sel->cfg.desc:', source)
 

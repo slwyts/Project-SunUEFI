@@ -17,11 +17,11 @@
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
       "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore.patch",
-      "sha256": "b8fcf5dc025abfb77f4aa346eefe35191d9adb1263c4eecaed49ef9a2236de8d",
+      "sha256": "bc63ea3b20cdc21c2f196be5daa9f810255e66d1210deaf527b6b459cf0f2142",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
-        "drop_when": "Replace this combined downstream integration only when Mu supplies the timer-frequency fallback, application-level event servicing, cancellable firmware UI and Shell, and current-application ExitBootServices validation. Verify navigation, reboot and DMA quiescence without the product hooks before removing their library dependencies."
+        "drop_when": "Replace this combined downstream integration only when Mu supplies the timer-frequency fallback, application-level event servicing and current-application ExitBootServices validation. Verify navigation, reboot and DMA quiescence without the product hooks before removing their library dependencies."
       }
     },
     {
@@ -80,6 +80,18 @@
       }
     },
     {
+      "repository": "upstream/Mu-Silicium/Mu_Basecore",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
+      "component": "product-ui",
+      "patch": "mu-basecore/64f4789/0001-product-ui.patch",
+      "sha256": "d3874dc3317296cadd3fc38ea624a0e58dd048481f483f7383ab659be9def9b4",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Drop once the firmware UI and Shell support cooperative exit, console scaling and product boot selection without downstream changes."
+      }
+    },
+    {
       "repository": "upstream/Mu-Silicium",
       "base_commit": "afbb34fc538b63ded6b767e644f800c55313e854",
       "patch": "mu-silicium.patch",
@@ -106,11 +118,11 @@
       "repository": "upstream/simple-init",
       "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
       "patch": "simple-init.patch",
-      "sha256": "587dd6c7d459d4b3188c11e55fd13303686cafb05badeb0e8172467b37039ca0",
+      "sha256": "86a9e1fb2bea88ddcf065971a1aca70dcabcb1206623a198ce6fd78160daaacd",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
-        "drop_when": "Replace this combined SimpleInit integration when its selected source supports the Mu FDT and floating-point build interfaces, Chinese font and locale defaults, absolute-touch normalization, product-controlled navigation/reboot and an application-level GUI pump with snapshot cleanup. Verify menu input, return from Shell and safe Linux handover before removing the companion overlays."
+        "drop_when": "Replace this combined SimpleInit integration when its selected source supports the Mu FDT and floating-point build interfaces, Chinese font and locale defaults, absolute-touch normalization and an application-level GUI pump with snapshot cleanup. Verify menu input, return from Shell and safe Linux handover before removing the companion overlays."
       }
     },
     {
@@ -122,6 +134,18 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "SimpleInit must register keyboard, absolute-pointer and relative-pointer inputs even when initially absent, refresh handles after hotplug, serialize protocol reads against USB removal and release stale input state. Verify unplug during input, reconnect and Tab/Shift-Tab navigation without stale protocol calls."
+      }
+    },
+    {
+      "repository": "upstream/simple-init",
+      "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
+      "component": "product-ui",
+      "patch": "simple-init/3d66a6e/0002-product-ui.patch",
+      "sha256": "02519064207718f15d6588b035fded013a37c47903579d2937c8087de49bb3c9",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Drop once SimpleInit supports the product boot menu, translated labels and managed power actions without downstream changes."
       }
     }
   ],

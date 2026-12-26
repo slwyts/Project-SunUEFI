@@ -8,16 +8,18 @@
 
 | 顺序 | 步骤 | 目标 | 说明 |
 | --- | --- | --- | --- |
-| 1 | `tools/apply_firmware_patches.py` | `upstream/Mu-Silicium`、`simple-init` | 应用 `patches/firmware/series.json` 中登记的 Git 补丁 |
+| 1 | `tools/apply_firmware_patches.py` | `upstream/Mu-Silicium`、`simple-init` | 应用 [补丁清单](../../patches/firmware/series.json) 中的上游修改，包括设置页和启动菜单 |
 | 2 | `tools/prepare_product_handoff.py apply` | Mu Basecore DXE | 安装晚期 APP 身份检查和退出钩子 |
 | 3 | `tools/prepare_product_pump.py apply` | Mu DXE Event、Silicium 库绑定 | 安装事件分发与产品 pump 支持 |
-| 4 | `tools/prepare_product_ui.py apply` | Mu DisplayEngine、SetupBrowser、UiApp | 安装菜单导航与退出处理 |
+| 4 | `tools/prepare_product_ui.py apply` | Mu Basecore、SimpleInit | 校验界面源码，复制本地菜单组件并生成中文字库 |
 | 5 | `tools/prepare_nv_runtime_guard.py apply` | Basecore RuntimeDxe | 接入启动阶段变量保存，运行时拒绝写入 |
 | 6 | `tools/build_simpleinit.sh --product-gui-pump` | SimpleInit | 编译 SimpleInit 图形菜单 |
-| 7 | `tools/prepare_product.py` | `pianoProductPkg` | 组装组件、早期内存校验，生成产品平台描述 |
+| 7 | `tools/prepare_product.py` | `pianoProductPkg` | 给产品专用的 SEC 副本应用 `product-sec` 补丁，校验内存表并组装平台 |
 | 8 | `tools/build_stage0.sh product` | Mu Basecore | 编译固件（自动应用 Mu `Resources/MuPatches/` 补丁） |
 
-准备完成后，可单独校验各步骤是否到位（在工作区目录下运行）：
+更新标有 `"component": "product-ui"` 的补丁时，使用 `git diff --full-index` 保留完整的 Git 对象 ID。构建时会逐个核对打过补丁的文件，防止重复插入相同的菜单操作。
+
+准备完成后，可在仓库根目录单独校验各步骤。
 
 ```sh
 python3 build/firmware-workspace/tools/prepare_product_handoff.py verify

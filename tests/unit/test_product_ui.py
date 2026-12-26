@@ -1,6 +1,5 @@
 """Execute exact patched upstream wait/prompt/menu/cleanup code on the host."""
 import platform
-import json
 from pathlib import Path
 import re
 import shutil
@@ -13,6 +12,7 @@ ROOT=Path(__file__).resolve().parents[2]
 HOST_PROCESSOR_BIND='AArch64' if platform.machine() in ('aarch64','arm64') else 'X64'
 sys.path.insert(0,str(ROOT/'tools'))
 import prepare_product_ui as prepare
+from product_ui_fixture import checkout, patched_sources
 BASE=ROOT/prepare.BASE
 
 def function(text,name):
@@ -25,22 +25,22 @@ def function(text,name):
 
 def extract_ui_sources(root, out):
     """Extract patched firmware functions and the branches used by the host test."""
-    display=(root/(prepare.DISPLAY+'FormDisplay.c')).read_text()
-    cdl=(root/(prepare.CDL+'CustomizedDisplayLibInternal.c')).read_text()
-    shell=(root/(prepare.SHELL+'Shell.c')).read_text()
-    reader=(root/(prepare.SHELL+'FileHandleWrappers.c')).read_text()
-    ui=(root/(prepare.UI+'FrontPage.c')).read_text()
-    support=(root/(prepare.UI+'FrontPageCustomizedUiSupport.c')).read_text()
-    maintenance=(root/(prepare.BOOT_MAINT+'BootOption.c')).read_text()
+    display=(root/(prepare.BASE+'MdeModulePkg/Universal/DisplayEngineDxe/FormDisplay.c')).read_text()
+    cdl=(root/(prepare.BASE+'MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLibInternal.c')).read_text()
+    shell=(root/(prepare.BASE+'ShellPkg/Application/Shell/Shell.c')).read_text()
+    reader=(root/(prepare.BASE+'ShellPkg/Application/Shell/FileHandleWrappers.c')).read_text()
+    ui=(root/(prepare.BASE+'MdeModulePkg/Application/UiApp/FrontPage.c')).read_text()
+    support=(root/(prepare.BASE+'MdeModulePkg/Application/UiApp/FrontPageCustomizedUiSupport.c')).read_text()
+    maintenance=(root/(prepare.BASE+'MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootOption.c')).read_text()
     front_keys='\n'.join(re.findall(r'^#define FRONT_PAGE_KEY_.*$',support,re.M))
-    picker=(root/(prepare.PICKER+'BootManagerMenu.c')).read_text()
-    browser=(root/(prepare.BROWSER+'Presentation.c')).read_text()
-    console=(root/(prepare.UEFI_LIB+'Console.c')).read_text()
+    picker=(root/(prepare.BASE+'MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenu.c')).read_text()
+    browser=(root/(prepare.BASE+'MdeModulePkg/Universal/SetupBrowserDxe/Presentation.c')).read_text()
+    console=(root/(prepare.BASE+'MdePkg/Library/UefiLib/Console.c')).read_text()
     simple=(root/(prepare.SI+'src/lib/reboot.c')).read_text()
     boot=(root/(prepare.SI+'src/boot/reboot_uefi.c')).read_text()
     bootdef=(root/(prepare.SI+'src/boot/bootdef.c')).read_text()
     bootmenu=(root/(prepare.SI+'src/gui/interface/core/bootmenu.c')).read_text()
-    reset=(root/(prepare.RESET_LIB+'Reset.c')).read_text()
+    reset=(root/(prepare.BASE+'ShellPkg/Library/UefiShellLevel2CommandsLib/Reset.c')).read_text()
     reset_params=reset[reset.index('STATIC CONST SHELL_PARAM_ITEM'):reset.index('/** Main function')]
     reboot_types=simple[simple.index('typedef enum REBOOT_REASON_TYPE'):simple.index('int adv_reboot(')]
     reboot_begin=simple.index('int adv_reboot(');reboot_end=simple.index('\n}\n',reboot_begin)+2
@@ -86,50 +86,38 @@ def extract_ui_sources(root, out):
 class ProductUiTests(unittest.TestCase):
     def fixture(self,directory):
         root=Path(directory)
-        from prepare_product_console import SOURCE,PKG,STRINGS
+        from prepare_product_console import SOURCE, STRINGS
         for folder in (SOURCE,Path('uefi/core/product'),Path('uefi/components/simple-init')):
             shutil.copytree(ROOT/folder,root/folder)
-        for relative in (*[PKG/name for name in STRINGS],Path(prepare.SI)/'src/boot/bootdef.c'):
-            path=root/relative;path.parent.mkdir(parents=True,exist_ok=True)
-            repo=BASE if str(relative).startswith(prepare.BASE)else ROOT/prepare.SI
-            prefix=prepare.BASE if str(relative).startswith(prepare.BASE)else prepare.SI
-            path.write_bytes(subprocess.check_output(['git','-C',str(repo),'show','HEAD:'+str(relative)[len(prefix):]]))
-        for relative,_,_ in prepare.HOOKS:
-            path=root/relative
-            if path.exists():continue
-            repo=BASE if relative.startswith(prepare.BASE)else ROOT/prepare.SI
-            prefix=prepare.BASE if relative.startswith(prepare.BASE)else prepare.SI
-            name=relative[len(prefix):]
-            path.parent.mkdir(parents=True,exist_ok=True)
-            path.write_bytes(subprocess.check_output(['git','-C',str(repo),'show','HEAD:'+name]))
+        shutil.copytree(ROOT / 'patches/firmware', root / 'patches/firmware')
+        checkout(prepare.BASE, root / prepare.BASE, ['MdeModulePkg/' + name for name in STRINGS])
+        patched_sources(root)
         return root
+
     def test_pinned_apply_is_idempotent_null_default(self):
         with tempfile.TemporaryDirectory()as out:
             root=self.fixture(out);first=prepare.prepare(root,apply=True,check_pins=False)
             self.assertEqual(first,prepare.prepare(root,apply=True,check_pins=False))
             self.assertEqual(first,prepare.prepare(root,apply=False,check_pins=False))
-            self.assertEqual(set(first['files']),{relative for relative,_,_ in prepare.HOOKS}|{
-                prepare.SI+'src/boot/bootdef.c',prepare.SI+'src/gui/interface/core/piano_bootmenu.c',prepare.SI+'src/gui/interface/core/piano_bootmenu.h'})
+            for path in ('src/boot/bootdef.c', 'src/gui/interface/core/bootmenu.c',
+                         'src/gui/interface/core/piano_bootmenu.c', 'src/gui/interface/core/piano_bootmenu.h'):
+                self.assertIn(prepare.SI + path, first['files'])
             self.assertEqual(first['default_binding'],'PianoProductPumpLibNull')
     def test_modified_or_duplicate_patch_refused_before_mutations(self):
         for mutation in('modified','duplicate'):
             with self.subTest(mutation=mutation),tempfile.TemporaryDirectory()as out:
                 root=self.fixture(out);prepare.prepare(root,apply=True,check_pins=False)
-                path=root/(prepare.DISPLAY+'FormDisplay.c');text=path.read_text()
+                path=root/(prepare.BASE+'MdeModulePkg/Universal/DisplayEngineDxe/FormDisplay.c');text=path.read_text()
                 if mutation=='modified':text=text.replace('return UIEventReturnCore;', 'return UIEventNone;')
-                else:text+='\n'+next(new for relative,old,new in prepare.HOOKS if relative==prepare.DISPLAY+'FormDisplay.c' and 'return UIEventReturnCore;'in new)
+                else:
+                    text += '\n' + function(text, 'UiWaitForEvent')
                 path.write_text(text)
                 snapshot={p:p.read_bytes()for p in root.rglob('*')if p.is_file()}
                 with self.assertRaises(ValueError):prepare.prepare(root,apply=True,check_pins=False)
                 self.assertEqual(snapshot,{p:p.read_bytes()for p in root.rglob('*')if p.is_file()})
     def test_actual_source_normal_cleanup(self):
         with tempfile.TemporaryDirectory(prefix='piano-product-ui-')as out:
-            # Pinned upstream files, the recorded firmware patches, then the hooks, as the build does
-            root=self.fixture(Path(out)/'fixture')
-            for row in json.loads((ROOT/'patches/firmware/series.json').read_text())['patches']:
-                repo=root/row['repository']
-                names=sorted(str(path.relative_to(repo))for path in repo.rglob('*')if path.is_file())if repo.is_dir()else[]
-                if names:subprocess.run(['git','apply',*('--include='+name for name in names),str(ROOT/'patches/firmware'/row['patch'])],cwd=repo,check=True)
+            root = self.fixture(Path(out) / 'fixture')
             prepare.prepare(root,apply=True,check_pins=False)
             out = Path(out)
             extract_ui_sources(root, out)

@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 import prepare_product as product
+from product_ui_fixture import simpleinit_source
 
 
 class UnixnuAndAndroidBootTests(unittest.TestCase):
@@ -125,7 +126,7 @@ class UnixnuAndAndroidBootTests(unittest.TestCase):
         self.assertIn('order = 45', block)
         self.assertIn('boot.default = "linux"', cfg)
         self.assertNotIn('boot.default = "android"', cfg)
-        ui = (ROOT / 'tools/prepare_product_ui.py').read_text()
+        ui = simpleinit_source('src/gui/interface/core/bootmenu.c')
         self.assertIn('strcmp(bi->cfg.ident,"android")==0?PIANO_PRODUCT_ACTION_ANDROID_BOOT', ui)
         core = (ROOT / 'uefi/core/product/PianoProductCore.c').read_text()
         self.assertIn('mAndroidBootGuid={0x2f6c1a4e,0x8b3d,0x4c57,{0xa1,0xe9,0x6d,0x0b,0x7f,0x3c,0x5a,0x21}}', core)

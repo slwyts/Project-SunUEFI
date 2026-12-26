@@ -1,0 +1,955 @@
+diff --git a/MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenu.c b/MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenu.c
+index 5bba6ea8165e85d122393699f688ee75ba265e41..06719e939c4133f30a4e0f5b9d78de1606979e79 100644
+--- a/MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenu.c
++++ b/MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenu.c
+@@ -7,6 +7,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "BootManagerMenu.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ EFI_HII_HANDLE  gStringPackHandle;
+ 
+@@ -332,6 +333,19 @@ IgnoreBootOption (
+   //
+   Status = gBS->HandleProtocol (gImageHandle, &gEfiLoadedImageDevicePathProtocolGuid, (VOID **)&ImageDevicePath);
+   ASSERT_EFI_ERROR (Status);
++  if (PianoProductRebootManaged ()) {
++    if (EFI_ERROR (Status) || !ImageDevicePath || !BootOption->FilePath) {
++      return TRUE;
++    }
++    UINTN Size = GetDevicePathSize (ImageDevicePath);
++    return (BOOLEAN)(
++      !Size || !(BootOption->Attributes & LOAD_OPTION_ACTIVE) ||
++      (BootOption->Attributes & LOAD_OPTION_HIDDEN) ||
++      (BootOption->Attributes & LOAD_OPTION_CATEGORY) != LOAD_OPTION_CATEGORY_BOOT ||
++      (GetDevicePathSize (BootOption->FilePath) == Size &&
++       CompareMem (BootOption->FilePath, ImageDevicePath, Size) == 0)
++      );
++  }
+   if (CompareMem (BootOption->FilePath, ImageDevicePath, GetDevicePathSize (ImageDevicePath)) == 0) {
+     return TRUE;
+   }
+@@ -398,6 +412,10 @@ InitializeBootMenuData (
+                                             NULL
+                                             );
+   }
++  if (PianoProductRebootManaged () && StrIndex == 0) {
++    FreePool (BootMenuData->PtrTokens);
++    return EFI_NOT_FOUND;
++  }
+ 
+   BootMenuData->ItemCount    = StrIndex;
+   BootMenuData->HelpToken[0] = STRING_TOKEN (STR_BOOT_POPUP_MENU_HELP1_STRING);
+@@ -750,7 +768,13 @@ BootFromSelectOption (
+     }
+ 
+     if (ItemNum++ == SelectItem) {
+-      EfiBootManagerBoot (&BootOptions[Index]);
++      if (PianoProductRebootManaged ()) {
++        if (BootOptions[Index].OptionNumber <= MAX_UINT16) {
++          PianoProductSelectBootOption ((UINT16)BootOptions[Index].OptionNumber);
++        }
++      } else {
++        EfiBootManagerBoot (&BootOptions[Index]);
++      }
+       break;
+     }
+   }
+@@ -1030,8 +1054,13 @@ BootManagerMenuEntry (
+   //
+   // Connect all prior to entering the platform setup menu.
+   //
+-  EfiBootManagerConnectAll ();
+-  EfiBootManagerRefreshAllBootOption ();
++  if (!PianoProductRebootManaged ()) {
++    EfiBootManagerConnectAll ();
++    EfiBootManagerRefreshAllBootOption ();
++  } else {
++    // Do not treat the key that opened the list as a second Escape.
++    gST->ConIn->Reset (gST->ConIn, FALSE);
++  }
+ 
+   BootOption = EfiBootManagerGetLoadOptions (&BootOptionCount, LoadOptionTypeBoot);
+ 
+@@ -1098,6 +1127,9 @@ BootManagerMenuEntry (
+   Status = InitializeBootMenuData (BootOption, BootOptionCount, &BootMenuData);
+   if (EFI_ERROR (Status)) {
+     DEBUG ((DEBUG_ERROR, "%a Failed InitializeBootMenuData %r\n", __func__, Status));
++    BdsSetConsoleMode (FALSE);
++    EfiBootManagerFreeLoadOptions (BootOption, BootOptionCount);
++    HiiRemovePackages (gStringPackHandle);
+     return EFI_NOT_FOUND;
+   }
+ 
+@@ -1111,7 +1143,14 @@ BootManagerMenuEntry (
+   //
+   ExitApplication = FALSE;
+   while (!ExitApplication) {
+-    gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index);
++    Status = gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index);
++    if (EFI_ERROR (Status)) {
++      if (PianoProductUiReturnRequested ()) {
++        Status = EFI_SUCCESS;
++      }
++      BdsSetConsoleMode (FALSE);
++      break;
++    }
+     Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
+     if (!EFI_ERROR (Status)) {
+       switch (Key.UnicodeChar) {
+@@ -1149,6 +1188,10 @@ BootManagerMenuEntry (
+           //
+           BdsSetConsoleMode (FALSE);
+           BootFromSelectOption (BootOption, BootOptionCount, BootMenuData.SelectItem);
++          if (PianoProductUiReturnRequested ()) {
++            ExitApplication = TRUE;
++            break;
++          }
+           //
+           // Back to boot manager menu again, set back to setup resolution
+           //
+diff --git a/MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf b/MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf
+index 3dee2480d0ddb5023fb2e06e683307ebde5322b5..9d039c74efd35da8d3fd0ddd48818272be5267ed 100644
+--- a/MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf
++++ b/MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf
+@@ -34,6 +34,7 @@
+   MdeModulePkg/MdeModulePkg.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   HiiLib
+   DebugLib
+   UefiLib
+diff --git a/MdeModulePkg/Application/UiApp/FrontPage.c b/MdeModulePkg/Application/UiApp/FrontPage.c
+index 84fba400a21fc3d2d89abf202a963a66b4a0ea21..488cedb878ea957cd9d81f206810e051e5ff993e 100644
+--- a/MdeModulePkg/Application/UiApp/FrontPage.c
++++ b/MdeModulePkg/Application/UiApp/FrontPage.c
+@@ -8,6 +8,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "FrontPage.h"
++#include <Library/PianoProductPumpLib.h>
+ #include "FrontPageCustomizedUi.h"
+ 
+ #define MAX_STRING_LEN  200
+@@ -1042,6 +1043,9 @@ UiEntry (
+   CallFrontPage ();
+ 
+   FreeFrontPage ();
++  if (PianoProductUiReturnRequested ()) {
++    return;
++  }
+ 
+   //
+   // Will leave browser, check any reset required change is applied? if yes, reset system
+@@ -1113,11 +1117,21 @@ SetupResetReminder (
+     //
+     do {
+       CreatePopUp (EFI_LIGHTGRAY | EFI_BACKGROUND_BLUE, &Key, StringBuffer1, StringBuffer2, NULL);
+-    } while (Key.UnicodeChar != CHAR_CARRIAGE_RETURN);
++    } while (!PianoProductUiReturnRequested () && Key.UnicodeChar != CHAR_CARRIAGE_RETURN);
+ 
+     FreePool (StringBuffer1);
+     FreePool (StringBuffer2);
++    if (PianoProductUiReturnRequested ()) {
++      return;
++    }
+ 
++    if (PianoProductRebootManaged ()) {
++      EFI_STATUS RequestStatus = PianoProductRequestReboot ();
++      if (RequestStatus != EFI_SUCCESS) {
++        DEBUG ((DEBUG_ERROR, "Piano product reboot request failed: %r\n", RequestStatus));
++      }
++      return;
++    }
+     gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+   }
+ }
+diff --git a/MdeModulePkg/Application/UiApp/FrontPageCustomizedUiSupport.c b/MdeModulePkg/Application/UiApp/FrontPageCustomizedUiSupport.c
+index ef6b527d1880579fb6d076e8f9af7efb0e5f57e5..8e40a57c2c00f1e6a7c4037259acaa485b43c3f1 100644
+--- a/MdeModulePkg/Application/UiApp/FrontPageCustomizedUiSupport.c
++++ b/MdeModulePkg/Application/UiApp/FrontPageCustomizedUiSupport.c
+@@ -25,6 +25,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include <Library/DevicePathLib.h>
+ #include <Library/UefiBootServicesTableLib.h>
+ #include "FrontPageCustomizedUiSupport.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ //
+ // This is the VFR compiler generated header file which defines the
+@@ -236,8 +237,20 @@ UiSupportLibCallbackHandler (
+         //
+         // Reset
+         //
+-        gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+-        *Status = EFI_UNSUPPORTED;
++        if (PianoProductRebootManaged ()) {
++          if (!PianoProductUiReturnRequested ()) {
++            *Status = PianoProductRequestReboot ();
++          }
++          if (*Status == EFI_SUCCESS) {
++            *ActionRequest = EFI_BROWSER_ACTION_REQUEST_EXIT;
++          } else {
++            DEBUG ((DEBUG_ERROR, "Piano product reboot request failed: %r\n", *Status));
++          }
++        } else {
++          gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
++          *Status = EFI_UNSUPPORTED;
++        }
++        break;
+ 
+       default:
+         break;
+diff --git a/MdeModulePkg/Application/UiApp/UiApp.inf b/MdeModulePkg/Application/UiApp/UiApp.inf
+index 3b9e048851fefd05a15b15752041422eb2f0d876..7db5dae45282408e719c2cf40b9993176b899e0a 100644
+--- a/MdeModulePkg/Application/UiApp/UiApp.inf
++++ b/MdeModulePkg/Application/UiApp/UiApp.inf
+@@ -39,6 +39,7 @@
+   MdeModulePkg/MdeModulePkg.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   DevicePathLib
+   BaseLib
+   UefiRuntimeServicesTableLib
+diff --git a/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerUiLib.inf b/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerUiLib.inf
+index a056dc3e8045aced8154e17eea4e10dd59ef1359..0cbeed06598d2b80feab4758114f82bf7efa1213 100644
+--- a/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerUiLib.inf
++++ b/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerUiLib.inf
+@@ -43,6 +43,7 @@
+   MdeModulePkg/MdeModulePkg.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   DevicePathLib
+   BaseLib
+   UefiRuntimeServicesTableLib
+diff --git a/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootOption.c b/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootOption.c
+index aea573b9793ed863de494b6b95c451f6bfc37f32..12602b4d1e77b2780a5063c4ce0c742ba5fedebf 100644
+--- a/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootOption.c
++++ b/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootOption.c
+@@ -11,6 +11,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "BootMaintenanceManager.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ ///
+ /// Define the maximum characters that will be accepted.
+@@ -22,7 +23,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+   Check whether a reset is needed, if reset is needed, Popup a menu to notice user.
+ 
+ **/
+-VOID
++BOOLEAN
+ BmmSetupResetReminder (
+   VOID
+   )
+@@ -53,13 +54,23 @@ BmmSetupResetReminder (
+     //
+     do {
+       CreatePopUp (EFI_LIGHTGRAY | EFI_BACKGROUND_BLUE, &Key, StringBuffer1, StringBuffer2, NULL);
+-    } while (Key.UnicodeChar != CHAR_CARRIAGE_RETURN);
++    } while (!PianoProductUiReturnRequested () && Key.UnicodeChar != CHAR_CARRIAGE_RETURN);
+ 
+     FreePool (StringBuffer1);
+     FreePool (StringBuffer2);
+ 
++    if (PianoProductRebootManaged ()) {
++      if (!PianoProductUiReturnRequested ()) {
++        Status = PianoProductRequestReboot ();
++        if (Status != EFI_SUCCESS) {
++          DEBUG ((DEBUG_ERROR, "Piano product reboot request failed: %r\n", Status));
++        }
++      }
++      return TRUE;
++    }
+     gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+   }
++  return FALSE;
+ }
+ 
+ /**
+@@ -945,7 +956,11 @@ BootFromFile (
+     //
+     // Check whether need to reset system.
+     //
+-    BmmSetupResetReminder ();
++    if (PianoProductUiReturnRequested () || BmmSetupResetReminder ()) {
++      FreePool (FileName);
++      EfiBootManagerFreeLoadOption (&BootOption);
++      return PianoProductUiReturnRequested ();
++    }
+ 
+     BmmSetConsoleMode (FALSE);
+     EfiBootManagerBoot (&BootOption);
+diff --git a/MdeModulePkg/Library/BootManagerUiLib/BootManager.c b/MdeModulePkg/Library/BootManagerUiLib/BootManager.c
+index a42f44e4a93ef768e8ae00e389a7ca4cdd4b53c0..49920e0679eceb4c5a2f75fc4124df2c5feaf0f9 100644
+--- a/MdeModulePkg/Library/BootManagerUiLib/BootManager.c
++++ b/MdeModulePkg/Library/BootManagerUiLib/BootManager.c
+@@ -7,6 +7,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "BootManager.h"
++#include <Library/PianoProductPumpLib.h>
+ #include <Protocol/LoadedImage.h>
+ 
+ UINT16    mKeyInput;
+@@ -869,6 +870,18 @@ BootManagerCallback (
+   if (BootOption == NULL) {
+     return EFI_UNSUPPORTED;
+   }
++  if (PianoProductRebootManaged ()) {
++    EFI_STATUS ProductStatus = EFI_NOT_FOUND;
++    if (QuestionId && QuestionId <= BootOptionCount &&
++        BootOption[QuestionId - 1].OptionNumber <= MAX_UINT16) {
++      ProductStatus = PianoProductSelectBootOption ((UINT16)BootOption[QuestionId - 1].OptionNumber);
++    }
++    EfiBootManagerFreeLoadOptions (BootOption, BootOptionCount);
++    if (ProductStatus == EFI_SUCCESS) {
++      *ActionRequest = EFI_BROWSER_ACTION_REQUEST_EXIT;
++    }
++    return ProductStatus;
++  }
+ 
+   //
+   // Clear  the  screen  before.
+diff --git a/MdeModulePkg/Library/BootManagerUiLib/BootManagerUiLib.inf b/MdeModulePkg/Library/BootManagerUiLib/BootManagerUiLib.inf
+index 020cf750534bc51986d14aeaf03c3cd45c302c2e..61a7b814f019d02e5a69483dc6db2becd95827ba 100644
+--- a/MdeModulePkg/Library/BootManagerUiLib/BootManagerUiLib.inf
++++ b/MdeModulePkg/Library/BootManagerUiLib/BootManagerUiLib.inf
+@@ -32,6 +32,7 @@
+   MdeModulePkg/MdeModulePkg.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   UefiRuntimeServicesTableLib
+   ReportStatusCodeLib
+   MemoryAllocationLib
+diff --git a/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.c b/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.c
+index 444c70af1874503685c84b91d8a1185868e2663b..a9da0f94bcd69c9e8834b87efe7e0cfa10b19eaf 100644
+--- a/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.c
++++ b/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.c
+@@ -7,6 +7,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ 
+ **/
+ #include "CustomizedDisplayLibInternal.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ EFI_GUID  gCustomizedDisplayLibGuid = {
+   0x99fdc8fd, 0x849b, 0x4eba, { 0xad, 0x13, 0xfb, 0x96, 0x99, 0xc9, 0xa, 0x4d }
+@@ -554,6 +555,11 @@ CreateDialog (
+ 
+   if (Key != NULL) {
+     Status = WaitForKeyStroke (&KeyValue);
++    if (PianoProductUiReturnRequested ()) {
++      gST->ConOut->SetAttribute (gST->ConOut, CurrentAttribute);
++      gST->ConOut->EnableCursor (gST->ConOut, CursorVisible);
++      return;
++    }
+     ASSERT_EFI_ERROR (Status);
+     CopyMem (Key, &KeyValue, sizeof (EFI_INPUT_KEY));
+   }
+@@ -589,11 +595,15 @@ ConfirmDataChange (
+     CreateDialog (&Key, gLibEmptyString, gSaveChanges, gAreYouSure, gLibEmptyString, NULL);
+   } while
+   (
++   !PianoProductUiReturnRequested () &&
+    (Key.ScanCode != SCAN_ESC) &&
+    ((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) != (NoResponse | UPPER_LOWER_CASE_OFFSET)) &&
+    ((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) != (YesResponse | UPPER_LOWER_CASE_OFFSET))
+   );
+ 
++  if (PianoProductUiReturnRequested ()) {
++    return BROWSER_ACTION_DISCARD;
++  }
+   if (Key.ScanCode == SCAN_ESC) {
+     return BROWSER_ACTION_NONE;
+   } else if ((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) == (YesResponse | UPPER_LOWER_CASE_OFFSET)) {
+diff --git a/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.inf b/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.inf
+index 45fbdaf864d17b49d890f7f00d4f021426d18256..673a5780849657f293bfbcae0bcefe5b344c7d9a 100644
+--- a/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.inf
++++ b/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.inf
+@@ -35,6 +35,7 @@
+   MdeModulePkg/MdeModulePkg.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   MemoryAllocationLib
+   BaseLib
+   UefiBootServicesTableLib
+diff --git a/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLibInternal.c b/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLibInternal.c
+index 21e7e87c948cf9da494d2af63420a6ffec5859be..627b69d7258612d211619fc89c4419fbaee26ba2 100644
+--- a/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLibInternal.c
++++ b/MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLibInternal.c
+@@ -8,6 +8,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ 
+ **/
+ #include "CustomizedDisplayLibInternal.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ EFI_SCREEN_DESCRIPTOR  gScreenDimensions;
+ CHAR16                 *mLibUnknownString;
+@@ -797,6 +798,10 @@ WaitForKeyStroke (
+   UINTN       Index;
+ 
+   while (TRUE) {
++    PianoProductPumpApplication (PIANO_PRODUCT_PUMP_APP, 1000);
++    if (PianoProductUiReturnRequested ()) {
++      return EFI_ABORTED;
++    }
+     Status = gST->ConIn->ReadKeyStroke (gST->ConIn, Key);
+     if (!EFI_ERROR (Status)) {
+       break;
+diff --git a/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsole.c b/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsole.c
+index 5cf4a1b4a658bf9d79eb04077f33729e3388503a..b25619b0552099074ff18c1a30a06ca7ab44888a 100644
+--- a/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsole.c
++++ b/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsole.c
+@@ -8,6 +8,8 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "GraphicsConsole.h"
++#include "PianoConsoleScale.h"
++#include "PianoChineseGlyphs.h"
+ 
+ //
+ // Graphics Console Device Private Data template
+@@ -36,7 +38,8 @@ GRAPHICS_CONSOLE_DEV  mGraphicsConsoleDevTemplate = {
+     FALSE
+   },
+   (GRAPHICS_CONSOLE_MODE_DATA *)NULL,
+-  (EFI_GRAPHICS_OUTPUT_BLT_PIXEL *)NULL
++  (EFI_GRAPHICS_OUTPUT_BLT_PIXEL *)NULL,
++  NULL
+ };
+ 
+ GRAPHICS_CONSOLE_MODE_DATA  mGraphicsConsoleModeData[] = {
+@@ -502,6 +505,8 @@ GraphicsConsoleControllerDriverStart (
+     }
+   }
+ 
++  Status = PianoConsoleAttach (Private, &HorizontalResolution, &VerticalResolution);
++  if (EFI_ERROR (Status)) { goto Error; }
+   DEBUG ((DEBUG_INFO, "GraphicsConsole video resolution %d x %d\n", HorizontalResolution, VerticalResolution));
+ 
+   //
+@@ -589,6 +594,7 @@ Error:
+     //
+     // Free private data
+     //
++    PianoConsoleDetach (Private);
+     FreePool (Private);
+   }
+ 
+@@ -668,6 +674,7 @@ GraphicsConsoleControllerDriverStop (
+     //
+     // Free our instance data
+     //
++    PianoConsoleDetach (Private);
+     FreePool (Private);
+   }
+ 
+@@ -1825,7 +1832,7 @@ RegisterFontPackage (
+   //    |                                |
+   //    +--------------------------------+
+ 
+-  PackageLength = sizeof (EFI_HII_SIMPLE_FONT_PACKAGE_HDR) + mNarrowFontSize + 4;
++  PackageLength = sizeof (EFI_HII_SIMPLE_FONT_PACKAGE_HDR) + mNarrowFontSize + sizeof(mPianoWideGlyphs) + 4;
+   Package       = AllocateZeroPool (PackageLength);
+   if (Package == NULL) {
+     ASSERT (Package != NULL);
+@@ -1840,6 +1847,8 @@ RegisterFontPackage (
+ 
+   Location = (UINT8 *)(&SimplifiedFont->NumberOfWideGlyphs + 1);
+   CopyMem (Location, gUsStdNarrowGlyphData, mNarrowFontSize);
++  SimplifiedFont->NumberOfWideGlyphs = ARRAY_SIZE(mPianoWideGlyphs);
++  CopyMem (Location + mNarrowFontSize, mPianoWideGlyphs, sizeof(mPianoWideGlyphs));
+ 
+   //
+   // Add this simplified font package to a package list then install it.
+diff --git a/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsole.h b/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsole.h
+index ded2aeefbba0f2cdf58c83ced74dd2f3597045e2..cfd7c5bae37701f6520d224f8544bbe094b9e15b 100644
+--- a/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsole.h
++++ b/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsole.h
+@@ -61,6 +61,7 @@ typedef struct {
+   EFI_SIMPLE_TEXT_OUTPUT_MODE        SimpleTextOutputMode;
+   GRAPHICS_CONSOLE_MODE_DATA         *ModeData;
+   EFI_GRAPHICS_OUTPUT_BLT_PIXEL      *LineBuffer;
++  VOID *PianoConsoleSurface;
+ } GRAPHICS_CONSOLE_DEV;
+ 
+ #define GRAPHICS_CONSOLE_CON_OUT_DEV_FROM_THIS(a) \
+diff --git a/MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf b/MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf
+index 07e19140b4037cef950ba592c6f39afcee94ad97..bb55959168db40655e4be1beab00e39600488e5b 100644
+--- a/MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf
++++ b/MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf
+@@ -36,6 +36,7 @@
+   MdeModulePkg/MdeModulePkg.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   UefiDriverEntryPoint
+   UefiBootServicesTableLib
+   DebugLib
+diff --git a/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplay.c b/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplay.c
+index 0d0774af6c9dabac9e22d3ee2022ef869a4246c1..49e100cc401f6059ffb197bd5e4a5ff3851807d1 100644
+--- a/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplay.c
++++ b/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplay.c
+@@ -8,6 +8,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "FormDisplay.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ //
+ // Search table for UiDisplayMenu()
+@@ -1460,6 +1461,12 @@ UiWaitForEvent (
+   }
+ 
+   Status = gBS->WaitForEvent (EventNum, WaitList, &Index);
++  if (PianoProductUiReturnRequested ()) {
++    if (TimerEvent != NULL) {
++      gBS->CloseEvent (TimerEvent);
++    }
++    return UIEventReturnCore;
++  }
+   ASSERT_EFI_ERROR (Status);
+ 
+   switch (Index) {
+@@ -2359,11 +2366,13 @@ FxConfirmPopup (
+ 
+   do {
+     CreateDialog (&Key, gEmptyString, CfmStr, gConfirmOpt, gEmptyString, NULL);
+-  } while (((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) != (gConfirmOptYes[0] | UPPER_LOWER_CASE_OFFSET)) &&
++  } while (!PianoProductUiReturnRequested () &&
++           ((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) != (gConfirmOptYes[0] | UPPER_LOWER_CASE_OFFSET)) &&
+            ((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) != (gConfirmOptNo[0] | UPPER_LOWER_CASE_OFFSET)) &&
+            (Key.ScanCode != SCAN_ESC));
+ 
+-  if ((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) == (gConfirmOptYes[0] | UPPER_LOWER_CASE_OFFSET)) {
++  if (!PianoProductUiReturnRequested () &&
++      (Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) == (gConfirmOptYes[0] | UPPER_LOWER_CASE_OFFSET)) {
+     RetVal = TRUE;
+   } else {
+     RetVal = FALSE;
+@@ -3208,6 +3217,12 @@ UiDisplayMenu (
+         break;
+ 
+       case CfReadKey:
++        PianoProductPumpApplication (PIANO_PRODUCT_PUMP_APP, 1000);
++        if (PianoProductUiReturnRequested ()) {
++          gUserInput->Action = BROWSER_ACTION_NONE;
++          ControlFlag = CfExit;
++          break;
++        }
+         ControlFlag = CfScreenOperation;
+ 
+         //
+@@ -3235,6 +3250,12 @@ UiDisplayMenu (
+           break;
+         }
+ 
++        if (EventType == UIEventReturnCore) {
++          gUserInput->Action = BROWSER_ACTION_NONE;
++          ControlFlag = CfExit;
++          break;
++        }
++
+         if (EventType == UIEventDriver) {
+           gMisMatch          = TRUE;
+           gUserInput->Action = BROWSER_ACTION_NONE;
+@@ -4061,10 +4082,13 @@ BrowserStatusProcess (
+ 
+       do {
+         CreateDialog (&Key, gEmptyString, ErrorInfo, PrintString, gEmptyString, NULL);
+-      } while (((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) != (DiscardChange | UPPER_LOWER_CASE_OFFSET)) &&
++      } while (!PianoProductUiReturnRequested () &&
++               ((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) != (DiscardChange | UPPER_LOWER_CASE_OFFSET)) &&
+                ((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) != (JumpToFormSet | UPPER_LOWER_CASE_OFFSET)));
+ 
+-      if ((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) == (DiscardChange | UPPER_LOWER_CASE_OFFSET)) {
++      if (PianoProductUiReturnRequested ()) {
++        gUserInput->Action = BROWSER_ACTION_NONE;
++      } else if ((Key.UnicodeChar | UPPER_LOWER_CASE_OFFSET) == (DiscardChange | UPPER_LOWER_CASE_OFFSET)) {
+         gUserInput->Action = BROWSER_ACTION_DISCARD;
+       } else {
+         gUserInput->Action = BROWSER_ACTION_GOTO;
+@@ -4076,7 +4100,7 @@ BrowserStatusProcess (
+       if (TimeOut == 0) {
+         do {
+           CreateDialog (&Key, gEmptyString, ErrorInfo, gPressEnter, gEmptyString, NULL);
+-        } while (Key.UnicodeChar != CHAR_CARRIAGE_RETURN);
++        } while (!PianoProductUiReturnRequested () && Key.UnicodeChar != CHAR_CARRIAGE_RETURN);
+       } else {
+         Status = gBS->CreateEvent (EVT_NOTIFY_WAIT, TPL_CALLBACK, EmptyEventProcess, NULL, &TimeOutEvent);
+         ASSERT_EFI_ERROR (Status);
+@@ -4110,6 +4134,9 @@ BrowserStatusProcess (
+           WaitList[1] = gST->ConIn->WaitForKey;
+ 
+           Status = gBS->WaitForEvent (2, WaitList, &Index);
++          if (PianoProductUiReturnRequested ()) {
++            break;
++          }
+           ASSERT_EFI_ERROR (Status);
+ 
+           if (Index == 0) {
+diff --git a/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplay.h b/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplay.h
+index 34e6cc53c67fabeb5211f7e680056a49180d384c..31d577c7fcb79c07c8ec0787997237c7a6eda3e5 100644
+--- a/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplay.h
++++ b/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplay.h
+@@ -188,7 +188,8 @@ typedef enum {
+   UIEventNone,
+   UIEventKey,
+   UIEventTimeOut,
+-  UIEventDriver
++  UIEventDriver,
++  UIEventReturnCore
+ } UI_EVENT_TYPE;
+ 
+ typedef struct {
+diff --git a/MdeModulePkg/Universal/DisplayEngineDxe/InputHandler.c b/MdeModulePkg/Universal/DisplayEngineDxe/InputHandler.c
+index b7f2d8a6280f9b17f3de7d6a458a3d082323e8a1..ec23c872ba519bd823bb424b2590d9a6f9f30d5c 100644
+--- a/MdeModulePkg/Universal/DisplayEngineDxe/InputHandler.c
++++ b/MdeModulePkg/Universal/DisplayEngineDxe/InputHandler.c
+@@ -8,6 +8,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "FormDisplay.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ /**
+   Get maximum and minimum info from this opcode.
+@@ -164,6 +165,13 @@ ReadString (
+ 
+   do {
+     Status = WaitForKeyStroke (&Key);
++    if (PianoProductUiReturnRequested ()) {
++      FreePool (TempString);
++      FreePool (BufferedString);
++      gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
++      gST->ConOut->EnableCursor (gST->ConOut, CursorVisible);
++      return EFI_ABORTED;
++    }
+     ASSERT_EFI_ERROR (Status);
+ 
+     gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY));
+@@ -219,7 +227,7 @@ ReadString (
+           //
+           do {
+             CreateDialog (&Key, &NullCharacter, gMiniString, gPressEnter, &NullCharacter, NULL);
+-          } while (Key.UnicodeChar != CHAR_CARRIAGE_RETURN);
++          } while (!PianoProductUiReturnRequested () && Key.UnicodeChar != CHAR_CARRIAGE_RETURN);
+ 
+           FreePool (TempString);
+           FreePool (BufferedString);
+@@ -755,6 +763,9 @@ GetNumericInput (
+     }
+ 
+     WaitForKeyStroke (&Key);
++    if (PianoProductUiReturnRequested ()) {
++      return EFI_ABORTED;
++    }
+ 
+ TheKey2:
+     switch (Key.UnicodeChar) {
+@@ -1508,6 +1519,9 @@ GetSelectionInputPopUp (
+     }
+ 
+     WaitForKeyStroke (&Key);
++    if (PianoProductUiReturnRequested ()) {
++      goto PianoProductCancelOrderedList;
++    }
+ 
+ TheKey:
+     switch (Key.UnicodeChar) {
+@@ -1656,6 +1670,7 @@ TheKey:
+             break;
+ 
+           case SCAN_ESC:
++PianoProductCancelOrderedList:
+             gST->ConOut->SetAttribute (gST->ConOut, SavedAttribute);
+ 
+             //
+diff --git a/MdeModulePkg/Universal/DisplayEngineDxe/Popup.c b/MdeModulePkg/Universal/DisplayEngineDxe/Popup.c
+index 9954c4e4d58b34dd4b2960f3088299f30ff8255d..d0f879c8ffb6acd80079772a0bc7627c361f3889 100644
+--- a/MdeModulePkg/Universal/DisplayEngineDxe/Popup.c
++++ b/MdeModulePkg/Universal/DisplayEngineDxe/Popup.c
+@@ -7,6 +7,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "FormDisplay.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ EFI_SCREEN_DESCRIPTOR  gPopupDimensions;
+ LIST_ENTRY             gUserSelectableOptions;
+@@ -251,6 +252,9 @@ GetUserSelection (
+     }
+ 
+     Status = WaitForKeyStroke (&KeyValue);
++    if (PianoProductUiReturnRequested ()) {
++      return;
++    }
+     ASSERT_EFI_ERROR (Status);
+ 
+     HighlightOption = SELECTABLE_OPTION_FROM_LINK (HighlightPos);
+diff --git a/MdeModulePkg/Universal/SetupBrowserDxe/Presentation.c b/MdeModulePkg/Universal/SetupBrowserDxe/Presentation.c
+index 05163b2cf20cbfd92678fa56c11066ee32e3ea34..d72e0487fb4d5725f95b5d5cb23879e595ad68c8 100644
+--- a/MdeModulePkg/Universal/SetupBrowserDxe/Presentation.c
++++ b/MdeModulePkg/Universal/SetupBrowserDxe/Presentation.c
+@@ -8,6 +8,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "Setup.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ BOOLEAN                   mHiiPackageListUpdated;
+ UI_MENU_SELECTION         *gCurrentSelection;
+@@ -1787,6 +1788,17 @@ DisplayForm (
+     return Status;
+   }
+ 
++  if (PianoProductUiReturnRequested ()) {
++    if (UserInput.InputValue.Buffer != NULL &&
++        (UserInput.SelectedStatement == NULL ||
++         UserInput.InputValue.Buffer != UserInput.SelectedStatement->CurrentValue.Buffer)) {
++      ZeroMem (UserInput.InputValue.Buffer, UserInput.InputValue.BufferLen);
++      FreePool (UserInput.InputValue.Buffer);
++    }
++    FreeDisplayFormData ();
++    return EFI_SUCCESS;
++  }
++
+   CheckConfigAccess (gCurrentSelection->FormSet);
+ 
+   Status = ProcessUserInput (&UserInput);
+@@ -2592,7 +2604,13 @@ SetupBrowser (
+     // Display form
+     //
+     Status = DisplayForm ();
+-    if (EFI_ERROR (Status)) {
++    if (PianoProductUiReturnRequested ()) {
++      DiscardForm (Selection->FormSet, Selection->Form, SystemLevel);
++      Selection->Statement = NULL;
++      Selection->Action = UI_ACTION_EXIT;
++      gExitRequired = FALSE;
++      Status = EFI_SUCCESS;
++    } else if (EFI_ERROR (Status)) {
+       goto Done;
+     }
+ 
+diff --git a/MdeModulePkg/Universal/SetupBrowserDxe/Setup.c b/MdeModulePkg/Universal/SetupBrowserDxe/Setup.c
+index f57421cd74d75141a12eafa7f960753ec10b9847..de3c58f8738b78c703d484aeba52f8d946f4d63e 100644
+--- a/MdeModulePkg/Universal/SetupBrowserDxe/Setup.c
++++ b/MdeModulePkg/Universal/SetupBrowserDxe/Setup.c
+@@ -8,6 +8,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "Setup.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ SETUP_DRIVER_PRIVATE_DATA  mPrivateData = {
+   SETUP_DRIVER_SIGNATURE,
+@@ -600,6 +601,9 @@ SendForm (
+     } while (Selection->Action == UI_ACTION_REFRESH_FORMSET);
+ 
+     FreePool (Selection);
++    if (PianoProductUiReturnRequested ()) {
++      break;
++    }
+   }
+ 
+   if (ActionRequest != NULL) {
+diff --git a/MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf b/MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
+index 82db7c1ef156eaa597d398b22ab5421abd8c7e6c..152d2bfc3d15c36b392cf4789a3880f0e7bb54f1 100644
+--- a/MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
++++ b/MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
+@@ -38,6 +38,7 @@
+   MdeModulePkg/MdeModulePkg.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   MemoryAllocationLib
+   BaseLib
+   UefiBootServicesTableLib
+diff --git a/MdePkg/Library/UefiLib/Console.c b/MdePkg/Library/UefiLib/Console.c
+index 1bf8778756f1d17a9e58f5c97a3e5713973ffde0..407deb99c1397b0b7c65ddd1699ad79bccce991e 100644
+--- a/MdePkg/Library/UefiLib/Console.c
++++ b/MdePkg/Library/UefiLib/Console.c
+@@ -7,6 +7,7 @@
+ **/
+ 
+ #include "UefiLibInternal.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ typedef struct {
+   CHAR16    WChar;
+@@ -563,6 +564,10 @@ CreatePopUp (
+   //
+   if (Key != NULL) {
+     while (TRUE) {
++      PianoProductPumpApplication (PIANO_PRODUCT_PUMP_APP, 1000);
++      if (PianoProductUiReturnRequested ()) {
++        break;
++      }
+       Status = gST->ConIn->ReadKeyStroke (gST->ConIn, Key);
+       if (!EFI_ERROR (Status)) {
+         break;
+diff --git a/MdePkg/Library/UefiLib/UefiLib.inf b/MdePkg/Library/UefiLib/UefiLib.inf
+index 8a35276180d4b45b6551532b23a70a11b27eeec6..8d301b040ad1ecad669a6475a28f366250ca5a02 100644
+--- a/MdePkg/Library/UefiLib/UefiLib.inf
++++ b/MdePkg/Library/UefiLib/UefiLib.inf
+@@ -44,6 +44,7 @@
+ 
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   PrintLib
+   PcdLib
+   MemoryAllocationLib
+diff --git a/ShellPkg/Application/Shell/ConsoleLogger.c b/ShellPkg/Application/Shell/ConsoleLogger.c
+index 3b0b7204ccf72a97f12831805c88922748a04f94..e419bf51f5ec901c74a1e9c54817bbb76c5b1db2 100644
+--- a/ShellPkg/Application/Shell/ConsoleLogger.c
++++ b/ShellPkg/Application/Shell/ConsoleLogger.c
+@@ -8,6 +8,7 @@
+ **/
+ 
+ #include "Shell.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ /**
+   Install our intermediate ConOut into the system table to
+@@ -902,6 +903,9 @@ ConsoleLoggerOutputString (
+       // just get some key
+       //
+       Status = gBS->WaitForEvent (1, &TxtInEx->WaitForKeyEx, &EventIndex);
++      if (PianoProductUiReturnRequested ()) {
++        return EFI_ABORTED;
++      }
+       ASSERT_EFI_ERROR (Status);
+       Status = TxtInEx->ReadKeyStrokeEx (TxtInEx, &KeyData);
+       if (EFI_ERROR (Status)) {
+diff --git a/ShellPkg/Application/Shell/FileHandleWrappers.c b/ShellPkg/Application/Shell/FileHandleWrappers.c
+index 2344bbb7618489ec6fee95a389d61d055775ccf8..96c5866b82b8732fa6ea2f5090754a414aa9e922 100644
+--- a/ShellPkg/Application/Shell/FileHandleWrappers.c
++++ b/ShellPkg/Application/Shell/FileHandleWrappers.c
+@@ -10,6 +10,7 @@
+ **/
+ 
+ #include "Shell.h"
++#include <Library/PianoProductPumpLib.h>
+ #include "FileHandleInternal.h"
+ 
+ #define MEM_WRITE_REALLOC_OVERHEAD  1024
+@@ -535,8 +536,15 @@ FileInterfaceStdInRead (
+     //
+     // Read a key
+     //
+-    gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &EventIndex);
+-    Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
++    PianoProductPumpApplication (PIANO_PRODUCT_PUMP_APP, 1000);
++    if (!PianoProductUiReturnRequested ()) {
++      gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &EventIndex);
++    }
++    if (PianoProductUiReturnRequested ()) {
++      Status = EFI_ABORTED;
++    } else {
++      Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
++    }
+     if (EFI_ERROR (Status)) {
+       if (Status == EFI_NOT_READY) {
+         continue;
+diff --git a/ShellPkg/Application/Shell/Shell.c b/ShellPkg/Application/Shell/Shell.c
+index e2dd95b3c47ea908455ccf305cabebbe9a8f4896..fcfebb3953b560dc8afb5706e3af648c9d58c244 100644
+--- a/ShellPkg/Application/Shell/Shell.c
++++ b/ShellPkg/Application/Shell/Shell.c
+@@ -10,6 +10,7 @@
+ **/
+ 
+ #include "Shell.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ //
+ // Initialize the global structure
+@@ -642,7 +643,7 @@ UefiMain (
+           // Display Prompt
+           //
+           Status = DoShellPrompt ();
+-        } while (!ShellCommandGetExit ());
++        } while (!ShellCommandGetExit () && !PianoProductUiReturnRequested ());
+       }
+ 
+       if ((OldConIn != NULL) && (ConInHandle != NULL)) {
+@@ -753,6 +754,9 @@ FreeResources:
+ 
+   ShellFreeEnvVarList ();
+ 
++  if (PianoProductUiReturnRequested ()) {
++    return EFI_SUCCESS;
++  }
+   if (ShellCommandGetExit ()) {
+     return ((EFI_STATUS)ShellCommandGetExitCode ());
+   }
+@@ -1431,7 +1435,7 @@ DoShellPrompt (
+   //
+   // Null terminate the string and parse it
+   //
+-  if (!EFI_ERROR (Status)) {
++  if (!EFI_ERROR (Status) && !PianoProductUiReturnRequested ()) {
+     //
+     // Reset the CTRL-C event just before running the command (yes we ignore the return values)
+     //
+diff --git a/ShellPkg/Application/Shell/Shell.inf b/ShellPkg/Application/Shell/Shell.inf
+index f8a1a2d58d647a9cf0cccf3414260a9143c5a417..04f0f8c415f7e244e8afb1693c18bf19b8fe5a96 100644
+--- a/ShellPkg/Application/Shell/Shell.inf
++++ b/ShellPkg/Application/Shell/Shell.inf
+@@ -49,6 +49,7 @@
+   MdeModulePkg/MdeModulePkg.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   BaseLib
+   UefiApplicationEntryPoint
+   UefiLib
+diff --git a/ShellPkg/Library/UefiShellLevel2CommandsLib/Reset.c b/ShellPkg/Library/UefiShellLevel2CommandsLib/Reset.c
+index 0d254923888ddac959cc8d0eb8547c0dc6994d8d..9caf27b35fbc0e366ab2c7631bb06c74c7a60917 100644
+--- a/ShellPkg/Library/UefiShellLevel2CommandsLib/Reset.c
++++ b/ShellPkg/Library/UefiShellLevel2CommandsLib/Reset.c
+@@ -8,6 +8,7 @@
+ **/
+ 
+ #include "UefiShellLevel2CommandsLib.h"
++#include <Library/PianoProductPumpLib.h>
+ 
+ STATIC CONST SHELL_PARAM_ITEM  ResetParamList[] = {
+   { L"-w",    TypeValue },
+@@ -47,6 +48,17 @@ MainCmdReset (
+     return SHELL_INVALID_PARAMETER;
+   }
+ 
++  if (PianoProductRebootManaged ()) {
++    if (ShellCommandLineGetFlag (Package, L"-w") ||
++        ShellCommandLineGetFlag (Package, L"-s") ||
++        ShellCommandLineGetFlag (Package, L"-fwui") ||
++        ShellCommandLineGetValue (Package, L"-c") != NULL) {
++      return SHELL_UNSUPPORTED;
++    }
++    Status = PianoProductRequestReboot ();
++    return Status == EFI_SUCCESS ? SHELL_SUCCESS : SHELL_DEVICE_ERROR;
++  }
++
+   if (ShellCommandLineGetFlag (Package, L"-fwui")) {
+     DataSize = sizeof (OsIndications);
+     Status   = gRT->GetVariable (
+diff --git a/ShellPkg/Library/UefiShellLevel2CommandsLib/UefiShellLevel2CommandsLib.inf b/ShellPkg/Library/UefiShellLevel2CommandsLib/UefiShellLevel2CommandsLib.inf
+index 3b8374223636dc8c0cc243699867c084d2dab16a..3fd6cc663a1609d37b26d6a36713a91a28804cfe 100644
+--- a/ShellPkg/Library/UefiShellLevel2CommandsLib/UefiShellLevel2CommandsLib.inf
++++ b/ShellPkg/Library/UefiShellLevel2CommandsLib/UefiShellLevel2CommandsLib.inf
+@@ -47,6 +47,7 @@
+   MdeModulePkg/MdeModulePkg.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   MemoryAllocationLib
+   BaseLib
+   BaseMemoryLib

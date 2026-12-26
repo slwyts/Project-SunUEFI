@@ -21,7 +21,7 @@ SimpleInit 提供触摸尺寸的图形菜单；TianoCore 设置页面使用 UEFI
 源码位置：
 
 * `uefi/components/product-support/Library/ConsoleScale/`：缩放和中文翻译。
-* `tools/prepare_product_console.py`、`tools/prepare_product_ui.py`：在构建副本生成字形并接入 GraphicsConsole。
+* [Mu 界面补丁](../../../patches/firmware/mu-basecore/64f4789/0001-product-ui.patch)将缩放和字库接入 GraphicsConsole。`tools/prepare_product_console.py` 在构建副本中生成字形。
 * `tools/prepare_gui_profile.py`：默认语言和“显示语言”的选项。
 * `uefi/components/language/`：导入 Android 的语言。
 * `uefi/components/simple-init/piano_language.c`、`uefi/components/simple-init/zh_CN.po`：SimpleInit 读取界面语言和产品文字的中文翻译。
@@ -276,7 +276,7 @@ UEFI 变量一起保存在 persist；从固件设置返回时 SimpleInit 重新�
 SimpleInit 中文目录之前合并。
 `tools/prepare_simpleinit.py` 接入 `uefi/components/simple-init/piano_config.c`，
 由它通过 UEFI 变量读写菜单设置。
-`tools/prepare_product_ui.py` 负责动作分发和上游 EFI 文件扫描适配。
+[SimpleInit 界面补丁](../../../patches/firmware/simple-init/3d66a6e/0002-product-ui.patch)处理菜单动作和 EFI 文件扫描。
 文件系统 URL 使用完整设备路径，查找对应 SimpleFileSystem，不把父磁盘
 误当成分区文件系统。
 

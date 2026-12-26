@@ -6,8 +6,8 @@
 
 固件通过 `./build.sh uefi` 构建。其流程在 `build/firmware-workspace/` 独立工作区中进行，不改动 `upstream/` 中的上游子模块：
 
-1. `tools/apply_firmware_patches.py` 应用 `patches/firmware/series.json` 中的补丁；
-2. `tools/prepare_product_handoff.py`、`prepare_product_pump.py`、`prepare_product_ui.py`、`prepare_nv_runtime_guard.py` 注入晚期身份检查、事件 pump、菜单界面与变量运行保护；
+1. `tools/apply_firmware_patches.py` 按[补丁清单](../../patches/firmware/series.json)修改工作区中的上游源码，包括菜单导航与退出处理。
+2. `tools/prepare_product_handoff.py`、`prepare_product_pump.py` 和 `prepare_nv_runtime_guard.py` 接入晚期身份检查、事件分发与变量写入保护。`prepare_product_ui.py` 校验界面源码并准备本地菜单和字库。
 3. `tools/build_simpleinit.sh --product-gui-pump` 编译 SimpleInit 图形菜单；
 4. `tools/prepare_product.py` 以 `uefi/platforms/pianoProbePkg` 为基线，组装 `uefi/core/` 与 `uefi/components/` 的源文件，生成 `pianoProductPkg`；
 5. `tools/build_stage0.sh product` 编译生成固件，`tools/build_integrity.py` 核对输入输出完整性，由 `tools/package_product.py` 封装生成产品镜像。

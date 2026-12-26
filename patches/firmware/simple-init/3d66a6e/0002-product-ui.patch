@@ -1,0 +1,533 @@
+diff --git a/src/boot/SimpleInitBoot.inf b/src/boot/SimpleInitBoot.inf
+index 94068503f10d3d739c83c55f82d5bd18290e98c3..5e34d7bb2c995ce35504f5df2fca665df620c5b3 100644
+--- a/src/boot/SimpleInitBoot.inf
++++ b/src/boot/SimpleInitBoot.inf
+@@ -15,6 +15,7 @@
+   SimpleInit.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   UefiLib
+   BaseLib
+   BaseMemoryLib
+diff --git a/src/boot/bootdef.c b/src/boot/bootdef.c
+index 49ac6e6dfd71327634a536854a3ebd7e982e4899..7ed8d05fb0cf06fb925761630c416cc39461cb06 100644
+--- a/src/boot/bootdef.c
++++ b/src/boot/bootdef.c
+@@ -13,10 +13,12 @@
+ #include"gui/splash.h"
+ #ifdef ENABLE_UEFI
+ #include<Library/BaseLib.h>
++#include <Library/PianoProductPumpLib.h>
+ #include<Library/PrintLib.h>
+ #include<Library/BaseMemoryLib.h>
+ #include<Library/MemoryAllocationLib.h>
+ #include<Library/UefiBootManagerLib.h>
++#include <Library/PianoProductPumpLib.h>
+ #endif
+ 
+ #undef reboot
+@@ -205,6 +207,7 @@ static struct initial_cfg{
+ #ifdef ENABLE_UEFI
+ static void load_uefi_boot(){
+ 	UINTN cnt=0,i=0;
++	bool found=false;
+ 	EFI_BOOT_MANAGER_LOAD_OPTION*bo=NULL;
+ 	struct boot_config*opt=NULL,*def=NULL;
+ 	if(!(opt=AllocateZeroPool(sizeof(struct boot_config))))goto done;
+@@ -221,6 +224,8 @@ static void load_uefi_boot(){
+ 	if(!(bo=EfiBootManagerGetLoadOptions(&cnt,LoadOptionTypeBoot)))goto done;
+ 	if(cnt<=0)goto done;
+ 	else for(i=0;i<cnt;i++){
++		if(PianoProductIsSimpleInitOption(bo[i].FilePath))continue;
++		found=true;
+ 		CopyMem(opt,def,sizeof(struct boot_config));
+ 		UnicodeStrToAsciiStrS(bo[i].Description,opt->desc,sizeof(opt->desc));
+ 		AsciiSPrint(
+@@ -236,7 +241,8 @@ static void load_uefi_boot(){
+ 			bo[i].OptionNumber
+ 		);
+ 	}
+-	confd_set_boolean("boot.configs.uefi-bootmenu.show",true);
++	confd_set_boolean("boot.configs.uefi-bootmenu.show",found);
++	confd_set_save("boot.configs.uefi-bootmenu.show",false);
+ 	done:
+ 	if(opt)FreePool(opt);
+ 	if(def)FreePool(def);
+diff --git a/src/boot/efi_path.c b/src/boot/efi_path.c
+index aae3450643a4317ff77f44be8273e0699e1aae91..0be40ba023e0496442178f2cd096c36cca9718ac 100644
+--- a/src/boot/efi_path.c
++++ b/src/boot/efi_path.c
+@@ -70,7 +70,7 @@ static char*mac_diag[]=ARR(".diagnostics/diags"EFI);
+ #define UTF8_OPT(_str) LOAD_OPT(_str,false)
+ #define UTF16_OPT(_str) LOAD_OPT(_str,true)
+ struct efi_path boot_efi_paths[]={
+-	OPT_ANY(LOGO("windows"), "Windows Boot Manager",  ms_dir,  ms_boot),
++	OPT_ANY(LOGO("windows"), "Boot Windows",         ms_dir,  ms_boot),
+ 
+ 	OPT_ANY(LOGO("mac"), "Mac OS",                    mac_dir, mac_boot),
+ 	OPT_X64(LOGO("mac"), "Mac OS with i386 kernel",   mac_dir, mac_boot, UTF16_OPT("arch=i386")),
+diff --git a/src/boot/prober.c b/src/boot/prober.c
+index 1821a96bec4580c7c84b50c7e721084615cef846..ed0859bb96b3e3d3525d9c733752b40b237325b9 100644
+--- a/src/boot/prober.c
++++ b/src/boot/prober.c
+@@ -71,12 +71,13 @@ static bool add_item(fsh*f,struct efi_path*ep,char*path,int id,int part){
+ 	if(!f||!ep||!path)return false;
+ 	if(fs_get_path_alloc(f,&url)!=0||!url)return false;
+ 	telog_debug("found %s at %s from part %d",ep->title,path,part);
+-	if(!(use=malloc(sizeof(struct boot_config))))return false;
++	if(!(use=malloc(sizeof(struct boot_config)))){free(url);return false;}
+ 	memcpy(use,&def,sizeof(struct boot_config));
+-	snprintf(use->desc,sizeof(use->desc)-1,"%s on #%d",ep->title,part);
++	snprintf(use->desc,sizeof(use->desc),"%s",ep->title);
+ 	snprintf(use->ident,sizeof(use->ident)-1,"prober-%d",id);
+ 	strncpy(use->icon,ep->icon,sizeof(use->icon));
+ 	boot_create_config(use,NULL);
++	confd_set_integer_base(use->base,"order",strcmp(ep->title,"Boot Windows")==0?20:30);
+ 	confd_set_string_base(use->key,"efi_file",url);
+ 	if(ep->load_opt){
+ 		confd_set_string_base(use->key,"options",ep->load_opt);
+@@ -97,12 +98,12 @@ static bool boot_scan_part(int part,int*id,fsh*root){
+ 	for(size_t p=0;(ep=&boot_efi_paths[p])&&ep->title;p++){
+ 		if(!ep->enable||!ep->name||!ep->title)continue;
+ 		if(ep->cpu!=CPU_ANY&&ep->cpu!=current_cpu)continue;
+-		for(size_t d=0;ep->dir[d];d++)for(size_t d=0;ep->name[d];d++){
++		for(size_t d=0;ep->dir[d];d++)for(size_t n=0;ep->name[n];n++){
+ 			nf=NULL,c=&cr;
+ 			memset(path,0,sizeof(path));
+ 			snprintf(
+ 				path,sizeof(path)-1,"%s%s",
+-				ep->dir[d],ep->name[d]
++				ep->dir[d],ep->name[n]
+ 			);
+ 			if(!(px=path2list(path,false)))continue;
+ 			if((l1=list_first(px)))do{
+diff --git a/src/boot/reboot_uefi.c b/src/boot/reboot_uefi.c
+index 188089179dca85bf6a3761d511dcd26fdbccc39b..0ae0c63b22a3aee5b30435c346019937f6a055e0 100644
+--- a/src/boot/reboot_uefi.c
++++ b/src/boot/reboot_uefi.c
+@@ -8,7 +8,9 @@
+ 
+ #include<errno.h>
+ #include<string.h>
++#include<stdlib.h>
+ #include"boot.h"
++#include <Library/PianoProductPumpLib.h>
+ #include"confd.h"
+ #include"logger.h"
+ #include"defines.h"
+@@ -28,8 +30,10 @@ int run_boot_reboot(boot_config*boot){
+ 		case BOOT_POWEROFF:cmd=REBOOT_POWEROFF;break;
+ 		default:ERET(EINVAL);
+ 	}
+-	confd_save_file(NULL);
+-	adv_reboot(cmd,data);
++	if(!PianoProductRebootManaged())confd_save_file(NULL);
++	int result=adv_reboot(cmd,data);
++	if(data)free(data);
++	if(result==0)return 0;
+ 	tlog_warn("reset system failed");
+ 	return -1;
+ }
+diff --git a/src/boot/uefi_option.c b/src/boot/uefi_option.c
+index 9fe2a8bf99423a2b818104b2994e4fa45253b592..05bb3840aa6389ef332780e0bb9cf8326bbb8532 100644
+--- a/src/boot/uefi_option.c
++++ b/src/boot/uefi_option.c
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include<Library/UefiBootManagerLib.h>
++#include <Library/PianoProductPumpLib.h>
+ #include"logger.h"
+ #include"boot.h"
+ #include"confd.h"
+@@ -22,7 +23,12 @@ int run_boot_uefi_option(boot_config*boot){
+ 	if(opt>0xFFFF)ERET(EINVAL);
+ 	for(i=0;i<cnt;i++){
+ 		if(bo[i].OptionNumber!=opt)continue;
+-		EfiBootManagerBoot(&bo[i]);
++		if(PianoProductRebootManaged()){
++			EFI_STATUS status=PianoProductIsSimpleInitOption(bo[i].FilePath)?EFI_ACCESS_DENIED:
++				PianoProductSelectBootOption((UINT16)opt);
++			EfiBootManagerFreeLoadOptions(bo,cnt);
++			if(EFI_ERROR(status))ERET(EIO);
++		}else EfiBootManagerBoot(&bo[i]);
+ 		return 0;
+ 	}
+ 	return ENUM(trlog_warn(ENOENT,"no match option (%04llu) found",(unsigned long long)opt));
+diff --git a/src/gui/SimpleInitGUI.inf b/src/gui/SimpleInitGUI.inf
+index 6107fc80c2d5e139da35895232cda6468bb2307f..94bdb9ade8c130c15c55388cc3df7b9879dd7b5e 100644
+--- a/src/gui/SimpleInitGUI.inf
++++ b/src/gui/SimpleInitGUI.inf
+@@ -17,6 +17,7 @@
+   SimpleInit.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   BaseLib
+   DevicePathLib
+   MemoryAllocationLib
+@@ -60,7 +61,6 @@
+   gEfiSimplePointerProtocolGuid
+   gEfiSimpleTextInProtocolGuid
+   gEfiGraphicsOutputProtocolGuid
+-  gEfiUgaDrawProtocolGuid
+   gEfiLoadedImageProtocolGuid
+   gEfiSimpleFileSystemProtocolGuid
+   gEfiTimestampProtocolGuid
+@@ -79,12 +79,12 @@
+   activity.c
+   activities.c
+   gui_init.c
++  piano_product_runtime.c
+   guidrv.c
+   drivers.c
+   drivers/modes.c
+   drivers/dummy.c
+   drivers/uefi_gop.c
+-  drivers/uefi_uga.c
+   drivers/uefi_pointer.c
+   drivers/uefi_keyboard.c
+   drivers/uefi_touch.c
+@@ -157,6 +157,7 @@
+   interface/core/snackbar.c
+   interface/core/guiapp.c
+   interface/core/bootmenu.c
++  interface/core/piano_bootmenu.c
+   interface/core/ctrl_pad.c
+   interface/core/clipboard.c
+   interface/core/splash.c
+diff --git a/src/gui/drivers/uefi_gop.c b/src/gui/drivers/uefi_gop.c
+index 5440cd3e76ad164434e575354cbfa061028ece23..a861b49fc76a0b02bccb92d46b8dfe2b6bac710a 100644
+--- a/src/gui/drivers/uefi_gop.c
++++ b/src/gui/drivers/uefi_gop.c
+@@ -117,6 +117,11 @@ static int uefigop_init(){
+ 	);
+ 	if(EFI_ERROR(st)||!gop)return -1;
+ 	uefigop_apply_mode();
++	if(gop->Mode&&gop->Mode->Info)tlog_notice("PIANO_GUI_GOP_SELECTED interface=%p blt=%p mode=%u base=%llx bytes=%llu width=%u height=%u stride=%u format=%u",
++		(void*)gop,(void*)gop->Blt,gop->Mode->Mode,
++		(unsigned long long)gop->Mode->FrameBufferBase,(unsigned long long)gop->Mode->FrameBufferSize,
++		gop->Mode->Info->HorizontalResolution,gop->Mode->Info->VerticalResolution,
++		gop->Mode->Info->PixelsPerScanLine,(unsigned)gop->Mode->Info->PixelFormat);
+ 	ww=gop->Mode->Info->HorizontalResolution;
+ 	hh=gop->Mode->Info->VerticalResolution;
+ 	if(ww<=0||hh<=0)
+diff --git a/src/gui/interface/apps/uefi_bootmenu.c b/src/gui/interface/apps/uefi_bootmenu.c
+index dcd9faa5c411e652330195f7270602faac29d3f3..c969a9f8acf639a2df3e106c8dca2dd435fbd204 100644
+--- a/src/gui/interface/apps/uefi_bootmenu.c
++++ b/src/gui/interface/apps/uefi_bootmenu.c
+@@ -11,6 +11,7 @@
+ #include<stdlib.h>
+ #include<Library/BaseLib.h>
+ #include<Library/UefiBootManagerLib.h>
++#include <Library/PianoProductPumpLib.h>
+ #include"gui.h"
+ #include"confd.h"
+ #include"logger.h"
+@@ -88,7 +89,7 @@ static void options_add_item(struct option_info*k){
+ 
+ static void bootmenu_option_reload(){
+ 	bootmenu_option_clear();
+-	UINTN cnt=0,i=0;
++	UINTN cnt=0,i=0,shown=0;
+ 	EFI_BOOT_MANAGER_LOAD_OPTION*bo;
+ 	EfiBootManagerRefreshAllBootOption();
+ 	if(!(bo=EfiBootManagerGetLoadOptions(&cnt,LoadOptionTypeBoot)))
+@@ -96,18 +97,17 @@ static void bootmenu_option_reload(){
+ 	else if(cnt<=0)
+ 		bootmenu_set_options_info(_("No options found"));
+ 	else for(i=0;i<cnt;i++){
+-		struct option_info*k=&options[i];
+ 		EFI_BOOT_MANAGER_LOAD_OPTION*b=&bo[i];
++		if(PianoProductIsSimpleInitOption(b->FilePath))continue;
++		struct option_info*k=&options[shown++];
+ 		UnicodeStrToAsciiStrS(b->Description,k->name,sizeof(k->name));
+ 		tlog_debug("option %llu: %s",(unsigned long long)i+1,k->name);
+ 		k->enable=true,k->option=b;
+ 		options_add_item(k);
+-		if(i>=256){
+-			tlog_warn("options too many, only show 256 options");
+-			break;
+-		}
++		if(shown==ARRAY_SIZE(options))break;
+ 	}
+-	tlog_info("found %llu options",(unsigned long long)i);
++	if(bo&&cnt&&!shown)bootmenu_set_options_info(_("No options found"));
++	tlog_info("found %llu options",(unsigned long long)shown);
+ }
+ 
+ static void refresh_click(lv_event_t*e){
+@@ -118,6 +118,10 @@ static void refresh_click(lv_event_t*e){
+ 
+ static int after_exit(void*d __attribute__((unused))){
+ 	if(!cur)return -1;
++	if(PianoProductRebootManaged()){
++		if(cur->OptionNumber>MAX_UINT16||PianoProductIsSimpleInitOption(cur->FilePath))return -1;
++		return EFI_ERROR(PianoProductSelectBootOption((UINT16)cur->OptionNumber))?-1:0;
++	}
+ 	EfiBootManagerBoot(cur);
+ 	return 0;
+ }
+diff --git a/src/gui/interface/apps/uefi_shell.c b/src/gui/interface/apps/uefi_shell.c
+index 400fa6ca76f2b6fc3895e496e9773815685ed45a..9bb9363e82515cfea91598422db6a6024384f5cf 100644
+--- a/src/gui/interface/apps/uefi_shell.c
++++ b/src/gui/interface/apps/uefi_shell.c
+@@ -11,6 +11,7 @@
+ #include<stdlib.h>
+ #include<Uefi.h>
+ #include<Library/UefiLib.h>
++#include<Library/PianoProductPumpLib.h>
+ #include<Library/DevicePathLib.h>
+ #include<Library/UefiBootServicesTableLib.h>
+ #include<Protocol/LoadedImage.h>
+@@ -38,6 +39,12 @@ static int after_exit(void*d __attribute__((unused))){
+ 
+ static bool msg_click(uint16_t id,const char*text,void*user_data __attribute__((unused))){
+ 	if(id==0){
++		if(PianoProductRebootManaged()){
++			EFI_STATUS status=PianoProductRequestNavigation(PIANO_PRODUCT_ACTION_SHELL);
++			if(status==EFI_SUCCESS)gui_run_and_exit(NULL);
++			else msgbox_alert("product navigation request failed");
++			return false;
++		}
+ 		MEDIA_FW_VOL_FILEPATH_DEVICE_PATH fn;
+ 		EFI_LOADED_IMAGE_PROTOCOL*li;
+ 		EFI_DEVICE_PATH_PROTOCOL*dp;
+diff --git a/src/gui/interface/bootmgr/bootmgr.c b/src/gui/interface/bootmgr/bootmgr.c
+index d735a01edbcf40e869ffbaafba553f8981078686..75ee8edaf3ab43e2068f6a8ded36c1c318649243 100644
+--- a/src/gui/interface/bootmgr/bootmgr.c
++++ b/src/gui/interface/bootmgr/bootmgr.c
+@@ -200,7 +200,7 @@ static void btn_click(lv_event_t*e){
+ 		msgbox_set_user_data(msgbox_create_yesno(
+ 			default_cb,
+ 			"Are you sure you want to set boot item '%s' (%s) as default?",
+-			sel->cfg.desc[0]?sel->cfg.desc:sel->cfg.ident,sel->cfg.ident
++			sel->cfg.desc[0]?_(sel->cfg.desc):sel->cfg.ident,sel->cfg.ident
+ 		),bm);
+ 	}else if(e->target==bm->btn_open){
+ 		if(!sel)return;
+@@ -213,7 +213,7 @@ static void btn_click(lv_event_t*e){
+ 		msgbox_set_user_data(msgbox_create_yesno(
+ 			delete_cb,
+ 			"Are you sure you want to delete the boot item '%s' (%s)?",
+-			sel->cfg.desc[0]?sel->cfg.desc:sel->cfg.ident,sel->cfg.ident
++			sel->cfg.desc[0]?_(sel->cfg.desc):sel->cfg.ident,sel->cfg.ident
+ 		),bm);
+ 	}else if(e->target==bm->btn_create){
+ 		guiact_start_activity(&guireg_bootitem,NULL);
+diff --git a/src/gui/interface/core/bootmenu.c b/src/gui/interface/core/bootmenu.c
+index 76d8540a68304a36c757c8e0b5b39c9358b5b9da..a65e6afc3891a5d09d451caf8efd773566fb3c21 100644
+--- a/src/gui/interface/core/bootmenu.c
++++ b/src/gui/interface/core/bootmenu.c
+@@ -20,6 +20,12 @@
+ #ifdef ENABLE_GUI
+ #include"gui.h"
+ #include"gui/tools.h"
++#include"gui/msgbox.h"
++#include"piano_bootmenu.h"
++#ifdef ENABLE_UEFI
++#include<Library/PianoProductPumpLib.h>
++#include"piano_product_runtime.h"
++#endif
+ 
+ struct bootmenu;
+ struct bootmenu_item;
+@@ -35,6 +41,8 @@ struct bootmenu{
+ 	list*items;
+ 	bool do_auto_boot;
+ 	int timeout;
++	uint32_t auto_boot_at;
++	bool auto_boot_started;
+ 	char*def;
+ 	char bg_path[PATH_MAX];
+ 	char folder[64];
+@@ -116,12 +124,37 @@ static void bootmenu_boot(void*data){
+ 	struct bootmenu_item*bi;
+ 	if(!bm||!(bi=bm->selected))return;
+ 	if(bootmenu_chdir(bi))return;
+-	tlog_debug("run config %s",bi->cfg.ident);
++	tlog_notice("PIANO_MENU_EXECUTE %s",bi->cfg.ident);
+ 	confd_set_string("boot.current",bi->cfg.ident);
+ 	confd_set_save("boot.current",false);
+ 	#ifdef ENABLE_UEFI
++	if(PianoProductRebootManaged()){
++		if(bi->cfg.mode==BOOT_REBOOT||bi->cfg.mode==BOOT_POWEROFF||bi->cfg.mode==BOOT_HALT){
++			extern int run_boot_reboot(boot_config*boot);
++			if(run_boot_reboot(&bi->cfg)==0)gui_run_and_exit(NULL);
++			else if(bi->cfg.mode==BOOT_REBOOT)msgbox_alert("Restart failed, please try again.");
++			else msgbox_alert("Power off failed, please try again.");
++			return;
++		}
++		if(strcmp(bi->cfg.ident,"continue")==0){
++			EFI_STATUS status=PianoProductRequestContinue();
++			if(status==EFI_SUCCESS)gui_run_and_exit(NULL);
++			else msgbox_alert("Restart failed, please try again.");
++			return;
++		}
++		UINT32 action=strcmp(bi->cfg.ident,"setup")==0?PIANO_PRODUCT_ACTION_SETUP:
++			strcmp(bi->cfg.ident,"linux")==0?PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE:
++			strcmp(bi->cfg.ident,"shell")==0?PIANO_PRODUCT_ACTION_SHELL:
++			strcmp(bi->cfg.ident,"android")==0?PIANO_PRODUCT_ACTION_ANDROID_BOOT:PIANO_PRODUCT_ACTION_NONE;
++		if(action!=PIANO_PRODUCT_ACTION_NONE){
++			EFI_STATUS status=PianoProductRequestNavigation(action);
++			if(status==EFI_SUCCESS)gui_run_and_exit(NULL);
++			else tlog_warn("product navigation request failed");
++			return;
++		}
++	}
+ 	if(bi->cfg.mode==BOOT_SIMPLE_INIT){
+-		lv_async_call(enter_simple_init,NULL);
++		lv_async_call(piano_bootmenu_enter,confd_get_string_base(bi->cfg.key,"activity",NULL));
+ 		return;
+ 	}
+ 	memset(
+@@ -197,30 +230,40 @@ static void bootmenu_item_click(lv_event_t*e){
+ 	lv_obj_set_checked(bi->btn,true);
+ 	lv_obj_clear_flag(bi->chk,LV_OBJ_FLAG_HIDDEN);
+ 	bi->bm->selected=bi;
++	tlog_notice("PIANO_MENU_SELECT %s",bi->cfg.ident);
+ }
+ 
+ static void bootmenu_auto_boot_cb(lv_timer_t*tsk);
+ static void bootmenu_auto_boot(struct bootmenu*bm){
+-	if(bm->timeout<=0){
++	if(!bm->auto_boot){
++		bm->auto_boot=lv_timer_create(bootmenu_auto_boot_cb,100,bm);
++		return;
++	}
++	if(bm->anim&&!bm->anim_done)return;
++	uint32_t now;
++	#if defined(ENABLE_UEFI) && defined(PIANO_PRODUCT_GUI_PUMP) && PIANO_PRODUCT_GUI_PUMP
++	if(!piano_product_gui_autoboot_tick(&now)){
++		lv_obj_set_hidden(bm->time,true);
++		lv_disp_trig_activity(NULL);
++		return;
++	}
++	#else
++	now=lv_tick_get();
++	#endif
++	if(!bm->auto_boot_started){
++		bm->auto_boot_at=now;
++		bm->auto_boot_started=true;
++	}
++	uint32_t elapsed=now-bm->auto_boot_at;
++	if(elapsed>=(uint32_t)bm->timeout*1000){
+ 		bootmenu_remove_auto_boot(bm);
+ 		bootmenu_click(&(lv_event_t){.user_data=bm});
+-	}else if(!bm->auto_boot){
+-		bm->auto_boot=lv_timer_create(
+-			bootmenu_auto_boot_cb,1000,bm
+-		);
+-	}else{
+-		if(bm->anim&&!bm->anim_done)return;
+-		lv_obj_set_hidden(bm->time,false);
+-		char*tout=confd_get_string("boot.timeout_text",NULL);
+-		lv_label_set_text_fmt(
+-			bm->time,
+-			tout?tout:_("Auto boot in %d seconds"),
+-			bm->timeout
+-		);
+-		if(tout)free(tout);
+-		bm->timeout--;
+-		lv_disp_trig_activity(NULL);
++		return;
+ 	}
++	lv_obj_set_hidden(bm->time,false);
++	lv_label_set_text_fmt(bm->time,_("Auto boot in %d seconds"),
++		bm->timeout-(int)(elapsed/1000));
++	lv_disp_trig_activity(NULL);
+ }
+ 
+ static void bootmenu_auto_boot_cb(lv_timer_t*tsk){
+@@ -260,6 +303,8 @@ static void bootmenu_add(struct bootmenu*bm,char*c){
+ 	lv_obj_set_size(bi->btn,bm->bw,LV_SIZE_CONTENT);
+ 	lv_obj_set_scroll_dir(bi->btn,LV_DIR_NONE);
+ 	lv_obj_set_grid_dsc_array(bi->btn,grid_col,grid_row);
++	lv_obj_add_event_cb(bi->btn,bootmenu_remove_auto_boot_cb,LV_EVENT_PRESSED,bm);
++	lv_obj_add_event_cb(bi->btn,bootmenu_remove_auto_boot_cb,LV_EVENT_KEY,bm);
+ 	lv_obj_add_event_cb(bi->btn,bootmenu_item_click,LV_EVENT_CLICKED,bi);
+ 	lv_obj_add_event_cb(bi->btn,bootmenu_item_released,LV_EVENT_RELEASED,bi);
+ 	lv_obj_add_event_cb(bi->btn,bootmenu_item_focused,LV_EVENT_FOCUSED,bi);
+@@ -350,6 +395,7 @@ static int bootmenu_load(struct bootmenu*bm){
+ 		bm->def=confd_get_string("boot.current",NULL);
+ 		if(!bm->def)bm->def=confd_get_string("boot.default",NULL);
+ 		if(bm->folder[0])bootmenu_add(bm,NULL);
++		piano_bootmenu_sort(cs);
+ 		for(size_t i=0;cs[i];i++)bootmenu_add(bm,cs[i]);
+ 		if(cs[0])free(cs[0]);
+ 		if(cs)free(cs);
+@@ -447,6 +493,10 @@ int bootmenu_draw(){
+ 	lv_obj_set_hidden(bm->time,true);
+ 
+ 	bm->btn=lv_draw_button(bm->scr,_("Boot"),false,bootmenu_click,bm);
++	lv_obj_add_event_cb(bm->btn,bootmenu_remove_auto_boot_cb,LV_EVENT_PRESSED,bm);
++	lv_obj_add_event_cb(bm->btn,bootmenu_remove_auto_boot_cb,LV_EVENT_KEY,bm);
++	lv_obj_add_event_cb(bm->page,bootmenu_remove_auto_boot_cb,LV_EVENT_SCROLL_BEGIN,bm);
++	lv_obj_add_event_cb(bm->scr,bootmenu_remove_auto_boot_cb,LV_EVENT_PRESSED,bm);
+ 	lv_obj_set_style_max_width(bm->btn,gui_dpi*2,0);
+ 	lv_obj_set_width(bm->btn,lv_pct(100));
+ 
+diff --git a/src/gui/interface/settings/language.c b/src/gui/interface/settings/language.c
+index dc7bf76c2b67dbe3d3db4120a3148e8e168989d0..6157612150bd70d5780eb16570fba161d2bbb85a 100644
+--- a/src/gui/interface/settings/language.c
++++ b/src/gui/interface/settings/language.c
+@@ -108,7 +108,7 @@ static int language_menu_draw(struct gui_activity*act){
+ struct gui_register guireg_language={
+ 	.name="language-menu",
+ 	.title="Language",
+-	.show_app=true,
++	.show_app=false,
+ 	.init=language_init,
+ 	.quiet_exit=language_clean,
+ 	.get_focus=language_get_focus,
+diff --git a/src/lib/SimpleInitLib.inf b/src/lib/SimpleInitLib.inf
+index 1d2469620acd95673d2f9d9e217ef985b3817aa7..bb7c2eb1a32532741fdc441082e68a97e7bee504 100644
+--- a/src/lib/SimpleInitLib.inf
++++ b/src/lib/SimpleInitLib.inf
+@@ -16,6 +16,7 @@
+   SimpleInit.dec
+ 
+ [LibraryClasses]
++  PianoProductPumpLib
+   FdtLib
+   SimpleInitCompatible
+ 
+diff --git a/src/lib/reboot.c b/src/lib/reboot.c
+index 72b2d143060a523ae63057f4cebbd72848f87a1f..4ea80bdcb4c926c858a06ea35852dddd49a3f1b1 100644
+--- a/src/lib/reboot.c
++++ b/src/lib/reboot.c
+@@ -12,6 +12,7 @@
+ #ifdef ENABLE_UEFI
+ #include<Uefi.h>
+ #include<Library/BaseLib.h>
++#include <Library/PianoProductPumpLib.h>
+ #include<Library/UefiRuntimeServicesTableLib.h>
+ #else
+ #include<syscall.h>
+@@ -41,6 +42,25 @@ typedef struct RESET_DATA_TYPE{
+ }RESET_DATA_TYPE;
+ 
+ int adv_reboot(enum reboot_cmd cmd,char*data){
++	if(PianoProductRebootManaged()){
++		if(cmd==REBOOT_DATA&&data){
++			if(AsciiStriCmp(data,"recovery")==0)cmd=REBOOT_RECOVERY;
++			else if(AsciiStriCmp(data,"bootloader")==0||AsciiStriCmp(data,"fastboot")==0)cmd=REBOOT_FASTBOOT;
++			else if(AsciiStriCmp(data,"edl")==0)cmd=REBOOT_EDL;
++		}
++		UINT32 target=PIANO_PRODUCT_RESET_NORMAL;
++		switch(cmd){
++			case REBOOT_RESTART:case REBOOT_COLD:case REBOOT_WARM:break;
++			case REBOOT_HALT:case REBOOT_POWEROFF:target=PIANO_PRODUCT_RESET_SHUTDOWN;break;
++			case REBOOT_RECOVERY:target=PIANO_PRODUCT_RESET_RECOVERY;break;
++			case REBOOT_FASTBOOT:target=PIANO_PRODUCT_RESET_BOOTLOADER;break;
++			case REBOOT_EDL:target=PIANO_PRODUCT_RESET_EDL;break;
++			default:ERET(EOPNOTSUPP);
++		}
++		EFI_STATUS status=PianoProductRequestReset(target);
++		if(status!=EFI_SUCCESS)ERET(EIO);
++		return 0;
++	}
+ 	UINTN s=0;
+ 	VOID*x=NULL;
+ 	RESET_DATA_TYPE rdt;

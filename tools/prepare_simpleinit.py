@@ -260,15 +260,6 @@ def main():
             '\n\t\ttlog_notice("PIANO_KEY_EVENT scan=0x%x unicode=0x%x",p.ScanCode,p.UnicodeChar);')
         keyboard.write_text(text)
     menu = si / 'src/gui/interface/core/bootmenu.c'
-    text = menu.read_text()
-    if 'PIANO_MENU_EXECUTE' not in text:
-        text = text.replace('tlog_debug("run config %s",bi->cfg.ident);',
-            'tlog_notice("PIANO_MENU_EXECUTE %s",bi->cfg.ident);')
-        anchor = '\n\tbi->bm->selected=bi;\n'
-        if text.count(anchor) != 1:
-            raise SystemExit('Unexpected simple-init selection source')
-        text = text.replace(anchor,anchor+'\ttlog_notice("PIANO_MENU_SELECT %s",bi->cfg.ident);\n')
-    menu.write_text(text)
     # AbsolutePointer release events may keep the exact same coordinates as
     # the press. The original code skipped those events and never emitted REL.
     touch = si / 'src/gui/drivers/uefi_touch.c'
@@ -311,8 +302,6 @@ def main():
     # The upstream INF lists ArmGicLib but its sources do not call that library.
     linux_inf.write_text(text.replace('  ArmGicLib\n', ''))
     gui_inf = si / 'src/gui/SimpleInitGUI.inf'
-    text = gui_inf.read_text().replace('  gEfiUgaDrawProtocolGuid\n', '').replace('  drivers/uefi_uga.c\n', '')
-    gui_inf.write_text(text)
     drivers = si / 'src/gui/drivers.c'
     drivers.write_text(drivers.read_text().replace('\t&guidrv_uefiuga,\n', ''))
     compat_inf = si / 'libs/compatible/SimpleInitCompatible.inf'
