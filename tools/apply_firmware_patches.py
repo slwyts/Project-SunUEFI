@@ -8,21 +8,32 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def apply(root=ROOT):
+def patches(root, stage=None):
     folder = root / 'patches/firmware'
     manifest = json.loads((folder / 'series.json').read_text())
     if manifest.get('schema_version') != 1:
         raise ValueError('Unsupported firmware patch series')
     for row in manifest['patches']:
-        repo = root / row['repository']
+        if row.get('stage') not in (None, 'product-sec'):
+            raise ValueError('Unknown firmware patch stage: ' + row['stage'])
+        if stage is not None and row.get('stage') != stage:
+            continue
         patch = folder / row['patch']
         if not patch.resolve().is_relative_to(folder.resolve()):
             raise ValueError('Patch outside series directory')
         if hashlib.sha256(patch.read_bytes()).hexdigest() != row['sha256']:
             raise ValueError('Patch hash mismatch: ' + patch.name)
+        yield row, patch
+
+
+def apply(root=ROOT):
+    for row, patch in patches(root):
+        repo = root / row['repository']
         head = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
         if head != row['base_commit']:
             raise ValueError('Unexpected upstream commit: ' + row['repository'])
+        if row.get('stage') == 'product-sec':
+            continue  # Applied to the product copy, never to the shared SEC.
         command = ['git', '-C', str(repo), 'apply']
         forward = subprocess.run([*command, '--check', str(patch)], capture_output=True)
         if forward.returncode == 0:

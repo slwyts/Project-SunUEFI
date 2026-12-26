@@ -1,4 +1,4 @@
-// Generated from piano native UEFI DT configuration.
+// Piano XBL configuration with persistent logging and the image FV disabled.
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/ConfigurationMapLib.h>
 STATIC EFI_CONFIGURATION_ENTRY_DESCRIPTOR gConfigurationDescriptor[] = {

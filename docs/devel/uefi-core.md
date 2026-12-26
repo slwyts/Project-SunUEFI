@@ -130,7 +130,9 @@ SimpleInit 默认选择“启动 Linux”，无操作五秒后按启动顺序寻
 Gunyah 资源，第二遍开始前清空读取缓存。内存布局不一致时停止启动。只有 Gunyah
 资源缺失或不一致时，保留已核实的内存布局，跳过这组资源。
 
-固件结合 SMEM、原生固件区域和冷启动对象生成内存表。新增普通 RAM 保持为
+EDK II 直接编译 [MemoryMapLib.c](../../uefi/components/product-support/Library/MemoryMapLib/MemoryMapLib.c) 中的基础内存表和选择函数。构建时按 [piano-product.json](../../config/piano-product.json) 校验源码，并对照原厂设备树检查显示寄存器范围和 DXE 堆的保留区。
+
+冷启动时，固件结合 SMEM、基础内存表和冷启动对象生成本次启动的内存表。新增普通 RAM 保持为
 `EfiLoaderData`，不进入固件分配池。退出前再次核对 EFI/GCD 描述符及页表的恒等映射和缓存属性，再交给 Linux 回收。
 
 `PianoProductMemoryApplyDtb()` 使用带 CRC 与同次启动标识的早期采集结果，替换 Linux DTB 的 `/memory/reg`、DDR 容量／厂商／类型和 `/ddr-regions`，移除多余的 memory 节点。DTB 在内存中经标准协议修正，不按内存容量制作镜像，也不在安装时改写 ESP。Linux 的硬件节点、CMA 请求与保留区保持原样；交接前的检查会拒绝不兼容的保留区，而不是把 EFI 空闲页误当作物理总内存。

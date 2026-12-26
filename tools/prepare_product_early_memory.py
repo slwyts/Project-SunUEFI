@@ -3,8 +3,12 @@
 from pathlib import Path
 import hashlib
 import shutil
+import subprocess
+import tempfile
+from apply_firmware_patches import patches
 from source_input_tail import split_source_tail
 from core_source import core_source
+from piano_display_mapping import MEMORY_MAP
 
 ROOT=Path(__file__).resolve().parents[1]
 # Audited LF bodies retain the original instructions, declarations and INF
@@ -38,47 +42,18 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def sec_inf(text):
-    text,tail=split_source_tail(text,inf=True)
-    if hashlib.sha256(text.encode()).hexdigest()!=SEC_INF:
-        raise ValueError('SEC INF drift')
-    text=text.replace('BASE_NAME                      = Sec','BASE_NAME                      = PianoProductSec')
-    text=text.replace('9AFFB503-E643-4141-8B90-17E8588B1D35','892BCA3B-55ED-4F2B-8750-534543504941')
-    text=text.replace('  Sec.c','  Sec.c\n  PianoEarlyMemory.c\n  PianoSmemRam.c\n  PianoSmemDescriptor.c\n  PianoColdBootObjects.c\n  PianoColdBootObjectsContract.c\n  PianoMemoryLayout.c\n  PianoColdMemory.c\n  PianoPlatformMemoryContract.c',1)
-    text=text.replace('[LibraryClasses]\n','[LibraryClasses]\n  FdtLib\n  BaseLib\n  MemoryMapLib\n',1)
-    return text.replace('  AArch64/ArchSec.c','  PianoSecRead32.S\n  PianoColdSecRead256.S\n  AArch64/ArchSec.c',1)+tail
-
-
-def sec_source(text):
-    """Pinned SEC behavior with the sole cold boundary and report HOB."""
-    text,tail=split_source_tail(text)
-    if hashlib.sha256(text.encode()).hexdigest()!=SEC_SOURCE:
-        raise ValueError('SEC source drift: re-audit first MemoryPeim ordering')
-    # The product serial port writes to RAM. Leave the inherited splash in
-    # place until GOP takes over instead of clearing all display memory.
-    start=text.index('STATIC\nVOID\nClearFrameBuffer (VOID)')
-    end=text.index('STATIC\nVOID\nPrintFirmwareVersion (VOID)',start)
-    text=text[:start]+text[end:]
-    text=text.replace('  // Clear Frame Buffer\n  ClearFrameBuffer ();\n\n','',1)
-    text=text.replace('#include "Sec.h"','#include "Sec.h"\n#include "PianoEarlyMemory.h"\n#include "PianoColdBootObjects.h"\n#include "PianoColdMemory.h"',1)
-    anchor='  // Locate "DXE Heap" Memory Region'
-    if text.count(anchor)!=1:
-        raise ValueError('SEC first memory boundary ambiguous')
-    text=text.replace(anchor,'  // Capture the admitted ABL tree and current occupied objects before\n'
-        '  // the first PHIT/MMU. Failed composition retains the native map.\n'
-        '  PianoColdBootObjectsObserve ();\n'
-        '  PianoEarlyMemoryObserveCold ();\n'
-        '  PianoColdMemoryPrepare ();\n\n'+anchor,1)
-    anchor='  PrePeiSetHobList (HobList);'
-    if text.count(anchor)!=1:
-        raise ValueError('SEC PHIT publication boundary ambiguous')
-    text=text.replace(anchor,anchor+'\n\n  // Freeze the observations and selected cold descriptor contract.\n'
-        '  PianoEarlyMemoryPublishHob ();\n'
-        '  PianoColdBootObjectsPublishHob ();\n'
-        '  PianoColdMemoryPublishHob ();',1)
-    if text.count('Status = MemoryPeim (UefiMemoryBase, UefiMemorySize);')!=1:
-        raise ValueError('SEC must call the original MemoryPeim exactly once')
-    return text+tail
+def product_sec(root, inputs):
+    """Apply the product changes to LF copies, leaving the shared SEC intact."""
+    names = ('Sec.c', 'Sec.inf')
+    series = [patch.resolve() for _, patch in patches(root, 'product-sec')]
+    if not series:
+        raise ValueError('Missing product SEC patch')
+    with tempfile.TemporaryDirectory(prefix='piano-sec-') as directory:
+        work = Path(directory)
+        for name in names:
+            (work / name).write_bytes(inputs[name].replace(b'\r\n', b'\n'))
+        subprocess.run(['git', 'apply', '--no-index', *series], cwd=work, check=True)
+        return {name: (work / name).read_bytes() for name in names}
 
 
 def source_inputs(source):
@@ -107,37 +82,20 @@ def bind_object_sources(text):
     return text.replace('[Sources]\n','[Sources]\n'+''.join('  '+name+'\n'for name in OBJECT_DXE_SOURCES),1)
 
 
-def bind_memory_map(text):
-    """Select the static SEC contract before the sole MemoryPeim call."""
-    old='VOID GetMemoryMap (OUT EFI_MEMORY_REGION_DESCRIPTOR **Map, OUT UINT8 *Count) {\n  *Map = gMemoryDescriptor; *Count = ARRAY_SIZE (gMemoryDescriptor);\n}'
-    if text.count(old)!=1:
-        raise ValueError('Product native GetMemoryMap boundary drift')
-    new='STATIC EFI_MEMORY_REGION_DESCRIPTOR *mPianoSelectedMap;\nSTATIC UINT8 mPianoSelectedCount;\nEFI_STATUS PianoProductSelectMemoryMap(EFI_MEMORY_REGION_DESCRIPTOR *Map,UINT8 Count) {\n  if(mPianoSelectedMap||!Map||!Count||Count>=MAX_ARM_MEMORY_REGION_DESCRIPTOR_COUNT)return EFI_NOT_READY;\n  mPianoSelectedMap=Map;mPianoSelectedCount=Count;return EFI_SUCCESS;\n}\nVOID GetMemoryMap (OUT EFI_MEMORY_REGION_DESCRIPTOR **Map, OUT UINT8 *Count) {\n  *Map=mPianoSelectedMap?mPianoSelectedMap:gMemoryDescriptor;\n  *Count=mPianoSelectedMap?mPianoSelectedCount:ARRAY_SIZE(gMemoryDescriptor);\n}'
-    return text.replace(old,new,1)
-
-
-def unbind_memory_map(text):
-    original='VOID GetMemoryMap (OUT EFI_MEMORY_REGION_DESCRIPTOR **Map, OUT UINT8 *Count) {\n  *Map = gMemoryDescriptor; *Count = ARRAY_SIZE (gMemoryDescriptor);\n}'
-    bound=bind_memory_map(original)
-    if bound in text:
-        if text.count(bound)!=1:raise ValueError('Duplicate product SEC map selector')
-        return text.replace(bound,original,1)
-    return text
-
-
 def prepare(root=ROOT,target=None):
     root=Path(root);target=Path(target) if target else root/'uefi/platforms/pianoProductPkg'
     source=root/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec'
     inputs,actual=source_inputs(source)
-    transformed=sec_source(inputs['Sec.c'].decode());shim_sha=bootshim_digest(root)
+    inputs.update(product_sec(root, inputs))
+    shim_sha=bootshim_digest(root)
     destination=target/'Sec'
     if destination.exists():
         raise ValueError('Early SEC already staged; rebuild product preparation')
     memory_map=target/'Library/MemoryMapLib/MemoryMapLib.c'
     # Minimal staging fixtures omit the platform library. Real product builds
     # always carry it and bind the only actual MemoryPeim descriptor provider.
-    if memory_map.exists():
-        memory_map.write_text(bind_memory_map(memory_map.read_text()))
+    if memory_map.exists() and memory_map.read_bytes() != (root / MEMORY_MAP).read_bytes():
+        raise ValueError('Product SEC memory map differs from the canonical source')
     dsc=target/'pianoProduct.dsc';fdf=target/'pianoProduct.fdf'
     dsc_text=dsc.read_text();fdf_text=fdf.read_text()
     original='  INF SiliciumPkg/Sec/Sec.inf'
@@ -146,12 +104,10 @@ def prepare(root=ROOT,target=None):
     destination.mkdir(parents=True)
     for name,data in inputs.items():
         path=destination/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
-    (destination/'Sec.c').write_text(transformed)
     for name in EARLY_FILES:
         shutil.copyfile(root/'uefi/handoff/early-memory'/name,destination/name)
     for name in EARLY_CORE_FILES:
         shutil.copyfile(core_source(name, root),destination/name)
-    (destination/'Sec.inf').write_text(sec_inf(inputs['Sec.inf'].decode()))
     dsc.write_text(dsc_text+'\n[Components]\n  pianoProductPkg/Sec/Sec.inf {\n'
         '    <LibraryClasses>\n'
         '      NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf\n'
@@ -190,15 +146,13 @@ def verify(root,target,record):
     if record.get('source_files')!=actual or record.get('sec_source_sha256')!=actual['Sec.c'] or record.get('sec_inf_sha256')!=actual['Sec.inf']:
         raise ValueError('Original SEC source drifted after preparation')
     expected={'Sec/'+name:digest for name,digest in actual.items()}
-    expected['Sec/Sec.c']=hashlib.sha256(sec_source(inputs['Sec.c'].decode()).encode()).hexdigest()
-    expected['Sec/Sec.inf']=hashlib.sha256(sec_inf(inputs['Sec.inf'].decode()).encode()).hexdigest()
+    expected.update({'Sec/'+name:hashlib.sha256(data).hexdigest()
+                     for name, data in product_sec(root, inputs).items()})
     expected.update({'Sec/'+name:sha(root/'uefi/handoff/early-memory'/name)for name in EARLY_FILES})
     expected.update({'Sec/'+name:sha(core_source(name, root))for name in EARLY_CORE_FILES})
     memory_map=target/'Library/MemoryMapLib/MemoryMapLib.c'
     if memory_map.exists():
-        text=memory_map.read_text();original=unbind_memory_map(text)
-        if original==text or bind_memory_map(original)!=text:raise ValueError('Product SEC complete memory map provider missing or stale')
-        expected['Library/MemoryMapLib/MemoryMapLib.c']=sha(memory_map)
+        expected['Library/MemoryMapLib/MemoryMapLib.c']=sha(root / MEMORY_MAP)
     if record.get('complete_memory_map_bound')!=memory_map.exists() or record.get('memory_hob_guid')!='85e26af7-1b65-4805-b821-4d454d504941':
         raise ValueError('Product SEC complete memory map binding differs')
     app=target/'Applications/ProductCore'

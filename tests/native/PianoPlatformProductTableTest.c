@@ -8,7 +8,7 @@
 #include "../../uefi/handoff/early-memory/PianoSmemRam.h"
 #define GetMemoryMap PianoActualProductGetMemoryMap
 #define gMemoryDescriptor PianoActualProductDescriptors
-#include "PianoActualProductTable.c"
+#include "../../uefi/components/product-support/Library/MemoryMapLib/MemoryMapLib.c"
 #undef GetMemoryMap
 #undef gMemoryDescriptor
 INTN EFIAPI AsciiStrCmp(CONST CHAR8 *A,CONST CHAR8 *B){return strcmp(A,B);}

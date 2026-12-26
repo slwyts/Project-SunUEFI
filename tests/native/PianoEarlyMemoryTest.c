@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Actual modified SEC InitializeMemory + real Mu HOB/MemoryPeim source.
 // MMU and target loads are injected host adapters, never hardware evidence.
-#include "PianoFrozenLowFixture.h"
+#define main PianoFrozenLowMain
+#include "PianoProductLowMemoryTest.c"
+#undef main
 #define PIANO_EARLY_HOST_TEST 1
 #include "../../uefi/handoff/early-memory/PianoEarlyMemory.c"
 // Cold object implementation has its own actual native/guard/HOB tests. These

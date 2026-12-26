@@ -2,6 +2,7 @@
   "schema": 1,
   "artifact": "SunUEFI-piano.img",
   "shared_core": true,
+  "memory_map_sha256": "adf9160050461f28d169cdc2c9120f6c7dd26f5395ce771143a242230c8d1df1",
   "entry_points": ["fastboot_boot", "boot", "recovery"],
   "entry_policy_only": true,
   "boot_policy": {

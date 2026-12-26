@@ -18,11 +18,7 @@
 #include <Library/HobLib.h>
 #include <Library/DebugLib.h>
 #include <Library/FdtLib.h>
-#define GetMemoryMap FixtureNativeMap
-#define gMemoryDescriptor FixtureNativeRows
-#include "PianoColdNativeTable.c"
-#undef GetMemoryMap
-#undef gMemoryDescriptor
+#include "../../uefi/components/product-support/Library/MemoryMapLib/MemoryMapLib.c"
 VOID *EFIAPI CopyMem(VOID *D,CONST VOID *S,UINTN N){return memmove(D,S,N);}
 VOID *EFIAPI ZeroMem(VOID *D,UINTN N){return memset(D,0,N);}
 INTN EFIAPI CompareMem(CONST VOID *A,CONST VOID *B,UINTN N){return memcmp(A,B,N);}
@@ -83,7 +79,7 @@ static struct {EFI_HOB_GUID_TYPE H;PIANO_EARLY_MEMORY_REPORT R;} EarlyHob;
 static EFI_GUID MemoryGuid=PIANO_COLD_MEMORY_HOB_GUID,ObjectsGuid=PIANO_COLD_OBJECT_HOB_GUID,EarlyGuid=PIANO_EARLY_MEMORY_HOB_GUID;
 static EFI_MEMORY_DESCRIPTOR Map[256];static UINTN MapCount,Case,Layouts,ProtocolLookups;
 static VOID *Tree;static UINT32 TreeBytes;
-static BOOLEAN Selected,Published;
+static BOOLEAN Published;
 static UINT64 PageTable[512];
 EFI_STATUS PianoMemoryHostCpu(UINT64 *C){
  CpuReads++;C[0]=4;C[1]=5;C[2]=28ULL|(3ULL<<32);C[3]=Case==22?0xa8000000:0xa7602000;C[4]=0;C[5]=0xff00;
@@ -101,8 +97,6 @@ EFI_STATUS PianoColdBootObjectsMemoryLayout(PIANO_MEMORY_LAYOUT *L){
 }
 CONST PIANO_COLD_BOOT_OBJECT_REPORT *PianoColdBootObjectsReport(VOID){return &Objects;}
 CONST PIANO_EARLY_MEMORY_REPORT *PianoEarlyMemoryReport(VOID){return &Early;}
-VOID GetMemoryMap(EFI_MEMORY_REGION_DESCRIPTOR **M,UINT8 *N){FixtureNativeMap(M,N);}
-EFI_STATUS PianoProductSelectMemoryMap(EFI_MEMORY_REGION_DESCRIPTOR *M,UINT8 N){assert(!Selected&&M&&N);Selected=TRUE;return EFI_SUCCESS;}
 VOID *EFIAPI BuildGuidHob(CONST EFI_GUID *G,UINTN N){assert(!memcmp(G,&MemoryGuid,sizeof(*G))&&N==sizeof(MemoryHob.R)&&!Published);Published=TRUE;MemoryHob.H=(EFI_HOB_GUID_TYPE){.Header={EFI_HOB_TYPE_GUID_EXTENSION,sizeof(MemoryHob),0},.Name=*G};return &MemoryHob.R;}
 VOID *EFIAPI GetFirstGuidHob(CONST EFI_GUID *G){if(!memcmp(G,&MemoryGuid,sizeof(*G)))return Published?&MemoryHob:NULL;if(!memcmp(G,&ObjectsGuid,sizeof(*G)))return &ObjectsHob;if(!memcmp(G,&EarlyGuid,sizeof(*G)))return &EarlyHob;return NULL;}
 VOID *EFIAPI GetNextGuidHob(CONST EFI_GUID *G,CONST VOID *H){(void)G;(void)H;return NULL;}
@@ -176,12 +170,23 @@ static VOID Run(VOID){
  assert(Diagnostic.CaptureStatus==EFI_NOT_STARTED&&!strcmp(Diagnostic.CaptureStage,"not-started"));
  assert(Diagnostic.DtbStatus==EFI_NOT_STARTED&&Diagnostic.ColdHobStatus==EFI_NOT_FOUND&&!Layouts&&!ProtocolLookups);
  if(Case>=14){
-  UINTN Heap=0;for(;Heap<ARRAY_SIZE(FixtureNativeRows);++Heap)if(!strcmp(FixtureNativeRows[Heap].Name,"DXE_Heap"))break;assert(Heap<ARRAY_SIZE(FixtureNativeRows));
-  if(Case==14){FixtureNativeRows[Heap].Address+=4096;FixtureNativeRows[Heap].Length-=8192;}
-  if(Case==15){FixtureNativeRows[Heap].Address=0x70000000;FixtureNativeRows[Heap].Length=4096;}
-  if(Case==16){FixtureNativeRows[Heap].Address=0x82800000;FixtureNativeRows[Heap].Length=4096;}
+  UINTN Heap=0;for(;Heap<ARRAY_SIZE(gMemoryDescriptor);++Heap)if(!strcmp(gMemoryDescriptor[Heap].Name,"DXE_Heap"))break;assert(Heap<ARRAY_SIZE(gMemoryDescriptor));
+  if(Case==14){gMemoryDescriptor[Heap].Address+=4096;gMemoryDescriptor[Heap].Length-=8192;}
+  if(Case==15){gMemoryDescriptor[Heap].Address=0x70000000;gMemoryDescriptor[Heap].Length=4096;}
+  if(Case==16){gMemoryDescriptor[Heap].Address=0x82800000;gMemoryDescriptor[Heap].Length=4096;}
  }
- EFI_STATUS S=PianoColdMemoryPrepare();if((Case<=3&&Case)||Case==15||Case==16){assert(S!=EFI_SUCCESS&&!Selected);return;}assert(S==EFI_SUCCESS&&Selected&&Layouts==2);assert(PianoColdMemoryPublishHob()==EFI_SUCCESS);
+ EFI_STATUS S = PianoColdMemoryPrepare();
+ EFI_MEMORY_REGION_DESCRIPTOR *Selected;
+ UINT8 SelectedCount;
+ GetMemoryMap(&Selected, &SelectedCount);
+ if ((Case <= 3 && Case) || Case == 15 || Case == 16) {
+  assert(S != EFI_SUCCESS && Selected == gMemoryDescriptor && SelectedCount == ARRAY_SIZE(gMemoryDescriptor));
+  return;
+ }
+ assert(S == EFI_SUCCESS && Selected != gMemoryDescriptor && Layouts == 2);
+ assert(PianoProductSelectMemoryMap(Selected, SelectedCount) == EFI_NOT_READY);
+ assert(PianoColdMemoryPublishHob() == EFI_SUCCESS);
+ assert(SelectedCount == MemoryHob.R.Count && !memcmp(Selected, MemoryHob.R.Rows, SelectedCount * sizeof(*Selected)));
  PIANO_COLD_MEMORY_REPORT *R=&MemoryHob.R;assert(R->Status==EFI_SUCCESS&&R->Count>R->NativeCount&&R->BootEpoch==10&&R->Layout.DramBytes>0x500000000ULL);
  BOOLEAN UnknownReserved=FALSE,Expanded=FALSE;
  for(UINTN I=0;I<R->Count;++I){EFI_MEMORY_REGION_DESCRIPTOR *D=&R->Rows[I];if(D->Address<=0xa10000000ULL&&0xa10000000ULL-D->Address<D->Length){assert(D->MemoryType==EfiReservedMemoryType);UnknownReserved=TRUE;}if(D->Address<=0xd00000000ULL&&0xd00000000ULL-D->Address<D->Length&&D->MemoryType==EfiLoaderData)Expanded=TRUE;

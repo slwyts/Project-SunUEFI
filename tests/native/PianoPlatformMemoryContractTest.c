@@ -5,7 +5,7 @@
 #include <Library/FdtLib.h>
 #define GetMemoryMap PianoProductLowGetMemoryMap
 #define gMemoryDescriptor PianoProductLowDescriptors
-#include "../../build/product-low-memory-test.c"
+#include "../../uefi/components/product-support/Library/MemoryMapLib/MemoryMapLib.c"
 #undef GetMemoryMap
 #undef gMemoryDescriptor
 INTN EFIAPI AsciiStrCmp(CONST CHAR8 *A,CONST CHAR8 *B){return strcmp(A,B);}
@@ -42,7 +42,7 @@ int main(int argc,char **argv){
   assert(PianoPlatformMemoryAcquireForMemoryPeim(&contract,&Exposed,&Count)==EFI_SUCCESS&&Count==contract.Count);
   assert(PianoPlatformMemoryAcquireForMemoryPeim(&contract,&Exposed,&Count)==EFI_NOT_READY);
   // Actual MemoryPeim/AddHob: authorized host fixture only, hardware MMU stub.
-  setup(FALSE);memcpy(rows,contract.Rows,contract.Count*sizeof(*rows));count=contract.Count;
+  setup();memcpy(rows,contract.Rows,contract.Count*sizeof(*rows));count=contract.Count;
   assert(MemoryPeim(0,0)==EFI_SUCCESS);
   check_hob(0xA00000000ULL,0x40000000ULL,EfiLoaderData,TRUE);
   check_hob(0x82800000,0x2000000,EfiLoaderData,TRUE);check_hob(0xF3800000,0x5000000,EfiLoaderData,TRUE);

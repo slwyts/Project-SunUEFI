@@ -1,0 +1,107 @@
+Subject: [PATCH] Sec: select the Piano memory map before initializing the DXE heap
+
+Apply only to the product's copy of the SEC module. Keep the inherited
+splash until GOP takes over and publish the cold boot data before MemoryPeim.
+
+--- a/Sec.c
++++ b/Sec.c
+@@ -17,31 +17,15 @@
+ #include <Library/HobLib.h>
+ 
+ #include "Sec.h"
++#include "PianoEarlyMemory.h"
++#include "PianoColdBootObjects.h"
++#include "PianoColdMemory.h"
+ 
+ #ifndef MDEPKG_NDEBUG
+ STATIC
+ VOID
+-ClearFrameBuffer (VOID)
+-{
+-  EFI_MEMORY_REGION_DESCRIPTOR FrameBufferRegion;
+-
+-  // Locate "Display Reserved" Memory Region
+-  LocateMemoryRegionByName ("Display Reserved", &FrameBufferRegion);
+-  LocateMemoryRegionByName ("Display_Reserved", &FrameBufferRegion);
+-
+-  // Clear Memory Region
+-  if (FrameBufferRegion.Address != 0 && FrameBufferRegion.Length != 0) {
+-    ZeroMem ((VOID *)FrameBufferRegion.Address, FrameBufferRegion.Length);
+-  }
+-}
+-
+-STATIC
+-VOID
+ PrintFirmwareVersion (VOID)
+ {
+-  // Clear Frame Buffer
+-  ClearFrameBuffer ();
+-
+   // Print UEFI Version Message
+   DEBUG ((EFI_D_WARN, "\n"));
+   DEBUG ((EFI_D_WARN, "Project Silicium for %a %a\n",            FixedPcdGetPtr (PcdSmbiosSystemManufacturer), FixedPcdGetPtr (PcdSmbiosSystemModel)));
+@@ -58,6 +42,12 @@
+   EFI_MEMORY_REGION_DESCRIPTOR  UefiMemoryRegion;
+   EFI_HOB_HANDOFF_INFO_TABLE   *HobList;
+ 
++  // Capture the admitted ABL tree and current occupied objects before
++  // the first PHIT/MMU. Failed composition retains the native map.
++  PianoColdBootObjectsObserve ();
++  PianoEarlyMemoryObserveCold ();
++  PianoColdMemoryPrepare ();
++
+   // Locate "DXE Heap" Memory Region
+   LocateMemoryRegionByName ("DXE Heap", &UefiMemoryRegion);
+   LocateMemoryRegionByName ("DXE_Heap", &UefiMemoryRegion);
+@@ -76,6 +66,11 @@
+   HobList = HobConstructor ((VOID *)UefiMemoryBase, UefiMemorySize, (VOID *)UefiMemoryBase, (VOID *)(UefiMemoryBase + UefiMemorySize));
+   PrePeiSetHobList (HobList);
+ 
++  // Freeze the observations and selected cold descriptor contract.
++  PianoEarlyMemoryPublishHob ();
++  PianoColdBootObjectsPublishHob ();
++  PianoColdMemoryPublishHob ();
++
+   // Initialize MMU & Memory HOBs
+   Status = MemoryPeim (UefiMemoryBase, UefiMemorySize);
+   if (EFI_ERROR (Status)) {
+--- a/Sec.inf
++++ b/Sec.inf
+@@ -8,15 +8,25 @@
+ 
+ [Defines]
+   INF_VERSION                    = 0x00010005
+-  BASE_NAME                      = Sec
+-  FILE_GUID                      = 9AFFB503-E643-4141-8B90-17E8588B1D35
++  BASE_NAME                      = PianoProductSec
++  FILE_GUID                      = 892BCA3B-55ED-4F2B-8750-534543504941
+   MODULE_TYPE                    = SEC
+   VERSION_STRING                 = 1.0
+ 
+ [Sources]
+   Sec.c
++  PianoEarlyMemory.c
++  PianoSmemRam.c
++  PianoSmemDescriptor.c
++  PianoColdBootObjects.c
++  PianoColdBootObjectsContract.c
++  PianoMemoryLayout.c
++  PianoColdMemory.c
++  PianoPlatformMemoryContract.c
+ 
+ [Sources.AArch64]
++  PianoSecRead32.S
++  PianoColdSecRead256.S
+   AArch64/ArchSec.c
+   AArch64/Exception.S
+   AArch64/Helper.S
+@@ -31,6 +41,9 @@
+   SiliciumPkg/SiliciumPkg.dec
+ 
+ [LibraryClasses]
++  FdtLib
++  BaseLib
++  MemoryMapLib
+   ArmLib
+   PrePiLib
+   DebugLib

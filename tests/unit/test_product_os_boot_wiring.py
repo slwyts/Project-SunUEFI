@@ -15,7 +15,7 @@ sys.path.insert(0,str(ROOT/'tools'))
 import prepare_product as product
 import build_integrity as integrity
 from prepare_product_early_memory import (
-    prepare as prepare_early, EARLY_CORE_FILES, OBJECT_DXE_FILES, unbind_memory_map,
+    prepare as prepare_early, EARLY_CORE_FILES, OBJECT_DXE_FILES,
 )
 from prepare_product_handoff import prepare as prepare_handoff, stage_provider
 from firmware_workspace import active_root
@@ -24,7 +24,7 @@ from core_source import core_source
 
 class ProductOsBootWiringTests(unittest.TestCase):
     def fixture(self,root):
-        # Installed handoff files, the generated memory map and the derived ClockDxe come from the build
+        # Installed handoff files and the derived ClockDxe come from the build
         prepared=active_root(ROOT)
         if prepared==ROOT:self.skipTest('firmware workspace not prepared; run ./build.sh uefi')
         import piano_vendor_inputs as vendor
@@ -67,20 +67,23 @@ class ProductOsBootWiringTests(unittest.TestCase):
         (target/'pianoProduct.dsc').write_text('[Components]\n')
         (target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
         import piano_display_mapping as display
-        for path in display.source_files(prepared):
-            copy=root/path.relative_to(prepared);copy.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(path,copy)
+        for path in display.source_files(ROOT):
+            relative = path.relative_to(ROOT)
+            copy = root / relative
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            src = prepared / relative if relative.parts[0] == 'upstream' else path
+            shutil.copyfile(src, copy)
         for name in ('tools/fdt.py','tools/analyze_capture.py','tools/source_input_tail.py'):
             copy=root/name;copy.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(ROOT/name,copy)
-        bound_memory=(prepared/display.NATIVE).read_text()
-        original=display.recover_original(unbind_memory_map(bound_memory))
-        memory,display_candidate=display.prepare(root,original)
-        memory_path=target/'Library/MemoryMapLib/MemoryMapLib.c';memory_path.parent.mkdir(parents=True,exist_ok=True);memory_path.write_text(memory)
+        memory_path=target/'Library/MemoryMapLib/MemoryMapLib.c'
+        memory_path.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(root/display.MEMORY_MAP,memory_path)
         early=prepare_early(root,target)
-        display_binding={'candidate':display_candidate,'compiled_into_product':True,'hardware_verified':False,'register_access_authorized':False}
+        display_binding={'mapping':display.inspect(root),'compiled_into_product':True,'hardware_verified':False,'register_access_authorized':False}
         staged=root/'upstream/Mu-Silicium/Platforms/Xiaomi/pianoProductPkg'
         shutil.copytree(app.parent.parent,staged)
         manifest=root/'build/product/prepared-manifest.json';manifest.parent.mkdir(parents=True);manifest.write_text(json.dumps({'vendor_inputs':vendor.record(root),'os_boot':record,'dxe_observation':observation,'early_memory':early,'native_late_handoff':native,'late_provider':provider,'display_mapping':display_binding}))
-        for relative in ('config/piano-product.json','tools/prepare_product.py','tools/build_product.sh','tools/firmware_workspace.py','tools/package_product.py',
+        for relative in ('tools/prepare_product.py','tools/build_product.sh','tools/firmware_workspace.py','tools/package_product.py',
                           'tools/prepare_product_pump.py','tools/prepare_product_ui.py','tools/prepare_product_console.py','tools/prepare_nv_runtime_guard.py','tools/prepare_product_early_memory.py','tools/prepare_product_handoff.py','tools/simpleinit_build_identity.py',
                           'tools/build_simpleinit.sh','tools/prepare_simpleinit.py','tools/firmware/prepare_ext4.py','tools/product_payload_digest.py',
                           'config/uefi-ext4.json','config/simpleinit.static.uefi.cfg',
@@ -162,7 +165,7 @@ class ProductOsBootWiringTests(unittest.TestCase):
         self.assertEqual(status['source_budget_bytes'],128*1024*1024)
 
     def test_display_mapping_freshness_and_no_readiness_promotion(self):
-        for mutation in ('staged_row','target_row','generator','driver_pin','parser','binding','hardware_ready','missing_row'):
+        for mutation in ('staged_row','target_row','validator','driver_pin','parser','binding','hardware_ready','missing_row'):
             with self.subTest(mutation=mutation),tempfile.TemporaryDirectory(prefix='product-display-binding-')as tmp:
                 root=Path(tmp);app,_,staged=self.fixture(root);before=self.fingerprint(root)
                 if mutation in ('staged_row','target_row','missing_row'):
@@ -171,8 +174,8 @@ class ProductOsBootWiringTests(unittest.TestCase):
                     if mutation=='missing_row':source=source.replace('"Piano_Display_GCC"','"Missing_GCC"')
                     else:source=source.replace('0x1F5000','0x1F4000')
                     table.write_text(source)
-                elif mutation in ('generator','driver_pin','parser'):
-                    name='tools/piano_display_mapping.py'if mutation=='generator'else 'tools/fdt.py'if mutation=='parser'else 'upstream/Mu-Silicium/Mu_Basecore/MdePkg/Include/Library/ArmLib.h'
+                elif mutation in ('validator','driver_pin','parser'):
+                    name='tools/piano_display_mapping.py'if mutation=='validator'else 'tools/fdt.py'if mutation=='parser'else 'upstream/Mu-Silicium/Mu_Basecore/MdePkg/Include/Library/ArmLib.h'
                     path=root/name;path.write_bytes(path.read_bytes()+b'\n// changed input\n')
                 else:
                     path=root/'build/product/prepared-manifest.json';manifest=json.loads(path.read_text())
@@ -180,7 +183,7 @@ class ProductOsBootWiringTests(unittest.TestCase):
                     path.write_text(json.dumps(manifest))
                 if mutation=='parser':
                     # Parser dependencies are fingerprinted even though exact
-                    # fixed output geometry remains separately reconstructed.
+                    # the memory regions are checked separately.
                     self.assertNotEqual(self.fingerprint(root)['sha256'],before['sha256'])
                 else:
                     with self.assertRaises(ValueError):self.fingerprint(root)

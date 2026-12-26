@@ -11,14 +11,74 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools'))
 from analyze_capture import parse_fdt, reg_ranges, scan_fdts, text
+from plan_piano_dram import parse_native_c
 
 NATIVE_MODULES = (
     'EnvDxeEnhanced', 'ShmBridgeDxeLA', 'ScmDxeCompat', 'TzDxeLA',
     'ChipInfo', 'PlatformInfoDxeDriver', 'DALSys', 'HWIODxeDriver',
     'HALIOMMU', 'SmemDxe',
 )
+
+def check_platform_tables(platform, nodes):
+    """Validate the stage-0 C tables against XBL before staging either library."""
+    # Convert stock Qualcomm DT attributes explicitly; unknown values are errors.
+    hobs = {0: 'AddMem', 4: 'NoHob', 5: 'AddDev'}
+    cache = {2: 'WRITE_BACK', 0x22: 'WRITE_BACK_XN', 0x20: 'WRITE_THROUGH_XN',
+             0x25: 'UNCACHED_UNBUFFERED_XN', 9: 'NS_DEVICE'}
+    observed = []
+    for path, props in nodes.items():
+        if not path.startswith(('/soc/memorymap/memory@', '/soc/registermap/memory@')):
+            continue
+        label = text(props['mem-label'])[0]
+        if label == 'NOMAP':
+            continue
+        r, = reg_ranges(nodes, path)
+        hob = hobs[int.from_bytes(props['build-hob'], 'big')]
+        attr = cache[int.from_bytes(props['cache-attributes'], 'big')]
+        resource = int.from_bytes(props['resource-type'], 'big')
+        capability = int.from_bytes(props['resource-attribute'], 'big')
+        memory = int.from_bytes(props['memory-type'], 'big')
+        observed.append({'name': label, **r, 'hob': hob, 'resource_type': resource,
+                         'resource_attribute': capability, 'memory_type': memory, 'arm_attribute': attr})
+    if observed != json.loads((platform / 'native-memory-map.json').read_text()):
+        raise ValueError('Captured XBL memory layout differs from the Piano platform')
+    # BootShim reserves the first MiB of the original 4 MiB firmware region.
+    index = next(i for i, row in enumerate(observed) if row['name'] == 'UEFI_FD')
+    fd = observed[index]
+    observed[index:index + 1] = [
+        dict(fd, name='FD_Reserved', size=0x100000),
+        dict(fd, base=fd['base'] + 0x100000, size=fd['size'] - 0x100000),
+    ]
+    rows = parse_native_c((platform / 'Library/MemoryMapLib/MemoryMapLib.c').read_text())
+    for row, expected in zip(rows, observed, strict=True):
+        resource = row['resource_type']
+        attributes = row['resource_attribute']
+        descriptor = {
+            'name': row['name'], 'base': row['base'], 'size': row['size'], 'hob': row['hob'],
+            'resource_type': 0 if resource == 'SYS_MEM' else int(resource, 0),
+            'resource_attribute': 0x703c07 if attributes == 'SYS_MEM_CAP' else int(attributes, 0),
+            'memory_type': row['memory_type'], 'arm_attribute': row['arm_attribute'],
+        }
+        if descriptor != expected:
+            raise ValueError('Stage-0 memory descriptor differs from XBL: ' + expected['name'])
+
+    params = nodes['/sw/uefi/int_param']
+    # Logging writes are disabled; native configuration otherwise remains evidence-based.
+    overrides = {'EnableLogFsSyncInRetail': 0, 'EnableDisplayImageFv': 0}
+    values = [(k, overrides.get(k, int.from_bytes(v, 'big'))) for k,v in params.items()
+              if k not in ('MaxCount', 'StrMaxCount')]
+    config = (platform / 'Library/ConfigurationMapLib/ConfigurationMapLib.c').read_text()
+    entries = re.findall(r'\{\s*"([^"]+)"\s*,\s*(0x[0-9a-fA-F]+)\s*\}', config)
+    if [(name, int(value, 16)) for name, value in entries] != values:
+        raise ValueError('Stage-0 configuration differs from XBL')
+    return len(rows)
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
@@ -40,7 +100,8 @@ def main():
     config = [nodes for _, _, nodes in fdts if '/soc/memorymap' in nodes and '/sw/uefi/int_param' in nodes]
     if len(config) != 1:
         raise SystemExit('Expected one native UEFI configuration DTB')
-    nodes = config[0]
+    platform = ROOT / 'uefi/platforms/pianoPkg'
+    region_count = check_platform_tables(platform, config[0])
     reference = args.workspace / 'Platforms/OnePlus/dodgePkg'
     args.source.mkdir(parents=True, exist_ok=True)
     # Source template contains no device binaries or device trees.
@@ -67,53 +128,11 @@ def main():
             data += '[LibraryClasses]\n  DeviceBootManagerLib|pianoPkg/Library/Stage0BootManagerLib/Stage0BootManagerLib.inf\n'
             data += '[Components]\n  pianoPkg/Drivers/CapsuleArchNullDxe/CapsuleArchNullDxe.inf\n'
         target.write_text(data)
-    # Convert stock Qualcomm DT attributes explicitly; unknown values are errors.
-    hobs = {0: 'AddMem', 4: 'NoHob', 5: 'AddDev'}
-    cache = {2: 'WRITE_BACK', 0x22: 'WRITE_BACK_XN', 0x20: 'WRITE_THROUGH_XN',
-             0x25: 'UNCACHED_UNBUFFERED_XN', 9: 'NS_DEVICE'}
-    entries = []
-    observed = []
-    for path, props in nodes.items():
-        if not path.startswith(('/soc/memorymap/memory@', '/soc/registermap/memory@')):
-            continue
-        label = text(props['mem-label'])[0]
-        if label == 'NOMAP':
-            continue
-        r, = reg_ranges(nodes, path)
-        hob = hobs[int.from_bytes(props['build-hob'], 'big')]
-        attr = cache[int.from_bytes(props['cache-attributes'], 'big')]
-        resource = int.from_bytes(props['resource-type'], 'big')
-        capability = int.from_bytes(props['resource-attribute'], 'big')
-        memory = int.from_bytes(props['memory-type'], 'big')
-        observed.append({'name': label, **r, 'hob': hob, 'resource_type': resource,
-                         'resource_attribute': capability, 'memory_type': memory, 'arm_attribute': attr})
-        # Same-chip upstream BootShim uses 3 MiB FD inside the original 4 MiB FD range.
-        if label == 'UEFI_FD':
-            entries.append('{"FD_Reserved", 0xA7000000, 0x100000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK}')
-            r = {'base': 0xA7100000, 'size': 0x300000}
-        if len(label.encode()) >= 32 or r['base'] % 4096 or r['size'] % 4096:
-            raise SystemExit(f'Invalid memory descriptor {label}')
-        entries.append(f'{{"{label}", 0x{r["base"]:X}, 0x{r["size"]:X}, {hob}, '
-                       f'{resource}, 0x{capability:X}, {memory}, {attr}}}')
-    memory_source = '// Generated from piano native xbl_config_a, not a phone memory map.\n'
-    memory_source += '// SPDX-License-Identifier: BSD-2-Clause-Patent\n#include <Library/MemoryMapLib.h>\n'
-    memory_source += 'STATIC EFI_MEMORY_REGION_DESCRIPTOR gMemoryDescriptor[] = {\n  ' + ',\n  '.join(entries) + '\n};\n'
-    memory_source += 'VOID GetMemoryMap (OUT EFI_MEMORY_REGION_DESCRIPTOR **Map, OUT UINT8 *Count) {\n'
-    memory_source += '  *Map = gMemoryDescriptor; *Count = ARRAY_SIZE (gMemoryDescriptor);\n}\n'
-    (args.source / 'Library/MemoryMapLib/MemoryMapLib.c').write_text(memory_source)
-    (args.source / 'native-memory-map.json').write_text(json.dumps(observed, indent=2) + '\n')
-    params = nodes['/sw/uefi/int_param']
-    # Logging writes are disabled; native configuration otherwise remains evidence-based.
-    overrides = {'EnableLogFsSyncInRetail': 0, 'EnableDisplayImageFv': 0}
-    values = [(k, overrides.get(k, int.from_bytes(v, 'big'))) for k,v in params.items()
-              if k not in ('MaxCount', 'StrMaxCount')]
-    config_source = '// Generated from piano native UEFI DT configuration.\n'
-    config_source += '// SPDX-License-Identifier: BSD-2-Clause-Patent\n#include <Library/ConfigurationMapLib.h>\n'
-    config_source += 'STATIC EFI_CONFIGURATION_ENTRY_DESCRIPTOR gConfigurationDescriptor[] = {\n'
-    config_source += ',\n'.join(f'  {{"{k}", 0x{v:X}}}' for k,v in values) + '\n};\n'
-    config_source += 'VOID GetConfigurationMap (OUT EFI_CONFIGURATION_ENTRY_DESCRIPTOR **Map, OUT UINT8 *Count) {\n'
-    config_source += '  *Map = gConfigurationDescriptor; *Count = ARRAY_SIZE (gConfigurationDescriptor);\n}\n'
-    (args.source / 'Library/ConfigurationMapLib/ConfigurationMapLib.c').write_text(config_source)
+    if args.source.resolve() != platform:
+        for relative in ('Library/MemoryMapLib/MemoryMapLib.c',
+                         'Library/ConfigurationMapLib/ConfigurationMapLib.c',
+                         'native-memory-map.json'):
+            shutil.copyfile(platform / relative, args.source / relative)
 
     # Retain original native binary DEPEX instead of borrowing patched phone drivers.
     binary_root = args.workspace / 'Binaries/piano/Stage0'
@@ -263,7 +282,7 @@ header_version = 4
     sanitized = parse_fdt(boot_dtb.read_bytes())
     if any(k in sanitized.get('/chosen', {}) for k in ('linux,initrd-start','linux,initrd-end','kaslr-seed','rng-seed')):
         raise SystemExit('Stale handoff properties remain in boot DTB')
-    print(f'Prepared {destination}, {len(entries)} native memory regions, {len(binaries)} native modules')
+    print(f'Prepared {destination}, {region_count} native memory regions, {len(binaries)} native modules')
 
 if __name__ == '__main__':
     main()

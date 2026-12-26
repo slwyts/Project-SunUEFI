@@ -14,7 +14,7 @@ from prepare_product_pump import prepare as prepare_pump
 from product_payload_digest import digest_header
 from simpleinit_build_identity import inspect as inspect_simpleinit
 from prepare_gui_profile import SETUP_DSC_ADDITIONS, SETUP_FV_MODULES
-from prepare_product_early_memory import prepare as prepare_early_memory, verify as verify_early_memory, unbind_memory_map
+from prepare_product_early_memory import prepare as prepare_early_memory, verify as verify_early_memory
 from prepare_product_handoff import prepare as prepare_handoff, stage_provider, verify_provider
 import piano_display_mapping as display_mapping
 import piano_vendor_inputs as vendor_inputs
@@ -104,13 +104,12 @@ def simpleinit_boot_guid_header(root=ROOT):
 
 
 def verify_display_mapping(root,target,record):
-    if set(record)!={'candidate','compiled_into_product','hardware_verified','register_access_authorized'} or \
+    if set(record)!={'mapping','compiled_into_product','hardware_verified','register_access_authorized'} or \
        record['compiled_into_product'] is not True or record['hardware_verified'] is not False or \
        record['register_access_authorized'] is not False:
         raise ValueError('Product display mapping binding or readiness metadata changed')
     memory=Path(target)/'Library/MemoryMapLib/MemoryMapLib.c'
-    if memory.is_symlink()or not memory.is_file():raise ValueError('Product display mapping source missing or unowned')
-    return display_mapping.verify(root,unbind_memory_map(memory.read_text()),record['candidate'])
+    return display_mapping.verify(root, memory, record['mapping'])
 
 
 def observation_directory(root,family):
@@ -220,8 +219,8 @@ def verify_os_boot(root,app,record):
     return True
 
 
-def fix_product_low_heap(text,dtb):
-    """Cold product-only carveout correction; never retag live DXE allocations."""
+def verify_product_low_heap(dtb):
+    """Check that the board DTB still reserves the regions excluded from the DXE heap."""
     from plan_piano_dram import extract_dt
     dt=extract_dt(dtb)
     expected={'/reserved-memory/adspslpi_region@9ee00000':(0xB8200000,0xBD980000),
@@ -230,19 +229,7 @@ def fix_product_low_heap(text,dtb):
         rows=[row for row in dt['fixed']if row['path']==path]
         if len(rows)!=1 or (rows[0]['base'],rows[0]['end'])!=bounds or not rows[0]['no_map']:
             raise ValueError('Product low heap fixed owner changed: '+path)
-    old='  {"DXE_Heap", 0xBD930000, 0x1A6D0000, AddMem, 0, 0x703C07, 7, WRITE_BACK_XN},'
-    new='''  {"Piano_ADSP_Heap_Conflict", 0xBD930000, 0x50000, HobOnlyNoCacheSetting, 5, 0x703C07, 0, WRITE_BACK_XN},
-  {"DXE_Heap", 0xBD980000, 0x174A3000, AddMem, 0, 0x703C07, 7, WRITE_BACK_XN},
-  {"Piano_HWFence_Reserved", 0xD4E23000, 0x2DD000, HobOnlyNoCacheSetting, 5, 0x703C07, 0, WRITE_BACK_XN},
-  {"DXE_Heap_Upper", 0xD5100000, 0x2F00000, AddMem, 0, 0x703C07, 7, WRITE_BACK_XN},'''
-    if text.count(old)!=1:raise ValueError('Unexpected original product DXE heap row')
-    text=text.replace(old,new)
-    # NoHob already excludes DBI from the allocator; remove its misleading
-    # Conventional token without altering the inherited UC CPU attribute.
-    old='  {"DBI_Dump", 0xB81C0000, 0x5770000, NoHob, 1, 0x2, 7, UNCACHED_UNBUFFERED_XN},'
-    if text.count(old)!=1:raise ValueError('Unexpected original DBI owner row')
-    text=text.replace(old,old.replace('0x2, 7,','0x2, 0,'))
-    return text,{'phase':'COLD_BOOT_ONLY','named_hob_arena':{'base':0xBD980000,'end':0xD4E23000},
+    return {'phase':'COLD_BOOT_ONLY','named_hob_arena':{'base':0xBD980000,'end':0xD4E23000},
                  'upper_resource':{'base':0xD5100000,'end':0xD8000000},
                  'excluded_from_phit_allocator_and_cpu_map':[[0xBD930000,0xBD980000],[0xD4E23000,0xD5100000]],
                  'other_native_cache_attributes_changed':False,'high_ddr_added':False}
@@ -494,7 +481,7 @@ def prepare(root=ROOT):
     if target.exists():shutil.rmtree(target)
     shutil.copytree(root/'uefi/platforms/pianoProbePkg',target)
     for path in target.rglob('*'):
-        if path.is_file() and path.suffix in ('.c','.h','.inf','.dsc','.dec','.fdf','.py'):
+        if path.is_file() and path.suffix in ('.inf','.dsc','.dec','.fdf','.py'):
             path.write_text(path.read_text().replace('pianoProbe','pianoProduct'))
     for suffix in ('dsc','dec','fdf'):(target/f'pianoProbe.{suffix}').rename(target/f'pianoProduct.{suffix}')
     shutil.rmtree(target/'Library/Stage0BootManagerLib')
@@ -555,21 +542,9 @@ def prepare(root=ROOT):
     verify_observation_families(root,app,observation)
     verify_provider(root,app,late_provider)
     native_fdf,native_id=native_modules(root,app,inputs)
-    memory=target/'Library/MemoryMapLib/MemoryMapLib.c';text=memory.read_text()
-    text,low_memory_contract=fix_product_low_heap(text,inputs['board_dtb'])
-    anchor='  {"CRYPTO0_CRYPTO",'
-    if text.count(anchor)!=1:raise ValueError('Unexpected product MMIO map anchor')
-    text=text.replace(anchor,'  {"UFS_HCI", 0x1D84000, 0x3000, AddDev, 1, 0x400, 11, NS_DEVICE},\n'
-        '  {"Piano_USB2_PHY", 0x88E3000, 0x1000, AddDev, 1, 0x400, 11, NS_DEVICE},\n'
-        '  {"Piano_USB3_PHY", 0x88E8000, 0x3000, AddDev, 1, 0x400, 11, NS_DEVICE},\n'+anchor)
-    old='  {"Display_Demura", 0xA3500000, 0x2C80000, AddMem, 5, 0x703C07, 0, WRITE_THROUGH_XN},'
-    if text.count(old)!=1:raise ValueError('Unexpected product ramoops map')
-    text=text.replace(old,'  {"Piano_Ramoops", 0xA3500000, 0x400000, AddMem, 5, 0x703C07, 0, UNCACHED_UNBUFFERED_XN},\n'
-        '  {"Display_Demura_Tail", 0xA3900000, 0x2880000, AddMem, 5, 0x703C07, 0, WRITE_THROUGH_XN},')
-    text,display_candidate=display_mapping.prepare(root,text)
-    display_contract={'candidate':display_candidate,'compiled_into_product':True,
+    low_memory_contract=verify_product_low_heap(inputs['board_dtb'])
+    display_contract={'mapping':display_mapping.inspect(root),'compiled_into_product':True,
                       'hardware_verified':False,'register_access_authorized':False}
-    memory.write_text(text)
     verify_display_mapping(root,target,display_contract)
     dsc=target/'pianoProduct.dsc';text=dsc.read_text().replace('183A8587-C1F1-5FDD-8E2A-127FB6BD81A4','5E182CB1-63D4-44B5-AF6E-C23959625BA1')
     text=text.replace('pianoProductPkg/Library/Stage0BootManagerLib/Stage0BootManagerLib.inf','pianoProductPkg/Library/ProductBootManagerLib/ProductBootManagerLib.inf')

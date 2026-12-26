@@ -5,7 +5,7 @@ EFI_GUID gEfiHobMemoryAllocStackGuid=EFI_HOB_MEMORY_ALLOC_STACK_GUID;
 EFI_GUID *EFIAPI CopyGuid(EFI_GUID *D,CONST EFI_GUID *S){memcpy(D,S,sizeof(*D));return D;}
 #define GetMemoryMap PianoProductLowGetMemoryMap
 #define gMemoryDescriptor PianoProductLowDescriptors
-#include "../../build/product-low-memory-test.c"
+#include "../../uefi/components/product-support/Library/MemoryMapLib/MemoryMapLib.c"
 #undef GetMemoryMap
 #undef gMemoryDescriptor
 INTN EFIAPI AsciiStrCmp(CONST CHAR8 *A,CONST CHAR8 *B){return strcmp(A,B);}
@@ -22,7 +22,7 @@ static EFI_HOB_HANDOFF_INFO_TABLE *HostArena(VOID *Base,UINTN Bytes,VOID *Bottom
 #include "PianoActualDmaHeap.h"
 int main(void){
   setup();EFI_MEMORY_REGION_DESCRIPTOR *Product;UINT8 N;PianoProductLowGetMemoryMap(&Product,&N);
-  assert(N==45);memcpy(rows,Product,N*sizeof(*rows));count=N;
+  assert(N==53);memcpy(rows,Product,N*sizeof(*rows));count=N;
   assert(PianoActualInitializeMemory()==EFI_SUCCESS);
   assert(arena_base==0xBD980000&&arena_end==0xD4E23000&&arena_bytes==0x174A3000);
   UINT64 Base,Length;assert(Heap(&Base,&Length)==EFI_SUCCESS&&Base==arena_base&&Length==arena_bytes);

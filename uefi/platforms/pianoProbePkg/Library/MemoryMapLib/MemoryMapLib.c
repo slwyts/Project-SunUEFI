@@ -1,4 +1,4 @@
-// Generated from piano native xbl_config_a, not a phone memory map.
+// Piano XBL memory regions with space reserved for BootShim.
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Library/MemoryMapLib.h>
 STATIC EFI_MEMORY_REGION_DESCRIPTOR gMemoryDescriptor[] = {

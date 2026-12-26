@@ -91,6 +91,18 @@
       }
     },
     {
+      "repository": "upstream/Mu-Silicium",
+      "base_commit": "afbb34fc538b63ded6b767e644f800c55313e854",
+      "stage": "product-sec",
+      "patch": "mu-silicium/8471e47/0001-piano-product-sec.patch",
+      "sha256": "639e5d9adece61477ac35cb10334d0ed069f27fbf69b014139ca179ababa114f",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Remove when Silicium SEC can preserve the splash, select the cold memory map before finding the DXE heap and publish the Piano handoff HOBs before MemoryPeim."
+      }
+    },
+    {
       "repository": "upstream/simple-init",
       "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
       "patch": "simple-init.patch",
