@@ -135,9 +135,10 @@ STATIC BOOLEAN Destination(UINT64 A,UINT64 N){
  Overlap(A,N,(UINTN)mRaw.ExitLoaded.ImageBase,mRaw.ExitLoaded.ImageSize))return FALSE;
  EFI_MEMORY_REGION_DESCRIPTOR *Map=NULL;UINT8 Count=0;GetMemoryMap(&Map,&Count);
  if(!Map)return FALSE;
- for(UINTN I=0;I<Count;++I)if(!AsciiStrCmp(Map[I].Name,"Kernel")&&Map[I].Address==RAW_KERNEL&&Map[I].Length==0x10000000&&
- Map[I].MemoryType==EfiReservedMemoryType&&Map[I].ResourceType==EFI_RESOURCE_SYSTEM_MEMORY&&
+ for(UINTN I=0;I<Count;++I)if(Map[I].ResourceType==EFI_RESOURCE_SYSTEM_MEMORY&&
  Map[I].ArmAttributes==WRITE_BACK_XN&&
+ (Map[I].MemoryType==EfiReservedMemoryType||Map[I].MemoryType==EfiLoaderData)&&
+ A>=RAW_KERNEL&&A-RAW_KERNEL<0x10000000&&N<=0x10000000-(A-RAW_KERNEL)&&
  A>=Map[I].Address&&A-Map[I].Address<Map[I].Length&&N<=Map[I].Length-(A-Map[I].Address))return TRUE;
  return FALSE;
 }

@@ -194,6 +194,29 @@ static VOID Run(VOID){
   Map[MapCount++]=(EFI_MEMORY_DESCRIPTOR){.Type=Type,.PhysicalStart=D->Address,.NumberOfPages=D->Length/4096,.Attribute=EFI_MEMORY_WB|((Type==EfiRuntimeServicesCode||Type==EfiRuntimeServicesData)?EFI_MEMORY_RUNTIME:0)};
  }
  assert(UnknownReserved&&Expanded);
+ // Verify low-4GiB unreserved holes from deferred XBL carveouts are reclaimed
+ // as EfiLoaderData while factory/cold-object owners remain EfiReservedMemoryType.
+ struct {UINT64 Addr;UINT32 Want;} LowChecks[]={
+  {0x89e00000ULL,EfiLoaderData},  // PIL_Reserved head (28 MiB free)
+  {0x8ba00000ULL,EfiReservedMemoryType}, // factory mpss_region@8ba00000
+  {0x9ee00000ULL,EfiLoaderData},  // PIL_Reserved tail (71 MiB free)
+  {0xa3500000ULL,EfiReservedMemoryType}, // Piano_Ramoops
+  {0xa3900000ULL,EfiLoaderData},  // Display_Demura_Tail (40.5 MiB free)
+  {0xa8000000ULL,EfiReservedMemoryType}, // ColdBootObject OriginalShim
+  {0xa8500000ULL,EfiReservedMemoryType}, // ColdBootObject FactoryDtb
+  {0xa9000000ULL,EfiLoaderData},  // Unused Kernel window tail (~240 MiB free)
+ };
+ for(UINTN K=0;K<ARRAY_SIZE(LowChecks);++K){
+  BOOLEAN Found=FALSE;
+  for(UINTN I=0;I<MapCount;++I){
+   if(LowChecks[K].Addr>=Map[I].PhysicalStart&&LowChecks[K].Addr-Map[I].PhysicalStart<Map[I].NumberOfPages*4096){
+    assert(Map[I].Type==LowChecks[K].Want);
+    Found=TRUE;
+    break;
+   }
+  }
+  assert(Found);
+ }
  UINT64 HobHeap=0;for(UINTN I=0;I<R->NativeCount;++I)if(!strcmp(R->Rows[I].Name,"DXE_Heap"))HobHeap=R->Rows[I].Address;assert(HobHeap);
  Object(PianoColdObjectHobHeap,HobHeap,4096);Objects.Published=TRUE;Objects.PublishStatus=EFI_SUCCESS;Objects.ReportCrc32=PianoColdObjectsCrc(&Objects);ObjectsHob.H=(EFI_HOB_GUID_TYPE){.Header={EFI_HOB_TYPE_GUID_EXTENSION,sizeof(ObjectsHob),0},.Name=ObjectsGuid};ObjectsHob.R=Objects;
  EarlyHob.H=(EFI_HOB_GUID_TYPE){.Header={EFI_HOB_TYPE_GUID_EXTENSION,sizeof(EarlyHob),0},.Name=EarlyGuid};

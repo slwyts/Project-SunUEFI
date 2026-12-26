@@ -49,7 +49,7 @@ EFI_STATUS PianoColdMemoryPrepare(VOID){
  }
  EFI_MEMORY_REGION_DESCRIPTOR *Native=NULL;UINT8 NativeCount=0;GetMemoryMap(&Native,&NativeCount);mMemory.NativeCount=NativeCount;
  mInput=(PIANO_PLATFORM_MEMORY_INPUT){.Native=Native,.NativeCount=NativeCount,.KnownOwners=mOwners,.OwnerCount=mOwnerCount,.Layout=&mMemory.Layout,.ColdInventory=&Early->Smem};
- S=PianoPlatformMemoryCompose(&mInput,&mContract);if(S==EFI_SUCCESS)S=PianoPlatformMemoryAuthorizeCold(&mInput,&mContract,Authorize,NULL);
+ S=PianoPlatformMemoryCompose(&mInput,&mContract);if(S==EFI_SUCCESS){mMemory.NativeCount=mContract.KeptNativeCount;S=PianoPlatformMemoryAuthorizeCold(&mInput,&mContract,Authorize,NULL);}
  EFI_MEMORY_REGION_DESCRIPTOR *Rows=NULL;UINT8 CountRows=0;if(S==EFI_SUCCESS)S=PianoPlatformMemoryAcquireForMemoryPeim(&mContract,&Rows,&CountRows);
  if(S==EFI_SUCCESS){mMemory.Count=CountRows;mMemory.InputFingerprint=mContract.InputFingerprint;CopyMem(mMemory.Rows,Rows,CountRows*sizeof(*Rows));S=PianoProductSelectMemoryMap(Rows,CountRows);}
  mMemory.Status=S;mMemory.Crc32=PianoColdMemoryCrc(&mMemory);

@@ -10,6 +10,14 @@ typedef struct {UINT64 Begin,End;BOOLEAN Cma;} SPAN;
 STATIC UINT64 Be(CONST UINT8 *P,UINTN N){UINT64 V=0;for(UINTN I=0;I<N;++I)V=(V<<8)|P[I];return V;}
 STATIC BOOLEAN Valid(UINT64 B,UINT64 N){return N&&B<=MAX_UINT64-N;}
 STATIC BOOLEAN Overlap(UINT64 A,UINT64 B,UINT64 C,UINT64 D){return A<D&&C<B;}
+STATIC BOOLEAN ColdDeferredNative(CONST CHAR8 *Name){
+  // Static XBL fallback carveouts superseded by the live factory FDT
+  // /reserved-memory + SMEM + ColdBootObjects during verified cold boot.
+  // Deferring them to the sweep-line splitter reclaims unreserved low-4GiB
+  // holes (~355-390 MiB) as EfiLoaderData for Linux while keeping every
+  // factory-reserved, SMEM-occupied, and ABL-loaded byte strictly Reserved.
+  return !AsciiStrCmp(Name,"PIL_Reserved")||!AsciiStrCmp(Name,"Display_Demura_Tail")||!AsciiStrCmp(Name,"Kernel");
+}
 STATIC BOOLEAN MmioAlias(CONST EFI_MEMORY_REGION_DESCRIPTOR *A,CONST EFI_MEMORY_REGION_DESCRIPTOR *B){
   if(A->HobOption!=AddDev||B->HobOption!=AddDev||A->ResourceType!=MMAP_IO||B->ResourceType!=MMAP_IO||
      A->MemoryType!=EfiMemoryMappedIO||B->MemoryType!=EfiMemoryMappedIO||
@@ -115,6 +123,7 @@ EFI_STATUS PianoPlatformMemoryCompose(CONST PIANO_PLATFORM_MEMORY_INPUT *I,PIANO
       for(UINTN Y=0;Y<Nf;++Y)if(Overlap(N->Address,N->Address+N->Length,Fixed[Y].Begin,Fixed[Y].End))return C->Status=EFI_ACCESS_DENIED;
       for(UINTN Y=0;Y<No;++Y)if(Overlap(N->Address,N->Address+N->Length,Owners[Y].Begin,Owners[Y].End))return C->Status=EFI_ACCESS_DENIED;
     }
+    if(Cold&&ColdDeferredNative(N->Name))continue;
     C->Rows[C->Count]=*N;
     // A native NoHob MMIO row's numeric Conventional token never creates an
     // EFI allocator range. Preserve its mapping while removing that label.
@@ -128,6 +137,7 @@ EFI_STATUS PianoPlatformMemoryCompose(CONST PIANO_PLATFORM_MEMORY_INPUT *I,PIANO
       C->Rows[C->Count].MemoryType=EfiReservedMemoryType;
     ++C->Count;
   }if(!Heap)return C->Status=EFI_NOT_FOUND;
+  C->KeptNativeCount=C->Count;
   UINT64 Points[MAX_POINTS];UINTN Np=0;
 #define POINT(V) do{S=Point(Points,&Np,(V));if(S!=EFI_SUCCESS)return C->Status=S;}while(0)
   for(UINTN X=0;X<Nd;++X){POINT(Dram[X].Begin);POINT(Dram[X].End);}
@@ -137,7 +147,7 @@ EFI_STATUS PianoPlatformMemoryCompose(CONST PIANO_PLATFORM_MEMORY_INPUT *I,PIANO
   for(UINTN X=0;X<I->NativeCount;++X){POINT(I->Native[X].Address);POINT(I->Native[X].Address+I->Native[X].Length);}
   UINT64 Ae=0;if(I->CpuArenaBytes){if(!Valid(I->CpuArenaBase,I->CpuArenaBytes)||(I->CpuArenaBase|I->CpuArenaBytes)&4095)return C->Status=EFI_INVALID_PARAMETER;Ae=I->CpuArenaBase+I->CpuArenaBytes;POINT(I->CpuArenaBase);POINT(Ae);}
   for(UINTN X=0;X+1<Np;++X){UINT64 B=Points[X],E=Points[X+1];if(!Covered(Dram,Nd,B,E))continue;BOOLEAN Unknown=!Covered(Banks,Nb,B,E);if(Unknown&&!Cold)continue;
-    BOOLEAN Existing=FALSE;for(UINTN Y=0;Y<I->NativeCount;++Y)if(Overlap(B,E,I->Native[Y].Address,I->Native[Y].Address+I->Native[Y].Length))Existing=TRUE;
+    BOOLEAN Existing=FALSE;for(UINTN Y=0;Y<I->NativeCount;++Y)if(!(Cold&&ColdDeferredNative(I->Native[Y].Name))&&Overlap(B,E,I->Native[Y].Address,I->Native[Y].Address+I->Native[Y].Length))Existing=TRUE;
     if(Existing)continue;BOOLEAN Occupied=Covered(Owners,No,B,E);if(Occupied&&!Cold)continue;
     BOOLEAN ReservedHere=FALSE,Cma=FALSE;for(UINTN Y=0;Y<Nf;++Y)if(Overlap(B,E,Fixed[Y].Begin,Fixed[Y].End)){if(Fixed[Y].Cma)Cma=TRUE;else ReservedHere=TRUE;}
     if(ReservedHere&&!Cold)continue;
