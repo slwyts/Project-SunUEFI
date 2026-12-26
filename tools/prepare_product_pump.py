@@ -55,6 +55,8 @@ HOOKS = (
      "!include MdePkg/MdeLibs.dsc.inc\n\n[LibraryClasses]\n",
      "!include MdePkg/MdeLibs.dsc.inc\n\n[LibraryClasses]\n  PianoProductPumpLib|MdePkg/Library/PianoProductPumpLibNull/PianoProductPumpLibNull.inf\n"),
     (SI + "src/gui/gui_init.c", '#include"gui/clipboard.h"\n', '#include"gui/clipboard.h"\n#include"piano_product_runtime.h"\n'),
+    (SI + "src/gui/gui_init.c", '\tif(r!=0||errno!=0)return;\n\ttlog_debug("config changed");\n\tconf_store_changed=false;',
+     '\tif(r==0&&errno==0)conf_store_changed=false;'),
     (SI + "src/gui/gui_init.c", "\twhile(gui_run){\n\t\t// 10 seconds inactive sleep",
      "\twhile(gui_run){\n\t\t// Explicit APP slice outside gui_lock; Null unless product enables it.\n\t\tpiano_product_gui_pump();\n\t\tif(!gui_run)break;\n\t\t// 10 seconds inactive sleep"),
     (SI + "src/gui/gui_init.c", "\t\t\ttick_ms+=time;\n\t\t\tgBS->Stall(EFI_TIMER_PERIOD_MILLISECONDS(time));",

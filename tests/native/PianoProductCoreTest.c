@@ -226,7 +226,7 @@ EFI_STATUS PianoProductBootLogStage(CONST CHAR8 *Name,EFI_STATUS Status,UINT64 E
   (VOID)Name;(VOID)Status;(VOID)Elapsed;assert(!"boot log is disabled");return EFI_SUCCESS;
 }
 EFI_STATUS PianoProductBootLogMessage(CONST CHAR16 *Title,CONST CHAR16 *Detail,EFI_STATUS Status,BOOLEAN Failed){
-  assert(Title&&Detail);if(Failed){FailureStatus=Status;FailureDetail=Detail;}return EFI_SUCCESS;
+  assert(Title&&(!Failed || Detail));if(Failed){FailureStatus=Status;FailureDetail=Detail;}return EFI_SUCCESS;
 }
 VOID EFIAPI CpuDeadLoop(VOID){longjmp(Escape,1);}
 

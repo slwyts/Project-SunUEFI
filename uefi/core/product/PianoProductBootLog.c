@@ -270,6 +270,8 @@ STATIC CONST struct {CONST CHAR16 *English,*Chinese;} mMessages[]={
    L"系统引导程序未响应"},
   {L"Starting the system",
    L"正在启动系统"},
+  {L"Starting Android",
+   L"正在启动 Android"},
   {L"Please wait",
    L"请稍候"},
   {L"System boot loader did not load or hand over",
@@ -346,6 +348,7 @@ STATIC EFI_STATUS MessageText(CONST CHAR16 *English,BOOLEAN Chinese,UINT32 X,UIN
 }
 STATIC EFI_STATUS MessageBlock(CONST CHAR16 *Title,CONST CHAR16 *Detail,BOOLEAN Failed,BOOLEAN Chinese,UINT32 X,UINT32 Y,UINT32 Scale){
   EFI_STATUS S=MessageText(Title,Chinese,X,Y,Scale+1,Color(40,44,50));if(S!=EFI_SUCCESS)return S;
+  if(!Detail && !Failed)return MessageText(L"Please wait",Chinese,X,Y+34*Scale,Scale,Color(80,84,90));
   S=MessageText(Detail,Chinese,X,Y+34*Scale,Scale,Color(80,84,90));if(S!=EFI_SUCCESS)return S;
   if(!Failed)return MessageText(L"Please wait",Chinese,X,Y+64*Scale,Scale,Color(110,114,120));
   S=MessageText(L"Hold the power button to restart",Chinese,X,Y+72*Scale,Scale,Color(50,54,60));if(S!=EFI_SUCCESS)return S;

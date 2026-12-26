@@ -613,7 +613,7 @@ STATIC EFI_STATUS PrepareInstalledSystem(CONST EFI_DEVICE_PATH_PROTOCOL *Path) {
   mLinuxActive=TRUE;
   mEfiImageStage="not-started";
   mEfiImageStatus=EFI_NOT_STARTED;
-  (VOID)PianoProductBootLogMessage(L"Starting the system",L"Please wait",EFI_SUCCESS,FALSE);
+  (VOID)PianoProductBootLogMessage(L"Starting the system",NULL,EFI_SUCCESS,FALSE);
   return EFI_SUCCESS;
 }
 STATIC VOID FinishSystemAttempt(CONST PIANO_FV_APPLICATION *App,EFI_STATUS Status) {
@@ -666,6 +666,7 @@ STATIC EFI_STATUS StartAndroid(EFI_HANDLE Image){
   EFI_STATUS Status=PianoUsbControllerServiceLeaveHost();
   if(Status==EFI_NOT_READY)return ReturnToBootMenu(Status,L"USB device still in use",L"Unplug the USB device and try again");
   if(Status!=EFI_SUCCESS)FailStop(Status);
+  (VOID)PianoProductBootLogMessage(L"Starting Android",NULL,EFI_SUCCESS,FALSE);
   mEfiImageStage="not-started";mEfiImageStatus=EFI_NOT_STARTED;
   Status=PianoFvApplicationRun(Image,&mAndroidBootGuid,NULL,0x2000000,&mAndroidApplication);
   FinishSystemAttempt(&mAndroidApplication,Status);
