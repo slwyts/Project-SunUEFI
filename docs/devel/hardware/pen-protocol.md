@@ -6,6 +6,11 @@
 
 ## 内核输入与许可边界
 
+发行版内核启用 `CONFIG_TOUCHSCREEN_NT36532E_PEN=y`，用 `hid-xiaomi` 接收蓝牙压感和按键。
+自行编译只需要手指触控的内核时，保留 `CONFIG_TOUCHSCREEN_NT36532E_SPI`，
+关闭 `CONFIG_TOUCHSCREEN_NT36532E_PEN`。触屏驱动会跳过笔解码、笔座事件和笔校准文件，
+也不会创建 `/proc/nvt_thp_stylus`。笔座充电由 `CONFIG_CHARGER_SC96231` 单独控制。
+
 笔尖位置来自触屏的 SPI 控制器，蓝牙只提供压感和按键。触屏控制器重绑时，
 [GPI DMA 驱动](../../../patches/linux/7.3/0547-LOCAL-dmaengine-qcom-gpi-clear-config-on-release.patch)
 在释放通道时清除旧配置，避免下一次传输访问已释放的内存，导致触屏和笔尖失去响应。

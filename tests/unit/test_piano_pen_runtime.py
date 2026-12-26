@@ -33,7 +33,8 @@ class PianoPenRuntimeTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(source, target)
         (self.build / '.config').write_text(
-            'CONFIG_TOUCHSCREEN_NT36532E_SPI=m\nCONFIG_HID_XIAOMI=m\nCONFIG_FW_LOADER=y\n')
+            'CONFIG_TOUCHSCREEN_NT36532E_SPI=m\nCONFIG_TOUCHSCREEN_NT36532E_PEN=y\n'
+            'CONFIG_HID_XIAOMI=m\nCONFIG_FW_LOADER=y\n')
         (self.build / 'Module.symvers').write_text(''.join(
             f'0x00000001\t{name}\tdrivers/hid/hid-xiaomi\tEXPORT_SYMBOL_GPL\t\n'
             for name in ('xiaomi_pen_register_notifier', 'xiaomi_pen_unregister_notifier')))
@@ -68,7 +69,15 @@ class PianoPenRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'calibration'):
             runtime.pen_kernel_inputs(self.kernel, self.rootfs)
         (self.build / '.config').write_text(
-            'CONFIG_TOUCHSCREEN_NT36532E_SPI=y\nCONFIG_HID_XIAOMI=m\nCONFIG_FW_LOADER=y\n')
+            'CONFIG_TOUCHSCREEN_NT36532E_SPI=y\nCONFIG_TOUCHSCREEN_NT36532E_PEN=y\n'
+            'CONFIG_HID_XIAOMI=m\nCONFIG_FW_LOADER=y\n')
+        with self.assertRaisesRegex(ValueError, 'cannot reach'):
+            runtime.pen_kernel_inputs(self.kernel, self.rootfs)
+
+    def test_finger_only_touchscreen_cannot_select_pen_input(self):
+        config = self.build / '.config'
+        config.write_text(config.read_text().replace('CONFIG_TOUCHSCREEN_NT36532E_PEN=y',
+                                                     '# CONFIG_TOUCHSCREEN_NT36532E_PEN is not set'))
         with self.assertRaisesRegex(ValueError, 'cannot reach'):
             runtime.pen_kernel_inputs(self.kernel, self.rootfs)
 

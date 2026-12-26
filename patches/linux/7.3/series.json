@@ -11,8 +11,8 @@
   "kernel_version": "7.3.11",
   "base_commit": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f",
   "base_tree": "b09639ffdbb53904a8c7fa51f19afbbc1db3f165",
-  "target_tree": "d8dd192286d346c4527bd2340912d30249c602cc",
-  "original_target_commit": "b45366142225ebebbacbdbd0eb35cb9ebb69ede8",
+  "target_tree": "c7991a4817e7c286d261398d1b79939261c1911c",
+  "original_target_commit": "9360f77dea13fe7eb91ffe70bd0c3e35a9b6bfac",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7296,6 +7296,19 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI/issues/63",
         "drop_when": "Upstream qcom-gpi recovers CH_STATE_STOP_IN_PROC timeouts via CH_RESET, spi-geni-qcom bounds recovery retries, and nt36532e drains threaded IRQs in nvt_pm_suspend()."
+      }
+    },
+    {
+      "file": "0776-LOCAL-input-nt36532e-make-stylus-support-optional.patch",
+      "sha256": "0c405bf7bba4b2208ca8cceaff2966bc857a3cc235975da8ccfb3bf160f96331",
+      "original_commit": "9360f77dea13fe7eb91ffe70bd0c3e35a9b6bfac",
+      "original_parent": "b45366142225ebebbacbdbd0eb35cb9ebb69ede8",
+      "committer_date": "2026-12-26T23:48:56+08:00",
+      "tree": "c7991a4817e7c286d261398d1b79939261c1911c",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "The NT36532E driver lets finger-only builds omit pen decoding, dock events and stylus controls."
       }
     }
   ],

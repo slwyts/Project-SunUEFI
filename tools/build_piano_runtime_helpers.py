@@ -310,7 +310,8 @@ def pen_kernel_inputs(kernel, firmware_root):
     options = dict(re.findall(r'^(CONFIG_[A-Z0-9_]+)=(.*)$', config, re.M))
     touch, hid = (options.get(name) for name in
                   ('CONFIG_TOUCHSCREEN_NT36532E_SPI', 'CONFIG_HID_XIAOMI'))
-    if (touch not in ('y', 'm') or hid not in ('y', 'm') or
+    if (options.get('CONFIG_TOUCHSCREEN_NT36532E_PEN') != 'y' or
+            touch not in ('y', 'm') or hid not in ('y', 'm') or
             (touch == 'y' and hid == 'm') or options.get('CONFIG_FW_LOADER') != 'y'):
         raise ValueError('The matched kernel cannot reach pen decoding, HID or firmware loading')
     symbols = {fields[1] for line in (build / 'Module.symvers').read_text().splitlines()
