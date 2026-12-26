@@ -330,3 +330,16 @@ class DebianPackageTests(unittest.TestCase):
             'Valid-Until': 'Thu, 17 Dec 2026 08:15:53 UTC',
         }
         self.assertFalse(debian_package.inrelease_is_fresh(expired_at_snap, snap_uri, now=later, archive_config=snap))
+
+    def test_gnome_control_center_selection_strips_debian_epoch(self):
+        import build_control_center_packages as gcc
+
+        self.assertEqual(gcc.upstream_version('1:51.1-2'), '51.1')
+        self.assertEqual(gcc.upstream_version('51.0-1'), '51.0')
+        target = {'binary': {'source_version': '1:51.1-2'}}
+        with patch.object(debian_package, 'target_identity', return_value=target):
+            self.assertEqual(gcc.selection(Path('/nonexistent')), target)
+        with patch.object(debian_package, 'target_identity',
+                          return_value={'binary': {'source_version': '1:48.0-1'}}):
+            with self.assertRaisesRegex(ValueError, 'GNOME 51.0 or 51.1'):
+                gcc.selection(Path('/nonexistent'))

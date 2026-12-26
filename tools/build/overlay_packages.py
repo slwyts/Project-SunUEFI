@@ -370,6 +370,9 @@ def read_debian(path, desktop):
     # Published sets built before the GNOME Shell lock fixes do not carry it.
     if desktop == 'gnome' and 'gnome_shell' in manifest['components']:
         needed.append('gnome_shell')
+    # Published sets built before the Debian GNOME Control Center patch do not carry it.
+    if desktop == 'gnome' and 'gnome_control_center' in manifest['components']:
+        needed.append('gnome_control_center')
     # Once sid includes the fix, the builder uses Debian's original packages.
     if 'kwin' in manifest['components']:
         from desktop.build_kwin_package import RUNTIME as KWIN_PACKAGES

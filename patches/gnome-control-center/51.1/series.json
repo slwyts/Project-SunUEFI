@@ -1,11 +1,27 @@
 {
   "schema_version": 1,
-  "versions": ["51.1"],
-  "targets": ["nixos"],
+  "versions": [
+    "51.0",
+    "51.1"
+  ],
+  "targets": [
+    "debian-gnome",
+    "nyarch-gnome",
+    "nixos"
+  ],
   "patches": [
     {
       "file": "../51.0/0001-users-wait-for-verification-before-enrolling.patch",
       "sha256": "77c25d89c145dcbfcda69e7dea9ce981c2d7a76044c90cf5b640f699e9211bd0"
+    },
+    {
+      "file": "../../../linux/desktops/gnome/patches/control-center/0001-about-gunyah-primary-domain.patch",
+      "sha256": "65c8113e672adc8221260632fff20984614a42c618ed9e8638339bbda9940d2d",
+      "upstream": {
+        "status": "submitted",
+        "url": "https://github.com/systemd/systemd/pull/45635",
+        "drop_when": "The selected Debian sid and Arch systemd releases treat Qualcomm Gunyah primary HLOS domain (VMID 3) as bare-metal (VIRTUALIZATION_NONE) so org.freedesktop.systemd1.Manager.Virtualization is empty on the tablet."
+      }
     }
   ]
 }

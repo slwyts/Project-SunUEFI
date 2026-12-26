@@ -10,4 +10,7 @@ GNOME “关于”页面的通用 `vm-other` 行。未知域和其他虚拟化�
 
 Nyarch 使用旁边 `arch/control-center` 的完整 GNOME 51.1 包配方，
 由 `tools/build_nyarch_rootfs.py` 放入构建。源码来自 GNOME 正式发布归档，
-保留发行版原有功能、翻译和拆分的软件包。Debian 的 GNOME 48 包尚待接入。
+保留发行版原有功能、翻译和拆分的软件包。Debian GNOME 51.x 通过
+`patches/gnome-control-center/51.1/series.json` 和
+`tools/build_control_center_packages.py` 共用同一份补丁接入构建。
+上游根治方案已提交至 systemd（https://github.com/systemd/systemd/pull/45635）。
