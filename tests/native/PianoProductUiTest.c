@@ -12,6 +12,7 @@
 #include <Uefi.h>
 #include <Protocol/SimpleTextIn.h>
 #include <Protocol/SimpleTextOut.h>
+#include "../../uefi/core/Protocol/PianoProductRuntime.h"
 #define ASSERT(x) assert(x)
 #define ASSERT_EFI_ERROR(x) assert(!EFI_ERROR(x))
 #define DEBUG_CODE(x) do{x}while(0)
@@ -35,17 +36,6 @@
 #define STR_GEN_PROBLEM 0
 #define EFI_OS_INDICATIONS_SUPPORT_VARIABLE_NAME L"OsIndicationsSupported"
 #define EFI_OS_INDICATIONS_VARIABLE_NAME L"OsIndications"
-#define PIANO_PRODUCT_PUMP_APP 4
-#define PIANO_PRODUCT_ACTION_NONE 0
-#define PIANO_PRODUCT_ACTION_SIMPLEINIT 1
-#define PIANO_PRODUCT_ACTION_SETUP 2
-#define PIANO_PRODUCT_ACTION_SHELL 3
-#define PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE 7
-#define PIANO_PRODUCT_RESET_NORMAL 0
-#define PIANO_PRODUCT_RESET_SHUTDOWN 1
-#define PIANO_PRODUCT_RESET_RECOVERY 2
-#define PIANO_PRODUCT_RESET_BOOTLOADER 3
-#define PIANO_PRODUCT_RESET_EDL 4
 
 EFI_BOOT_SERVICES *gBS;
 EFI_SYSTEM_TABLE *gST;
