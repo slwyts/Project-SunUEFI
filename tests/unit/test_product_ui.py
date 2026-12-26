@@ -17,7 +17,7 @@ import prepare_product_ui as prepare
 BASE=ROOT/prepare.BASE
 
 def function(text,name):
-    m=re.search(r'(?m)^(?:(?:static|STATIC)\s+)?(?:EFI_STATUS|SHELL_STATUS|VOID|UI_EVENT_TYPE|void|int)\s+(?:EFIAPI\s+)?'+name+r'\s*\(',text)
+    m=re.search(r'(?m)^(?:(?:static|STATIC)\s+)?(?:EFI_STATUS|SHELL_STATUS|BOOLEAN|VOID|UI_EVENT_TYPE|void|int)\s+(?:EFIAPI\s+)?'+name+r'\s*\(',text)
     if not m:raise ValueError('missing actual function '+name)
     begin=text.index('{',m.start());depth=1;end=begin+1
     while depth:
@@ -30,6 +30,9 @@ def generated(root):
     shell=(root/(prepare.SHELL+'Shell.c')).read_text()
     reader=(root/(prepare.SHELL+'FileHandleWrappers.c')).read_text()
     ui=(root/(prepare.UI+'FrontPage.c')).read_text()
+    support=(root/(prepare.UI+'FrontPageCustomizedUiSupport.c')).read_text()
+    maintenance=(root/(prepare.BOOT_MAINT+'BootOption.c')).read_text()
+    front_keys='\n'.join(re.findall(r'^#define FRONT_PAGE_KEY_.*$',support,re.M))
     picker=(root/(prepare.PICKER+'BootManagerMenu.c')).read_text()
     browser=(root/(prepare.BROWSER+'Presentation.c')).read_text()
     console=(root/(prepare.UEFI_LIB+'Console.c')).read_text()
@@ -78,7 +81,10 @@ for (;;) {switch(ControlFlag){
     input_branch='EFI_STATUS ActualInputBranch(USER_INPUT UserInput) {EFI_STATUS Status;\n'+browser[input_begin:input_end]+'\n}\n'
     reboot_boot=boot[boot.index('int run_boot_reboot('):boot.index('\n}\n',boot.index('int run_boot_reboot('))+2]
     countdown=bootmenu[bootmenu.index('static void bootmenu_auto_boot_cb('):bootmenu.index('static void bootmenu_add(')]
-    return '\n\n'.join((function(display,'UiWaitForEvent'),function(cdl,'WaitForKeyStroke'),readline,function(shell,'DoShellPrompt'),menu,close,input_branch,popup,function(ui,'UiEntry'),function(ui,'SetupResetReminder'),function(picker,'BootFromSelectOption'),main,reboot_types,simple[reboot_begin:reboot_end],reboot_boot,function(bootdef,'boot_init_configs'),*[function(bootmenu,name) for name in ('bootmenu_boot','bootmenu_remove_auto_boot','bootmenu_remove_auto_boot_cb','bootmenu_click')],countdown,reset_params,function(reset,'MainCmdReset'),function(reset,'ShellCommandRunReset')))
+    return '\n\n'.join((function(display,'UiWaitForEvent'),function(cdl,'WaitForKeyStroke'),readline,function(shell,'DoShellPrompt'),menu,close,input_branch,popup,
+                        front_keys,function(support,'UiSupportLibCallbackHandler'),function(ui,'UiEntry'),function(ui,'SetupResetReminder'),
+                        function(maintenance,'BmmSetupResetReminder'),function(maintenance,'BootFromFile'),
+                        function(picker,'BootFromSelectOption'),main,reboot_types,simple[reboot_begin:reboot_end],reboot_boot,function(bootdef,'boot_init_configs'),*[function(bootmenu,name) for name in ('bootmenu_boot','bootmenu_remove_auto_boot','bootmenu_remove_auto_boot_cb','bootmenu_click')],countdown,reset_params,function(reset,'MainCmdReset'),function(reset,'ShellCommandRunReset')))
 
 class ProductUiTests(unittest.TestCase):
     def fixture(self,directory):

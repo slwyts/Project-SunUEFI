@@ -20,6 +20,7 @@ BROWSER = BASE + 'MdeModulePkg/Universal/SetupBrowserDxe/'
 UI = BASE + 'MdeModulePkg/Application/UiApp/'
 PICKER = BASE + 'MdeModulePkg/Application/BootManagerMenuApp/'
 BOOT_UI = BASE + 'MdeModulePkg/Library/BootManagerUiLib/'
+BOOT_MAINT = BASE + 'MdeModulePkg/Library/BootMaintenanceManagerUiLib/'
 CDL = BASE + 'MdeModulePkg/Library/CustomizedDisplayLib/'
 SHELL = BASE + 'ShellPkg/Application/Shell/'
 UEFI_LIB = BASE + 'MdePkg/Library/UefiLib/'
@@ -59,6 +60,7 @@ for path, anchor in ((DISPLAY+'FormDisplay.c', '#include "FormDisplay.h"\n'),
                      (BROWSER+'Presentation.c', '#include "Setup.h"\n'),
                      (BROWSER+'Setup.c', '#include "Setup.h"\n'),
                      (UI+'FrontPage.c', '#include "FrontPage.h"\n'),
+                     (UI+'FrontPageCustomizedUiSupport.c', '#include "FrontPageCustomizedUiSupport.h"\n'),
                      (CDL+'CustomizedDisplayLib.c', '#include "CustomizedDisplayLibInternal.h"\n'),
                      (CDL+'CustomizedDisplayLibInternal.c', '#include "CustomizedDisplayLibInternal.h"\n'),
                      (SHELL+'Shell.c', '#include "Shell.h"\n'),
@@ -118,9 +120,29 @@ hook(UI+'FrontPage.c', '  FreeFrontPage ();\n\n  //\n  // Will leave browser,',
      '  FreeFrontPage ();\n'
      '  if (PianoProductReturnCoreRequested ()) {\n    return;\n  }\n\n'
      '  //\n  // Will leave browser,')
-hook(UI+'FrontPage.c', '    } while (Key.UnicodeChar != CHAR_CARRIAGE_RETURN);\n\n    FreePool (StringBuffer1);',
-     '    } while (!PianoProductReturnCoreRequested () && Key.UnicodeChar != CHAR_CARRIAGE_RETURN);\n\n'
-     '    FreePool (StringBuffer1);')
+include(BOOT_MAINT+'BootOption.c', '#include "BootMaintenanceManager.h"\n')
+hook(BOOT_MAINT+'BootMaintenanceManagerUiLib.inf', '[LibraryClasses]\n', '[LibraryClasses]\n  PianoProductPumpLib\n')
+for reminder in (UI+'FrontPage.c', BOOT_MAINT+'BootOption.c'):
+    hook(reminder, '    } while (Key.UnicodeChar != CHAR_CARRIAGE_RETURN);\n\n    FreePool (StringBuffer1);',
+         '    } while (!PianoProductReturnCoreRequested () && Key.UnicodeChar != CHAR_CARRIAGE_RETURN);\n\n'
+         '    FreePool (StringBuffer1);')
+# An acknowledged reset must also stop BootFromFile from launching its image.
+hook(BOOT_MAINT+'BootOption.c', 'VOID\nBmmSetupResetReminder (',
+     'BOOLEAN\nBmmSetupResetReminder (')
+hook(BOOT_MAINT+'BootOption.c',
+     '    gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);\n  }\n}',
+     '    if (PianoProductRebootManaged ()) {\n'
+     '      if (!PianoProductUiReturnRequested ()) {\n'
+     '        Status = PianoProductRequestReboot ();\n'
+     '        if (Status != EFI_SUCCESS) {\n'
+     '          DEBUG ((DEBUG_ERROR, "Piano product reboot request failed: %r\\n", Status));\n'
+     '        }\n      }\n      return TRUE;\n    }\n'
+     '    gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);\n  }\n  return FALSE;\n}')
+hook(BOOT_MAINT+'BootOption.c', '    BmmSetupResetReminder ();\n',
+     '    if (PianoProductUiReturnRequested () || BmmSetupResetReminder ()) {\n'
+     '      FreePool (FileName);\n'
+     '      EfiBootManagerFreeLoadOption (&BootOption);\n'
+     '      return PianoProductUiReturnRequested ();\n    }\n')
 hook(UI+'FrontPage.c', '    FreePool (StringBuffer2);\n\n    gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);',
      '    FreePool (StringBuffer2);\n'
      '    if (PianoProductReturnCoreRequested ()) {\n      return;\n    }\n\n'
@@ -130,6 +152,23 @@ hook(UI+'FrontPage.c', '    FreePool (StringBuffer2);\n\n    gRT->ResetSystem (E
      '        DEBUG ((DEBUG_ERROR, "Piano product reboot request failed: %r\\n", RequestStatus));\n'
      '      }\n      return;\n    }\n'
      '    gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);')
+hook(UI+'FrontPageCustomizedUiSupport.c',
+     '        gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);\n'
+     '        *Status = EFI_UNSUPPORTED;',
+     '        if (PianoProductRebootManaged ()) {\n'
+     '          if (!PianoProductUiReturnRequested ()) {\n'
+     '            *Status = PianoProductRequestReboot ();\n'
+     '          }\n'
+     '          if (*Status == EFI_SUCCESS) {\n'
+     '            *ActionRequest = EFI_BROWSER_ACTION_REQUEST_EXIT;\n'
+     '          } else {\n'
+     '            DEBUG ((DEBUG_ERROR, "Piano product reboot request failed: %r\\n", *Status));\n'
+     '          }\n'
+     '        } else {\n'
+     '          gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);\n'
+     '          *Status = EFI_UNSUPPORTED;\n'
+     '        }\n'
+     '        break;')
 hook(UEFI_LIB+'Console.c',
      '    while (TRUE) {\n      Status = gST->ConIn->ReadKeyStroke (gST->ConIn, Key);',
      '    while (TRUE) {\n'

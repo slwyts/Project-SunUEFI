@@ -10,6 +10,7 @@
 #include <stdint.h>
 #undef NULL
 #include <Uefi.h>
+#include <Protocol/HiiConfigAccess.h>
 #include <Protocol/SimpleTextIn.h>
 #include <Protocol/SimpleTextOut.h>
 #include "../../uefi/core/Protocol/PianoProductRuntime.h"
@@ -23,7 +24,6 @@
 #define BROWSER_ACTION_FORM_EXIT 1
 #define UI_ACTION_REFRESH_FORM 1
 #define UI_ACTION_EXIT 2
-#define EFI_BROWSER_ACTION_FORM_CLOSE 9
 #define SystemLevel 3
 #define CfReadKey 1
 #define CfScreenOperation 2
@@ -158,6 +158,8 @@ static VOID EfiBootManagerRefreshAllBootOption(VOID){}
 static VOID InitializeFrontPage(VOID){++front_init;}
 static EFI_STATUS CallFrontPage(VOID){UI_MENU_SELECTION sel={.Action=UI_ACTION_REFRESH_FORM};return ActualBrowserClose(&sel);}
 static VOID FreeFrontPage(VOID){++front_free;}
+static UINT8 gCurrentLanguageIndex;
+static EFI_STATUS LanguageChangeHandler(EFI_IFR_TYPE_VALUE *Value){abort();}
 static BOOLEAN IsResetRequired(VOID){return TRUE;}
 VOID EFIAPI SetupResetReminder(VOID);
 VOID ActualPopupWait(EFI_INPUT_KEY *Key);
@@ -173,6 +175,23 @@ static EFI_STATUS PianoProductSelectBootOption(UINT16 Number){
 static VOID EfiBootManagerBoot(EFI_BOOT_MANAGER_LOAD_OPTION *Option){
   ++legacy_boots;selected_boot_number=Option->OptionNumber;
 }
+#define MAX_CHAR 480
+#define LoadOptionTypeBoot 0
+static EFI_GUID gEdkiiFormBrowserEx2ProtocolGuid;
+typedef struct{BOOLEAN (*IsResetRequired)(VOID);}EDKII_FORM_BROWSER_EXTENSION2_PROTOCOL;
+static EFI_STATUS EFIAPI LocateBrowser(EFI_GUID *guid,VOID *registration,VOID **protocol){
+  static EDKII_FORM_BROWSER_EXTENSION2_PROTOCOL browser={IsResetRequired};
+  assert(guid==&gEdkiiFormBrowserEx2ProtocolGuid);
+  *protocol=&browser;return EFI_SUCCESS;
+}
+static EFI_STATUS EFIAPI Clear(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *self){return EFI_SUCCESS;}
+static VOID BmmSetConsoleMode(BOOLEAN mode){}
+static CHAR16 *ExtractFileNameFromDevicePath(EFI_DEVICE_PATH_PROTOCOL *path){return AllocateZeroPool(10);}
+static EFI_STATUS EfiBootManagerInitializeLoadOption(EFI_BOOT_MANAGER_LOAD_OPTION *option,UINTN number,...){
+  option->OptionNumber=number;return EFI_SUCCESS;
+}
+static UINTN options_freed;
+static VOID EfiBootManagerFreeLoadOption(EFI_BOOT_MANAGER_LOAD_OPTION *option){++options_freed;}
 static EFI_STATUS PianoProductRequestReboot(VOID){++reboot_requests;if(!enabled)return EFI_UNSUPPORTED;if(request_failure)return EFI_ACCESS_DENIED;pending=TRUE;return EFI_SUCCESS;}
 static EFI_STATUS PianoProductRequestReset(UINT32 target){reset_target=target;return PianoProductRequestReboot();}
 static EFI_STATUS PianoProductRequestContinue(VOID){++continue_requests;if(!enabled)return EFI_UNSUPPORTED;if(request_failure)return EFI_ACCESS_DENIED;pending=TRUE;return EFI_SUCCESS;}
@@ -272,6 +291,38 @@ static VOID reset(BOOLEAN on){
   InitializeListHead(&ShellInfoObject.BufferToFreeList.Link);InitializeListHead(&ShellInfoObject.SplitList.Link);
   user.Action=55;gMisMatch=FALSE;gExitRequired=FALSE;
 }
+static VOID test_setup_reboot(VOID){
+  EFI_IFR_TYPE_VALUE value={0};
+  EFI_BROWSER_ACTION_REQUEST request=EFI_BROWSER_ACTION_REQUEST_NONE;
+  EFI_STATUS status;
+  reset(TRUE);
+  assert(UiSupportLibCallbackHandler(NULL,EFI_BROWSER_ACTION_CHANGING,FRONT_PAGE_KEY_RESET,0,&value,&request,&status));
+  assert(status==EFI_UNSUPPORTED&&request==EFI_BROWSER_ACTION_REQUEST_NONE&&!reboot_requests);
+  assert(UiSupportLibCallbackHandler(NULL,EFI_BROWSER_ACTION_CHANGED,FRONT_PAGE_KEY_RESET,0,&value,&request,&status));
+  assert(status==EFI_SUCCESS&&request==EFI_BROWSER_ACTION_REQUEST_EXIT&&pending&&reboot_requests==1&&!native_resets);
+  request=EFI_BROWSER_ACTION_REQUEST_NONE;
+  assert(UiSupportLibCallbackHandler(NULL,EFI_BROWSER_ACTION_CHANGED,FRONT_PAGE_KEY_RESET,0,&value,&request,&status));
+  assert(request==EFI_BROWSER_ACTION_REQUEST_EXIT&&pending&&reboot_requests==1&&!native_resets);
+  reset(TRUE);request_failure=TRUE;
+  request=EFI_BROWSER_ACTION_REQUEST_NONE;
+  assert(UiSupportLibCallbackHandler(NULL,EFI_BROWSER_ACTION_CHANGED,FRONT_PAGE_KEY_RESET,0,&value,&request,&status));
+  assert(status==EFI_ACCESS_DENIED&&request==EFI_BROWSER_ACTION_REQUEST_NONE&&!pending&&reboot_requests==1&&!native_resets);
+  reset(FALSE);allow_native_reset=TRUE;
+  assert(UiSupportLibCallbackHandler(NULL,EFI_BROWSER_ACTION_CHANGED,FRONT_PAGE_KEY_RESET,0,&value,&request,&status));
+  assert(status==EFI_UNSUPPORTED&&request==EFI_BROWSER_ACTION_REQUEST_NONE&&native_resets==1&&!reboot_requests);
+
+  reset(TRUE);remote_on_wait=FALSE;
+  output.ClearScreen=Clear;
+  assert(!BootFromFile(NULL)&&legacy_boots==1&&options_freed==1&&allocated==freed);
+  bs.LocateProtocol=LocateBrowser;
+  reset(TRUE);remote_on_wait=FALSE;
+  assert(BootFromFile(NULL)&&reboot_requests==1&&!legacy_boots&&options_freed==2&&allocated==freed);
+  reset(TRUE);remote_on_wait=FALSE;request_failure=TRUE;
+  assert(!BootFromFile(NULL)&&reboot_requests==1&&!legacy_boots&&options_freed==3&&allocated==freed);
+  reset(TRUE);
+  assert(BootFromFile(NULL)&&pending&&!reboot_requests&&!legacy_boots&&options_freed==4&&allocated==freed);
+  bs.LocateProtocol=Locate;
+}
 static VOID test_power_menu(VOID){
   static const struct {UINTN mode;const char *arg;UINT32 target;} cases[]={
     {BOOT_POWEROFF,"",PIANO_PRODUCT_RESET_SHUTDOWN},
@@ -361,6 +412,7 @@ int main(VOID){
   reset(TRUE);remote_on_wait=FALSE;SetupResetReminder();assert(pending&&reboot_requests==1&&!native_resets&&allocated==freed);
   reset(TRUE);remote_on_wait=FALSE;request_failure=TRUE;SetupResetReminder();assert(!pending&&reboot_requests==1&&!native_resets&&allocated==freed);
   reset(FALSE);allow_native_reset=TRUE;SetupResetReminder();assert(native_resets==1&&!reboot_requests&&allocated==freed);
+  test_setup_reboot();
   reset(TRUE);assert(adv_reboot(REBOOT_COLD,NULL)==0&&pending&&reboot_requests==1&&!native_resets);
   reset(TRUE);assert(adv_reboot(REBOOT_RESTART,NULL)==0&&pending&&reboot_requests==1&&!native_resets);
   reset(TRUE);request_failure=TRUE;assert(adv_reboot(REBOOT_COLD,NULL)==-1&&errno==EIO&&!pending&&!native_resets);

@@ -332,7 +332,9 @@ lwext4 的固定来源在 [`config/uefi-ext4.json`](../../../config/uefi-ext4.js
 “电源与重启”提供关机、普通重启、Recovery、Bootloader 和 EDL（9008）。
 动作先在菜单中登记。界面退出后，驻留核心保存设置、关闭文件系统，并完成存储、
 输入、USB 和显示资源的安全退出。`ExitBootServices` 成功后才调用 `ResetSystem`。
-Shell 的 `reset` 和 `drvcfg` 也把重启请求交给驻留核心。由固件直接启动的 EFI 引导程序
+固件设置首页的“重启”、修改设置后的重启提示，以及 Shell 的 `reset` 和 `drvcfg`
+都把重启请求交给驻留核心。设置页确认重启后退出，停止执行后续的文件启动操作。
+由固件直接启动的 EFI 引导程序
 调用 `ResetSystem` 请求普通重启或关机时，固件先退出引导程序，再走同一套退出流程。
 
 在 systemd-boot 选择“Reboot Into Firmware Interface”会打开与 F12 相同的固件设置。
