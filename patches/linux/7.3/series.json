@@ -11,8 +11,8 @@
   "kernel_version": "7.3.11",
   "base_commit": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f",
   "base_tree": "b09639ffdbb53904a8c7fa51f19afbbc1db3f165",
-  "target_tree": "e7730c9062fc4c2e969ec30abb8ebdb2aa510c60",
-  "original_target_commit": "cd96f9b2eb5a683ac38c916b01d1b937b3d585e1",
+  "target_tree": "d8dd192286d346c4527bd2340912d30249c602cc",
+  "original_target_commit": "b45366142225ebebbacbdbd0eb35cb9ebb69ede8",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7283,6 +7283,19 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "Drop once Nanosic WN8030 driver with async MiAuth and dynamic key_meta is upstreamed."
+      }
+    },
+    {
+      "file": "0775-LOCAL-dmaengine-qcom-gpi-recover-from-ch-stop-timeout-and-harden-touch-suspend.patch",
+      "sha256": "510f99317ae643f14cdeacb1b6b4be88e6ca5384324432d98011714ae0f6f43d",
+      "original_commit": "b45366142225ebebbacbdbd0eb35cb9ebb69ede8",
+      "original_parent": "cd96f9b2eb5a683ac38c916b01d1b937b3d585e1",
+      "committer_date": "2026-12-26T23:25:00+08:00",
+      "tree": "d8dd192286d346c4527bd2340912d30249c602cc",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/issues/63",
+        "drop_when": "Upstream qcom-gpi recovers CH_STATE_STOP_IN_PROC timeouts via CH_RESET, spi-geni-qcom bounds recovery retries, and nt36532e drains threaded IRQs in nvt_pm_suspend()."
       }
     }
   ],

@@ -1,0 +1,275 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project SunUEFI <slwyts@tuta.io>
+Date: Sat, 26 Dec 2026 23:25:00 +0800
+Subject: [PATCH] dmaengine: qcom: gpi: recover from CH STOP timeout and harden
+ touch suspend
+
+When an NVT-ts-spi transfer times out on Xiaomi Pad 8 Pro, GPI_CH_CMD_STOP
+can time out with the hardware channel stuck in CH_STATE_STOP_IN_PROC (4).
+Previously gpi_wait_for_cmd() left gpii->gpi_cmd set to GPI_CH_CMD_STOP and
+gpi_terminate() returned early on -ETIMEDOUT, permanently blocking CH_RESET
+and turning the unbounded retry loops in spi-geni-qcom and gpi_shutdown()
+into an unrecoverable deadlock across touch, display unprepare, suspend and
+shutdown.
+
+1. Sync live hardware state in gpi_wait_for_cmd() and gpi_stop_chan(), clear
+   gpii->gpi_cmd on timeout, and let gpi_terminate()/gpi_release_hw_chan()
+   fall through to GPI_CH_CMD_RESET when CH_STOP times out.
+2. Bound recovery retry loops in handle_gpi_timeout(), spi_geni_wait_for_idle(),
+   spi_geni_shutdown(), and gpi_shutdown() as defense-in-depth.
+3. Drain threaded touch IRQs with nvt_irq_enable(false) before taking ts->lock
+   in nvt_pm_suspend() and log rather than aborting suspend on stylus stop error.
+
+Resolves: https://github.com/slwyts/Project-SunUEFI/issues/63
+Signed-off-by: Project SunUEFI <slwyts@tuta.io>
+---
+ drivers/dma/qcom/gpi.c                       | 75 +++++++++++++++++---
+ drivers/input/touchscreen/nt36532e/nt36xxx.c |  8 +--
+ drivers/spi/spi-geni-qcom.c                  | 49 ++++++++-----
+ 3 files changed, 102 insertions(+), 30 deletions(-)
+
+diff --git a/drivers/dma/qcom/gpi.c b/drivers/dma/qcom/gpi.c
+index 409afde42..7f51c028a 100644
+--- a/drivers/dma/qcom/gpi.c
++++ b/drivers/dma/qcom/gpi.c
+@@ -679,17 +679,53 @@ static int gpi_config_interrupts(struct gpii *gpii, enum gpii_irq_settings setti
+ 	return 0;
+ }
+ 
+-/* A timed-out command may still complete. Do not issue another one yet. */
++/* Wait for an in-flight command; check HW state on timeout and clear stuck state. */
+ static int gpi_wait_for_cmd(struct gpii *gpii)
+ {
++	enum gpi_cmd cmd;
++	u32 chid, hw_state = 0;
++	bool matched = false;
++
+ 	if (gpii->gpi_cmd == GPI_MAX_CMD)
+ 		return 0;
+ 
+ 	if (!wait_for_completion_timeout(&gpii->cmd_completion,
+ 					 msecs_to_jiffies(CMD_TIMEOUT_MS))) {
++		write_lock_irq(&gpii->pm_lock);
++		cmd = gpii->gpi_cmd;
++		chid = gpii->cmd_chid;
++		if (cmd == GPI_MAX_CMD || completion_done(&gpii->cmd_completion)) {
++			gpii->gpi_cmd = GPI_MAX_CMD;
++			write_unlock_irq(&gpii->pm_lock);
++			return 0;
++		}
++		if (IS_CHAN_CMD(cmd) && chid < MAX_CHANNELS_PER_GPII) {
++			hw_state = gpi_read_reg(gpii,
++						gpii->gchan[chid].ch_cntxt_base_reg +
++						CNTXT_0_CONFIG);
++			hw_state = FIELD_GET(GPII_n_CH_k_CNTXT_0_CHSTATE, hw_state);
++			gpii->gchan[chid].ch_state = hw_state;
++			matched = (cmd != GPI_CH_CMD_DE_ALLOC) &&
++				  (hw_state == gpi_cmd_info[cmd].state ||
++				   gpi_cmd_info[cmd].state == STATE_IGNORE);
++		} else if (cmd < GPI_MAX_CMD) {
++			hw_state = gpi_read_reg(gpii, gpii->ev_cntxt_base_reg +
++						CNTXT_0_CONFIG);
++			hw_state = FIELD_GET(GPII_n_EV_k_CNTXT_0_CHSTATE, hw_state);
++			gpii->ev_state = hw_state;
++			matched = (cmd != GPI_EV_CMD_DEALLOC) &&
++				  (hw_state == gpi_cmd_info[cmd].state);
++		}
++		/* Clear stuck gpi_cmd so recovery (e.g. CH_RESET) can proceed. */
++		gpii->gpi_cmd = GPI_MAX_CMD;
++		write_unlock_irq(&gpii->pm_lock);
++
++		if (matched)
++			return 0;
++
+ 		dev_err_ratelimited(gpii->gpi_dev->dev,
+-				    "cmd: %s completion timeout:%u\n",
+-				    TO_GPI_CMD_STR(gpii->gpi_cmd), gpii->cmd_chid);
++				    "cmd: %s completion timeout:%u (hw_state:%u)\n",
++				    TO_GPI_CMD_STR(cmd), chid, hw_state);
+ 		return -ETIMEDOUT;
+ 	}
+ 
+@@ -1279,11 +1315,19 @@ static int gpi_stop_chan(struct gchan *gchan)
+ {
+ 	struct gpii *gpii = gchan->gpii;
+ 	enum gpi_ch_state state = READ_ONCE(gchan->ch_state);
++	u32 hw_state;
+ 	int ret;
+ 
+ 	if (state == CH_STATE_STOPPED || state == CH_STATE_ALLOCATED)
+ 		return 0;
+ 
++	hw_state = gpi_read_reg(gpii, gchan->ch_cntxt_base_reg + CNTXT_0_CONFIG);
++	hw_state = FIELD_GET(GPII_n_CH_k_CNTXT_0_CHSTATE, hw_state);
++	if (hw_state == CH_STATE_STOPPED || hw_state == CH_STATE_ALLOCATED) {
++		gchan->ch_state = hw_state;
++		return 0;
++	}
++
+ 	ret = gpi_send_cmd(gpii, gchan, GPI_CH_CMD_STOP);
+ 	if (ret) {
+ 		dev_err(gpii->gpi_dev->dev, "Error with cmd:%s ret:%d\n",
+@@ -1544,8 +1588,14 @@ static int gpi_terminate(struct dma_chan *chan, bool restart)
+ 
+ 	for (i = schid; i < echid; i++) {
+ 		ret = gpi_stop_chan(&gpii->gchan[i]);
+-		if (ret)
++		if (ret == -ETIMEDOUT) {
++			dev_warn_ratelimited(gpii->gpi_dev->dev,
++					     "CH STOP timed out on ch %d; falling through to CH RESET\n",
++					     i);
++			ret = 0;
++		} else if (ret) {
+ 			goto terminate_exit;
++		}
+ 	}
+ 
+ 	/* reset the channels (clears any pending tre) */
+@@ -2061,8 +2111,13 @@ static int gpi_release_hw_chan(struct gchan *gchan)
+ 	int ret;
+ 
+ 	ret = gpi_stop_chan(gchan);
+-	if (ret)
++	if (ret == -ETIMEDOUT) {
++		dev_warn_ratelimited(gchan->gpii->gpi_dev->dev,
++				     "CH STOP timed out releasing ch %u; falling through to CH RESET\n",
++				     gchan->chid);
++	} else if (ret) {
+ 		return ret;
++	}
+ 
+ 	ret = gpi_reset_chan(gchan);
+ 	if (ret)
+@@ -2537,17 +2592,19 @@ static void gpi_shutdown(struct platform_device *pdev)
+ 	for (i = 0; i < gpi_dev->max_gpii; i++) {
+ 		struct gpii *gpii = &gpi_dev->gpiis[i];
+ 		u32 channels;
++		int attempt = 0;
+ 
+-		while ((channels = READ_ONCE(gpii->unconfirmed_channels))) {
++		while ((channels = READ_ONCE(gpii->unconfirmed_channels)) &&
++		       attempt++ < 5) {
+ 			struct dma_chan *chan = &gpii->gchan[__ffs(channels)].vc.chan;
+ 			int ret = gpi_terminate(chan, false);
+ 
+ 			if (!ret)
+ 				continue;
+ 			dev_err_ratelimited(gpi_dev->dev,
+-					    "GPII %u DMA stop unconfirmed (%d); keeping the system on\n",
+-					    i, ret);
+-			msleep(1000);
++					    "GPII %u DMA stop unconfirmed (%d); retry %d/5\n",
++					    i, ret, attempt);
++			msleep(200);
+ 		}
+ 	}
+ }
+diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.c b/drivers/input/touchscreen/nt36532e/nt36xxx.c
+index 0d9e85a6d..856344306 100644
+--- a/drivers/input/touchscreen/nt36532e/nt36xxx.c
++++ b/drivers/input/touchscreen/nt36532e/nt36xxx.c
+@@ -3214,15 +3214,15 @@ static int nvt_pm_suspend(struct device *dev)
+ 	int ret;
+ 
+ 	NVT_LOG("system enters into pm_suspend");
++	/* Stop and drain threaded touch IRQs before the SPI controller suspends. */
++	nvt_irq_enable(false);
+ 	mutex_lock(&ts->lock);
+ 	nvt_thp_invalidate_frame_page();
+ 	if (bTouchIsAwake && ts->thp_firmware_ready &&
+ 	    (ts->thp_stylus_mode || ts->thp_stylus_stop_pending)) {
+ 		ret = nvt_thp_stop_stylus();
+-		if (ret) {
+-			mutex_unlock(&ts->lock);
+-			return ret;
+-		}
++		if (ret)
++			NVT_ERR("failed to stop pen scanning before pm_suspend: %d\n", ret);
+ 	}
+ 	nvt_input_reset();
+ 	ts->dev_pm_suspend = true;
+diff --git a/drivers/spi/spi-geni-qcom.c b/drivers/spi/spi-geni-qcom.c
+index 0e6805f02..97204f1a2 100644
+--- a/drivers/spi/spi-geni-qcom.c
++++ b/drivers/spi/spi-geni-qcom.c
+@@ -245,36 +245,45 @@ static void handle_se_timeout(struct spi_controller *spi)
+ static void handle_gpi_timeout(struct spi_controller *spi)
+ {
+ 	struct spi_geni_master *mas = spi_controller_get_devdata(spi);
+-	int tx_ret, rx_ret;
++	int tx_ret = 0, rx_ret = 0, attempt;
+ 
+ 	/*
+-	 * SPI core unmaps the message as soon as handle_err() returns. A failed
+-	 * GPI STOP/RESET must not let it recycle buffers which DMA may still use.
+-	 * Keep the message, mappings and runtime-PM reference until both channels
+-	 * acknowledge termination. The GPI provider serializes the paired reset.
++	 * Retry GPI termination a bounded number of times so a wedged GPII
++	 * cannot permanently deadlock the SPI pump, touchscreen IRQ thread,
++	 * DRM panel unprepare, or system suspend.
+ 	 */
+-	do {
++	for (attempt = 0; attempt < 5; attempt++) {
+ 		tx_ret = dmaengine_terminate_sync(mas->tx);
+ 		rx_ret = dmaengine_terminate_sync(mas->rx);
+-		if (tx_ret || rx_ret) {
+-			dev_err_ratelimited(mas->dev,
+-					    "GPI termination failed (%d/%d); retaining transfer resources\n",
+-					    tx_ret, rx_ret);
+-			msleep(20);
+-		}
+-	} while (tx_ret || rx_ret);
++		if (!tx_ret && !rx_ret)
++			return;
++		dev_err_ratelimited(mas->dev,
++				    "GPI termination failed (%d/%d), attempt %d/5\n",
++				    tx_ret, rx_ret, attempt + 1);
++		msleep(20);
++	}
++	dev_err(mas->dev,
++		"GPI termination failed (%d/%d) after 5 attempts; aborting transfer\n",
++		tx_ret, rx_ret);
+ }
+ 
+ static void spi_geni_wait_for_idle(struct spi_geni_master *mas)
+ {
+ 	u32 status;
++	int attempt = 0;
+ 
+ 	/* A DMA completion can precede the last word leaving the serial engine. */
+ 	while (readl_poll_timeout(mas->se.base + SE_GENI_STATUS, status,
+ 				  !(status & M_GENI_CMD_ACTIVE), 100, 100000)) {
+ 		dev_err_ratelimited(mas->dev,
+-				    "Serial engine still active; retaining clocks and pin state\n");
++				    "Serial engine still active; aborting (%d/5)\n",
++				    attempt + 1);
+ 		geni_se_abort_m_cmd(&mas->se);
++		if (++attempt >= 5) {
++			dev_err(mas->dev,
++				"Serial engine failed to go idle after 5 aborts\n");
++			break;
++		}
+ 	}
+ }
+ 
+@@ -1122,11 +1131,17 @@ static int spi_geni_target_abort(struct spi_controller *spi)
+ static void spi_geni_shutdown(struct platform_device *pdev)
+ {
+ 	struct spi_controller *spi = platform_get_drvdata(pdev);
++	int attempt = 0;
+ 
+-	/* Keep resources until queued transfers have stopped. */
+-	while (spi_controller_suspend(spi))
++	/* Wait briefly for queued transfers to stop without hanging shutdown. */
++	while (spi_controller_suspend(spi)) {
+ 		dev_err_ratelimited(&pdev->dev,
+-				    "SPI queue still busy; waiting before shutdown\n");
++				    "SPI queue still busy; waiting before shutdown (%d/10)\n",
++				    attempt + 1);
++		if (++attempt >= 10)
++			break;
++		msleep(50);
++	}
+ }
+ 
+ static int spi_geni_probe(struct platform_device *pdev)

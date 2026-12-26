@@ -20,8 +20,8 @@
   ],
   "kernel": {
     "target": "release",
-    "abi_epoch": 1797256480,
-    "package_epoch": 1797256480,
+    "abi_epoch": 1798327200,
+    "package_epoch": 1798327200,
     "public_baseline": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f",
     "patch_series": "patches/linux/7.3/series.json",
     "stable_source_mirrors": [
