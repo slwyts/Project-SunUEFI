@@ -13,7 +13,7 @@
   4. Calls ExitBootServices. SunUEFI validates this application and stops
      touch DMA, USB, UFS and input through the common handoff path.
   5. On Visor boots only, restores the SMMU state recorded by Visor.
-  6. Cleans/invalidates data caches, turns off MMU/caches, and branches to
+  6. Stops the virtual timer, cleans the transition code, and branches to
      Android's primary_entry with ABL's FDT in x0.
 
   Ported from android_device_xiaomi_piano-uefi (commit bc10ac4) and hardened

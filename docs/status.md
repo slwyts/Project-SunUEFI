@@ -32,7 +32,8 @@ Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（
 | 显示 | 合体 BOOT 进入 UEFI 后可显示菜单；延后原厂 ClockDxe 的 CESTA/media 和 DCD 启动初始化，保留继承的显示状态。见[显示定位](devel/boot/uefi-display.md) |
 | 菜单 / Setup / Shell | SimpleInit 菜单、TianoCore 设置页面与四倍字号可用，默认中文，安装引导助手后跟随 Android 显示中文或英文，也可在固件设置中更改；音量键移动、电源键确认、双音量键返回可用，见[设置页面](devel/boot/uefi-console.md)；Shell 尚未完成实机验证 |
 | Piano 触屏、键盘、USB Host | UEFI 触屏与官方磁吸键盘在菜单和固件设置页中可用；触控板及 USB 主机还需设备操作确认，菜单保留音量键与电源键 |
-| 免重启回 Android（`AndroidBoot.efi`） | 已合入 UEFI 产品包，支持从 UEFI 菜单免重启返回 ABL 已加载的原厂 Android 内核，退出前先停用触屏/键盘/SMMU 与 TrustZone 监听；需实机验证（见[UniXNU 与免重启 Android](devel/boot/unixnu-and-android-boot.md)） |
+| [启动 Android](devel/boot/unixnu-and-android-boot.md#从-uefi-菜单启动原厂-android) | 从 UEFI 菜单启动 Android 可能在显示内核日志后自动重启。请在开机最早的选择页按音量上键进入 Android，默认启动路线保留。 |
+| 关机充电 | 小米平板 8 Pro 在 USB 供电时从菜单选择关机，会进入原厂充电界面。 |
 | UniXNU 载荷启动链（`UNIXNU=1`） | 已提供条件构建接入（`PianoPayloadDxe`、`BootShim` 与 DSC/FDF `UNIXNU` 开关），默认构建不受影响；需外部 UniXNU 包与实机验证 |
 | UEFI Fastboot | 在菜单、固件设置和 Shell 中运行，提供日志、截图、读取、暂存、刷写和重启。已在启动分区验证 raw／sparse 写入与读回。命令见 [UEFI Fastboot](user/fastboot.md) |
 | EFI 变量 | 普通非易失变量保存在 `persist/sunuefi/` 的双副本文件中；退出 Boot Services 后不再写 UFS，见[变量保存](devel/boot/uefi-console.md#persist-中的-uefi-变量) |

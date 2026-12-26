@@ -245,8 +245,9 @@ unsigned PianoEarlyChoose(unsigned DefaultTarget,int KeysAllowed,const PIANO_AND
     }
     __asm__ volatile("yield");
   }
-  // Keep the picker visible until we know the Android console is available.
-  if (!Selected && Android && PianoAndroidConsole(Android)) {
+  // The UEFI menu can enter this same Android image later. Linux uses a
+  // separate device tree. Only clear the picker for immediate Android entry.
+  if (Android && PianoAndroidConsole(Android) && !Selected) {
     Rect(0,0,FRAME_WIDTH,FRAME_HEIGHT,0);
     FlushFrame();
     return Selected;

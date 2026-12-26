@@ -1,5 +1,6 @@
 """Verify UniXNU payload boot chain and rebootless AndroidBoot wiring."""
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -58,6 +59,29 @@ class UnixnuAndAndroidBootTests(unittest.TestCase):
                  *['-I' + str(path) for path in includes],
                  ROOT / 'tests/native/AndroidBootTest.c', '-o', executable], check=True)
             subprocess.run([executable], check=True)
+
+    def test_android_jump_enters_kernel_with_physical_addresses_and_timer_off(self):
+        tools = ('clang', 'aarch64-linux-gnu-ld', 'qemu-system-aarch64')
+        for name in tools:
+            if not shutil.which(name):
+                self.skipTest(f'{name} unavailable')
+        with tempfile.TemporaryDirectory(prefix='android-jump-') as directory:
+            out = Path(directory)
+            sources = (ROOT / 'tests/native/AndroidBootJumpTest.S',
+                       ROOT / 'uefi/components/android-boot/Applications/AndroidBoot/AndroidBootJump.S')
+            objects = [out / source.with_suffix('.o').name for source in sources]
+            for source, obj in zip(sources, objects):
+                subprocess.run(['clang', '--target=aarch64-linux-gnu', '-c', source, '-o', obj], check=True)
+            image = out / 'jump.elf'
+            subprocess.run(['aarch64-linux-gnu-ld', '-Ttext=0x40080000', *objects, '-o', image], check=True)
+            for cpu in ('cortex-a57', 'max'):
+                with self.subTest(cpu=cpu):
+                    result = subprocess.run(
+                        ['qemu-system-aarch64', '-machine', 'virt', '-cpu', cpu, '-m', '128M',
+                         '-nographic', '-nodefaults', '-serial', 'none', '-monitor', 'none',
+                         '-no-reboot', '-semihosting-config', 'enable=on,target=native', '-kernel', image],
+                        check=True, timeout=10, capture_output=True, text=True)
+                    self.assertIn('PASS AndroidBootJump', result.stdout + result.stderr)
 
     def test_payload_dxe_supports_hob_and_sunuefi_handoff(self):
         c_src = (ROOT / 'uefi/components/unixnu/Drivers/PianoPayloadDxe/PianoPayloadDxe.c').read_text()

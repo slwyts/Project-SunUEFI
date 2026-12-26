@@ -1,6 +1,6 @@
-# UniXNU 载荷启动链与免重启 AndroidBoot
+# UniXNU 载荷启动链与 AndroidBoot
 
-本页说明 Project-SunUEFI 新增的两项 UEFI 启动扩展：条件构建的 UniXNU 载荷启动链（`UNIXNU=1`），以及从 UEFI 菜单免重启返回原厂 Android 的 `AndroidBoot.efi`。
+本页介绍可选的 UniXNU 载荷启动链（`UNIXNU=1`）和从 UEFI 菜单直接调用原厂 Android 内核的 `AndroidBoot.efi`。
 
 ## UniXNU 载荷启动链（`UNIXNU=1`）
 
@@ -23,7 +23,9 @@ bash tools/build_stage0.sh product
 
 ## 从 UEFI 菜单启动原厂 Android
 
-合体 BOOT 启动时，原厂引导器 ABL 已把 Android 内核、初始内存盘和设备树放进内存。选择 SimpleInit 的「启动 Android」后，菜单先退出并交还输入设备，常驻核心再从固件卷启动 `AndroidBoot.efi`。从固件设置回到 SimpleInit 后选择 Android 也走这条路径。默认启动项仍是 Linux。
+小米平板 8 Pro 从 UEFI 菜单启动 Android 时，原厂内核能输出早期日志，随后可能黑屏并自动重启。要进入 Android，可在开机的第一个选择页按音量上键。此操作只影响本次启动。
+
+合体 BOOT 启动时，原厂引导器 ABL 已把 Android 内核、初始内存盘和设备树放进内存。选择 SimpleInit 的「启动 Android」后，菜单先退出并交还输入设备，常驻核心再从固件卷启动 `AndroidBoot.efi`。从固件设置回到 SimpleInit 后选择 Android 也走这条路径。菜单不会改写 BOOT 中的默认启动路线。
 
 ### 找到原厂内核入口
 
@@ -44,7 +46,9 @@ add x4, x4, x8, lsl #2
 
 `AndroidBoot.efi` 释放 TrustZone 的 RPMB 等监听器，通知高通 USB 设备协议停止，再调用 `ExitBootServices`。常驻核心只接受当前由它从固件卷启动的 Android 应用。它检查菜单已退出，核对应用句柄、父映像、已加载映像协议、基址和长度，并按 ABL 设备树检查内存布局。Android 不依赖为 Linux 安装的 EFI 设备树配置表。
 
-Android 与 Linux 共用设备退出流程。核心保存变量、关闭文件系统，停止触屏和键盘，恢复触屏 DMA 的 SMMU 映射，并关闭 USB 和 UFS。无法确认 DMA 已停止时保留资源，禁止跳转。只有 `ExitBootServices` 成功后，`AndroidBootJump.S` 才屏蔽中断、清理缓存、关闭 MMU，以 `x0` 传入 ABL 设备树，清零 `x1` 至 `x3` 并跳到原厂入口。
+Android 与 Linux 共用设备退出流程。核心保存变量、关闭文件系统，停止触屏和键盘，恢复触屏 DMA 的 SMMU 映射，并关闭 USB 和 UFS。无法确认 DMA 已停止时保留资源，禁止跳转。
+
+ABL 已把内核、设备树和内存盘写到内存。选择器单独写回[早期控制台](reboot-request.md#android-早期内核日志)修改的两处数据。`ExitBootServices` 成功后，`AndroidBootJump.S` 屏蔽中断、停用虚拟定时器，按地址写回关闭 MMU 后还要执行的指令。关闭 MMU 和数据缓存后不再访问栈，以 `x0` 传入 ABL 设备树，清零 `x1` 至 `x3` 并跳到原厂入口。
 
 `uefi/components/android-boot/` 移植自 `android_device_xiaomi_piano-uefi` 的提交 `bc10ac4`。Visor 会在 `0xD7FFF000` 提供交接记录，在 `0xD7FFD000` 保存 SMMU 快照。只有通过 Visor 启动且快照有效时，应用才按快照清理触屏流并恢复寄存器。SunUEFI 把这段地址分配给 DXE 堆，合体 BOOT 不从这里恢复寄存器。
 
