@@ -30,7 +30,7 @@ from build import debian_snapshot, overlay_packages, overlay_release
 from build.denial import image_manifest
 from package_bsp import POWER_PROFILES_PACKAGE
 from make_kernel_initramfs import make_newc, validate_static_arm64_elf
-from package import camera
+from package import camera, keyboard_auth
 from package.download import download_debian
 from prepare_debian_desktop import DESKTOPS, desktop_packages
 from prepare_release_kernel import release_series
@@ -1228,17 +1228,21 @@ def execute(record):
             keyboard_archive, keyboard = overlay_packages.shared_bsp('debian', component='keyboard-firmware')
             touch_archive, touch = overlay_packages.shared_bsp('debian', component='touch-firmware')
             camera_archive, camera_record = camera.shared_package('debian')
+            keyboard_auth_archive, keyboard_auth_record = keyboard_auth.shared_package('debian')
             components, packages = overlay_packages.read_debian(Path(published), desktop)
             overlay_packages.check_topology_conflicts(rootfs, topology)
             install_kernel(rootfs, 'debian', kernel, published=True)
             install_overlays(rootfs, run, {
                 **packages, bsp_archive.name: bsp, topology_archive.name: topology,
-                camera_archive.name: camera_record, power_archive.name: power,
+                camera_archive.name: camera_record,
+                keyboard_auth_archive.name: keyboard_auth_record,
+                power_archive.name: power,
                 keyboard_archive.name: keyboard, touch_archive.name: touch,
             }, desktop=desktop, extra=cfg['debian']['extra_packages'], published=True)
             archive = debian_archive(rootfs, desktop)
         else:
             camera_archive, camera_record = camera.ensure('debian')
+            keyboard_auth_archive, keyboard_auth_record = keyboard_auth.ensure('debian')
             sources = build_local_overlays(record, m, run)
             packages = overlay_packages.debian_packages(sources)
             install_kernel(rootfs, 'debian', kernel)
@@ -1253,6 +1257,7 @@ def execute(record):
                     **packages, bsp_archive.name: (bsp_archive, bsp),
                     topology_archive.name: (topology_archive, topology),
                     camera_archive.name: (camera_archive, camera_record),
+                    keyboard_auth_archive.name: (keyboard_auth_archive, keyboard_auth_record),
                     power_archive.name: (power_archive, power),
                 }, desktop=desktop, extra=(*cfg['debian']['extra_packages'], 'fprintd', 'libpam-fprintd'))
             components = {name: {'packages': {}} for name in overlay_packages.DEBIAN_GNOME}
@@ -1317,6 +1322,9 @@ def execute(record):
         if installed.get(camera_record['name']) != camera_record['version']:
             raise ValueError('Installed Piano camera package version differs')
         camera.verify_installed(rootfs, 'debian', camera_archive)
+        if installed.get(keyboard_auth_record['name']) != keyboard_auth_record['version']:
+            raise ValueError('Installed Xiaomi keyboard auth package version differs')
+        keyboard_auth.verify_installed(rootfs, 'debian', keyboard_auth_archive)
         defaults = default_system_record(rootfs, installed, cfg, desktop)
         selection = overlay_packages.debian_package_selection(desktop, installed)
         for component, metadata in components.items():
@@ -1343,6 +1351,7 @@ def execute(record):
                   'debian_archive': archive, 'debian_suite': cfg['debian']['suite'],
                   'debian_commit': cfg['debian']['commit'],
                   'device_configuration': bsp, 'camera_package': camera_record,
+                  'keyboard_auth_package': keyboard_auth_record,
                   'audio_topology_package': topology, 'power_profiles_package': power,
                   'firmware_packages': firmware['packages'],
                   **components,

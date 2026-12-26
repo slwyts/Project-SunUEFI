@@ -737,6 +737,34 @@
       "license": "MIT",
       "sha256": "35e0fce9724db4cfb1003321fd73e4217f9f3d50b78a856cea5a649c5ec9cff7",
       "source_sha256": "8f969f57d8a9c320d8133deb187a70861150b8e314e9d0c6f39aab8ba83d24c9"
+    },
+    {
+      "group": "keyboard-auth",
+      "path": "usr/lib/udev/rules.d/74-xiaomi-keyboard-auth.rules",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "sha256": "444ba6e86c6f610d4615ab7eb01ae6cfe224c8fa847d0ad365e56c2e5a458da3",
+      "source": "linux/bsp/optional/keyboard-auth/usr/lib/udev/rules.d/74-xiaomi-keyboard-auth.rules",
+      "source_sha256": "444ba6e86c6f610d4615ab7eb01ae6cfe224c8fa847d0ad365e56c2e5a458da3",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "source_component": "Project SunUEFI"
+    },
+    {
+      "group": "keyboard-auth",
+      "path": "usr/lib/systemd/system/xiaomi-keyboard-auth.service",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "sha256": "b3f6a08a5a769c8f08f7aa4cb115fe11ec936ee617ae6d71d83c4c331173b1aa",
+      "source": "linux/bsp/optional/keyboard-auth/usr/lib/systemd/system/xiaomi-keyboard-auth.service",
+      "source_sha256": "b3f6a08a5a769c8f08f7aa4cb115fe11ec936ee617ae6d71d83c4c331173b1aa",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "source_component": "Project SunUEFI"
     }
   ],
   "excluded": [

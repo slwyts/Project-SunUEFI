@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT
+# Start Xiaomi Nanosic keyboard authentication once both /dev/nanosic_auth and /dev/tee0 exist.
+SUBSYSTEM=="misc", KERNEL=="nanosic_auth", TAG+="systemd", ENV{SYSTEMD_WANTS}="xiaomi-keyboard-auth.service"
+SUBSYSTEM=="tee", KERNEL=="tee0", TAG+="systemd", ENV{SYSTEMD_WANTS}="xiaomi-keyboard-auth.service"

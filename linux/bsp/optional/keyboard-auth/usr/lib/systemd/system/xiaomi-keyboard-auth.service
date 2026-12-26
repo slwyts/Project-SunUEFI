@@ -1,0 +1,25 @@
+[Unit]
+Description=Xiaomi Nanosic keyboard MiAuth service over Linux QTEE
+After=dev-nanosic_auth.device dev-tee0.device local-fs.target
+Requires=dev-nanosic_auth.device
+Wants=dev-tee0.device
+ConditionPathExists=/dev/nanosic_auth
+ConditionPathExists=/dev/tee0
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/xiaomi-keyboard-auth
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

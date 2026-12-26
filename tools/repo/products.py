@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from build import denial_manifest, sensors
 from build.overlay_packages import (ARCH_REPOSITORIES, PACMAN_CAMERA, bsp_package,
                                     read_debian, read_pacman, topology_package)
-from package import camera
+from package import camera, keyboard_auth
 from package.archive import debian_identity, pacman_identity
 from package.boot import PUBLIC_REPOSITORY_URL
 
@@ -141,7 +141,9 @@ def publication_batches(root, *, kernel, overlays):
                                                package_format, component='keyboard-firmware'),
                                    bsp_package(root / 'bsp/touch-firmware' / package_format,
                                                package_format, component='touch-firmware'),
-                                   camera.shared_package(package_format, root / 'camera' / package_format)):
+                                   camera.shared_package(package_format, root / 'camera' / package_format),
+                                   keyboard_auth.shared_package(
+                                       package_format, root / 'keyboard-auth' / package_format)):
                 if path.name in groups[repository]:
                     raise ValueError('Common package duplicated in ' + repository + ': ' + path.name)
                 groups[repository][path.name] = (path, metadata['sha256'])

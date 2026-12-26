@@ -28,6 +28,8 @@ class RepoProductsTests(unittest.TestCase):
         self.packages = Path(temporary.name)
         self.camera_deb = self.packages / 'camera/debian/piano-camera_1.0-1_arm64.deb'
         self.camera_pacman = self.packages / 'camera/pacman/piano-camera-1.0-1-aarch64.pkg.tar.zst'
+        self.kbd_auth_deb = self.packages / 'keyboard-auth/debian/xiaomi-keyboard-auth_1.0-1_arm64.deb'
+        self.kbd_auth_pacman = self.packages / 'keyboard-auth/pacman/xiaomi-keyboard-auth-1.0-1-aarch64.pkg.tar.zst'
         self.topology_deb = self.packages / 'bsp/audio-topology/debian/piano-audio-topology_1_all.deb'
         self.topology_pacman = self.packages / 'bsp/audio-topology/pacman/piano-audio-topology-1-1-any.pkg.tar.zst'
         self.power_deb = self.packages / 'bsp/power-profiles/debian/piano-power-profiles_1_all.deb'
@@ -42,6 +44,12 @@ class RepoProductsTests(unittest.TestCase):
         return patch('products.camera.shared_package', side_effect=(
             (self.camera_deb, {'sha256': 'debian-camera'}),
             (self.camera_pacman, {'sha256': 'pacman-camera'}),
+        ))
+
+    def shared_keyboard_auth(self):
+        return patch('products.keyboard_auth.shared_package', side_effect=(
+            (self.kbd_auth_deb, {'sha256': 'debian-kbd-auth'}),
+            (self.kbd_auth_pacman, {'sha256': 'pacman-kbd-auth'}),
         ))
 
     def shared_topology(self):
@@ -181,7 +189,8 @@ class RepoProductsTests(unittest.TestCase):
                 (device_pacman, {'sha256': 'pacman'}), (self.power_pacman, {'sha256': 'pacman-power'}),
                 (self.keyboard_pacman, {'sha256': 'pacman-keyboard'}),
                 (self.touch_pacman, {'sha256': 'pacman-touch'}))) as bsp, \
-                self.shared_camera() as camera, self.shared_topology() as topology, \
+                self.shared_camera() as camera, self.shared_keyboard_auth() as kbd_auth, \
+                self.shared_topology() as topology, \
                 patch('products.sensors.pacman_package',
                       return_value=(self.sensor, {'sha256': 'sensors'})) as sensors, \
                 patch('products.sensors.check_ssc_provider') as provider:
@@ -198,6 +207,9 @@ class RepoProductsTests(unittest.TestCase):
         self.assertEqual([call.args for call in camera.call_args_list],
                          [('debian', self.camera_deb.parent),
                           ('pacman', self.camera_pacman.parent)])
+        self.assertEqual([call.args for call in kbd_auth.call_args_list],
+                         [('debian', self.kbd_auth_deb.parent),
+                          ('pacman', self.kbd_auth_pacman.parent)])
         self.assertEqual([call.args for call in topology.call_args_list],
                          [(self.packages / 'bsp', 'debian'), (self.packages / 'bsp', 'pacman')])
         sensors.assert_called_once_with(self.sensor.parent)
@@ -207,10 +219,12 @@ class RepoProductsTests(unittest.TestCase):
         self.assertEqual({name: [path.name for path in paths] for name, paths in batches.items()},
                          {'apt': sorted({path.name for path in debian.glob('*.deb')} | {
                              deb_kernel, deb_shared, self.topology_deb.name,
-                             self.camera_deb.name, device_deb.name, self.power_deb.name,
+                             self.camera_deb.name, self.kbd_auth_deb.name,
+                             device_deb.name, self.power_deb.name,
                              self.keyboard_deb.name, self.touch_deb.name}),
                           'sunuefi': sorted({path.name for path in arch_dir.glob('*.pkg.tar.*')} | {
                               kernel, self.topology_pacman.name, self.camera_pacman.name,
+                              self.kbd_auth_pacman.name,
                               device_pacman.name, self.power_pacman.name, self.sensor.name,
                               self.keyboard_pacman.name, self.touch_pacman.name}),
                           'sunuefi-steamos': sorted(path.name for path in valve_dir.glob('*.pkg.tar.*'))})
@@ -234,7 +248,7 @@ class RepoProductsTests(unittest.TestCase):
                 (device_pacman, {'sha256': 'pacman'}), (self.power_pacman, {'sha256': 'pacman-power'}),
                 (self.keyboard_pacman, {'sha256': 'pacman-keyboard'}),
                 (self.touch_pacman, {'sha256': 'pacman-touch'}))), \
-                self.shared_camera(), self.shared_topology(), \
+                self.shared_camera(), self.shared_keyboard_auth(), self.shared_topology(), \
                 patch('products.sensors.pacman_package',
                       return_value=(self.sensor, {'sha256': 'sensors'})), \
                 patch('products.sensors.check_ssc_provider'):

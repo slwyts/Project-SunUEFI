@@ -113,16 +113,28 @@ jobs:
         with:
           path: artifacts/packages/camera
           key: ${{ steps.camera-key.outputs.key }}
+      - id: keyboard-auth-key
+        name: Identify the keyboard auth source and toolchain
+        run: |
+          key=$(./build.sh keyboard-auth-package --cache-key)
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+      - id: keyboard-auth
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: artifacts/packages/keyboard-auth
+          key: ${{ steps.keyboard-auth-key.outputs.key }}
       - name: Build or verify the native device packages
         env:
           SUNUEFI_OVERLAY_RELEASE: ${{ github.run_id }}.${{ github.run_attempt }}
           CAMERA_CACHE_HIT: ${{ steps.camera.outputs.cache-hit }}
+          KEYBOARD_AUTH_CACHE_HIT: ${{ steps.keyboard-auth.outputs.cache-hit }}
         run: |
           python3 tools/build/ci_container.py load
           mkdir -p artifacts/packages/bsp
           docker run --rm -v "$PWD:/workspace" -w /workspace \
             -e SUNUEFI_BUILD_ENVIRONMENT_ID -e SUNUEFI_CACHE_WORKSPACE \
-            -e SUNUEFI_OVERLAY_RELEASE -e CAMERA_CACHE_HIT sunuefi-builder bash -euc '
+            -e SUNUEFI_OVERLAY_RELEASE -e CAMERA_CACHE_HIT \
+            -e KEYBOARD_AUTH_CACHE_HIT sunuefi-builder bash -euc '
               git config --global --add safe.directory /workspace
               git config --global --add safe.directory /workspace/upstream/debian-piano-current
               git config --global --add safe.directory /workspace/upstream/audioreach-topology
@@ -152,6 +164,11 @@ jobs:
               else
                 ./build.sh camera-package
               fi
+              if [ "$KEYBOARD_AUTH_CACHE_HIT" = true ]; then
+                ./build.sh keyboard-auth-package --verify
+              else
+                ./build.sh keyboard-auth-package
+              fi
             '
       - name: Pass the verified device packages to this run
         uses: ./.github/actions/build-input
@@ -161,11 +178,17 @@ jobs:
           paths: |
             artifacts/packages/bsp
             artifacts/packages/camera
+            artifacts/packages/keyboard-auth
       - if: steps.camera.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: artifacts/packages/camera
           key: ${{ steps.camera.outputs.cache-primary-key }}
+      - if: steps.keyboard-auth.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: artifacts/packages/keyboard-auth
+          key: ${{ steps.keyboard-auth.outputs.cache-primary-key }}
 
   shared:
     runs-on: ubuntu-26.04-arm

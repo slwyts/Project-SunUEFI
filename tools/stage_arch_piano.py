@@ -23,7 +23,7 @@ import stage_piano_kernel_modules as modules
 import stage_piano_ram_hardware as hardware
 import stage_nyarch_desktop as nyarch
 from build import overlay_packages, sensors
-from package import camera
+from package import camera, keyboard_auth
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -100,6 +100,27 @@ def install_camera(root, guest, *, published):
             shutil.copyfile(archive, staged)
             if release.digest(staged) != metadata['sha256']:
                 raise ValueError('Camera package changed during installation: ' + archive.name)
+            guest(['pacman', '-U', '--noconfirm', '/' + staged.relative_to(root).as_posix()])
+    return archive, metadata
+
+
+def install_keyboard_auth(root, guest, *, published):
+    """Install the Xiaomi keyboard MiAuth daemon archive."""
+    archive, metadata = (keyboard_auth.shared_package('pacman') if published
+                         else keyboard_auth.ensure('pacman'))
+    tmp = release.target(root, 'var/tmp')
+    tmp.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='sunuefi-kbd-auth-', dir=tmp) as directory:
+        work = Path(directory)
+        work.chmod(0o755)
+        if published:
+            overlay_packages.install_pacman(root, work, 'sunuefi',
+                                            {archive.name: metadata}, guest)
+        else:
+            staged = work / archive.name
+            shutil.copyfile(archive, staged)
+            if release.digest(staged) != metadata['sha256']:
+                raise ValueError('Keyboard auth package changed during installation: ' + archive.name)
             guest(['pacman', '-U', '--noconfirm', '/' + staged.relative_to(root).as_posix()])
     return archive, metadata
 
@@ -185,6 +206,8 @@ def stage(args):
         sensor_record = install_sensors(root, guest, published=published_packages is not None)
         camera_archive, camera_record = install_camera(
             root, guest, published=published_packages is not None)
+        keyboard_auth_archive, keyboard_auth_record = install_keyboard_auth(
+            root, guest, published=published_packages is not None)
         required = ('erofs-utils', 'device-mapper', 'rsync')
         missing = [name for name in required if subprocess.run(
             ['chroot', root, 'pacman', '-Q', name], stdout=subprocess.DEVNULL,
@@ -203,7 +226,8 @@ def stage(args):
         guest(['systemctl', 'mask', 'hibernate.target',
                'hybrid-sleep.target', 'suspend-then-hibernate.target'])
         guest(['systemctl', 'enable', 'NetworkManager', 'sshd', 'bluetooth',
-               'piano-camerad', 'piano-hostkeys', 'adsprpcd-sensorspd', 'tuned-ppd.service',
+               'piano-camerad', 'xiaomi-keyboard-auth', 'piano-hostkeys',
+               'adsprpcd-sensorspd', 'tuned-ppd.service',
                'systemd-boot-update.service'])
         if product != 'denial':
             guest(['systemctl', 'enable', 'sddm' if steamos else 'gdm'])
@@ -252,6 +276,7 @@ def stage(args):
     overlay_packages.verify_pacman_versions(
         {**(published_packages or {}), 'device_configuration': device_configuration,
          'audio_topology_package': topology, 'camera_package': camera_record,
+         'keyboard_auth_package': keyboard_auth_record,
          'sensor_package': sensor_record, 'power_profiles_package': power}, packages)
     overlay_packages.verify_bsp_files(root, 'pacman')
     overlay_packages.verify_bsp_files(root, 'pacman', component='power-profiles')
@@ -259,6 +284,7 @@ def stage(args):
     verify_firmware_packages(root, 'pacman', firmware['packages'])
     sensors.verify_arch_files(root)
     camera.verify_installed(root, 'pacman', camera_archive)
+    keyboard_auth.verify_installed(root, 'pacman', keyboard_auth_archive)
     from package.v4l2loopback import verify_installed
     verify_installed(root, 'pacman', kernel['kernel_release'])
     (output / 'packages.tsv').write_text(packages)
@@ -272,7 +298,9 @@ def stage(args):
               'firmware_components': cfg['firmware']['components'],
               'firmware_packages': firmware['packages'],
               'packages_sha256': release.digest(output / 'packages.tsv'),
-              'camera_package': camera_record, 'audio_topology_package': topology,
+              'camera_package': camera_record,
+              'keyboard_auth_package': keyboard_auth_record,
+              'audio_topology_package': topology,
               'power_profiles_package': power,
               'sensor_package': sensor_record,
               'runtime_manifest_sha256': release.digest(args.runtime / 'manifest.json')}
