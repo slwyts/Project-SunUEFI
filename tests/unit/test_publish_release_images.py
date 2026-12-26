@@ -1,9 +1,13 @@
 """Check conditional R2 copies and public range verification."""
+import hashlib
+import json
 from pathlib import Path
 from subprocess import CompletedProcess
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, call, patch
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / '.github/scripts'))
@@ -92,6 +96,57 @@ class ReleaseImagesTests(unittest.TestCase):
             release.verify_download('https://example.com/image.zip', 4096)
         self.assertEqual(run.call_count, len(release.RANGE_RETRY_DELAYS) + 1)
         self.assertEqual(sleep.call_count, len(release.RANGE_RETRY_DELAYS))
+
+    def test_build_manifest_and_verify_image_accept_commit_hashed_and_legacy_names(self):
+        sha_full = 'a1b2c3d4' + '0' * 32
+        short_sha = sha_full[:8]
+        digest = 'ef' * 32
+        run = {'id': 42, 'run_attempt': 1}
+        for hashed in (True, False):
+            with self.subTest(hashed=hashed), tempfile.TemporaryDirectory() as folder:
+                folder = Path(folder)
+                files = {}
+                for name in release.REQUIRED_ARTIFACTS:
+                    filename = f'{name}-{short_sha}.zip' if hashed else f'{name}.zip'
+                    files[name] = {
+                        'file': filename,
+                        'url': f'{release.PUBLIC_REPOSITORY_URL}/builds/42/1/{filename}',
+                        'size': 1234,
+                        'sha256': digest,
+                    }
+                record = {
+                    'schema_version': 1, 'storage': 'Cloudflare R2',
+                    'source_sha': sha_full, 'run_id': 42, 'run_attempt': 1, 'files': files,
+                }
+                store = Mock()
+
+                def fake_get(key, dest):
+                    if key == 'builds/42/1/downloads.json':
+                        dest.write_text(json.dumps(record))
+                        return True
+                    return False
+
+                store.get.side_effect = fake_get
+                prefix, attempt, manifest_files = release.build_manifest(
+                    store, run, sha_full, folder / 'downloads.json'
+                )
+                self.assertEqual((prefix, attempt), ('builds/42/1', 1))
+                self.assertEqual(
+                    manifest_files['SunUEFI-ESP']['file'],
+                    f'SunUEFI-ESP-{short_sha}.zip' if hashed else 'SunUEFI-ESP.zip',
+                )
+
+                # Verify inner sparse image with or without short commit hash.
+                img_name = f'esp-{short_sha}.sparse.img' if hashed else 'esp.sparse.img'
+                payload = b'sparse-image-bytes'
+                img_sha = hashlib.sha256(payload).hexdigest()
+                archive = folder / 'esp.zip'
+                with ZipFile(archive, 'w') as zf:
+                    zf.writestr(img_name, payload)
+                matched = release.verify_image(
+                    archive, (f'esp-{short_sha}.sparse.img', 'esp.sparse.img'), img_sha
+                )
+                self.assertEqual(matched, img_name)
 
 
 if __name__ == '__main__':

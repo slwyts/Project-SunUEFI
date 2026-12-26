@@ -122,8 +122,13 @@ class BuildDownloadsTests(unittest.TestCase):
         index = downloads.make_index(archives, 100, 2, COMMIT)
         self.assertTrue(downloads.valid_index(index, 100, 2))
         self.assertFalse(downloads.valid_index(index, 100, 3))
+        self.assertEqual(index['files']['SunUEFI-Module']['file'], f'SunUEFI-Module-{COMMIT[:8]}.zip')
         self.assertEqual(index['files']['SunUEFI-Module']['url'],
-                         'https://sunuefi-repo.okassets.uk/builds/100/2/SunUEFI-Module.zip')
+                         f'https://sunuefi-repo.okassets.uk/builds/100/2/SunUEFI-Module-{COMMIT[:8]}.zip')
+        wrong_sha = dict(index['files']['SunUEFI-Module'],
+                         file='SunUEFI-Module-00000000.zip',
+                         url='https://sunuefi-repo.okassets.uk/builds/100/2/SunUEFI-Module-00000000.zip')
+        self.assertFalse(downloads.valid_index({**index, 'files': {**index['files'], 'SunUEFI-Module': wrong_sha}}, 100, 2))
         index['files']['logs']['url'] = 'https://sunuefi-repo.okassets.uk/releases/v1.0.0/logs.zip'
         self.assertFalse(downloads.valid_index(index, 100, 2))
 
@@ -380,13 +385,14 @@ class BuildDownloadsTests(unittest.TestCase):
                     patch.object(downloads, 'verify_download'):
                 downloads.stage_downloads(store, index_path, index, selected, 'owner/repo')
 
-            # Uploaded module ZIP is the directly-flashable inner ZIP, NOT nested.
-            mod_bytes, mod_meta = uploaded['builds/100/1/SunUEFI-Module.zip']
+            # Uploaded module ZIP is the directly-flashable inner ZIP, NOT nested, with short commit hash.
+            mod_bytes, mod_meta = uploaded[f'builds/100/1/SunUEFI-Module-{COMMIT[:8]}.zip']
             self.assertEqual(mod_bytes, inner_bytes)
             self.assertEqual(mod_meta['sha256'], inner_sha)
 
             # Index records unwrapped sha256/size plus original actions_sha256/actions_size.
             mod_entry = index['files']['SunUEFI-Module']
+            self.assertEqual(mod_entry['file'], f'SunUEFI-Module-{COMMIT[:8]}.zip')
             self.assertEqual(mod_entry['sha256'], inner_sha)
             self.assertEqual(mod_entry['size'], len(inner_bytes))
             self.assertEqual(mod_entry['actions_sha256'], outer_sha)

@@ -277,9 +277,10 @@ jobs:
       - name: Stage the shared firmware downloads
         if: matrix.kind == 'firmware'
         run: |
+          short_sha="${GITHUB_SHA:0:8}"
           mkdir -p artifacts/downloads/module artifacts/downloads/uefi
           cp artifacts/android/SunUEFI-Piano-*.zip artifacts/downloads/module/
-          cp artifacts/product/SunUEFI-piano.img artifacts/downloads/uefi/SunUEFI-UEFI-Fastboot.img
+          cp artifacts/product/SunUEFI-piano.img "artifacts/downloads/uefi/SunUEFI-UEFI-Fastboot-${short_sha}.img"
           cp uefi/components/product-support/Library/ConsoleScale/OFL.txt artifacts/downloads/uefi/
       - name: Android assistant module
         if: matrix.kind == 'firmware'

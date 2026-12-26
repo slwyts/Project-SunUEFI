@@ -117,9 +117,10 @@ jobs:
             ' 2>&1 | tee build/logs/ci-build.log
       - name: Prepare the product downloads
         run: |
+          short_sha="${GITHUB_SHA:0:8}"
           mkdir -p artifacts/downloads/esp artifacts/downloads/root
-          cp artifacts/fastboot-sparse/esp.img artifacts/downloads/esp/esp.sparse.img
-          cp artifacts/fastboot-sparse/root.ext4.img "artifacts/downloads/root/root-${SUNUEFI_BUILD_TARGET}.sparse.img"
+          cp artifacts/fastboot-sparse/esp.img "artifacts/downloads/esp/esp-${short_sha}.sparse.img"
+          cp artifacts/fastboot-sparse/root.ext4.img "artifacts/downloads/root/root-${SUNUEFI_BUILD_TARGET}-${short_sha}.sparse.img"
       - name: Distribution sparse ESP
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

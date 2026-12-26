@@ -77,28 +77,41 @@ def download_zip(repository, artifact, path):
         raise ValueError(f'The downloaded ZIP does not match GitHub: {path.name}')
 
 
-def image_digests(logs):
+def image_digests(logs, source_sha=None):
+    short_sha = source_sha[:8] if source_sha else None
     with ZipFile(logs) as archive:
         for target in DISTROS:
             entry = f'build-logs-{target}/artifacts/fastboot-sparse/SHA256SUMS'
             sums = archive.read(entry).decode()
-            names = [('root.ext4.img', ROOT_ARTIFACTS[target], f'root-{target}.sparse.img')]
+            root_names = (
+                (f'root-{target}-{short_sha}.sparse.img', f'root-{target}.sparse.img')
+                if short_sha else (f'root-{target}.sparse.img',)
+            )
+            names = [('root.ext4.img', ROOT_ARTIFACTS[target], root_names)]
             if target == DISTROS[0]:
-                names.append(('esp.img', 'SunUEFI-ESP', 'esp.sparse.img'))
-            for original, artifact, filename in names:
+                esp_names = (
+                    (f'esp-{short_sha}.sparse.img', 'esp.sparse.img')
+                    if short_sha else ('esp.sparse.img',)
+                )
+                names.append(('esp.img', 'SunUEFI-ESP', esp_names))
+            for original, artifact, filenames in names:
                 match = re.search(rf'^({SHA256})  {re.escape(original)}$', sums, re.M)
                 if not match:
                     raise ValueError(f'The build has no {original} checksum for {target}.')
-                yield artifact, (filename, match[1])
+                yield artifact, (filenames, match[1])
 
 
-def verify_image(path, filename, digest):
+def verify_image(path, filenames, digest):
+    allowed = (filenames,) if isinstance(filenames, str) else tuple(filenames)
     with ZipFile(path) as archive:
-        if archive.namelist() != [filename]:
-            raise ValueError(f'{path.name} must contain only {filename}.')
+        members = archive.namelist()
+        if len(members) != 1 or members[0] not in allowed:
+            raise ValueError(f"{path.name} must contain only {' or '.join(allowed)}.")
+        filename = members[0]
         with archive.open(filename) as image:
             if hashlib.file_digest(image, 'sha256').hexdigest() != digest:
                 raise ValueError(f'{filename} does not match the build logs.')
+        return filename
 
 
 def already_uploaded(client, location, size, metadata):
@@ -219,9 +232,10 @@ def build_manifest(store, run, checkout_sha, path):
             or record['files'].keys() != REQUIRED_ARTIFACTS):
         raise ValueError('The R2 download list must describe this complete build.')
     for name, row in record['files'].items():
-        filename = f'{name}.zip'
+        allowed_files = {f'{name}-{checkout_sha[:8]}.zip', f'{name}.zip'}
+        filename = row.get('file')
         url = f'{PUBLIC_REPOSITORY_URL}/{prefix}/{filename}'
-        if (row['file'] != filename or row['url'] != url
+        if (filename not in allowed_files or row['url'] != url
                 or type(row['size']) is not int or row['size'] <= 0
                 or not re.fullmatch(SHA256, row['sha256'])):
             raise ValueError(f'Invalid build download: {name}.')
@@ -243,12 +257,13 @@ def publish_files(store, run, source_sha, tag, directory):
         present = already_uploaded(store.client, location, row['size'], metadata)
         downloads[name] = location, metadata, present
 
-    logs = archive_dir / 'logs.zip'
-    if (not store.get(f'{build_prefix}/{logs.name}', logs)
+    logs_file = files['logs']['file']
+    logs = archive_dir / logs_file
+    if (not store.get(f'{build_prefix}/{logs_file}', logs)
             or logs.stat().st_size != files['logs']['size']
             or sha(logs) != files['logs']['sha256']):
         raise ValueError('The R2 build logs do not match their download entry.')
-    image_sha = dict(image_digests(logs))
+    image_sha = dict(image_digests(logs, source_sha))
     logs.unlink()
 
     results, checksums = {}, []
@@ -260,17 +275,18 @@ def publish_files(store, run, source_sha, tag, directory):
             source = {'Bucket': store.bucket, 'Key': f'{build_prefix}/{filename}'}
             copy_zip(store.client, source, location, size, metadata)
         url = f"{PUBLIC_REPOSITORY_URL}/{location['Key']}"
+        raw_name = None
         if name in image_sha:
             path = archive_dir / filename
             verify_download(url, size, digest, archive=path)
-            verify_image(path, *image_sha[name])
+            raw_name = verify_image(path, *image_sha[name])
             path.unlink()
         else:
             verify_download(url, size, digest)
         results[name] = {'file': filename, 'url': url, 'sha256': digest, 'size': size}
         checksums.append(f'{digest}  {filename}')
         if name in image_sha:
-            raw_name, raw_digest = image_sha[name]
+            _, raw_digest = image_sha[name]
             results[name]['sparse_image_sha256'] = raw_digest
             checksums.append(f'{raw_digest}  {raw_name}')
 

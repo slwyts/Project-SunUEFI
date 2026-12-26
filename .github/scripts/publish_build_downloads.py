@@ -29,7 +29,7 @@ PRODUCT_NAME = r'SunUEFI-(?:Module|UEFI-Fastboot|ESP|Root-[a-z0-9]+(?:-[a-z0-9]+
 ESP_TARGET_ARCHIVE = re.compile(r'SunUEFI-ESP-([a-z0-9]+(?:-[a-z0-9]+)*)')
 LOG_ARCHIVE = re.compile(r'logs-([1-9][0-9]*)')
 BUILD_OBJECT = re.compile(
-    rf'{BUILD_PREFIX}([1-9][0-9]*)/([1-9][0-9]*)/({re.escape(INDEX)}|(?:logs|{PRODUCT_NAME})\.zip)'
+    rf'{BUILD_PREFIX}([1-9][0-9]*)/([1-9][0-9]*)/({re.escape(INDEX)}|(?:logs|{PRODUCT_NAME})(?:-[0-9a-f]{{8}})?\.zip)'
 )
 NOT_FOUND = ('404', 'NotFound', 'NoSuchKey')
 SYSTEM_TITLES = {
@@ -55,6 +55,10 @@ def artifact_names(targets):
 
 def build_location(run_id, attempt):
     return f'{BUILD_PREFIX}{run_id}/{attempt}/'
+
+
+def archive_filename(name, source_sha):
+    return f'{name}-{source_sha[:8]}.zip'
 
 
 def public_url(key):
@@ -142,7 +146,7 @@ def make_index(artifacts, run_id, attempt, source_sha, *, inherited=None):
     prefix = build_location(run_id, attempt)
     files = {}
     for name, artifact in sorted(artifacts.items()):
-        filename = f'{name}.zip'
+        filename = archive_filename(name, source_sha)
         files[name] = {
             'file': filename, 'url': public_url(prefix + filename),
             'sha256': artifact['digest'].removeprefix('sha256:'), 'size': artifact['size_in_bytes'],
@@ -194,7 +198,7 @@ def valid_index(index, run_id, attempt):
     prefix = build_location(run_id, attempt)
     for name, file in files.items():
         if (not re.fullmatch(rf'logs|{PRODUCT_NAME}', name) or not isinstance(file, dict)
-                or file.get('file') != f'{name}.zip'
+                or not isinstance(file.get('file'), str)
                 or not isinstance(file.get('sha256'), str) or not re.fullmatch(SHA256, file['sha256'])
                 or type(file.get('size')) is not int or file['size'] <= 0):
             return False
@@ -212,10 +216,12 @@ def valid_index(index, run_id, attempt):
                     or not isinstance(origin.get('source_sha'), str)
                     or not re.fullmatch(r'[0-9a-f]{40}', origin['source_sha'])):
                 return False
-            expected_url = public_url(build_location(origin['run_id'], origin['run_attempt']) + f'{name}.zip')
+            allowed_files = {archive_filename(name, origin['source_sha']), f'{name}.zip'}
+            expected_url = public_url(build_location(origin['run_id'], origin['run_attempt']) + file['file'])
         else:
-            expected_url = public_url(f'{prefix}{name}.zip')
-        if file.get('url') != expected_url:
+            allowed_files = {archive_filename(name, index['source_sha']), f'{name}.zip'}
+            expected_url = public_url(f"{prefix}{file['file']}")
+        if file['file'] not in allowed_files or file.get('url') != expected_url:
             return False
     return True
 
