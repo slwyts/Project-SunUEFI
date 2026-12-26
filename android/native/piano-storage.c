@@ -27,6 +27,7 @@ static char source_root[PATH_MAX] = "/sdcard";
 static char selection_dir[PATH_MAX] = SOURCE_STATE;
 enum { FLASH = 1, CREATE, RESIZE, DELETE, DELETE_RETURN };
 enum { IMAGE_ESP = 1, IMAGE_ROOT = 2, IMAGE_BOTH = IMAGE_ESP | IMAGE_ROOT };
+enum { WARN_NONE = 0, WARN_SWAPPED = 1, WARN_CUSTOM_LABEL = 2, WARN_CUSTOM_FS = 4 };
 struct gpt {
   uint64_t bytes;
   uint32_t sector, table_bytes;
@@ -39,6 +40,11 @@ struct image {
   uint64_t device, inode;
   int64_t mtime_sec, mtime_nsec, ctime_sec, ctime_nsec;
 };
+struct image_probe {
+  char fs[32];
+  char label[32];
+  uint32_t warning;
+};
 struct selection {
   char magic[16];
   struct image image;
@@ -50,9 +56,10 @@ struct plan {
   uint64_t userdata_bytes, root_bytes;
   struct gpt before, after;
   struct image esp_image, root_image;
+  struct image_probe esp_probe, root_probe;
   unsigned char digest[32];
 };
-static const unsigned char magic[16] = "SUNUEFI-STORv3";
+static const unsigned char magic[16] = "SUNUEFI-STORv4";
 static const unsigned char esp_type[16] = {0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8,
                                            0xd2, 0x11, 0xba, 0x4b, 0,    0xa0,
                                            0xc9, 0x3e, 0xc9, 0x3b};
@@ -403,8 +410,92 @@ static void sparse_stream(int src, int dst, const struct sparse_image *s,
     SHA256Final(digest, &ctx);
   free(buf);
 }
+static void copy_ascii_label(char out[32], const unsigned char *src,
+                             size_t len) {
+  size_t n = 0;
+  for (size_t i = 0; i < len && n + 1 < 32; i++) {
+    unsigned char c = src[i];
+    if (!c)
+      break;
+    out[n++] = (c >= 0x20 && c <= 0x7e) ? (char)c : '?';
+  }
+  while (n > 0 && out[n - 1] == ' ')
+    n--;
+  out[n] = 0;
+}
+static void probe_image_fs(int fd, int compressed, const unsigned char b[4096],
+                           uint64_t expanded, const char *kind,
+                           struct image_probe *probe) {
+  memset(probe, 0, sizeof(*probe));
+  snprintf(probe->fs, sizeof(probe->fs), "raw");
+  unsigned sector = (unsigned)b[11] | (unsigned)b[12] << 8;
+  uint64_t sectors = u32(b + 32);
+  int is_fat32 = (sector == 512 || sector == 4096) && b[510] == 0x55 &&
+                 b[511] == 0xaa && !memcmp(b + 82, "FAT32   ", 8) &&
+                 sectors > 0 && sectors * sector <= expanded;
+  int is_fat = !is_fat32 && b[510] == 0x55 && b[511] == 0xaa &&
+               !memcmp(b + 54, "FAT", 3);
+  const unsigned char *s = b + 1024;
+  unsigned log = u32(s + 24);
+  uint64_t blocks = u32(s + 4);
+  if (u32(s + 96) & 0x80)
+    blocks |= (uint64_t)u32(s + 336) << 32;
+  int is_ext4 = s[56] == 0x53 && s[57] == 0xef && log <= 6 && blocks > 0 &&
+                blocks <= expanded / (1024ull << log);
+  if (is_fat32) {
+    snprintf(probe->fs, sizeof(probe->fs), "fat32");
+    copy_ascii_label(probe->label, b + 71, 11);
+  } else if (is_fat) {
+    snprintf(probe->fs, sizeof(probe->fs), "fat");
+    copy_ascii_label(probe->label, b + 43, 11);
+  } else if (!memcmp(b + 3, "NTFS    ", 8)) {
+    snprintf(probe->fs, sizeof(probe->fs), "ntfs");
+  } else if (!memcmp(b + 3, "EXFAT   ", 8)) {
+    snprintf(probe->fs, sizeof(probe->fs), "exfat");
+  } else if (is_ext4) {
+    snprintf(probe->fs, sizeof(probe->fs), "ext4");
+    copy_ascii_label(probe->label, s + 120, 16);
+  } else if (u32(s) == 0xf2f52010u) {
+    snprintf(probe->fs, sizeof(probe->fs), "f2fs");
+  } else if (!memcmp(b, "LUKS\xba\xbe", 6)) {
+    snprintf(probe->fs, sizeof(probe->fs), "luks");
+  } else if (!memcmp(b + 32, "NXSB", 4)) {
+    snprintf(probe->fs, sizeof(probe->fs), "apfs");
+  } else if (!memcmp(s, "H+", 2) || !memcmp(s, "HX", 2)) {
+    snprintf(probe->fs, sizeof(probe->fs), "hfsplus");
+  } else if (!memcmp(b + 512, "EFI PART", 8)) {
+    snprintf(probe->fs, sizeof(probe->fs), "gpt-disk");
+  } else if (!compressed && expanded >= 0x10048) {
+    unsigned char btrfs[8];
+    if (!transfer(fd, btrfs, sizeof(btrfs), 0x10040, 0) &&
+        !memcmp(btrfs, "_BHRfS_M", 8))
+      snprintf(probe->fs, sizeof(probe->fs), "btrfs");
+  }
+  if (!strcmp(kind, "esp")) {
+    if (is_fat32 && !strcmp(probe->label, "SUNUEFI_ESP"))
+      probe->warning = WARN_NONE;
+    else if (is_ext4 || !strcmp(probe->fs, "ntfs") ||
+             !strcmp(probe->fs, "btrfs") || !strcmp(probe->fs, "f2fs") ||
+             !strcmp(probe->fs, "apfs") || !strcmp(probe->fs, "hfsplus") ||
+             !strcmp(probe->fs, "luks"))
+      probe->warning = WARN_SWAPPED;
+    else if (is_fat32 || is_fat)
+      probe->warning = WARN_CUSTOM_LABEL;
+    else
+      probe->warning = WARN_CUSTOM_FS;
+  } else {
+    if (is_ext4 && !strcmp(probe->label, "PIANOROOT"))
+      probe->warning = WARN_NONE;
+    else if (is_fat32 && !strcmp(probe->label, "SUNUEFI_ESP"))
+      probe->warning = WARN_SWAPPED;
+    else if (is_ext4)
+      probe->warning = WARN_CUSTOM_LABEL;
+    else
+      probe->warning = WARN_CUSTOM_FS;
+  }
+}
 static int image_open(const char *path, struct image *out, const char *kind,
-                      uint64_t capacity) {
+                      uint64_t capacity, struct image_probe *probe) {
   char resolved[PATH_MAX];
   memset(out, 0, sizeof(*out));
   need(realpath(path, resolved) != NULL, "所选镜像不存在，请重新选择文件。");
@@ -424,30 +515,13 @@ static int image_open(const char *path, struct image *out, const char *kind,
   struct sparse_image sparse;
   int compressed = sparse_scan(fd, out->bytes, capacity, &sparse, b);
   uint64_t expanded = compressed ? sparse.expanded : out->bytes;
-  need(expanded >= 8192 && expanded <= capacity, "镜像大于目标分区或长度无效。");
+  need(expanded >= 4096 && expanded <= capacity, "镜像大于目标分区或长度无效。");
   if (!compressed)
     io(fd, b, sizeof(b), 0, 0);
   else if (sparse.has_crc || sparse.checksum)
     sparse_stream(fd, -1, &sparse, NULL, 0, NULL);
-  if (!strcmp(kind, "esp")) {
-    unsigned sector = (unsigned)b[11] | (unsigned)b[12] << 8;
-    uint64_t sectors = u32(b + 32);
-    need((sector == 512 || sector == 4096) && b[510] == 0x55 &&
-             b[511] == 0xaa && !memcmp(b + 82, "FAT32   ", 8) &&
-             !memcmp(b + 71, "SUNUEFI_ESP", 11) && sectors > 0 &&
-             sectors * sector <= expanded,
-         "ESP 镜像必须是 SUNUEFI_ESP 标签的 FAT32。");
-  } else {
-    const unsigned char *s = b + 1024;
-    unsigned log = u32(s + 24);
-    uint64_t blocks = u32(s + 4);
-    if (u32(s + 96) & 0x80)
-      blocks |= (uint64_t)u32(s + 336) << 32;
-    need(s[56] == 0x53 && s[57] == 0xef && log <= 6 && blocks > 0 &&
-             !memcmp(s + 120, "PIANOROOT\0", 10) &&
-             blocks <= expanded / (1024ull << log),
-         "root 镜像必须是 PIANOROOT 标签的 ext4。");
-  }
+  if (probe)
+    probe_image_fs(fd, compressed, b, expanded, kind, probe);
   hash(fd, out->bytes, 0, out->sha);
   struct stat after;
   need(!fstat(fd, &after) && after.st_size == st.st_size &&
@@ -489,7 +563,7 @@ static uint64_t align_up(uint64_t n, uint64_t alignment) {
   return (n + alignment - 1) / alignment * alignment;
 }
 static int selected_image(const char *kind, struct image *out,
-                          uint64_t capacity);
+                          uint64_t capacity, struct image_probe *probe);
 static void make_plan(struct plan *p, unsigned op, unsigned gib,
                       uint64_t userdata_section_bytes, unsigned images,
                       unsigned reserve_android_gib) {
@@ -517,11 +591,13 @@ static void make_plan(struct plan *p, unsigned op, unsigned gib,
   if (op == FLASH) {
     need(pair, "需要先建立 SunUEFI 分区。");
     if (images & IMAGE_ESP) {
-      fd = selected_image("esp", &p->esp_image, part_bytes(g, p->esp_index));
+      fd = selected_image("esp", &p->esp_image, part_bytes(g, p->esp_index),
+                          &p->esp_probe);
       close(fd);
     }
     if (images & IMAGE_ROOT) {
-      fd = selected_image("root", &p->root_image, part_bytes(g, p->root_index));
+      fd = selected_image("root", &p->root_image, part_bytes(g, p->root_index),
+                          &p->root_probe);
       close(fd);
     }
   } else if (op == DELETE || op == DELETE_RETURN) {
@@ -952,14 +1028,14 @@ static void select_image(const char *kind, const char *hex, const char *size) {
   save_selection_record(kind, &search.image);
 }
 static int selected_image(const char *kind, struct image *out,
-                          uint64_t capacity) {
+                          uint64_t capacity, struct image_probe *probe) {
   struct selection selection;
   need(read_selection(kind, &selection), "请先选择要写入的镜像文件。");
   struct stat st;
   need(!lstat(selection.image.path, &st) &&
            identity_matches(&selection.image, &st),
        "所选镜像已变化，请重新选择文件。");
-  int fd = image_open(selection.image.path, out, kind, capacity);
+  int fd = image_open(selection.image.path, out, kind, capacity, probe);
   need(out->device == selection.image.device &&
            out->inode == selection.image.inode &&
            out->bytes == selection.image.bytes &&
@@ -1005,6 +1081,29 @@ static void load_plan(const char *path, struct plan *p) {
   unsigned char digest[32];
   plan_hash(p, digest);
   need(!memcmp(digest, p->digest, 32), "计划文件损坏，请重新预览操作。");
+}
+static const char *warning_code(uint32_t warning) {
+  if (warning == WARN_SWAPPED)
+    return "swapped";
+  if (warning == WARN_CUSTOM_LABEL)
+    return "custom_label";
+  if (warning == WARN_CUSTOM_FS)
+    return "custom_fs";
+  return "";
+}
+static void emit_warning_json(const char *kind, const struct image_probe *pr,
+                              int *first) {
+  if (!pr->warning)
+    return;
+  if (!*first)
+    putchar(',');
+  *first = 0;
+  printf("{\"kind\":\"%s\",\"code\":\"%s\",\"fs\":", kind,
+         warning_code(pr->warning));
+  json_string(pr->fs);
+  printf(",\"label\":");
+  json_string(pr->label);
+  putchar('}');
 }
 static void describe(const struct plan *p) {
   const char *op = p->operation == FLASH           ? "flash"
@@ -1056,6 +1155,13 @@ static void describe(const struct plan *p) {
       image_selection_json("root", &selection, 1);
     }
     putchar(']');
+    printf(",\"warnings\":[");
+    int first_warn = 1;
+    if (p->flash_images & IMAGE_ESP)
+      emit_warning_json("esp", &p->esp_probe, &first_warn);
+    if (p->flash_images & IMAGE_ROOT)
+      emit_warning_json("root", &p->root_probe, &first_warn);
+    printf("],\"has_warnings\":%s", first_warn ? "false" : "true");
   }
   puts("}");
 }
@@ -1193,7 +1299,7 @@ static void flash(const struct plan *p) {
     if (!(p->flash_images & (1u << i)))
       continue;
     src[i] = image_open(paths[i], &info[i], kinds[i],
-                        part_bytes(&p->before, indexes[i]));
+                        part_bytes(&p->before, indexes[i]), NULL);
     need(!memcmp(&info[i], wanted[i], sizeof(info[i])),
          "镜像内容已变化，请重新生成计划。");
     dst[i] = project_open(p, indexes[i], 1);

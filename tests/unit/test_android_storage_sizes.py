@@ -674,3 +674,57 @@ class AndroidStorageSizeTests(unittest.TestCase):
                         capture_output=True, text=True, env=env)
                     self.assertNotEqual(sel.returncode, 0)
                     self.assertFalse((state / 'selected-esp.bin').exists())
+
+    def test_custom_non_linux_images_emit_warnings_and_flash_cleanly(self):
+        with tempfile.TemporaryDirectory(dir=self.directory) as folder:
+            folder = Path(folder)
+            original, disk, sources, selections = self.flash_fixture(folder)
+
+            # 1. Windows NTFS image in root slot -> custom_fs warning, still flashes cleanly.
+            ntfs = bytearray(65536)
+            ntfs[3:11] = b'NTFS    '
+            ntfs[510:512] = b'\x55\xaa'
+            (sources / 'root.ext4.img').write_bytes(ntfs)
+            self.select_source(disk, sources, selections, 'root')
+            plan = folder / 'ntfs.plan'
+            res = self.with_sources(disk, sources, selections, 'plan', 'flash', 0,
+                                    plan, '--images', 'root')
+            self.assertEqual(res.returncode, 0, res.stderr)
+            desc = json.loads(res.stdout)
+            self.assertTrue(desc['has_warnings'])
+            self.assertEqual(desc['warnings'], [{
+                'kind': 'root', 'code': 'custom_fs', 'fs': 'ntfs', 'label': '',
+            }])
+            flashed = self.run_native(disk, 'flash', plan, '--execute')
+            self.assertEqual(flashed.returncode, 0, flashed.stderr)
+            self.assertEqual(Path(str(disk) + '.root').read_bytes()[:len(ntfs)], bytes(ntfs))
+
+            # 2. Custom-label FAT32 ESP -> custom_label warning, still flashes cleanly.
+            esp_custom = bytearray((sources / 'esp.img').read_bytes())
+            esp_custom[71:82] = b'WIN_ARM_ESP'
+            (sources / 'esp.img').write_bytes(esp_custom)
+            self.select_source(disk, sources, selections, 'esp')
+            plan2 = folder / 'custom-esp.plan'
+            res2 = self.with_sources(disk, sources, selections, 'plan', 'flash', 0,
+                                     plan2, '--images', 'esp')
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            desc2 = json.loads(res2.stdout)
+            self.assertEqual(desc2['warnings'], [{
+                'kind': 'esp', 'code': 'custom_label', 'fs': 'fat32', 'label': 'WIN_ARM_ESP',
+            }])
+            flashed2 = self.run_native(disk, 'flash', plan2, '--execute')
+            self.assertEqual(flashed2.returncode, 0, flashed2.stderr)
+            self.assertEqual(Path(str(disk) + '.esp').read_bytes()[:len(esp_custom)], bytes(esp_custom))
+
+            # 3. Putting an NTFS system image into ESP slot -> swapped warning (not silent!).
+            (sources / 'esp.img').write_bytes(ntfs)
+            self.select_source(disk, sources, selections, 'esp')
+            plan3 = folder / 'swapped.plan'
+            res3 = self.with_sources(disk, sources, selections, 'plan', 'flash', 0,
+                                     plan3, '--images', 'esp')
+            self.assertEqual(res3.returncode, 0, res3.stderr)
+            desc3 = json.loads(res3.stdout)
+            self.assertEqual(desc3['warnings'], [{
+                'kind': 'esp', 'code': 'swapped', 'fs': 'ntfs', 'label': '',
+            }])
+            self.assert_metadata_equal(disk, original)

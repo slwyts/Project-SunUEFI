@@ -291,7 +291,7 @@ case "${1:-}" in
         entry=$entries
         case "$entry" in /*|*..*|*/*|*\\*) echo 'ZIP 压缩包内文件名不安全，已拒绝解压。' >&2; rm -rf "$unpack_dir" "$STATE/selected-$kind.bin"; exit 1 ;; esac
         case "$entry" in
-          *.img|*.IMG)
+          *.img|*.IMG|*.raw|*.RAW|*.bin|*.BIN)
             $unzip_bin -oq "$current_zip" "$entry" -d "$unpack_dir"
             extracted_img="$unpack_dir/$entry"
             break
@@ -304,7 +304,7 @@ case "${1:-}" in
             depth=$((depth + 1))
             ;;
           *)
-            echo 'ZIP 压缩包内不是 .img 镜像文件，请选择正确的 ESP 或 root 镜像。' >&2
+            echo 'ZIP 压缩包内不是受支持的镜像文件（.img/.raw/.bin），请先手动解压或检查文件。' >&2
             rm -rf "$unpack_dir" "$STATE/selected-$kind.bin"
             exit 1
             ;;

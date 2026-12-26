@@ -27,14 +27,22 @@ Object.assign(strings.zh, {
   reserveAndroidSize:'Android 保留容量',customSize:'自定义容量（GiB）',
   reserveAndroidNote:'为 Android 保留指定空间，其余可用空间将全部分配给 Linux root 分区。',
   invalidSize:'请输入 16 到 768 之间的整数容量（GiB）。',
-  androidAfter:'Android 保留容量'
+  androidAfter:'Android 保留容量',
+  warnSwapped:'警告：所选镜像看起来放反了分区位置（请核对 ESP 与系统分区），确认无误后再继续刷入。',
+  warnCustomLabel:'提示：镜像卷标与默认 Linux 镜像不一致；若为自定义系统/Windows/macOS 镜像，确认无误后可继续刷入。',
+  warnCustomFs:'提示：检测到非默认文件系统或原始镜像；若为自定义 Linux/Windows/macOS 镜像，确认无误后可继续刷入。',
+  detectedFormat:'检测到格式'
 });
 Object.assign(strings.en, {
   modeRootSize:'Linux root size',modeReserveAndroid:'Reserve for Android',
   reserveAndroidSize:'Space reserved for Android',customSize:'Custom size (GiB)',
   reserveAndroidNote:'Keep the requested space for Android and allocate all remaining free space to Linux root.',
   invalidSize:'Enter a whole number between 16 and 768 GiB.',
-  androidAfter:'Android reserved size'
+  androidAfter:'Android reserved size',
+  warnSwapped:'Warning: This image appears to be in the wrong partition slot (check ESP vs system). Confirm carefully before flashing.',
+  warnCustomLabel:'Notice: Image volume label differs from the default Linux label. Proceed if you are flashing a custom OS, Windows, or macOS image.',
+  warnCustomFs:'Notice: Non-default filesystem or raw image detected. Proceed if you are flashing a custom Linux, Windows, or macOS image.',
+  detectedFormat:'Detected format'
 });
 function validGibToken(text) {
   if (!/^[0-9]{2,3}$/.test(String(text || ''))) return false;
@@ -271,7 +279,16 @@ if (typeof document !== 'undefined') {
       const plan = await nativeAction('storage-plan',operation === 'delete' ? 'delete-return' : operation,argument);
       if (operation === 'flash' && (!Array.isArray(plan.flash_images) || plan.flash_images.length !== images.length || !images.every(kind => plan.flash_images.includes(kind)))) throw new Error(t('invalid'));
       storagePlan = plan; storagePlan.operation = operation;
-      $('storage-dialog-title').textContent = t(operation); $('storage-warning').textContent = operation === 'flash' ? flashWarning(storagePlan.flash_images) : t(operation + 'Warning');
+      $('storage-dialog-title').textContent = t(operation);
+      const baseWarn = operation === 'flash' ? flashWarning(storagePlan.flash_images) : t(operation + 'Warning');
+      const warnLines = [baseWarn];
+      for (const w of (operation === 'flash' && Array.isArray(storagePlan.warnings) ? storagePlan.warnings : [])) {
+        const slot = t(w.kind === 'esp' ? 'espImage' : 'rootImage');
+        const fmt = (w.fs || 'raw') + (w.label ? ' (' + w.label + ')' : '');
+        const msg = w.code === 'swapped' ? t('warnSwapped') : w.code === 'custom_label' ? t('warnCustomLabel') : t('warnCustomFs');
+        warnLines.push('[' + slot + ' · ' + fmt + '] ' + msg);
+      }
+      $('storage-warning').textContent = warnLines.join('\n\n');
       $('storage-size-choice').hidden = true; $('storage-confirm').textContent = t(operation === 'delete' ? 'deleteConfirm' : operation);
       $('storage-plan-details').replaceChildren();
       const details = [];
