@@ -11,8 +11,8 @@
   "kernel_version": "7.3.11",
   "base_commit": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f",
   "base_tree": "b09639ffdbb53904a8c7fa51f19afbbc1db3f165",
-  "target_tree": "ca4fa1916820b6e688e0a4fc501e0be80470d104",
-  "original_target_commit": "bfa28afae4894fd1a3592e0c62013710bea19a16",
+  "target_tree": "e7730c9062fc4c2e969ec30abb8ebdb2aa510c60",
+  "original_target_commit": "cd96f9b2eb5a683ac38c916b01d1b937b3d585e1",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -4214,7 +4214,7 @@
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI/commit/cc2d1c459735db0e1962239b5959fc02527ac4fa",
-        "drop_when": "The accepted Piano charger applies the factory 30 mV ordinary PMIC compensation only at measured 48–54 C, while leaving JEITA stop and recovery thresholds and authenticated FFC compensation unchanged."
+        "drop_when": "The accepted Piano charger applies the factory 30 mV ordinary PMIC compensation only at measured 48\u201354 C, while leaving JEITA stop and recovery thresholds and authenticated FFC compensation unchanged."
       }
     },
     {
@@ -7270,6 +7270,19 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "The ath12k binding allows local-mac-address."
+      }
+    },
+    {
+      "file": "0774-LOCAL-hid-nanosic-fix-miauth-handshake-and-async-token.patch",
+      "sha256": "61d5593902f606195e0b4c624bc5ab93d7a6beba5b1c0038126660c873d44536",
+      "original_commit": "cd96f9b2eb5a683ac38c916b01d1b937b3d585e1",
+      "original_parent": "bfa28afae4894fd1a3592e0c62013710bea19a16",
+      "committer_date": "2026-12-26T20:05:00+08:00",
+      "tree": "e7730c9062fc4c2e969ec30abb8ebdb2aa510c60",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Drop once Nanosic WN8030 driver with async MiAuth and dynamic key_meta is upstreamed."
       }
     }
   ],

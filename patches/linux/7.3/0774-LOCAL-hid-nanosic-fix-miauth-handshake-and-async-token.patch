@@ -1,0 +1,489 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <slwyts@tuta.io>
+Date: Sat, 26 Dec 2026 20:05:00 +0800
+Subject: [PATCH] HID: nanosic: fix MiAuth boot race, dynamic key_meta, and
+ non-blocking token handoff
+
+Four issues affected Xiaomi keyboard MiAuth on Nanosic WN8030:
+
+1. Boot/hotplug race: if the keyboard cover attached and sent 0x24 before userspace opened /dev/nanosic_auth, nanosic_auth_open() never re-initiated 0x31 (MIAUTH). Track auth_needed and schedule an async 0x31 kick whenever /dev/nanosic_auth is opened with an attached keyboard or pending auth request.
+
+2. Static challenge and hardcoded key_meta: replace the fixed 16-byte challenge with get_random_bytes() and select key_meta dynamically from the 0x31 response (checking bit 6 of the first slot with fallback to {0,0,0,2}), exposing it via a backwards-compatible 36-byte v2 read layout alongside the legacy 32-byte layout.
+
+3. Blocking the threaded IRQ handler: stop calling wait_for_completion_interruptible_timeout(..., 5000) inside nanosic_wn8030_handle_vendor(). Wake poll/read waiters immediately on 0x32 and send 0x33 plus backlight sync when userspace writes the 16-byte token.
+
+4. Bridge idle sleep interaction: hold a bounded runtime PM reference across the short MiAuth handshake (with a 10s safety timeout and clean release on token completion, detach, fd close, suspend, or remove) so idle bridge sleep does not drop re-authentication frames.
+
+Signed-off-by: slwyts <slwyts@tuta.io>
+---
+ drivers/hid/hid-nanosic-wn8030.c | 307 ++++++++++++++++++++++++++-----
+ 1 file changed, 258 insertions(+), 49 deletions(-)
+
+diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
+index 41bdda0..b510ba6 100644
+--- a/drivers/hid/hid-nanosic-wn8030.c
++++ b/drivers/hid/hid-nanosic-wn8030.c
+@@ -19,6 +19,7 @@
+ #include <linux/of.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/poll.h>
++#include <linux/random.h>
+ #include <linux/regmap.h>
+ #include <linux/slab.h>
+ #include <linux/uaccess.h>
+@@ -36,6 +37,7 @@
+ /* Idle intervals used by the Piano MCU while the panel is on and off. */
+ #define WN8030_IDLE_MS		20000
+ #define WN8030_BLANK_IDLE_MS	1000
++#define WN8030_AUTH_TIMEOUT_MS	10000
+ 
+ /* Register byte of the bootloader commands */
+ #define WN8030_BL_REG 0x5c
+@@ -142,13 +144,19 @@ struct nanosic_wn8030 {
+ 
+ 	/* Authentication */
+ 	struct miscdevice auth_misc;
++	struct mutex auth_mutex;
++	struct mutex auth_pm_mutex;
++	struct work_struct auth_start_work;
++	struct delayed_work auth_timeout_work;
+ 	wait_queue_head_t auth_read_wq;
+-	struct completion auth_token_ready;
+ 	bool auth_open;
++	bool auth_needed;
+ 	bool auth_request_pending;
++	bool auth_token_expected;
++	bool auth_pm_held;
+ 	u8 auth_uid[16];
++	u8 auth_key_meta[4];
+ 	u8 auth_challenge[16];
+-	u8 auth_token[16];
+ };
+ 
+ static const struct regmap_config nanosic_wn8030_regmap_config = {
+@@ -1057,6 +1065,81 @@ static int nanosic_wn8030_xm_auth_s5t1(struct nanosic_wn8030 *nanosic, u8 *token
+ 	return nanosic_wn8030_cmd(nanosic, buf);
+ }
+ 
++static int nanosic_wn8030_auth_hold_pm(struct nanosic_wn8030 *nanosic)
++{
++	int ret = 0;
++
++	if (!nanosic->ready_gpio)
++		return 0;
++
++	guard(mutex)(&nanosic->auth_pm_mutex);
++	if (!nanosic->auth_pm_held) {
++		ret = pm_runtime_resume_and_get(nanosic->dev);
++		if (ret < 0)
++			return ret;
++		nanosic->auth_pm_held = true;
++	}
++	mod_delayed_work(system_wq, &nanosic->auth_timeout_work,
++			 msecs_to_jiffies(WN8030_AUTH_TIMEOUT_MS));
++	return 0;
++}
++
++static void nanosic_wn8030_auth_drop_pm(struct nanosic_wn8030 *nanosic)
++{
++	if (!nanosic->ready_gpio)
++		return;
++
++	guard(mutex)(&nanosic->auth_pm_mutex);
++	if (nanosic->auth_pm_held) {
++		nanosic->auth_pm_held = false;
++		pm_runtime_put_autosuspend(nanosic->dev);
++	}
++}
++
++static void nanosic_wn8030_auth_timeout_work(struct work_struct *work)
++{
++	struct nanosic_wn8030 *nanosic =
++		container_of(work, struct nanosic_wn8030, auth_timeout_work.work);
++
++	scoped_guard(mutex, &nanosic->auth_mutex) {
++		if (nanosic->auth_token_expected)
++			dev_warn(nanosic->dev, "keyboard auth handshake timed out\n");
++		nanosic->auth_token_expected = false;
++		WRITE_ONCE(nanosic->auth_request_pending, false);
++	}
++	nanosic_wn8030_auth_drop_pm(nanosic);
++}
++
++static void nanosic_wn8030_auth_start_work(struct work_struct *work)
++{
++	struct nanosic_wn8030 *nanosic =
++		container_of(work, struct nanosic_wn8030, auth_start_work);
++	bool run;
++	int ret;
++
++	if (READ_ONCE(nanosic->suspended))
++		return;
++
++	scoped_guard(mutex, &nanosic->auth_mutex) {
++		run = nanosic->auth_open && READ_ONCE(nanosic->keyboard_attached);
++		if (run)
++			nanosic->auth_needed = false;
++	}
++	if (!run)
++		return;
++
++	ret = nanosic_wn8030_auth_hold_pm(nanosic);
++	if (ret)
++		return;
++
++	ret = nanosic_wn8030_xm_auth_init(nanosic);
++	if (ret) {
++		dev_warn(nanosic->dev, "failed to start keyboard auth: %d\n", ret);
++		cancel_delayed_work(&nanosic->auth_timeout_work);
++		nanosic_wn8030_auth_drop_pm(nanosic);
++	}
++}
++
+ static int nanosic_wn8030_output_report(struct hid_device *hid, u8 *buf, size_t count)
+ {
+ 	struct nanosic_wn8030 *nanosic = hid->driver_data;
+@@ -1265,6 +1348,16 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+ 		}
+ 		mutex_unlock(&nanosic->conn_mutex);
+ 
++		if (notify_plugin && !plugin_attached) {
++			scoped_guard(mutex, &nanosic->auth_mutex) {
++				nanosic->auth_needed = false;
++				WRITE_ONCE(nanosic->auth_request_pending, false);
++				nanosic->auth_token_expected = false;
++			}
++			cancel_delayed_work(&nanosic->auth_timeout_work);
++			nanosic_wn8030_auth_drop_pm(nanosic);
++		}
++
+ 		if (notify_plugin) {
+ 			u16 hinge_flags;
+ 
+@@ -1287,41 +1380,59 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic,
+ 	/* WN8012(KB) -> HOST, kb auth */
+ 	/* 0x0/0x1 - init auth, 0x64 - repeat request auth */
+ 	else if (p[4] == 0x24) {
+-		if (nanosic->auth_open)
+-			nanosic_wn8030_xm_auth_init(nanosic);
++		bool open;
++
++		scoped_guard(mutex, &nanosic->auth_mutex) {
++			nanosic->auth_needed = true;
++			open = nanosic->auth_open;
++		}
++		if (open)
++			schedule_work(&nanosic->auth_start_work);
+ 	}
+ 	/* WN8012(KB) -> HOST, kb auth init */
+ 	else if (p[4] == 0x31 && len >= 24) {
+-		/* Use offline auth */
+-		u8 key_meta[4] = { 0x00, 0x00, 0x00, 0x02 };
+-		u8 challenge[16] = { 0x80, 0x3d, 0x84, 0x36,
+-				     0x29, 0x82, 0xde, 0x6a,
+-				     0x0e, 0x68, 0x1d, 0x3d,
+-				     0x6b, 0x32, 0xa5, 0xa6 };
++		static const u8 default_key_meta[4] = { 0x00, 0x00, 0x00, 0x02 };
++		u8 key_meta[4];
++		u8 challenge[16];
+ 
+-		reinit_completion(&nanosic->auth_token_ready);
+-		memcpy(nanosic->auth_uid, &p[8], 16);
++		if (len >= 32) {
++			const u8 *km = (p[24] & 0x40) ? &p[28] : &p[24];
++
++			if (km[0] || km[1] || km[2] || km[3])
++				memcpy(key_meta, km, sizeof(key_meta));
++			else
++				memcpy(key_meta, default_key_meta, sizeof(key_meta));
++		} else {
++			memcpy(key_meta, default_key_meta, sizeof(key_meta));
++		}
++		get_random_bytes(challenge, sizeof(challenge));
++
++		scoped_guard(mutex, &nanosic->auth_mutex) {
++			memcpy(nanosic->auth_uid, &p[8], sizeof(nanosic->auth_uid));
++			memcpy(nanosic->auth_key_meta, key_meta, sizeof(nanosic->auth_key_meta));
++			WRITE_ONCE(nanosic->auth_request_pending, false);
++			nanosic->auth_token_expected = false;
++		}
+ 
+ 		nanosic_wn8030_xm_auth_s3t1(nanosic, key_meta, challenge);
++		memzero_explicit(challenge, sizeof(challenge));
+ 	}
+-	/* WN8012(KB) -> HOST, kb auth s3t1 */
++	/* WN8012(KB) -> HOST, kb auth s3t1 (non-blocking handoff to userspace) */
+ 	else if (p[4] == 0x32 && len >= 38) {
+-		memcpy(nanosic->auth_challenge, &p[22], 16);
+-		nanosic->auth_request_pending = true;
+-		wake_up_interruptible(&nanosic->auth_read_wq);
+-		if (wait_for_completion_interruptible_timeout(&nanosic->auth_token_ready,
+-							      msecs_to_jiffies(5000)) <= 0) {
+-			dev_err(nanosic->dev, "timeout waiting for keyboard auth token\n");
+-		} else {
+-			int ret;
+-
+-			ret = nanosic_wn8030_xm_auth_s5t1(nanosic, nanosic->auth_token);
+-			if (!ret) {
+-				mutex_lock(&nanosic->conn_mutex);
+-				nanosic_wn8030_sync_kbd_backlight(nanosic);
+-				mutex_unlock(&nanosic->conn_mutex);
++		bool notify = false;
++
++		scoped_guard(mutex, &nanosic->auth_mutex) {
++			if (nanosic->auth_open) {
++				memcpy(nanosic->auth_challenge, &p[22],
++				       sizeof(nanosic->auth_challenge));
++				WRITE_ONCE(nanosic->auth_request_pending, true);
++				nanosic->auth_token_expected = true;
++				notify = true;
+ 			}
+ 		}
++		if (notify)
++			wake_up_interruptible_poll(&nanosic->auth_read_wq,
++						   EPOLLIN | EPOLLRDNORM);
+ 	}
+ }
+ 
+@@ -1978,15 +2089,27 @@ struct nanosic_auth_req {
+ 	u8 challenge[16];
+ };
+ 
++struct nanosic_auth_req_v2 {
++	u8 uid[16];
++	u8 challenge[16];
++	u8 key_meta[4];
++};
++
+ static int nanosic_auth_open(struct inode *inode, struct file *file)
+ {
+ 	struct nanosic_wn8030 *nanosic =
+ 		container_of(file->private_data, struct nanosic_wn8030, auth_misc);
++	bool kick;
+ 
+-	if (nanosic->auth_open)
+-		return -EBUSY;
+-	nanosic->auth_open = true;
++	scoped_guard(mutex, &nanosic->auth_mutex) {
++		if (nanosic->auth_open)
++			return -EBUSY;
++		nanosic->auth_open = true;
++		kick = READ_ONCE(nanosic->keyboard_attached) || nanosic->auth_needed;
++	}
+ 	file->private_data = nanosic;
++	if (kick)
++		schedule_work(&nanosic->auth_start_work);
+ 	return 0;
+ }
+ 
+@@ -1994,7 +2117,14 @@ static int nanosic_auth_release(struct inode *inode, struct file *file)
+ {
+ 	struct nanosic_wn8030 *nanosic = file->private_data;
+ 
+-	nanosic->auth_open = false;
++	scoped_guard(mutex, &nanosic->auth_mutex) {
++		nanosic->auth_open = false;
++		WRITE_ONCE(nanosic->auth_request_pending, false);
++		nanosic->auth_token_expected = false;
++	}
++	cancel_work_sync(&nanosic->auth_start_work);
++	cancel_delayed_work_sync(&nanosic->auth_timeout_work);
++	nanosic_wn8030_auth_drop_pm(nanosic);
+ 	return 0;
+ }
+ 
+@@ -2002,25 +2132,37 @@ static ssize_t nanosic_auth_read(struct file *file, char __user *buf,
+ 				 size_t count, loff_t *off)
+ {
+ 	struct nanosic_wn8030 *nanosic = file->private_data;
+-	struct nanosic_auth_req req;
++	struct nanosic_auth_req_v2 req;
+ 	int ret;
+ 
+-	if (count != sizeof(req))
++	if (count != sizeof(struct nanosic_auth_req) &&
++	    count != sizeof(struct nanosic_auth_req_v2))
+ 		return -EINVAL;
+ 
+-	ret = wait_event_interruptible(nanosic->auth_read_wq,
+-				       nanosic->auth_request_pending);
+-	if (ret)
+-		return ret;
+-
+-	memcpy(req.uid, nanosic->auth_uid, sizeof(req.uid));
+-	memcpy(req.challenge, nanosic->auth_challenge, sizeof(req.challenge));
+-	nanosic->auth_request_pending = false;
+-
+-	if (copy_to_user(buf, &req, sizeof(req)))
+-		return -EFAULT;
++	for (;;) {
++		scoped_guard(mutex, &nanosic->auth_mutex) {
++			if (nanosic->auth_request_pending) {
++				memcpy(req.uid, nanosic->auth_uid, sizeof(req.uid));
++				memcpy(req.challenge, nanosic->auth_challenge,
++				       sizeof(req.challenge));
++				memcpy(req.key_meta, nanosic->auth_key_meta,
++				       sizeof(req.key_meta));
++				WRITE_ONCE(nanosic->auth_request_pending, false);
++				goto copy_out;
++			}
++		}
++		if (file->f_flags & O_NONBLOCK)
++			return -EAGAIN;
++		ret = wait_event_interruptible(nanosic->auth_read_wq,
++					       READ_ONCE(nanosic->auth_request_pending));
++		if (ret)
++			return ret;
++	}
+ 
+-	return sizeof(req);
++copy_out:
++	ret = copy_to_user(buf, &req, count) ? -EFAULT : count;
++	memzero_explicit(&req, sizeof(req));
++	return ret;
+ }
+ 
+ static ssize_t nanosic_auth_write(struct file *file, const char __user *buf,
+@@ -2028,6 +2170,8 @@ static ssize_t nanosic_auth_write(struct file *file, const char __user *buf,
+ {
+ 	struct nanosic_wn8030 *nanosic = file->private_data;
+ 	u8 token[16];
++	bool expected;
++	int ret;
+ 
+ 	if (count != sizeof(token))
+ 		return -EINVAL;
+@@ -2035,10 +2179,45 @@ static ssize_t nanosic_auth_write(struct file *file, const char __user *buf,
+ 	if (copy_from_user(token, buf, sizeof(token)))
+ 		return -EFAULT;
+ 
+-	memcpy(nanosic->auth_token, token, sizeof(token));
+-	complete(&nanosic->auth_token_ready);
++	if (!READ_ONCE(nanosic->keyboard_attached)) {
++		memzero_explicit(token, sizeof(token));
++		return -ENODEV;
++	}
++	if (READ_ONCE(nanosic->suspended)) {
++		memzero_explicit(token, sizeof(token));
++		return -EHOSTDOWN;
++	}
++
++	scoped_guard(mutex, &nanosic->auth_mutex) {
++		expected = nanosic->auth_token_expected;
++		nanosic->auth_token_expected = false;
++	}
++	if (!expected) {
++		memzero_explicit(token, sizeof(token));
++		return -ESTALE;
++	}
++
++	ret = nanosic_wn8030_xm_auth_s5t1(nanosic, token);
++	memzero_explicit(token, sizeof(token));
++	if (!ret) {
++		mutex_lock(&nanosic->conn_mutex);
++		nanosic_wn8030_sync_kbd_backlight(nanosic);
++		mutex_unlock(&nanosic->conn_mutex);
++	}
++	cancel_delayed_work_sync(&nanosic->auth_timeout_work);
++	nanosic_wn8030_auth_drop_pm(nanosic);
+ 
+-	return sizeof(token);
++	return ret ? ret : sizeof(token);
++}
++
++static __poll_t nanosic_auth_poll(struct file *file, poll_table *wait)
++{
++	struct nanosic_wn8030 *nanosic = file->private_data;
++
++	poll_wait(file, &nanosic->auth_read_wq, wait);
++	if (READ_ONCE(nanosic->auth_request_pending))
++		return EPOLLIN | EPOLLRDNORM;
++	return 0;
+ }
+ 
+ static const struct file_operations nanosic_auth_fops = {
+@@ -2047,6 +2226,8 @@ static const struct file_operations nanosic_auth_fops = {
+ 	.release = nanosic_auth_release,
+ 	.read = nanosic_auth_read,
+ 	.write = nanosic_auth_write,
++	.poll = nanosic_auth_poll,
++	.llseek = noop_llseek,
+ };
+ 
+ static irqreturn_t nanosic_wn8030_wake_irq(int irq, void *data)
+@@ -2276,8 +2457,12 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+ 	nanosic->hall_handler.id_table = nanosic_wn8030_hall_ids;
+ 	nanosic->hall_handler.private = nanosic;
+ 
++	mutex_init(&nanosic->auth_mutex);
++	mutex_init(&nanosic->auth_pm_mutex);
++	INIT_WORK(&nanosic->auth_start_work, nanosic_wn8030_auth_start_work);
++	INIT_DELAYED_WORK(&nanosic->auth_timeout_work, nanosic_wn8030_auth_timeout_work);
+ 	init_waitqueue_head(&nanosic->auth_read_wq);
+-	init_completion(&nanosic->auth_token_ready);
++	nanosic->auth_key_meta[3] = 0x02;
+ 	spin_lock_init(&nanosic->hinge_lock);
+ 	init_waitqueue_head(&nanosic->hinge_read_wq);
+ 	nanosic->hinge_sample.version = NANOSIC_HINGE_ABI_VERSION;
+@@ -2356,6 +2541,9 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+ 					IRQF_ONESHOT | IRQF_TRIGGER_RISING,
+ 					"nanosic_wn8030_irq", nanosic);
+ 	if (ret) {
++		disable_work_sync(&nanosic->auth_start_work);
++		disable_delayed_work_sync(&nanosic->auth_timeout_work);
++		nanosic_wn8030_auth_drop_pm(nanosic);
+ 		nanosic_wn8030_pm_stop(nanosic);
+ 		ret = dev_err_probe(nanosic->dev, ret, "failed to request irq %d\n", client->irq);
+ 		goto err_input;
+@@ -2384,6 +2572,9 @@ static void nanosic_wn8030_remove(struct i2c_client *client)
+ 	disable_irq(nanosic->client->irq);
+ 	scoped_guard(mutex, &nanosic->io_mutex)
+ 		WRITE_ONCE(nanosic->suspended, true);
++	disable_work_sync(&nanosic->auth_start_work);
++	disable_delayed_work_sync(&nanosic->auth_timeout_work);
++	nanosic_wn8030_auth_drop_pm(nanosic);
+ 	nanosic_wn8030_pm_stop(nanosic);
+ 	input_unregister_handler(&nanosic->hall_handler);
+ 	disable_delayed_work_sync(&nanosic->wake_worker);
+@@ -2419,6 +2610,11 @@ static int nanosic_wn8030_resume(struct device *dev)
+ 		if (!nanosic->panel_off)
+ 			ret = nanosic_wn8030_set_kb_power(nanosic, true);
+ 		schedule_work(&nanosic->input_state_work);
++		scoped_guard(mutex, &nanosic->auth_mutex) {
++			if (nanosic->auth_open && nanosic->auth_needed &&
++			    READ_ONCE(nanosic->keyboard_attached))
++				schedule_work(&nanosic->auth_start_work);
++		}
+ 		return ret;
+ 	}
+ 
+@@ -2470,6 +2666,17 @@ static int nanosic_wn8030_suspend(struct device *dev)
+ 		scoped_guard(mutex, &nanosic->io_mutex)
+ 			WRITE_ONCE(nanosic->suspended, true);
+ 
++		cancel_work_sync(&nanosic->auth_start_work);
++		cancel_delayed_work_sync(&nanosic->auth_timeout_work);
++		scoped_guard(mutex, &nanosic->auth_mutex) {
++			if (nanosic->auth_token_expected || nanosic->auth_request_pending) {
++				nanosic->auth_needed = true;
++				nanosic->auth_token_expected = false;
++				WRITE_ONCE(nanosic->auth_request_pending, false);
++			}
++		}
++		nanosic_wn8030_auth_drop_pm(nanosic);
++
+ 		/* System suspend can precede the display's disable callback.
+ 		 * Drain the low-power reply before the IRQ becomes a wake source.
+ 		 */
+@@ -2501,6 +2708,8 @@ static int nanosic_wn8030_suspend(struct device *dev)
+ 	disable_irq(nanosic->client->irq);
+ 	cancel_delayed_work_sync(&nanosic->wake_worker);
+ 	cancel_work_sync(&nanosic->input_state_work);
++	cancel_work_sync(&nanosic->auth_start_work);
++	cancel_delayed_work_sync(&nanosic->auth_timeout_work);
+ 
+ 	gpiod_set_value_cansleep(nanosic->sleep_gpio, 1);
+ 	msleep(10);
+-- 
+2.53.0
+
