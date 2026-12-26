@@ -1,0 +1,27 @@
+Subject: [PATCH] ext4_fwrite: report journal commit failures to the caller
+
+A partial write can still commit the data written before ENOSPC. Keep
+the original error in that case. Otherwise report a failed commit so
+the firmware cannot treat an uncommitted variable store as durable.
+
+--- a/src/ext4.c
++++ b/src/ext4.c
+@@ -2080,12 +2080,15 @@ Finish:
+ 	if (r == EOK)
+ 		r = rr;
+ 
+-	if (commit && rr == EOK)
+-		ext4_trans_stop(file->mp);
+-	else
++	if (commit && rr == EOK) {
++		rr = ext4_trans_stop(file->mp);
++		if (r == EOK)
++			r = rr;
++	} else {
+ 		ext4_trans_abort(file->mp);
++	}
+ 
+ 	EXT4_MP_UNLOCK(file->mp);
+ 	return r;
+ }
+ 

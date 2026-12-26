@@ -14,7 +14,7 @@ def patches(root, stage=None):
     if manifest.get('schema_version') != 1:
         raise ValueError('Unsupported firmware patch series')
     for row in manifest['patches']:
-        if row.get('stage') not in (None, 'product-sec'):
+        if row.get('stage') not in (None, 'product-sec', 'lwext4'):
             raise ValueError('Unknown firmware patch stage: ' + row['stage'])
         if stage is not None and row.get('stage') != stage:
             continue
@@ -28,6 +28,8 @@ def patches(root, stage=None):
 
 def apply(root=ROOT):
     for row, patch in patches(root):
+        if row.get('stage') == 'lwext4':
+            continue  # prepare_ext4 applies this after verifying the source archive.
         repo = root / row['repository']
         head = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
         if head != row['base_commit']:

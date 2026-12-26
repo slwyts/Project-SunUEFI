@@ -302,41 +302,6 @@ index f2c3f0a..4aabce5 100644
    ##  @libraryclass  Provides most usb APIs to support the Hid requests defined in Usb Hid 1.1 spec
    #                  and the standard requests defined in Usb 1.1 spec.
    ##
-diff --git a/SecurityPkg/Library/AuthVariableLib/AuthService.c b/SecurityPkg/Library/AuthVariableLib/AuthService.c
-index c60bb81..3a333a1 100644
---- a/SecurityPkg/Library/AuthVariableLib/AuthService.c
-+++ b/SecurityPkg/Library/AuthVariableLib/AuthService.c
-@@ -29,6 +29,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
- 
- #include <Protocol/VariablePolicy.h>
- #include <Library/VariablePolicyLib.h>
-+#include <Library/UefiRuntimeLib.h>
- 
- #define SHA_DIGEST_SIZE_MAX  SHA512_DIGEST_SIZE
- 
-@@ -2632,6 +2633,10 @@ VerifyTimeBasedPayloadAndUpdate (
-   AUTH_VARIABLE_INFO             OrgVariableInfo;
-   BOOLEAN                        IsDel;
- 
-+  if (EfiAtRuntime ()) {
-+    return EFI_WRITE_PROTECTED;
-+  }
-+
-   ZeroMem (&OrgVariableInfo, sizeof (OrgVariableInfo));
-   FindStatus = mAuthVarLibContextIn->FindVariable (
-                                        VariableName,
-diff --git a/SecurityPkg/Library/AuthVariableLib/AuthVariableLib.inf b/SecurityPkg/Library/AuthVariableLib/AuthVariableLib.inf
-index 1c8421c..d5d7458 100644
---- a/SecurityPkg/Library/AuthVariableLib/AuthVariableLib.inf
-+++ b/SecurityPkg/Library/AuthVariableLib/AuthVariableLib.inf
-@@ -43,6 +43,7 @@
-   BaseCryptLib
-   PlatformSecureLib
-   VariablePolicyLib
-+  UefiRuntimeLib
-   CryptoIndicatorRegistrationLib  # MU_CHANGE
-   EcitEncodingLib  # MU_CHANGE
- 
 diff --git a/ShellPkg/Library/UefiShellDriver1CommandsLib/DrvCfg.c b/ShellPkg/Library/UefiShellDriver1CommandsLib/DrvCfg.c
 index ad183fb..7b5291b 100644
 --- a/ShellPkg/Library/UefiShellDriver1CommandsLib/DrvCfg.c

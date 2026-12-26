@@ -17,7 +17,7 @@
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
       "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore.patch",
-      "sha256": "bc63ea3b20cdc21c2f196be5daa9f810255e66d1210deaf527b6b459cf0f2142",
+      "sha256": "b80db111f4349cf6fd0f829026d593b68c8880d6929ce9b6e92d3951474b15c0",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -146,6 +146,16 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "Drop once SimpleInit supports the product boot menu, translated labels and managed power actions without downstream changes."
+      }
+    },
+    {
+      "stage": "lwext4",
+      "patch": "lwext4/b2d8fe0/0001-report-write-commit-errors.patch",
+      "sha256": "0506b21eb06e6c1b0cfcb8b350492584015dfcef61e16ebe9174a56637b7a63a",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/gkostka/lwext4",
+        "drop_when": "Drop when ext4_fwrite reports journal commit failures while preserving earlier write errors."
       }
     }
   ],

@@ -4,8 +4,11 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tarfile
 import urllib.request
+
+from apply_firmware_patches import patches
 
 
 def prepare(root, target):
@@ -37,17 +40,16 @@ def prepare(root, target):
             path = library / path
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(archive.extractfile(entry).read())
-    # Do not compile formatting/partitioning utilities into the firmware.
+    series = [patch.resolve() for _, patch in patches(root, 'lwext4')]
+    if not series:
+        raise ValueError('Missing lwext4 firmware patches')
+    for patch in series:
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', patch],
+                       cwd=library, check=True)
+    # UEFI supplies the partition handle. Skip partition scanning and formatting.
+    excluded = {'ext4_mkfs.c', 'ext4_mbr.c', 'ext4_partition.c'}
     sources = sorted(path.relative_to(destination).as_posix() for path in
-                     (library / 'src').glob('*.c') if path.name not in ('ext4_mkfs.c', 'ext4_mbr.c'))
-    # lwext4's high-level fwrite overwrites an earlier IO error with the inode
-    # release result. Preserve errors; the device backend also latches failures.
-    api=library/'src/ext4.c'
-    text=api.read_text()
-    old='Finish:\n\tr = ext4_fs_put_inode_ref(&ref);\n\n\tif (r != EOK)\n\t\text4_trans_abort(file->mp);\n\telse\n\t\text4_trans_stop(file->mp);'
-    new='Finish:\n\t{ int release = ext4_fs_put_inode_ref(&ref); if (r == EOK) r = release; }\n\n\tif (r != EOK)\n\t\text4_trans_abort(file->mp);\n\telse\n\t\tr = ext4_trans_stop(file->mp);'
-    if text.count(old)!=1:raise ValueError('lwext4 fwrite error boundary changed')
-    api.write_text(text.replace(old,new,1))
+                     (library / 'src').glob('*.c') if path.name not in excluded)
     inf = destination / 'PianoExt4Lib.inf'
     # BaseTools expands MODULE_DIR to a package-relative path when it emits a
     # compiler response file, unlike the absolute make variable. Use the

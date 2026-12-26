@@ -315,7 +315,8 @@ Android 恢复。ext4 驱动在产品核心内部访问 UFS，UEFI 应用只能�
 存在未关闭文件或无法确认 DMA 已停止时拒绝系统启动交接，不强行释放。
 
 lwext4 的固定来源在 [`config/uefi-ext4.json`](../../../config/uefi-ext4.json)，
-不编译分区或格式化工具。完整原始 `persist` 备份在
+不编译分区或格式化工具。[写入补丁](../../../patches/firmware/lwext4/b2d8fe0/0001-report-write-commit-errors.patch)
+让 `ext4_fwrite()` 返回日志事务的提交错误。如果此前写入已经失败，保留首次错误。完整原始 `persist` 备份在
 [`vendor/piano/backups/`](../../../vendor/piano/backups/)，不参与固件构建。
 
 实现位于 `uefi/components/ext4/` 和 `uefi/components/nv/`，由
@@ -323,9 +324,8 @@ lwext4 的固定来源在 [`config/uefi-ext4.json`](../../../config/uefi-ext4.js
 实机已完成保存、重启恢复和启动现有 Linux；退出后只读导出的分区副本通过
 `e2fsck -fn`，两个变量副本的 CRC32 均一致。
 
-上游 `SecureBootHandlerLib` 的文件系统扫描曾遗漏关闭根目录，导致 ext4
-拒绝卸载。修正在 `patches/firmware/series.json` 中登记的补丁里：每个扫描
-句柄都配对关闭，通知缓冲只释放一次，不绕过文件系统的打开文件检查。
+Mu Silicium 的 `SecureBootHandlerLib` 在扫描每个文件系统后关闭根目录句柄，
+确保扫描结束后 ext4 可以正常卸载。
 
 ## 电源动作与退出
 
