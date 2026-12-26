@@ -1,6 +1,5 @@
 """Execute exact patched upstream wait/prompt/menu/cleanup code on the host."""
 import platform
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -24,7 +23,8 @@ def function(text,name):
         depth+=(text[end]=='{')-(text[end]=='}');end+=1
     return text[m.start():end]
 
-def generated(root):
+def extract_ui_sources(root, out):
+    """Extract patched firmware functions and the branches used by the host test."""
     display=(root/(prepare.DISPLAY+'FormDisplay.c')).read_text()
     cdl=(root/(prepare.CDL+'CustomizedDisplayLibInternal.c')).read_text()
     shell=(root/(prepare.SHELL+'Shell.c')).read_text()
@@ -46,45 +46,42 @@ def generated(root):
     reboot_begin=simple.index('int adv_reboot(');reboot_end=simple.index('\n}\n',reboot_begin)+2
     popup_begin=console.index('  if (Key != NULL) {\n',console.index('CreatePopUp ('))
     popup_end=console.index('\n}\n',popup_begin)
-    popup='VOID ActualPopupWait(EFI_INPUT_KEY *Key) {EFI_STATUS Status;UINTN EventIndex;\n'+console[popup_begin:popup_end]+'\n}\n'
+    (out / 'PopupWait.inc').write_text(console[popup_begin:popup_end])
     read_begin=reader.index('    PianoProductPumpApplication (PIANO_PRODUCT_PUMP_APP, 1000);',reader.index('FileInterfaceStdInRead ('))
     read_end=reader.index('    //\n    // Press PageUp',read_begin)
     read_tail=reader[reader.index('  *BufferSize = StringLen * sizeof (CHAR16);',read_end):reader.index('\n}\n',read_end)]
-    readline='''EFI_STATUS ActualConsoleRead(VOID *Unused,UINTN *BufferSize,VOID *Buffer) {
-CHAR16 *CurrentString=Buffer; UINTN MaxStr=*BufferSize/sizeof(CHAR16),StringLen=0,EventIndex=0;
-EFI_INPUT_KEY Key;EFI_STATUS Status=EFI_SUCCESS;EFI_SHELL_FILE_INFO *TabCompleteList=AllocateZeroPool(8);
-(void)Unused;
-do {
-'''+reader[read_begin:read_end]+'''break;
-} while (TRUE);
-'''+read_tail+'\n}\n'
+    (out / 'ShellReadKey.inc').write_text(reader[read_begin:read_end])
+    (out / 'ShellReadCleanup.inc').write_text(read_tail)
     main_cleanup=shell[shell.index('FreeResources:\n'):shell.index('\n}\n',shell.index('FreeResources:\n'))]
-    main='EFI_STATUS ActualShellCleanup(VOID) { EFI_STATUS Status=EFI_ABORTED; SPLIT_LIST *Split;\n'+main_cleanup+'\n}\n'
+    (out / 'ShellCleanup.inc').write_text(main_cleanup)
     cfread=display[display.index('      case CfReadKey:\n'):display.index('        switch (Key.UnicodeChar)',display.index('      case CfReadKey:\n'))]
     cfexit=display[display.index('      case CfExit:\n'):display.index('      default:\n',display.index('      case CfExit:\n'))]
-    menu='''EFI_STATUS ActualMenu(VOID) {
-UINTN ControlFlag=CfReadKey; EFI_STATUS Status; UI_EVENT_TYPE EventType=UIEventNone; EFI_INPUT_KEY Key;
-CHAR16 *HelpString=AllocateZeroPool(8),*HelpHeaderString=AllocateZeroPool(8),*HelpBottomString=AllocateZeroPool(8);
-for (;;) {switch(ControlFlag){
-'''+cfread+'''return EFI_NOT_READY;
-'''+cfexit+'''default:abort();}}
-}
-'''
+    (out / 'CfReadKey.inc').write_text(cfread)
+    (out / 'CfExit.inc').write_text(cfexit)
     browser_hook=browser[browser.index('    Status = DisplayForm ();\n',browser.index('SetupBrowser (')):browser.index('    //\n    // Check Selected Statement',browser.index('    Status = DisplayForm ();\n',browser.index('SetupBrowser (')))]
     close_begin=browser.index('    if ((ConfigAccess != NULL) &&\n',browser.index('// Before exit the form,'))
     close_end=browser.index('  } while (Selection->Action == UI_ACTION_REFRESH_FORM);',close_begin)
     done_begin=browser.index('Done:\n',close_end)
     done_end=browser.index('\n}\n',done_begin)
-    close='EFI_STATUS ActualBrowserClose(UI_MENU_SELECTION *Selection) {EFI_STATUS Status;VOID *ConfigAccess=(VOID *)1;VOID *NotifyHandle=(VOID *)2;\n'+browser_hook+browser[close_begin:close_end]+browser[done_begin:done_end]+'\n}\n'
+    (out / 'BrowserClose.inc').write_text('\n'.join((
+        browser_hook, browser[close_begin:close_end], browser[done_begin:done_end],
+    )))
     input_begin=browser.index('  if (PianoProductUiReturnRequested ()) {\n',browser.index('DisplayForm ('))
     input_end=browser.index('\n}\n',input_begin)
-    input_branch='EFI_STATUS ActualInputBranch(USER_INPUT UserInput) {EFI_STATUS Status;\n'+browser[input_begin:input_end]+'\n}\n'
+    (out / 'BrowserInput.inc').write_text(browser[input_begin:input_end])
     reboot_boot=boot[boot.index('int run_boot_reboot('):boot.index('\n}\n',boot.index('int run_boot_reboot('))+2]
     countdown=bootmenu[bootmenu.index('static void bootmenu_auto_boot_cb('):bootmenu.index('static void bootmenu_add(')]
-    return '\n\n'.join((function(display,'UiWaitForEvent'),function(cdl,'WaitForKeyStroke'),readline,function(shell,'DoShellPrompt'),menu,close,input_branch,popup,
-                        front_keys,function(support,'UiSupportLibCallbackHandler'),function(ui,'UiEntry'),function(ui,'SetupResetReminder'),
-                        function(maintenance,'BmmSetupResetReminder'),function(maintenance,'BootFromFile'),
-                        function(picker,'BootFromSelectOption'),main,reboot_types,simple[reboot_begin:reboot_end],reboot_boot,function(bootdef,'boot_init_configs'),*[function(bootmenu,name) for name in ('bootmenu_boot','bootmenu_remove_auto_boot','bootmenu_remove_auto_boot_cb','bootmenu_click')],countdown,reset_params,function(reset,'MainCmdReset'),function(reset,'ShellCommandRunReset')))
+    (out / 'PianoActualProductUi.h').write_text('\n\n'.join((
+        function(display, 'UiWaitForEvent'), function(cdl, 'WaitForKeyStroke'),
+        function(shell, 'DoShellPrompt'), front_keys, function(support, 'UiSupportLibCallbackHandler'),
+        function(ui, 'UiEntry'), function(ui, 'SetupResetReminder'),
+        function(maintenance, 'BmmSetupResetReminder'), function(maintenance, 'BootFromFile'),
+        function(picker, 'BootFromSelectOption'), reboot_types, simple[reboot_begin:reboot_end],
+        reboot_boot, function(bootdef, 'boot_init_configs'), function(bootmenu, 'bootmenu_boot'),
+        function(bootmenu, 'bootmenu_remove_auto_boot'), function(bootmenu, 'bootmenu_remove_auto_boot_cb'),
+        function(bootmenu, 'bootmenu_click'), countdown, reset_params, function(reset, 'MainCmdReset'),
+        function(reset, 'ShellCommandRunReset'),
+    )))
 
 class ProductUiTests(unittest.TestCase):
     def fixture(self,directory):
@@ -134,7 +131,8 @@ class ProductUiTests(unittest.TestCase):
                 names=sorted(str(path.relative_to(repo))for path in repo.rglob('*')if path.is_file())if repo.is_dir()else[]
                 if names:subprocess.run(['git','apply',*('--include='+name for name in names),str(ROOT/'patches/firmware'/row['patch'])],cwd=repo,check=True)
             prepare.prepare(root,apply=True,check_pins=False)
-            out=Path(out);(out/'PianoActualProductUi.h').write_text(generated(root))
+            out = Path(out)
+            extract_ui_sources(root, out)
             exe=out/'ui';include=BASE/'MdePkg/Include'
             build=subprocess.run(['cc','-std=gnu11','-DENABLE_UEFI','-DPIANO_PRODUCT_GUI_PUMP=1','-fshort-wchar','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-Wno-unused-label','-fsanitize=address,undefined','-g','-fno-pie','-no-pie','-I'+str(include),'-I'+str(include/HOST_PROCESSOR_BIND),'-I'+str(out),str(ROOT/'tests/native/PianoProductUiTest.c'),'-o',str(exe)],capture_output=True,text=True)
             self.assertEqual(build.returncode,0,build.stdout+build.stderr)

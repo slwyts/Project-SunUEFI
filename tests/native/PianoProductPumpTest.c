@@ -115,7 +115,12 @@ STATIC UINT32 lv_obj_get_style_opa(lv_obj_t *P,int Selector){assert((P==&Screen|
 STATIC struct gui_activity *guiact_get_last(VOID){return NULL;}
 STATIC VOID tlog_notice(const char *Text,...){assert(!gui_lock);if(!strncmp(Text,"PIANO_GUI_FRAME ",16))FrameLogs++;}
 extern void piano_product_gui_pump(void);
-#include "PianoActualWaitAndGui.h"
+#include "CoreWaitForEvent.inc"
+#include "gui_main.inc"
+#include "gui_run_and_exit.inc"
+#if PIANO_PRODUCT_GUI_PUMP
+#include "custom_tick_get.inc"
+#endif
 STATIC VOID Setup(UINT32 Case){
   Scenario=Case;memset(&Bs,0,sizeof(Bs));memset(&St,0,sizeof(St));gBS=&Bs;gST=&St;
   Bs.Hdr.Signature=EFI_BOOT_SERVICES_SIGNATURE;Bs.RaiseTPL=Raise;Bs.RestoreTPL=Restore;Bs.CreateEventEx=Create;Bs.CloseEvent=Close;Bs.LocateProtocol=Locate;Bs.SetWatchdogTimer=Watchdog;Bs.Stall=Stall;St.BootServices=&Bs;

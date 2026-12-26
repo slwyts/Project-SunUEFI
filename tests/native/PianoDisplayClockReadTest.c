@@ -25,7 +25,7 @@ static BOOLEAN Services=TRUE,DynamicPhase,Inject;static UINTN Case,Loads,Creates
 static VOID Put64(UINT8 *P,UINT64 V){memcpy(P,&V,8);}static VOID Put32(UINT8 *P,UINT32 V){memcpy(P,&V,4);}
 static UINT8 *Pointer(UINT64 A,UINTN N){if(A>=BASE&&A-BASE<=sizeof(Image)&&N<=sizeof(Image)-(A-BASE))return Image+(UINTN)(A-BASE);if(A>=HEAP&&A-HEAP<=sizeof(Heap)&&N<=sizeof(Heap)-(A-HEAP))return Heap+(UINTN)(A-HEAP);assert(FALSE);return NULL;}
 static BOOLEAN Alive(VOID *Context){assert(Context==(VOID*)1);return Services;}
-#include "ActualMuMemoryMap.h"
+#include "PianoMuMemoryMap.h"
 static VOID Lost(VOID){assert(ExitFn);ExitFn((VOID*)7,ExitContext);Services=FALSE;}
 static EFI_TPL EFIAPI Raise(EFI_TPL N){assert(Services);EFI_TPL T=Tpl;Tpl=N;return T;}static VOID EFIAPI Restore(EFI_TPL N){assert(Services);Tpl=N;}
 static VOID EFIAPI Foreign(EFI_EXCEPTION_TYPE T,EFI_SYSTEM_CONTEXT C){(VOID)T;(VOID)C;abort();}
@@ -56,7 +56,9 @@ static EFI_STATUS EFIAPI Gcd(EFI_PHYSICAL_ADDRESS A,EFI_GCD_MEMORY_SPACE_DESCRIP
 UINT64 EFIAPI GetPerformanceCounterProperties(UINT64 *First,UINT64 *End){*First=0;*End=MAX_UINT64;return 1000000;}UINT64 EFIAPI GetPerformanceCounter(VOID){return ++Counter;}
 EFI_STATUS PianoGuardedHostCpuState(VOID *P){*(CPU_STATE*)P=(CPU_STATE){4,1,0x480803514ULL,0xd7fff000,0,0xff44};return EFI_SUCCESS;}UINT64 PianoGuardedHostCurrentEl(VOID){return 4;}
 EFI_STATUS PianoGuardedHostAt(UINTN A,UINT64 *P){*P=A|(0xffULL<<56);if(DynamicPhase&&Case==13)*P+=4096;if(DynamicPhase&&(Case==14||Case==62))*P^=0xbbULL<<56;return EFI_SUCCESS;}
+static VOID (*BeforeLoad)(UINTN);
 UINT32 PianoGuardedHostLoad(UINTN A){
+ if (BeforeLoad) BeforeLoad(A);
  Loads++;if(DynamicPhase&&A>=HEAP+0x1000&&A<HEAP+0x1018)TargetLoads++;
  if(DynamicPhase&&Case==20){Lost();return 0;}
  if(DynamicPhase&&Case==19){EFI_SYSTEM_CONTEXT_AARCH64 C={.ELR=0x1000,.FAR=A,.ESR=0x96000010,.SPSR=5};EFI_SYSTEM_CONTEXT S={.SystemContextAArch64=&C};Handlers[0](0,S);assert(C.ELR==0x1004);return 0;}

@@ -1,9 +1,8 @@
 import sys
 import platform
 from pathlib import Path
-import os,re,subprocess,sys,tempfile,unittest
-from test_display_clock_pipeline import function,object_comparison
-from piano_mu_map_fixture import write_mu_map_fixture
+import os,subprocess,tempfile,unittest
+from test_display_clock_pipeline import write_clock_fixture
 ROOT=Path(__file__).resolve().parents[2];BASE=ROOT/'upstream/Mu-Silicium/Mu_Basecore'
 sys.path.insert(0,str(ROOT/'tools'))
 import piano_vendor_inputs as vendor
@@ -16,13 +15,8 @@ class NonGdscClockTests(unittest.TestCase):
   return (BASE/'MdePkg/Include',BASE/'MdePkg/Include'/arch,BASE/'CryptoPkg/Include',ROOT/'upstream/Mu-Silicium/Silicon/Qualcomm/QcomPkg/Include',ROOT/'uefi/components/guarded-read',*core_include_dirs(ROOT),ROOT/'uefi/components/display-rail')
  def test_actual_owner_primary_lease_reader_and_guard(self):
   with tempfile.TemporaryDirectory(prefix='non-gdsc-owner-')as directory:
-   d=Path(directory);write_mu_map_fixture(ROOT,d/'ActualMuMemoryMap.h');owner=(ROOT/'uefi/core/display/PianoProductDisplayOwner.c').read_text();types=(ROOT/'uefi/core/product/PianoProductOwners.h').read_text();startup=re.search(r'typedef struct \{(?:(?!typedef struct).)*?\} PIANO_PRODUCT_DISPLAY_STARTUP_REPORT;',types,re.S);self.assertIsNotNone(startup)
-   (d/'ActualDisplayGcc.h').write_text(startup.group()+'\n'+'\n'.join(function(owner,n)for n in ('ReadAlive','LeaseAlive','ReadGcc','PianoProductDisplayOwnerRetained','CopyAcquire')))
-   (d/'ActualClockObjectComparison.h').write_text(object_comparison((ROOT/'uefi/core/display/PianoDisplayClockRead.c').read_text()))
-   fixture=(ROOT/'tests/native/PianoDisplayClockPipelineTest.c').read_text();fixture=fixture[:fixture.index('static VOID Run(UINTN Number){')]
-   for source in ('uefi/components/guarded-read/PianoGuardedRead.c','uefi/core/display/PianoDisplayClockRead.h','uefi/components/display-rail/PianoDisplayNonGdscClock.h'):fixture=fixture.replace('"../../'+source+'"','"'+str(ROOT/source)+'"')
-   fixture=fixture.replace('Events[8192]','Events[32768]');needle='static EFI_STATUS EFIAPI Close(EFI_EVENT Event){';self.assertEqual(fixture.count(needle),1);fixture=fixture.replace(needle,needle+'\n if(ChildCloseWarning(Event))return EFI_WARN_STALE_DATA;')
-   (d/'ActualNonGdscFixture.h').write_text(fixture)
+   d = Path(directory)
+   write_clock_fixture(d)
    cmd=['cc','-std=gnu11','-fshort-wchar','-Wall','-Wextra','-Werror','-Wno-unused-function','-Wno-misleading-indentation','-g','-DPIANO_DISPLAY_CLOCK_HOST_TEST=1','-DPIANO_NON_GDSC_CLOCK_HOST_TEST=1','-fsanitize=undefined','-fno-sanitize-recover=all','-fno-pie','-no-pie']
    for p in (*self.includes(HOST_PROCESSOR_BIND),d):cmd+=['-I',str(p)]
    cmd +=[str(ROOT/'tests/native/PianoDisplayNonGdscClockTest.c'),str(ROOT/'uefi/core/display/PianoDisplayClockRead.c'),str(ROOT/'uefi/core/display/PianoDisplayClockLease.c'),str(ROOT/'uefi/components/display-rail/PianoDisplayNonGdscClock.c'),'-lcrypto','-o',str(d/'owner')]

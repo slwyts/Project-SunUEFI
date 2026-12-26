@@ -128,10 +128,6 @@ class LateHandoffTests(unittest.TestCase):
    p=Path(directory);(p/'PianoActualNativeExit.h').write_text(actual)
    linux=(ROOT/'uefi/components/os-boot/PianoLinuxEfiSession.c').read_text()
    (p/'PianoActualInitrdCopy.h').write_text(function(linux,'Overlap')+'\n'+function(linux,'LoadInitrd'))
-   fixture=(ROOT/'tests/native/PianoProductOwnersTest.c').read_text().replace('int main(void)','int OriginalOwnersMain(void)',1)
-   fixture=fixture.replace('#undef NULL\n','',1)
-   fixture=fixture.replace("record('M');return EventStatus;","record('M');++mMemoryMapKey;return EventStatus;")
-   (p/'PianoLateOwnersFixture.h').write_text('#include <Uefi.h>\nstatic UINTN mMemoryMapKey;\n'+fixture)
    exe=p/'late';command=['cc','-std=gnu11','-DNO_MSABI_VA_FUNCS','-DPIANO_PRODUCT_NATIVE_LATE=1','-fshort-wchar','-Wall','-Wextra','-Werror',
      '-Wno-unused-parameter','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-fno-pie','-no-pie',
       '-I'+str(inc),'-I'+str(inc/'X64'),'-I'+str(shared),*core_include_flags(ROOT),'-I'+str(ROOT/'uefi/components/nv'),'-I'+str(ROOT/'uefi/components/ext4'),'-I'+str(ROOT/'tests/native'),'-I'+str(p),

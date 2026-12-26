@@ -1,35 +1,13 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Actual child owner + GCC Lease + Reader + Guard + pinned Clock PE. Native ARM
 // calls and the separate NPA/VCS observer's typed boundary are host fixtures.
-#include <stdint.h>
-static unsigned ChildCase,ChildGet,ChildEnable,ChildDisable,ChildQueries;
-static int ChildCloseWarning(void *Event);
-#define main OriginalPipelineFixtureMain
-#include "ActualNonGdscFixture.h"
-#undef main
-#include "../../uefi/components/display-rail/PianoDisplayNonGdscClock.h"
-#define CHILD_NODE (BASE+0x2e520)
-#define CHILD_PARENT (BASE+0x30478)
-#define CHILD_REF (HEAP+0x1800)
+enum { ClockEventCapacity = 32768 };
+#include "PianoDisplayClockFixture.h"
 static PIANO_NON_GDSC_CLOCK Child;
 static PIANO_DISPLAY_RAIL_OBSERVER RailObserver;
+#include "PianoDisplayNonGdscFixture.h"
 static BOOLEAN RailAlive(VOID *Context){assert(Context==&RailObserver);return ChildCase==23?2:Services;}
 static int ChildCloseWarning(void *Event){EVENT *E=Event;return ChildCase==15&&ChildDisable&&E->Context==&Child&&!E->Guard;}
-static VOID ChildBoundary(EFI_CLOCK_PROTOCOL *P){assert(Services&&P==(VOID*)(UINTN)(BASE+0x28148)&&Tpl==TPL_APPLICATION&&mDisplay.Lease.Report.Held&&mDisplay.Lease.BorrowToken==Child.Report.TransactionToken&&Child.Report.TransactionToken&&!m.Report.Active&&!m.Report.SyncOwned&&!m.Report.SErrorOwned&&!Handlers[0]&&!Handlers[3]);}
-EFI_STATUS PianoNonGdscHostGet(EFI_CLOCK_PROTOCOL *P,CONST CHAR8 *Name,UINTN *Id){ChildBoundary(P);assert(!strcmp(Name,"disp_cc_mdss_non_gdsc_ahb_clk")&&*Id==MAX_UINTN);ChildGet++;if(ChildCase==2)return EFI_SUCCESS;
- if(!*(UINT64*)(UINTN)(CHILD_NODE+0x58)){Put64(CHILD_NODE+0x58,CHILD_REF);Put64(CHILD_REF+8,HEAP);}*Id=ChildCase==21?0x04010033:0x02010006;return EFI_SUCCESS;
-}
-EFI_STATUS PianoNonGdscHostChange(EFI_CLOCK_PROTOCOL *P,UINTN Id,BOOLEAN Enable){ChildBoundary(P);assert(Id==0x02010006);UINT16 Before=Get16(CHILD_NODE+0x50);
- if(Enable){assert(!ChildEnable&&!ChildDisable);ChildEnable++;if(ChildCase!=5)Put16(CHILD_NODE+0x50,Before+1);if(ChildCase!=6)Put16(CHILD_REF+0x10,Get16(CHILD_REF+0x10)+1);
-  if(!Before&&ChildCase!=7)Put16(CHILD_PARENT+0x48,Get16(CHILD_PARENT+0x48)+1);Put64(CHILD_PARENT+0x40,BASE+0x31220);Put64(CHILD_PARENT+0x4c,0x38);
-  if(ChildCase==16)Lost();return ChildCase==3?EFI_WARN_STALE_DATA:ChildCase==4?EFI_DEVICE_ERROR:EFI_SUCCESS;
- }
- assert(ChildEnable&&!ChildDisable);ChildDisable++;if(ChildCase!=13){Put16(CHILD_NODE+0x50,Before-1);Put16(CHILD_REF+0x10,Get16(CHILD_REF+0x10)-1);}
- if(Before==1&&ChildCase!=14){Put16(CHILD_PARENT+0x48,Get16(CHILD_PARENT+0x48)-1);Put64(CHILD_PARENT+0x4c,0);}return ChildCase==12?EFI_WARN_STALE_DATA:ChildCase==22?EFI_DEVICE_ERROR:EFI_SUCCESS;
-}
-EFI_STATUS PianoNonGdscHostQuery(EFI_CLOCK_PROTOCOL *P,UINTN Id,BOOLEAN *Value,BOOLEAN On){ChildBoundary(P);assert(Id==0x02010006&&*Value==0xa5);ChildQueries++;
- if((!On&&ChildCase==9)||(On&&ChildCase==10))return EFI_SUCCESS;*Value=On?FALSE:ChildCase==8?FALSE:TRUE;return EFI_SUCCESS;
-}
 BOOLEAN PianoDisplayRailRetained(CONST PIANO_DISPLAY_RAIL_OBSERVER *S){assert(S==&RailObserver);return S->Report.Retained||S->Report.ServicesLost;}
 CONST PIANO_DISPLAY_RAIL_REPORT *PianoDisplayRailReport(CONST PIANO_DISPLAY_RAIL_OBSERVER *S){assert(S==&RailObserver);return &S->Report;}
 EFI_STATUS PianoDisplayRailObserve(PIANO_DISPLAY_RAIL_OBSERVER *S,CONST CHAR8 *Phase){
@@ -41,6 +19,7 @@ EFI_STATUS PianoDisplayRailObserve(PIANO_DISPLAY_RAIL_OBSERVER *S,CONST CHAR8 *P
  assert(!R->PowerReady&&!R->RpmhCompletionObserved&&!R->MemoryOwnershipGranted);return R->Status=EFI_SUCCESS;
 }
 static VOID Setup(VOID){
+ CloseWarning = ChildCloseWarning;
  Case=200;Image=mmap((VOID*)(UINTN)BASE,IMAGE_BYTES,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(Image==(VOID*)(UINTN)BASE);Heap=mmap((VOID*)(UINTN)HEAP,0x4000,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(Heap==(VOID*)(UINTN)HEAP);
  memcpy(Image,File,IMAGE_BYTES);Relocate();Put64(BASE+0x3fe48,BASE+0x283a0);Put64(BASE+0x3f5f0,HEAP);Put64(BASE+0x3fed8,HEAP);Put64(BASE+0x3fed0,HEAP+0x2000);Put64(HEAP+0x10,HEAP+0x2000);Put64(HEAP+0x2010,BASE+0x25533);Put64(HEAP+0x2018,HEAP);Put64(NODE+0x58,0);Put16(NODE+0x50,0);Put16(NODE+0x52,0);
  Put64(BASE+0x3df68,HEAP+0x2100);Put64(BASE+0x3e128,0);Put64(CHILD_NODE+0x58,0);Put16(CHILD_NODE+0x50,0);Put16(CHILD_NODE+0x52,0);

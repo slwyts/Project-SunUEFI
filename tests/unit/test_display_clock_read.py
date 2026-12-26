@@ -15,7 +15,7 @@ class DisplayClockReadTests(unittest.TestCase):
   return (BASE/'MdePkg/Include',BASE/'MdePkg/Include'/arch,BASE/'CryptoPkg/Include',ROOT/'upstream/Mu-Silicium/Silicon/Qualcomm/QcomPkg/Include',ROOT/'uefi/components/guarded-read')
  def test_actual_reader_with_actual_guard(self):
   with tempfile.TemporaryDirectory(prefix='display-clock-read-')as directory:
-   write_mu_map_fixture(ROOT,Path(directory)/'ActualMuMemoryMap.h')
+   write_mu_map_fixture(ROOT,Path(directory))
    exe=Path(directory)/'read';cmd=['cc','-std=gnu11','-fshort-wchar','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-fsanitize=address,undefined','-fno-pie','-no-pie']
    for path in self.includes(HOST_PROCESSOR_BIND):cmd+=['-I',str(path)]
    cmd+=['-I',directory]

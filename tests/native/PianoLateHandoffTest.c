@@ -2,8 +2,8 @@
 // Hardware, timer, memory and protocol boundaries are host fixtures only.
 #include <setjmp.h>
 #include <stdlib.h>
-#undef NULL
-#include "PianoLateOwnersFixture.h"
+#define PIANO_PRODUCT_OWNERS_ENTRY OriginalOwnersMain
+#include "PianoProductOwnersTest.c"
 #include "../../uefi/components/product-handoff/PianoLateHandoff.h"
 #include "../../uefi/components/os-boot/PianoLinuxEfiSession.h"
 #include <openssl/sha.h>
@@ -24,7 +24,6 @@ static UINTN scenario,locates,handles,installs,uninstalls,memchecks,memvalidatio
 static UINTN livechecks,diagnostic_rows;
 static BOOLEAN diagnostic_logging;
 static BOOLEAN live=TRUE,mExitBootServicesCalled,gMemoryMapTerminated;
-static UINTN mMemoryMapKey=10;
 static EFI_TPL gEfiCurrentTpl=TPL_APPLICATION;
 static jmp_buf jump;
 typedef struct {UINTN Signature;EFI_HANDLE Handle;BOOLEAN Started;EFI_LOADED_IMAGE_PROTOCOL Info;struct{UINT16 ImageType;}ImageContext;} LOADED_IMAGE_PRIVATE_DATA;

@@ -38,7 +38,18 @@ static EFI_STATUS EFIAPI create(UINT32 Type,EFI_TPL Level,EFI_EVENT_NOTIFY Notif
   assert(Tpl==TPL_APPLICATION && Type==EVT_NOTIFY_SIGNAL && Level==TPL_NOTIFY && Context==&Owners && Guid==&gEfiEventExitBootServicesGuid);
   *Event=CreateNull?NULL:(VOID *)0x987;if(CreateEbs)Notify(*Event,(VOID *)Context);return CreateWarning?EFI_WARN_STALE_DATA:EFI_SUCCESS;
 }
-static EFI_STATUS EFIAPI close(EFI_EVENT Event){assert(Tpl==TPL_APPLICATION && Event==(VOID *)0x987);record('M');return EventStatus;}
+#ifdef PIANO_PRODUCT_NATIVE_LATE
+static UINTN mMemoryMapKey = 10;
+#endif
+static EFI_STATUS EFIAPI close(EFI_EVENT Event) {
+  assert(Tpl==TPL_APPLICATION && Event==(VOID *)0x987);
+  record('M');
+#ifdef PIANO_PRODUCT_NATIVE_LATE
+  // Releasing the event invalidates the key supplied to ExitBootServices.
+  ++mMemoryMapKey;
+#endif
+  return EventStatus;
+}
 static EFI_STATUS EFIAPI request(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT32 Action){assert(This==&Runtime && Action==PIANO_PRODUCT_ACTION_RETURN_CORE && Tpl==TPL_APPLICATION);++Requests;return RequestStatus;}
 CONST PIANO_BOOT_POLICY_REPORT *PianoBootPolicyReport(VOID){return &Policy;}
 EFI_STATUS PianoBootPolicyStop(VOID){assert(Tpl==TPL_APPLICATION && !Policy.Dispatching && !Policy.Pumping);record('P');if(PolicyStatus==EFI_SUCCESS)Policy.ProtocolInstalled=FALSE;return PolicyStatus;}
@@ -134,7 +145,10 @@ static VOID must_retain(VOID) {
   assert(PianoProductOwnersRetire(&Owners)!=EFI_SUCCESS && Owners.Report.Retained && !Owners.Report.Clean && Owners.Report.AllowedAction==PianoUsbServiceActionNone);
   UINTN Before=Calls;assert(PianoProductOwnersRetire(&Owners)==EFI_ACCESS_DENIED && Calls==Before);
 }
-int main(void) {
+#ifndef PIANO_PRODUCT_OWNERS_ENTRY
+#define PIANO_PRODUCT_OWNERS_ENTRY main
+#endif
+int PIANO_PRODUCT_OWNERS_ENTRY(void) {
   UINTN Cases=0;
   for(UINTN I=PianoUsbServiceActionContinue;I<=PianoUsbServiceActionFault;++I){fresh();initialize_action((PIANO_USB_SERVICE_ACTION)I);assert(PianoProductOwnersRetire(&Owners)==EFI_SUCCESS && Owners.Report.Clean && !Owners.Report.Retained && Tpl==TPL_APPLICATION && !Owners.ExitEvent && Owners.Report.RetiredMask==PIANO_OWNER_CORE_MASK);assert(!strcmp(Order,I==PianoUsbServiceActionBoot?"PUBRXApsIM":"PURXApsIM"));assert(Owners.Report.AllowedAction==(I==PianoUsbServiceActionFault?PianoUsbServiceActionNone:I));UINTN Before=Calls;assert(PianoProductOwnersRetire(&Owners)==EFI_ACCESS_DENIED && Calls==Before);++Cases;}
   for(UINTN I=0;I<8;++I){fresh();if(I==0)Config.ExpectedOwnerMask=PIANO_OWNER_CORE_MASK;if(I==1)Config.AbsentOwnerMask&=~PIANO_OWNER_GPI;if(I==2)Config.StartedOwnerMask|=PIANO_OWNER_GPI;if(I==3){Config.StartedOwnerMask|=PIANO_OWNER_GPI;Config.AbsentOwnerMask&=~PIANO_OWNER_GPI;}if(I==4){Config.StartedOwnerMask&=~PIANO_OWNER_USB;Config.AbsentOwnerMask|=PIANO_OWNER_USB;}if(I==5)UsbState.Retained=TRUE;if(I==6)Policy.ServicesLost=TRUE;if(I==7)BridgeLive=FALSE;assert(PianoProductOwnersInitialize(&Owners,&Config)!=EFI_SUCCESS && !Calls && !Owners.Report.Initialized);++Cases;}

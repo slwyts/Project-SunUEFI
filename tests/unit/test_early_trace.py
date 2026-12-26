@@ -25,20 +25,7 @@ class EarlyTraceTests(unittest.TestCase):
             raise unittest.SkipTest('Host C compiler is required')
         cls.temp = tempfile.TemporaryDirectory(prefix='early-trace-tests-')
         cls.base = Path(cls.temp.name)
-        cls.shim = cls.base / 'cache.c'
-        cls.shim.write_text('''#include <stdint.h>
-#include "EarlyTrace.h"
-void *PianoBootSelectTraceHostRam;
-static uint64_t offsets[8], sizes[8]; static unsigned calls;
-void PianoBootSelectCleanPoC(void *p, uint64_t n) {
-  if (calls < 8) { offsets[calls] = (uintptr_t)p - (uintptr_t)PianoBootSelectTraceHostRam; sizes[calls] = n; }
-  ++calls;
-}
-void ResetCache(void) { calls = 0; }
-unsigned CacheCalls(void) { return calls; }
-uint64_t CacheOffset(unsigned i) { return offsets[i]; }
-uint64_t CacheSize(unsigned i) { return sizes[i]; }
-''')
+        cls.shim = ROOT / 'tests/native/EarlyTraceCache.c'
         subprocess.run([cls.compiler, '-shared', '-fPIC', '-O2', '-std=c11', '-ffreestanding',
                         '-fno-builtin', '-Wall', '-Wextra', '-Werror', '-DHOSTTEST',
                         '-I', str(SOURCE.parent), str(SOURCE), str(cls.shim),
@@ -129,35 +116,7 @@ uint64_t CacheSize(unsigned i) { return sizes[i]; }
         self.assertEqual(self.ram.raw[12:12 + len(text)], text)
 
     def test_asan_guarded_ring_boundaries(self):
-        harness = self.base / 'asan.c'
-        harness.write_text('''#include <stdlib.h>
-#include <string.h>
-#include <stdint.h>
-#include "EarlyTrace.h"
-void *PianoBootSelectTraceHostRam;
-static unsigned calls;
-void PianoBootSelectCleanPoC(void *p, uint64_t n) {
-  uintptr_t at = (uintptr_t)p - (uintptr_t)PianoBootSelectTraceHostRam;
-  if (!n || at > PIANO_EARLY_TRACE_RAM_BYTES || n > PIANO_EARLY_TRACE_RAM_BYTES - at ||
-      (at == 0 && n != 12) || (at != 0 && at < 12) || n > 96) abort();
-  ++calls;
-}
-int main(void) {
-  uint32_t *p = malloc(PIANO_EARLY_TRACE_RAM_BYTES);
-  if (!p) return 2;
-  PianoBootSelectTraceHostRam = p; memset(p, 0x5a, PIANO_EARLY_TRACE_RAM_BYTES);
-  for (unsigned stage = 1; stage <= 6; ++stage) {
-    for (unsigned tail = 1; tail < 100; ++tail) {
-      p[0] = 0x43474244; p[1] = PIANO_EARLY_TRACE_CAPACITY - tail; p[2] = PIANO_EARLY_TRACE_CAPACITY;
-      PianoBootSelectTrace(stage, UINT64_MAX, UINT64_MAX);
-      if (p[0] != 0x43474244 || p[1] >= PIANO_EARLY_TRACE_CAPACITY || p[2] != PIANO_EARLY_TRACE_CAPACITY) return 3;
-    }
-  }
-  p[1] = PIANO_EARLY_TRACE_CAPACITY; calls = 0; PianoBootSelectTrace(1, 0, 0);
-  if (calls) return 4;
-  free(p); return 0;
-}
-''')
+        harness = ROOT / 'tests/native/EarlyTraceTest.c'
         binary = self.base / 'asan'
         subprocess.run([self.compiler, '-std=c11', '-O1', '-g', '-fsanitize=address,undefined',
                         '-fno-omit-frame-pointer', '-Wall', '-Wextra', '-Werror', '-DHOSTTEST',

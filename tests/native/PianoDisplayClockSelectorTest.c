@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Reuse the frozen actual Reader+Guard host boundaries and captured native PE.
 // This selector never executes any native Clock or NPA method.
-#include <stdint.h>
 static int SelectorPhase;static unsigned SelectorCase;
-static void SelectorBeforeLoad(uintptr_t Address);
 #define main OriginalReaderFixtureMain
-#include "ActualClockSelectorFixture.h"
+#include "PianoDisplayClockReadTest.c"
 #undef main
 #define SECOND_NODE (BASE+0x2e520)
 #define SECOND_PARENT (BASE+0x30478)
 #define SECOND_REF (HEAP+0x1100)
-static void SelectorBeforeLoad(uintptr_t A){
+static VOID SelectorBeforeLoad(UINTN A){
  if(SelectorPhase&&SelectorCase==13&&A==SECOND_NODE+0x50){UINT32 V;memcpy(&V,Pointer(A,4),4);Put32(Pointer(A,4),V^1);}
  if(SelectorPhase&&SelectorCase==14&&A==BASE+0x3df68)Lost();
 }
 static VOID PrepareSelector(VOID){
+ BeforeLoad = SelectorBeforeLoad;
  Case=200;memcpy(Image,File,sizeof(Image));Relocate();
  Bs=(EFI_BOOT_SERVICES){.RaiseTPL=Raise,.RestoreTPL=Restore,.LocateProtocol=Locate,.HandleProtocol=Handle,.GetMemoryMap=Map,.FreePool=Free,.CreateEventEx=Create,.CloseEvent=Close};Ds.GetMemorySpaceDescriptor=Gcd;Cpu.RegisterInterruptHandler=Register;
  Loaded=(EFI_LOADED_IMAGE_PROTOCOL){.Revision=EFI_LOADED_IMAGE_PROTOCOL_REVISION,.ImageBase=(VOID*)(UINTN)BASE,.ImageSize=sizeof(Image),.ImageCodeType=EfiBootServicesCode,.ImageDataType=EfiBootServicesData};

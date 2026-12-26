@@ -2,7 +2,7 @@
 import sys
 import platform
 from pathlib import Path
-import hashlib,os,re,subprocess,sys,tempfile,unittest
+import os,re,subprocess,tempfile,unittest
 from piano_mu_map_fixture import write_mu_map_fixture
 ROOT=Path(__file__).resolve().parents[2];BASE=ROOT/'upstream/Mu-Silicium/Mu_Basecore'
 sys.path.insert(0,str(ROOT/'tools'))
@@ -25,15 +25,24 @@ def object_comparison(text):
  match=re.search(r'typedef struct \{PIANO_DISPLAY_CLOCK_READ_ROLE Role;UINT64 Base,Bytes,Anchor;\} DCR_OBJECT;',text)
  if not match:raise AssertionError('missing actual bounded-object type')
  return match.group()+'\n'+function(text,'DcrSameObject')+'\n'
+
+def write_clock_fixture(directory, *, observe=False):
+    """Extract the driver functions that run against the native test services."""
+    owner = (ROOT / 'uefi/core/display/PianoProductDisplayOwner.c').read_text()
+    names = ['ReadAlive', 'LeaseAlive', 'ReadGcc', 'PianoProductDisplayOwnerRetained', 'CopyAcquire']
+    if observe:
+        names.append('PianoProductDisplayClockObserve')
+    (directory / 'ActualDisplayGcc.h').write_text('\n'.join(function(owner, name) for name in names))
+    reader = (ROOT / 'uefi/core/display/PianoDisplayClockRead.c').read_text()
+    (directory / 'ActualClockObjectComparison.h').write_text(object_comparison(reader))
+    write_mu_map_fixture(ROOT, directory)
+
+
 class DisplayClockPipelineTests(unittest.TestCase):
  def test_actual_combined_native_clock_reader_and_guard_pipeline(self):
-  owner=ROOT/'uefi/core/display/PianoProductDisplayOwner.c';text=owner.read_text()
   with tempfile.TemporaryDirectory(prefix='display-clock-pipeline-')as directory:
-   d=Path(directory);owners=(ROOT/'uefi/core/product/PianoProductOwners.h').read_text();startup=re.search(r'typedef struct \{(?:(?!typedef struct).)*?\} PIANO_PRODUCT_DISPLAY_STARTUP_REPORT;',owners,re.S)
-   if not startup:raise AssertionError('missing actual Root startup report')
-   (d/'ActualDisplayGcc.h').write_text('// Verbatim actual Root adapter source SHA256 '+hashlib.sha256(owner.read_bytes()).hexdigest()+'\n'+startup.group()+'\n'+'\n'.join(function(text,n)for n in ('ReadAlive','LeaseAlive','ReadGcc','PianoProductDisplayOwnerRetained','CopyAcquire'))+'\n')
-   (d/'ActualClockObjectComparison.h').write_text(object_comparison((ROOT/'uefi/core/display/PianoDisplayClockRead.c').read_text()))
-   write_mu_map_fixture(ROOT,d/'ActualMuMemoryMap.h')
+   d = Path(directory)
+   write_clock_fixture(d)
    # Actual Lease directly dereferences the native protocol and actual Reader
    # enforces the original low heap. ASAN reserves that x64 address-space gap;
    # use UBSAN here without weakening either source's real address contract.

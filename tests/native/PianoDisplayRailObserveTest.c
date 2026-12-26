@@ -39,14 +39,6 @@ typedef struct {EFI_EVENT_NOTIFY Fn;VOID *Context;BOOLEAN Active;} TEST_EVENT;
 static TEST_EVENT Events[4096];static UINT32 EventCount,Closed;
 VOID *EFIAPI ZeroMem(VOID *P,UINTN N){return memset(P,0,N);}VOID *EFIAPI CopyMem(VOID *D,CONST VOID *S,UINTN N){return memmove(D,S,N);}INTN EFIAPI CompareMem(CONST VOID *A,CONST VOID *B,UINTN N){return memcmp(A,B,N);}
 BOOLEAN EFIAPI Sha256HashAll(CONST VOID *P,UINTN N,UINT8 *H){return SHA256(P,N,H)!=NULL;}
-UINT64 EFIAPI DivU64x32Remainder(UINT64 D,UINT32 V,UINT32 *R){if(R)*R=(UINT32)(D%V);return D/V;}
-UINTN EFIAPI AsciiStrnLenS(CONST CHAR8 *S,UINTN N){UINTN I=0;while(I<N&&S[I])++I;return I;}
-UINTN EFIAPI StrnLenS(CONST CHAR16 *S,UINTN N){UINTN I=0;while(I<N&&S[I])++I;return I;}
-UINT16 EFIAPI ReadUnaligned16(CONST VOID *P){UINT16 V;memcpy(&V,P,2);return V;}
-UINT32 EFIAPI ReadUnaligned32(CONST VOID *P){UINT32 V;memcpy(&V,P,4);return V;}
-BOOLEAN EFIAPI DebugPrintEnabled(VOID){return TRUE;}BOOLEAN EFIAPI DebugPrintLevelEnabled(CONST UINTN L){(VOID)L;return TRUE;}BOOLEAN EFIAPI DebugAssertEnabled(VOID){return TRUE;}
-VOID EFIAPI DebugAssert(CONST CHAR8 *F,UINTN L,CONST CHAR8 *D){fprintf(stderr,"assert%s:%lu %s\n",F,(unsigned long)L,D);abort();}
-VOID EFIAPI DebugPrint(UINTN L,CONST CHAR8 *Fmt,...){assert(Services&&L);CHAR8 B[256];VA_LIST A;VA_START(A,Fmt);UINTN N=AsciiVSPrint(B,sizeof(B),Fmt,A);VA_END(A);assert(N&&N<180&&B[N-1]=='\n');Logs++;}
 VOID EFIAPI CpuDeadLoop(VOID){assert(!"unexpected fatal fault");abort();}
 static VOID Put32(UINT64 A,UINT32 V){memcpy((VOID *)(UINTN)A,&V,4);}static VOID Put64(UINT64 A,UINT64 V){memcpy((VOID *)(UINTN)A,&V,8);}
 static VOID Boundary(VOID){assert(Services);Calls++;}
@@ -88,17 +80,8 @@ EFI_STATUS PianoDisplayClockReadSnapshotClock(PIANO_DISPLAY_CLOCK_READ *R,PIANO_
   if(Case==21)return EFI_WARN_STALE_DATA;P->Revision=1;P->Selector=Which;P->MatchingSnapshots=2;P->ExpectedClockId=0x02010006;P->ParentRailMask=8;P->CurrentCorner=0x38;P->MmClient=Case==1?0:MM_CLIENT;P->MxClient=Case==2?0:MX_CLIENT;
   if(Case==22&&Selects==2)P->MmClient+=4;return EFI_SUCCESS;
 }
-static VOID MakeGraph(UINT64 Client,UINT64 Offset,CONST CHAR8 *NameText){UINT64 Resource=HEAP_BASE+Offset,Def=Resource+0x100,Node=Resource+0x180,Rail=Resource+0x200,NameAddress=Resource+0x400,Context=Resource+0x500;
-  Put64(Client+0x20,Resource);Put32(Client+0x30,0x40);Put32(Client+0x68,0);Put32(Client+0x38,0x38);Put32(Client+0x50,0x38);Put64(Client+0x88,NPA_BASE+0x9714);
-  Put64(Resource,Def);Put64(Resource+0x10,Node);Put64(Resource+0x28,VCS_BASE+0x98d8);Put32(Resource+0x30,0x38);Put32(Resource+0x40,0x38);Put32(Resource+0x44,0);Put64(Def,NameAddress);Put64(Def+0x28,Rail);Put64(Node+8,VCS_BASE+0x6a8c);Put64(Node+0x18,Rail);
-  Put64(Rail+0xb8,Resource);Put64(Rail+0x78,NameAddress);Put64(Rail+0x20,VCS_BASE+0xa2c0);Put32(Rail+0x30,0x38);Put64(Rail+0x28,Context);Put64(Context+0x10,HEAP_BASE+0x9000);Put32(HEAP_BASE+0x9000,2);Put64(HEAP_BASE+0x9008,HEAP_BASE+0x9040);memcpy((VOID *)(UINTN)NameAddress,NameText,strlen(NameText)+1);
-}
-static VOID StaticGraph(UINT64 Client,UINT64 Offset,UINT32 Index){UINT64 Resource=HEAP_BASE+Offset,Rail=VCS_BASE+0xa488+0x120*Index,Def=Rail+0x78,Node=Rail+0x38;
-  Put64(Resource,Def);Put64(Resource+0x10,Node);Put64(Def,Resource+0x400);Put64(Def+0x28,Rail);Put64(Node+8,VCS_BASE+0x6a8c);Put64(Node+0x18,Rail);
-  UINT64 Context=VCS_BASE+0xbb08+0x328*Index;Put64(Rail+0xb8,Resource);Put64(Rail+0x20,VCS_BASE+0xa2c0);Put32(Rail+0x30,0x38);Put64(Rail+0x28,Context);Put64(Context+0x10,Context+0x290);Put32(Context+0x290,2);Put64(Context+0x298,HEAP_BASE+0x9040);(VOID)Client;
-}
-static VOID Relocate(UINT32 I){for(UINTN A=mPin[I].Reloc;A<mPin[I].Bytes;){UINT32 Page,N;memcpy(&Page,Source[I]+A,4);memcpy(&N,Source[I]+A+4,4);if(!N)break;assert(N>=8&&N<=mPin[I].Bytes-A);for(UINTN X=A+8;X<A+N;X+=2){UINT16 V;memcpy(&V,Source[I]+X,2);if((V>>12)==10){UINT64 P;UINTN R=Page+(V&4095);assert(R<=mPin[I].Bytes-8);memcpy(&P,Code[I]+R,8);P+=I?VCS_BASE:NPA_BASE;memcpy(Code[I]+R,&P,8);}}A+=N;}}
-static VOID Run(UINT32 Number){Case=Number;for(UINT32 I=0;I<2;++I){UINT64 B=I?VCS_BASE:NPA_BASE;Code[I]=mmap((VOID *)(UINTN)B,mPin[I].Bytes,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(Code[I]==(VOID *)(UINTN)B);memcpy(Code[I],Source[I],mPin[I].Bytes);Relocate(I);LoadedImage[I]=(EFI_LOADED_IMAGE_PROTOCOL){.Revision=EFI_LOADED_IMAGE_PROTOCOL_REVISION,.ImageBase=Code[I],.ImageSize=mPin[I].Bytes,.ImageCodeType=EfiBootServicesCode,.ImageDataType=EfiBootServicesData};}
+#include "PianoDisplayRailFixture.h"
+static VOID Run(UINT32 Number){Case=Number;for(UINT32 I=0;I<2;++I){UINT64 B=I?VCS_BASE:NPA_BASE;Code[I]=mmap((VOID *)(UINTN)B,mPin[I].Bytes,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(Code[I]==(VOID *)(UINTN)B);memcpy(Code[I],Source[I],mPin[I].Bytes);RailRelocate(I);LoadedImage[I]=(EFI_LOADED_IMAGE_PROTOCOL){.Revision=EFI_LOADED_IMAGE_PROTOCOL_REVISION,.ImageBase=Code[I],.ImageSize=mPin[I].Bytes,.ImageCodeType=EfiBootServicesCode,.ImageDataType=EfiBootServicesData};}
   HeapBytes=mmap((VOID *)(UINTN)HEAP_BASE,0x10000,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(HeapBytes==(VOID *)(UINTN)HEAP_BASE);MakeGraph(MM_CLIENT,0x1000,"/vcs/vdd_mm");MakeGraph(MX_CLIENT,0x3000,"/vcs/vdd_mx");
   if(Case==6)Code[1][0x1004]^=1;if(Case==27)Put64(NPA_BASE+0x110b8,0x10004);
   Bs=(EFI_BOOT_SERVICES){.RaiseTPL=Raise,.RestoreTPL=Restore,.LocateProtocol=Locate,.LocateHandleBuffer=Handles,.HandleProtocol=Handle,.FreePool=FreePool,.CreateEventEx=Create,.CloseEvent=CloseEvent,.GetMemoryMap=MemoryMap};Ds.GetMemorySpaceDescriptor=Gcd;Cpu.RegisterInterruptHandler=Register;gBS=&Bs;gDS=&Ds;

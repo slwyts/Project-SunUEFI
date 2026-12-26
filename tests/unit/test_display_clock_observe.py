@@ -1,8 +1,6 @@
 """Actual limited clock collector and actual guard; never physical register IO."""
 import platform
 import os
-import hashlib
-import re
 from pathlib import Path
 import subprocess
 import sys
@@ -42,55 +40,15 @@ class DisplayClockObserveTests(unittest.TestCase):
         self.assertIn('PIANO_GUARDED_CONFIG C=Config(FALSE);',sample);self.assertNotIn('Config(TRUE)',sample)
         self.assertIn('for(UINT32 I=0;I<2&&Status==EFI_SUCCESS;++I)\n        Status=PianoGuardedRead32(Token,mSpecs[I].Address',sample)
     def test_actual_lease_reader_guard_and_held_observer(self):
-        # Reuse the actual pipeline's machine-boundary fixture, adding the
-        # collector as a real linked consumer. No Lease/Reader algorithm is
-        # replaced and no rail proof or controller register load is invented.
-        from test_display_clock_pipeline import function,object_comparison
-        from piano_mu_map_fixture import write_mu_map_fixture
-        owner=ROOT/'uefi/core/display/PianoProductDisplayOwner.c'
-        fixture=(ROOT/'tests/native/PianoDisplayClockPipelineTest.c').read_text()
-        def replace_once(old,new):
-            nonlocal fixture
-            self.assertEqual(fixture.count(old),1,'actual pipeline fixture anchor drift: '+old[:80])
-            fixture=fixture.replace(old,new)
-        for path in ('uefi/components/guarded-read/PianoGuardedRead.c','uefi/core/display/PianoDisplayClockRead.h','uefi/components/display-rail/PianoDisplayNonGdscClock.h'):
-            replace_once('"../../'+path+'"','"'+str(ROOT/path)+'"')
-        replace_once('#include "ActualClockObjectComparison.h"','#include "ActualClockObjectComparison.h"\n#include "'+str(ROOT/'uefi/core/display/PianoDisplayClockObserve.h')+'"\n#include "'+str(ROOT/'uefi/core/display/PianoProductDisplayOwner.h')+'"')
-        replace_once('static BOOLEAN GlobalAlive(VOID){return Services;}',
-            'BOOLEAN EFIAPI DebugPrintEnabled(VOID){return TRUE;}\n'
-            'BOOLEAN EFIAPI DebugPrintLevelEnabled(CONST UINTN L){(VOID)L;return TRUE;}\n'
-            'VOID EFIAPI DebugPrint(UINTN L,CONST CHAR8 *Fmt,...){(VOID)L;(VOID)Fmt;assert(Services);}\n'
-            'static BOOLEAN GlobalAlive(VOID){return Services;}')
-        replace_once('BOOLEAN Gcc=A==0x127000;', 'BOOLEAN Gcc=A==0x127000||A==0xaf08000||A==0xaf09000;')
-        replace_once('(A==0x127000?0:0xffULL<<56)', '((A==0x127000||A==0xaf08000||A==0xaf09000)?0:0xffULL<<56)')
-        replace_once('assert(InGcc);GccLoads++;', 'assert(InGcc||m.Config.Context==PianoDisplayClockGetReport());GccLoads++;')
-        replace_once('  E=PianoDisplayClockLeaseRelease(&mDisplay.Lease);',
-            '  EFI_STATUS Observed=PianoProductDisplayClockObserve("actual-product-held",GlobalAlive);\n'
-            '  CONST PIANO_DISPLAY_CLOCK_SNAPSHOT *Snapshot=&PianoDisplayClockGetReport()->Snapshot[0];\n'
-            '  assert(Observed==EFI_NOT_READY&&Snapshot->ClockReferenceHeld&&!Snapshot->ControllerBusHeld&&!Snapshot->DpuDomainClockHeld);\n'
-            '  assert(Snapshot->HeldBorrow==EFI_SUCCESS&&Snapshot->HeldScope==EFI_SUCCESS&&Snapshot->HeldReturn==EFI_SUCCESS&&Snapshot->DispccMappingQualified);\n'
-            '  assert(Snapshot->HeldBefore.Token==Snapshot->HeldAfter.Token&&Snapshot->HeldBefore.ClockId==FIXTURE_ID&&!mDisplay.Lease.BorrowToken);\n'
-            '  assert(!mDisplay.Lease.Report.Retained&&EnableCalls==1&&!DisableCalls&&GccCalls==4&&GccLoads==20);\n'
-            '  for(UINT32 I=2;I<16;++I)assert(!Snapshot->Register[I].Attempts&&Snapshot->Register[I].ReadStatus[0]==EFI_NOT_STARTED);\n'
-            '  assert(Snapshot->Register[2].Skip==PianoClockControllerPowerUnproven);\n'
-            '  E=PianoDisplayClockLeaseRelease(&mDisplay.Lease);')
-        replace_once('DisableCalls==1&&GccCalls==3&&GccLoads==12','DisableCalls==1&&GccCalls==5&&GccLoads==24')
-        # Only the two genuinely successful acquisition paths: newly allocated
-        # native client entry and inherited refs. The original pipeline owns
-        # its full 20-case failure matrix and remains byte-for-byte unchanged.
-        replace_once('I<20;', 'I<2;')
-        with tempfile.TemporaryDirectory(prefix='clock-held-joint-')as directory:
-            d=Path(directory);text=owner.read_text()
-            report=re.search(r'typedef struct \{(?:(?!typedef struct).)*?\} PIANO_PRODUCT_DISPLAY_STARTUP_REPORT;',
-                (ROOT/'uefi/core/product/PianoProductOwners.h').read_text(),re.S)
-            self.assertIsNotNone(report)
-            (d/'ActualDisplayGcc.h').write_text('// Verbatim adapter '+hashlib.sha256(owner.read_bytes()).hexdigest()+'\n'+
-                '\n'.join(function(text,name)for name in ('ReadAlive','LeaseAlive','ReadGcc','PianoProductDisplayOwnerRetained','PianoProductDisplayClockObserve','CopyAcquire'))+'\n')
-            (d/'ActualClockObjectComparison.h').write_text(object_comparison((ROOT/'uefi/core/display/PianoDisplayClockRead.c').read_text()))
-            write_mu_map_fixture(ROOT,d/'ActualMuMemoryMap.h')
-            test=d/'ActualHeldConsumer.c';test.write_text(fixture);exe=d/'held'
+        from test_display_clock_pipeline import write_clock_fixture
+
+        with tempfile.TemporaryDirectory(prefix='clock-held-joint-') as directory:
+            d = Path(directory)
+            write_clock_fixture(d, observe=True)
+            test = ROOT / 'tests/native/PianoDisplayClockPipelineTest.c'
+            exe = d / 'held'
             cmd=['cc','-std=gnu11','-fshort-wchar','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g',
-                '-DPIANO_DISPLAY_CLOCK_HOST_TEST=1','-fsanitize=undefined','-fno-sanitize-recover=all','-fno-pie','-no-pie']
+                '-DPIANO_DISPLAY_CLOCK_HOST_TEST=1','-DPIANO_OBSERVE_HELD_CLOCK','-fsanitize=undefined','-fno-sanitize-recover=all','-fno-pie','-no-pie']
             for path in (INC,INC/HOST_PROCESSOR_BIND,INC.parent.parent/'CryptoPkg/Include',QCOM,ROOT/'uefi/components/guarded-read',*core_include_dirs(ROOT),d):cmd+=['-I',str(path)]
             cmd+=[str(test),str(ROOT/'uefi/core/display/PianoDisplayClockRead.c'),str(ROOT/'uefi/core/display/PianoDisplayClockLease.c'),str(SRC),'-lcrypto','-o',str(exe)]
             result=subprocess.run(cmd,capture_output=True,text=True);self.assertEqual(result.returncode,0,result.stdout+result.stderr)
