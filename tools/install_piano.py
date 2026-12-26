@@ -13,10 +13,12 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import shlex
+import shutil
 import struct
 import subprocess
 import tempfile
 import uuid
+from zipfile import ZipFile, is_zipfile
 import zlib
 
 import provision_piano_ssh as ssh_provision
@@ -498,11 +500,47 @@ def discover_serial(runner=subprocess.run):
     return candidates[0]
 
 
+def extract_bundle_zip(archive_path, destination):
+    """Safely unwrap a ZIP (or nested single-ZIP) bundle into destination."""
+    current = Path(archive_path)
+    destination = Path(destination)
+    for depth in range(3):
+        with ZipFile(current) as archive:
+            members = [info for info in archive.infolist() if not info.is_dir()]
+            if len(members) == 1 and members[0].filename.lower().endswith('.zip'):
+                inner_name = members[0].filename
+                require('/' not in inner_name and '\\' not in inner_name and inner_name not in ('', '.', '..'),
+                        'Unsafe nested ZIP entry: ' + inner_name)
+                nested = destination / f'.nested-{depth}.zip'
+                with archive.open(members[0]) as src, nested.open('wb') as dst:
+                    shutil.copyfileobj(src, dst)
+                current = nested
+                continue
+            for info in members:
+                require('\\' not in info.filename, 'Unsafe ZIP member path: ' + info.filename)
+                rel = PurePosixPath(info.filename)
+                require(not rel.is_absolute() and '..' not in rel.parts,
+                        'Unsafe ZIP member path: ' + info.filename)
+                target = destination / Path(*rel.parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(info) as src, target.open('wb') as dst:
+                    shutil.copyfileobj(src, dst)
+            break
+    for nested in destination.glob('.nested-*.zip'):
+        nested.unlink(missing_ok=True)
+    # If the archive wrapped a single top-level directory containing manifest.json, descend into it.
+    if not (destination / 'manifest.json').is_file():
+        subdirs = [p for p in destination.iterdir() if p.is_dir()]
+        if len(subdirs) == 1 and (subdirs[0] / 'manifest.json').is_file():
+            return subdirs[0]
+    return destination
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=('inspect', 'plan', 'apply'), nargs='?', default='inspect')
     parser.add_argument('--serial', help='Optional ADB serial; automatically select the single connected Piano')
-    parser.add_argument('--bundle', type=Path, help='Generic disk bundle for plan/apply')
+    parser.add_argument('--bundle', type=Path, help='Generic disk bundle directory or ZIP for plan/apply')
     parser.add_argument('--plan', type=Path, help='Reviewed JSON plan for apply')
     parser.add_argument('--output', type=Path, help='Write inspection/plan/result JSON; never a partition backup')
     parser.add_argument('--ssh-public-key', type=Path,
@@ -518,12 +556,16 @@ def main():
         if args.output:
             require(not args.output.exists() and not args.output.is_symlink(), 'Output exists; refusing to replace it')
         device = Device(args.serial or discover_serial())
-        if args.operation == 'apply':
-            require(args.plan is not None and args.bundle is not None, 'apply requires --plan and --bundle')
-            result = apply_installation(device, read_json(args.plan), args.bundle, args.execute, ssh_public_key=args.ssh_public_key)
-        else:
-            snapshot = device.inspect()
-            result = inspection_report(snapshot) if args.operation == 'inspect' else make_plan(snapshot, args.bundle, ssh_public_key=args.ssh_public_key)
+        zip_bundle = args.bundle is not None and args.bundle.is_file() and is_zipfile(args.bundle)
+        with (tempfile.TemporaryDirectory(prefix='piano-bundle-zip-', dir=args.bundle.resolve().parent)
+              if zip_bundle else nullcontext(None)) as temp_dir:
+            bundle_path = extract_bundle_zip(args.bundle, temp_dir) if zip_bundle else args.bundle
+            if args.operation == 'apply':
+                require(args.plan is not None and bundle_path is not None, 'apply requires --plan and --bundle')
+                result = apply_installation(device, read_json(args.plan), bundle_path, args.execute, ssh_public_key=args.ssh_public_key)
+            else:
+                snapshot = device.inspect()
+                result = inspection_report(snapshot) if args.operation == 'inspect' else make_plan(snapshot, bundle_path, ssh_public_key=args.ssh_public_key)
         text = json.dumps(result, indent=2, sort_keys=True) + '\n'
         if args.output:
             with args.output.open('x') as stream:

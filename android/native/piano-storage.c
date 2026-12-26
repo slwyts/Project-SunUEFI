@@ -865,9 +865,65 @@ static int utf8_name(const unsigned char *s) {
   }
   return 1;
 }
-static void select_image(const char *kind, const char *hex, const char *size) {
-  char name[256], endpath[PATH_MAX], temporary[PATH_MAX], root[PATH_MAX];
+static void save_selection_record(const char *kind, const struct image *img) {
+  char endpath[PATH_MAX], temporary[PATH_MAX];
   selected_path(kind, endpath);
+  struct stat st;
+  need(!stat(selection_dir, &st) && S_ISDIR(st.st_mode) &&
+           st.st_uid == getuid() && (st.st_mode & 077) == 0,
+       "选择记录目录不可用。");
+  struct selection selection = {0};
+  memcpy(selection.magic, "SUNUEFI-SRCv1", 14);
+  selection.image = *img;
+  need(snprintf(temporary, sizeof(temporary), "%s.tmp.%ld", endpath,
+                (long)getpid()) < (int)sizeof(temporary),
+       "选择记录路径过长。");
+  int fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
+                0600);
+  need(fd >= 0, "无法保存镜像选择。");
+  io(fd, &selection, sizeof(selection), 0, 1);
+  need(!fsync(fd), "同步镜像选择失败。");
+  close(fd);
+  need(!rename(temporary, endpath), "保存镜像选择失败。");
+  sync_parent(endpath);
+  printf("{\"operation\":\"storage-select\",\"source\":");
+  image_selection_json(kind, &selection, 1);
+  puts(",\"read_only\":true}");
+}
+static void select_extracted(const char *kind, const char *path) {
+  char dir_real[PATH_MAX], file_real[PATH_MAX];
+  struct stat lst;
+  need(!lstat(path, &lst) && S_ISREG(lst.st_mode),
+       "解压后的镜像不是有效的普通文件。");
+  need(realpath(selection_dir, dir_real) != NULL, "选择记录目录不可用。");
+  need(realpath(path, file_real) != NULL, "解压后的镜像文件不存在。");
+  size_t dlen = strlen(dir_real);
+  need(!strncmp(file_real, dir_real, dlen) && file_real[dlen] == '/',
+       "解压镜像必须位于受控存储目录内。");
+  int fd = open(file_real, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  struct stat st;
+  need(fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode) &&
+           st.st_uid == getuid() && st.st_size >= 28,
+       "解压后的镜像不是有效的普通文件。");
+  close(fd);
+  struct image img = {0};
+  snprintf(img.path, sizeof(img.path), "%s", file_real);
+  img.bytes = (uint64_t)st.st_size;
+  img.device = (uint64_t)st.st_dev;
+  img.inode = (uint64_t)st.st_ino;
+  img.mtime_sec = st.st_mtim.tv_sec;
+  img.mtime_nsec = st.st_mtim.tv_nsec;
+  img.ctime_sec = st.st_ctim.tv_sec;
+  img.ctime_nsec = st.st_ctim.tv_nsec;
+  save_selection_record(kind, &img);
+}
+static void print_selected_path(const char *kind) {
+  struct selection selection;
+  need(read_selection(kind, &selection), "尚未选择该镜像。");
+  puts(selection.image.path);
+}
+static void select_image(const char *kind, const char *hex, const char *size) {
+  char name[256], root[PATH_MAX];
   size_t n = strlen(hex);
   need(n > 0 && !(n & 1) && n / 2 < sizeof(name), "所选文件名无效。");
   for (size_t i = 0; i < n / 2; i++) {
@@ -893,27 +949,7 @@ static void select_image(const char *kind, const char *hex, const char *size) {
   close(fd);
   need(search.matched == 1, "无法找到所选本地文件。请在文件选择器中选择设备存储"
                             "中的镜像；暂不支持云盘文件。");
-  struct stat st;
-  need(!stat(selection_dir, &st) && S_ISDIR(st.st_mode) &&
-           st.st_uid == getuid() && (st.st_mode & 077) == 0,
-       "选择记录目录不可用。");
-  struct selection selection = {0};
-  memcpy(selection.magic, "SUNUEFI-SRCv1", 14);
-  selection.image = search.image;
-  need(snprintf(temporary, sizeof(temporary), "%s.tmp.%ld", endpath,
-                (long)getpid()) < (int)sizeof(temporary),
-       "选择记录路径过长。");
-  fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
-            0600);
-  need(fd >= 0, "无法保存镜像选择。");
-  io(fd, &selection, sizeof(selection), 0, 1);
-  need(!fsync(fd), "同步镜像选择失败。");
-  close(fd);
-  need(!rename(temporary, endpath), "保存镜像选择失败。");
-  sync_parent(endpath);
-  printf("{\"operation\":\"storage-select\",\"source\":");
-  image_selection_json(kind, &selection, 1);
-  puts(",\"read_only\":true}");
+  save_selection_record(kind, &search.image);
 }
 static int selected_image(const char *kind, struct image *out,
                           uint64_t capacity) {
@@ -1274,6 +1310,16 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "select")) {
     need(argc == 5, "Usage: select esp|root FILE_NAME_UTF8_HEX FILE_BYTES");
     select_image(argv[2], argv[3], argv[4]);
+    return 0;
+  }
+  if (!strcmp(argv[1], "select-extracted")) {
+    need(argc == 4, "Usage: select-extracted esp|root PATH");
+    select_extracted(argv[2], argv[3]);
+    return 0;
+  }
+  if (!strcmp(argv[1], "selected-path")) {
+    need(argc == 3, "Usage: selected-path esp|root");
+    print_selected_path(argv[2]);
     return 0;
   }
   if (!strcmp(argv[1], "sources")) {

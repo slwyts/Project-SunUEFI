@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -594,3 +595,82 @@ class AndroidStorageSizeTests(unittest.TestCase):
             self.assertNotIn('apply', invocation.read_text().splitlines())
             self.assertFalse((state / (job + '.gpt-backup')).exists())
             self.assert_metadata_equal(disk, original)
+
+    def test_shell_select_auto_unwraps_single_and_nested_zip_images(self):
+        shell = os.environ.get('MKSH') or shutil.which('mksh') or shutil.which('sh')
+        if not shutil.which('unzip'):
+            self.skipTest('unzip is required for ZIP fallback test')
+        with tempfile.TemporaryDirectory(dir=self.directory) as folder:
+            folder = Path(folder)
+            original, disk, sources, _ = self.flash_fixture(folder)
+            esp_payload = (sources / 'esp.img').read_bytes()
+
+            single_zip = sources / 'SunUEFI-ESP.zip'
+            with ZipFile(single_zip, 'w') as zf:
+                zf.writestr('esp.img', esp_payload)
+
+            nested_zip = sources / 'SunUEFI-ESP-nested.zip'
+            with ZipFile(nested_zip, 'w') as zf:
+                zf.writestr('SunUEFI-ESP.zip', single_zip.read_bytes())
+
+            multi_zip = sources / 'multi.zip'
+            with ZipFile(multi_zip, 'w') as zf:
+                zf.writestr('esp.img', esp_payload)
+                zf.writestr('extra.txt', b'nope')
+
+            wrong_ext_zip = sources / 'wrong.zip'
+            with ZipFile(wrong_ext_zip, 'w') as zf:
+                zf.writestr('readme.txt', b'not an image')
+
+            module, state = folder / 'module', folder / 'state'
+            (module / 'bin').mkdir(parents=True)
+            state.mkdir(mode=0o700)
+            shutil.copyfile(ROOT / 'android/module/common.sh', module / 'common.sh')
+            script = (ROOT / 'android/module/storage-operations.sh').read_text()
+            (module / 'storage-operations.sh').write_text(script.replace(
+                'STATE=/data/adb/piano-sunuefi/storage', 'STATE=' + shlex.quote(str(state))))
+            wrappers = {
+                'piano-storage': '#!/bin/sh\nexec ' + shlex.quote(str(self.binary)) +
+                    ' "$@" --source-root ' + shlex.quote(str(sources)) +
+                    ' --selection-dir ' + shlex.quote(str(state)) +
+                    ' --offline ' + shlex.quote(str(disk)) + ' 4096\n',
+                'getprop': '#!/bin/sh\ncase "$1" in ro.product.device) echo piano;; esac\n',
+                'id': '#!/bin/sh\necho 0\n',
+            }
+            for name, text in wrappers.items():
+                path = module / 'bin' / name
+                path.write_text(text)
+                path.chmod(0o755)
+            env = {**os.environ, 'PATH': str(module / 'bin') + ':' + os.environ['PATH']}
+
+            for archive in (single_zip, nested_zip):
+                with self.subTest(archive=archive.name):
+                    sel = subprocess.run(
+                        [shell, str(module / 'storage-operations.sh'), 'select', 'esp',
+                         archive.name.encode().hex(), str(archive.stat().st_size)],
+                        capture_output=True, text=True, env=env)
+                    self.assertEqual(sel.returncode, 0, sel.stderr)
+                    info = json.loads(sel.stdout)
+                    self.assertEqual(info['source']['name'], 'esp.img')
+                    self.assertEqual(info['source']['bytes'], len(esp_payload))
+                    # Intermediate nested directories must be cleaned up.
+                    self.assertEqual(list((state / 'unpacked-esp').glob('nested-*')), [])
+                    # The unwrapped image must plan and flash cleanly.
+                    plan = folder / f'{archive.stem}.plan'
+                    planned = self.with_sources(disk, sources, state, 'plan', 'flash', 0,
+                                                plan, '--images', 'esp')
+                    self.assertEqual(planned.returncode, 0, planned.stderr)
+                    flashed = self.run_native(disk, 'flash', plan, '--execute')
+                    self.assertEqual(flashed.returncode, 0, flashed.stderr)
+                    self.assertEqual(Path(str(disk) + '.esp').read_bytes()[:len(esp_payload)],
+                                     esp_payload)
+                    self.assert_metadata_equal(disk, original)
+
+            for bad in (multi_zip, wrong_ext_zip):
+                with self.subTest(bad=bad.name):
+                    sel = subprocess.run(
+                        [shell, str(module / 'storage-operations.sh'), 'select', 'esp',
+                         bad.name.encode().hex(), str(bad.stat().st_size)],
+                        capture_output=True, text=True, env=env)
+                    self.assertNotEqual(sel.returncode, 0)
+                    self.assertFalse((state / 'selected-esp.bin').exists())

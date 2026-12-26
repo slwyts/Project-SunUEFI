@@ -7,13 +7,15 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from botocore.exceptions import ClientError
 from publish_release_images import (
     DISTROS, PUBLIC_REPOSITORY_URL, SHA256, Store,
-    already_uploaded, download_zip, gh_json, product_run, recoverable_targets, upload_zip,
+    already_uploaded, download_zip, gh_json, product_run, recoverable_targets, sha, upload_zip,
     verify_download,
 )
 
@@ -196,6 +198,11 @@ def valid_index(index, run_id, attempt):
                 or not isinstance(file.get('sha256'), str) or not re.fullmatch(SHA256, file['sha256'])
                 or type(file.get('size')) is not int or file['size'] <= 0):
             return False
+        if 'actions_sha256' in file or 'actions_size' in file:
+            if (not isinstance(file.get('actions_sha256'), str)
+                    or not re.fullmatch(SHA256, file['actions_sha256'])
+                    or type(file.get('actions_size')) is not int or file['actions_size'] <= 0):
+                return False
         origin = file.get('inherited_from')
         if origin is not None:
             if (name in FIRMWARE_ARCHIVES or name == 'logs'
@@ -220,6 +227,32 @@ def object_metadata(index, digest):
     }
 
 
+def unwrap_nested_zip(path):
+    """Unwrap an Actions artifact ZIP that wraps a single inner .zip archive."""
+    unwrapped = False
+    for _ in range(3):
+        with ZipFile(path) as archive:
+            members = [info for info in archive.infolist() if not info.is_dir()]
+            if len(members) != 1 or not members[0].filename.lower().endswith('.zip'):
+                break
+            inner_name = members[0].filename
+            if '/' in inner_name or '\\' in inner_name or inner_name in ('', '.', '..'):
+                raise ValueError(f'Unsafe nested ZIP entry in {path.name}: {inner_name}')
+            extracted = path.with_name(path.name + '.unwrapped')
+            try:
+                with archive.open(members[0]) as src, extracted.open('wb') as dst:
+                    shutil.copyfileobj(src, dst)
+                with ZipFile(extracted) as inner:
+                    if inner.testzip() is not None:
+                        raise ValueError(f'Corrupt nested ZIP in {path.name}: {inner_name}')
+            except Exception:
+                extracted.unlink(missing_ok=True)
+                raise
+        extracted.replace(path)
+        unwrapped = True
+    return unwrapped
+
+
 def stage_downloads(store, index_path, index, artifacts, repository):
     prefix = build_location(index['run_id'], index['run_attempt'])
     with TemporaryDirectory(dir=index_path.parent) as directory:
@@ -229,12 +262,23 @@ def stage_downloads(store, index_path, index, artifacts, repository):
                 continue
             location = {'Bucket': store.bucket, 'Key': prefix + file['file']}
             metadata = object_metadata(index, file['sha256'])
-            if already_uploaded(store.client, location, file['size'], metadata):
+            if name != 'SunUEFI-Module' and already_uploaded(store.client, location, file['size'], metadata):
                 print(f"Reusing {file['file']}", flush=True)
                 continue
-            print(f"Uploading {file['file']}", flush=True)
             path = Path(directory) / file['file']
             download_zip(repository, artifacts[name], path)
+            if unwrap_nested_zip(path):
+                print(f"Unwrapped nested ZIP inside {file['file']}", flush=True)
+                file['actions_sha256'] = file['sha256']
+                file['actions_size'] = file['size']
+                file['sha256'] = sha(path)
+                file['size'] = path.stat().st_size
+                metadata = object_metadata(index, file['sha256'])
+            if already_uploaded(store.client, location, file['size'], metadata):
+                print(f"Reusing {file['file']}", flush=True)
+                path.unlink()
+                continue
+            print(f"Uploading {file['file']}", flush=True)
             upload_zip(store.client, location, path, metadata, cache_control='public, max-age=300')
             path.unlink()
     for file in index['files'].values():
@@ -424,8 +468,10 @@ def temporary_artifact_ids(repository, repository_id, index, publication_run, pu
             expected = index['files'][name]
             if expected.get('inherited_from') is not None:
                 continue
-            if (artifact.get('digest') != f"sha256:{expected['sha256']}"
-                    or artifact['size_in_bytes'] != expected['size']):
+            expected_sha = expected.get('actions_sha256', expected['sha256'])
+            expected_size = expected.get('actions_size', expected['size'])
+            if (artifact.get('digest') != f'sha256:{expected_sha}'
+                    or artifact['size_in_bytes'] != expected_size):
                 raise ValueError(f'The Actions archive changed after publication: {name}')
             temporary.append(artifact['id'])
         elif name.startswith('build-input-'):

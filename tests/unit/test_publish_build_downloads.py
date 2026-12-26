@@ -5,8 +5,10 @@ import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / '.github/scripts'))
@@ -321,6 +323,88 @@ class BuildDownloadsTests(unittest.TestCase):
         self.assertIn('builds/100/1/SunUEFI-ESP.zip', store.objects)
         self.assertIn('builds/100/1/SunUEFI-Root-debian-gnome.zip', store.objects)
         self.assertIn('builds/100/1/SunUEFI-Root-steamos.zip', store.objects)
+
+    def test_stage_downloads_unwraps_nested_module_zip_and_preserves_actions_digest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            inner_path = folder / 'inner.zip'
+            with ZipFile(inner_path, 'w') as zf:
+                zf.writestr('module.prop', 'id=sunuefi-piano\nversion=1.0.0\n')
+                zf.writestr('customize.sh', 'echo ok\n')
+            inner_bytes = inner_path.read_bytes()
+            inner_sha = hashlib.sha256(inner_bytes).hexdigest()
+
+            outer_path = folder / 'outer.zip'
+            with ZipFile(outer_path, 'w') as zf:
+                zf.writestr('SunUEFI-Piano-1.0.0.zip', inner_bytes)
+            outer_bytes = outer_path.read_bytes()
+            outer_sha = hashlib.sha256(outer_bytes).hexdigest()
+
+            # Unsafe nested member name must be rejected.
+            bad_path = folder / 'bad.zip'
+            with ZipFile(bad_path, 'w') as zf:
+                zf.writestr('../evil.zip', inner_bytes)
+            with self.assertRaisesRegex(ValueError, 'Unsafe nested ZIP'):
+                downloads.unwrap_nested_zip(bad_path)
+
+            module_artifact = github_artifact(
+                'SunUEFI-Module', 10,
+                size_in_bytes=len(outer_bytes),
+                digest=f'sha256:{outer_sha}',
+            )
+            fastboot_artifact = github_artifact('SunUEFI-UEFI-Fastboot', 11)
+            logs_artifact = github_artifact('logs-1', 12)
+            selected = {
+                'SunUEFI-Module': module_artifact,
+                'SunUEFI-UEFI-Fastboot': fastboot_artifact,
+                'logs': logs_artifact,
+            }
+            index = downloads.make_index(selected, 100, 1, COMMIT)
+            store = BuildBucket()
+            uploaded = {}
+
+            def fake_download(_repo, artifact, destination):
+                if artifact['name'] == 'SunUEFI-Module':
+                    destination.write_bytes(outer_bytes)
+                else:
+                    with ZipFile(destination, 'w') as zf:
+                        zf.writestr('boot.img', b'dummy')
+
+            def fake_upload(_client, location, path, metadata, **_kwargs):
+                uploaded[location['Key']] = (path.read_bytes(), dict(metadata))
+
+            index_path = folder / 'downloads.json'
+            with patch.object(downloads, 'download_zip', side_effect=fake_download), \
+                    patch.object(downloads, 'already_uploaded', return_value=False), \
+                    patch.object(downloads, 'upload_zip', side_effect=fake_upload), \
+                    patch.object(downloads, 'verify_download'):
+                downloads.stage_downloads(store, index_path, index, selected, 'owner/repo')
+
+            # Uploaded module ZIP is the directly-flashable inner ZIP, NOT nested.
+            mod_bytes, mod_meta = uploaded['builds/100/1/SunUEFI-Module.zip']
+            self.assertEqual(mod_bytes, inner_bytes)
+            self.assertEqual(mod_meta['sha256'], inner_sha)
+
+            # Index records unwrapped sha256/size plus original actions_sha256/actions_size.
+            mod_entry = index['files']['SunUEFI-Module']
+            self.assertEqual(mod_entry['sha256'], inner_sha)
+            self.assertEqual(mod_entry['size'], len(inner_bytes))
+            self.assertEqual(mod_entry['actions_sha256'], outer_sha)
+            self.assertEqual(mod_entry['actions_size'], len(outer_bytes))
+            self.assertTrue(downloads.valid_index(index, 100, 1))
+
+            # Artifact pruning still verifies against GitHub's outer Actions digest/size.
+            keep = github_artifact('downloads.json', 20)
+            with patch.object(downloads, 'run_artifacts',
+                              return_value=[keep, module_artifact, fastboot_artifact, logs_artifact]):
+                removed = downloads.temporary_artifact_ids('owner/repo', 5, index, 100, COMMIT)
+            self.assertCountEqual(removed, [10, 11, 12])
+
+            tampered = dict(module_artifact, digest='sha256:' + '0' * 64)
+            with patch.object(downloads, 'run_artifacts',
+                              return_value=[keep, tampered, fastboot_artifact, logs_artifact]):
+                with self.assertRaisesRegex(ValueError, 'changed after publication: SunUEFI-Module'):
+                    downloads.temporary_artifact_ids('owner/repo', 5, index, 100, COMMIT)
 
 
 if __name__ == '__main__':
