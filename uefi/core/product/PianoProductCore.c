@@ -34,6 +34,8 @@
 #include "LateHandoff/PianoDeviceTreeFixup.h"
 #include <Guid/EventGroup.h>
 #include <Guid/Fdt.h>
+#include <Guid/GlobalVariable.h>
+#include <Protocol/PlatformSpecificResetHandler.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Library/BaseLib.h>
@@ -85,6 +87,7 @@ STATIC PIANO_LATE_HANDOFF mLateHandoff;
 STATIC PIANO_FV_APPLICATION mLinuxApplication;
 STATIC EFI_HANDLE mLinuxBootDevice;
 STATIC BOOLEAN mLinuxActive;
+STATIC UINT32 mLoaderResetAction;
 STATIC CONST CHAR8 *mEfiImageStage="not-started";
 STATIC EFI_STATUS mEfiImageStatus=EFI_NOT_STARTED;
 STATIC EFI_STATUS mFailureStatus=EFI_NOT_STARTED;
@@ -512,10 +515,13 @@ STATIC EFI_STATUS ValidateDirectKernel(CONST EFI_LOADED_IMAGE_PROTOCOL *Image){
   if(Status!=EFI_SUCCESS)return Status;
   return PianoUkiImageVerifyCode(&Source,Image->ImageBase,(UINTN)Image->ImageSize);
 }
+STATIC BOOLEAN InstalledSystemRunning(VOID) {
+  return mLinuxActive && mLinuxBootDevice && mLinuxApplication.Image &&
+    mLinuxApplication.Busy && mLinuxApplication.StartCalled && !mLinuxApplication.StartReturned &&
+    !mLinuxApplication.EbsObserved && !mLinuxApplication.Retained;
+}
 STATIC EFI_STATUS ValidateInstalledEfiImage(VOID *Context,EFI_HANDLE Image,CONST EFI_LOADED_IMAGE_PROTOCOL *Identity){
-  if(!mLinuxActive || !Image || Image==Context ||
-     !mLinuxBootDevice || !mLinuxApplication.Image || !mLinuxApplication.Busy || !mLinuxApplication.StartCalled ||
-     mLinuxApplication.StartReturned || mLinuxApplication.EbsObserved || mLinuxApplication.Retained)
+  if(!InstalledSystemRunning() || !Image || Image==Context)
     return EfiImageResult("uki-state",EFI_ACCESS_DENIED);
   CONST PIANO_BOOT_POLICY_REPORT *Policy=PianoBootPolicyReport();
   if(!Policy || Policy->RequestedCoreAction!=PianoUsbServiceActionBoot || Policy->Retained || Policy->ServicesLost ||
@@ -546,6 +552,49 @@ STATIC EFI_STATUS ValidateInstalledEfiImage(VOID *Context,EFI_HANDLE Image,CONST
     CurrentImage=Current->ParentHandle;
   }
   return EfiImageResult("parent-depth",EFI_ACCESS_DENIED);
+}
+STATIC VOID EFIAPI InstalledSystemReset(EFI_RESET_TYPE Type,EFI_STATUS Status,UINTN Bytes,VOID *Data) {
+  if(Status!=EFI_SUCCESS || Bytes || Data ||
+     (Type!=EfiResetCold && Type!=EfiResetWarm && Type!=EfiResetShutdown))return;
+  if(!BootLogAlive() || !InstalledSystemRunning() || !gBS || !gBS->Exit || mLoaderResetAction ||
+     mLateHandoff.Phase!=PianoExitUnarmed || mLateHandoff.Busy || mLateHandoff.Retained ||
+     mOwners.Report.Phase!=PianoProductOwnersRunning || mOwners.Report.Busy || mOwners.Report.Retained)return;
+  CONST PIANO_BOOT_POLICY_REPORT *Policy=PianoBootPolicyReport();
+  if(Policy->RequestedCoreAction!=PianoUsbServiceActionBoot || Policy->Pumping ||
+     Policy->Dispatching || Policy->Retained || Policy->ServicesLost)return;
+
+  // Exit accepts only the current StartImage frame. Success resumes the
+  // parent without triggering BootOrder fallback. A nested caller cannot
+  // leave a reset request behind for a later, unrelated loader return.
+  mLoaderResetAction=Type==EfiResetShutdown?PIANO_PRODUCT_ACTION_REQUEST_SHUTDOWN:PIANO_PRODUCT_ACTION_REQUEST_REBOOT;
+  gBS->Exit(mLinuxApplication.Image,EFI_SUCCESS,0,NULL);
+  mLoaderResetAction=PIANO_PRODUCT_ACTION_NONE;
+}
+STATIC EFI_STATUS RegisterInstalledSystemReset(VOID) {
+  EDKII_PLATFORM_SPECIFIC_RESET_HANDLER_PROTOCOL *Handler=NULL;
+  EFI_STATUS Status=gBS->LocateProtocol(&gEdkiiPlatformSpecificResetHandlerProtocolGuid,NULL,(VOID **)&Handler);
+  if(Status!=EFI_SUCCESS)return Status;
+  if(!Handler || !Handler->RegisterResetNotify)return EFI_UNSUPPORTED;
+  return Handler->RegisterResetNotify(Handler,InstalledSystemReset);
+}
+STATIC BOOLEAN TakeFirmwareSetup(BOOLEAN FromLoader) {
+  UINT64 Indications;
+  UINTN Size=sizeof(Indications);
+  UINT32 Attributes;
+  EFI_STATUS Status=gRT->GetVariable(EFI_OS_INDICATIONS_VARIABLE_NAME,&gEfiGlobalVariableGuid,
+                                     &Attributes,&Size,&Indications);
+  if(Status!=EFI_SUCCESS || Size!=sizeof(Indications) ||
+     Attributes!=(EFI_VARIABLE_NON_VOLATILE|EFI_VARIABLE_BOOTSERVICE_ACCESS|EFI_VARIABLE_RUNTIME_ACCESS) ||
+     !(Indications&EFI_OS_INDICATIONS_BOOT_TO_FW_UI))return FALSE;
+
+  Indications&=~EFI_OS_INDICATIONS_BOOT_TO_FW_UI;
+  Status=gRT->SetVariable(EFI_OS_INDICATIONS_VARIABLE_NAME,&gEfiGlobalVariableGuid,
+                          Attributes,Size,&Indications);
+  if(Status==EFI_SUCCESS)Status=PianoNvFileSave(FALSE);
+  // An old request on a read-only volume must not force Setup every boot.
+  // A live loader can still open Setup without a persistent variable store.
+  DEBUG((Status==EFI_SUCCESS?DEBUG_INFO:DEBUG_WARN,"PIANO_FIRMWARE_SETUP loader=%u save=%r\n",FromLoader,Status));
+  return FromLoader || Status==EFI_SUCCESS;
 }
 STATIC VOID EFIAPI InstalledSystemWatchdogExpired(UINT64 Time) {
   (VOID)Time;
@@ -633,6 +682,11 @@ STATIC EFI_STATUS StartInstalledLinux(EFI_HANDLE Image){
     PianoSetStandardKeyNavigation(PreviousNavigation);
   }
   DEBUG((DEBUG_WARN,"PIANO_BOOT_MANAGER_RETURN status=%r\n",Status));
+  UINT32 ResetAction=mLoaderResetAction;
+  mLoaderResetAction=PIANO_PRODUCT_ACTION_NONE;
+  if(ResetAction && (Status!=EFI_SUCCESS || !Dispatch.StartedSystem || !mLinuxApplication.StartReturned ||
+     mLinuxApplication.Busy || mLinuxApplication.Cleanup!=EFI_SUCCESS || mLinuxApplication.Start!=EFI_SUCCESS))
+    FailStop(Status==EFI_SUCCESS?EFI_COMPROMISED_DATA:Status);
   EFI_STATUS LinuxStatus=Status==EFI_SUCCESS?EFI_ABORTED:Status;
   mLinuxBootDevice=NULL;
   if(Dispatch.StartedMenu){
@@ -643,6 +697,15 @@ STATIC EFI_STATUS StartInstalledLinux(EFI_HANDLE Image){
   // failed local boot must never create another menu/countdown automatically.
   Status=PianoProductOwnersResolveReturnedAction(&mOwners);
   if(Status==EFI_NOT_READY){
+    if(ResetAction){
+      // A temporary UEFI boot can return to Android on a physical reset.
+      // Serve the firmware UI request in this session, after loader cleanup.
+      if(ResetAction==PIANO_PRODUCT_ACTION_REQUEST_REBOOT && TakeFirmwareSetup(TRUE))
+        ResetAction=PIANO_PRODUCT_ACTION_SETUP;
+      Status=PianoBootPolicyLoaderReset(ResetAction);
+      if(Status!=EFI_SUCCESS)FailStop(Status);
+      return EFI_NOT_READY;
+    }
     if(Dispatch.SystemBlocked){
       if(LinuxStatus==EFI_NOT_READY)return ReturnToBootMenu(LinuxStatus,L"USB device still in use",L"Unplug the USB device and try again");
       FailStop(LinuxStatus);
@@ -816,6 +879,13 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
     .ValidateRaw=PianoRawLinuxPrepared,.ValidateEfiImage=ValidateInstalledEfiImage};
   Status=PianoLateHandoffInitialize(&mLateHandoff,&Late);if(Status!=EFI_SUCCESS)FailStop(Status);
   Status=PianoDeviceTreeFixupInstall(BootLogAlive,PianoProductMemoryValidateDtb);if(Status!=EFI_SUCCESS)FailStop(Status);
+  Status=RegisterInstalledSystemReset();
+  if(Status!=EFI_SUCCESS)DEBUG((DEBUG_WARN,"PIANO_LOADER_RESET registration=%r\n",Status));
+  // Queue a single F12 action without changing the boot picker's default.
+  if(TakeFirmwareSetup(FALSE)){
+    Status=Runtime->RequestAction(Runtime,PIANO_PRODUCT_ACTION_SETUP);
+    if(Status!=EFI_SUCCESS)DEBUG((DEBUG_WARN,"PIANO_FIRMWARE_SETUP request=%r\n",Status));
+  }
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_LATE_EXIT provider_bound=1 phase=unarmed standard_efi=1\n"));
   CONST UINTN StartupKeysMs=1000;
   (VOID)PianoProductBootLogMessage(L"Preparing to start",L"Esc: boot options  F12: firmware settings",EFI_SUCCESS,FALSE);

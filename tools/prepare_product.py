@@ -453,6 +453,7 @@ def core_inf():
   gEfiLoadFileProtocolGuid
   gEfiLoadFile2ProtocolGuid
   gEfiWatchdogTimerArchProtocolGuid
+  gEdkiiPlatformSpecificResetHandlerProtocolGuid
   gEfiPartitionInfoProtocolGuid
   gEfiPciIoProtocolGuid
   gEfiSimpleFileSystemProtocolGuid

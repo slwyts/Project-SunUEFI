@@ -659,6 +659,28 @@ EFI_STATUS PianoBootPolicyRun(VOID) {
     }
   }
 }
+EFI_STATUS PianoBootPolicyLoaderReset(UINT32 Action) {
+  if(Action!=PIANO_PRODUCT_ACTION_SETUP && Action!=PIANO_PRODUCT_ACTION_REQUEST_REBOOT &&
+     Action!=PIANO_PRODUCT_ACTION_REQUEST_SHUTDOWN)return EFI_UNSUPPORTED;
+  EFI_STATUS Status=AtApp();
+  if(Status!=EFI_SUCCESS)return Status;
+  UINT64 Mask=Critical();
+  if(mReport.Retained || mReport.Pumping || mReport.Dispatching ||
+     mReport.ActiveAction!=PIANO_PRODUCT_ACTION_NONE || mReport.RequestedCoreAction!=PianoUsbServiceActionBoot ||
+     mReport.PendingAction==PIANO_PRODUCT_ACTION_RETURN_CORE){
+    EndCritical(Mask);
+    return EFI_ACCESS_DENIED;
+  }
+  BOOLEAN Setup=Action==PIANO_PRODUCT_ACTION_SETUP;
+  Status=Request(&mRuntime,Setup?PIANO_PRODUCT_ACTION_SETUP:PIANO_PRODUCT_ACTION_RETURN_CORE);
+  if(Status==EFI_SUCCESS){
+    mReport.RequestedCoreAction=Setup?PianoUsbServiceActionNone:PianoUsbServiceActionReboot;
+    mReport.RequestedResetTarget=Action==PIANO_PRODUCT_ACTION_REQUEST_SHUTDOWN?
+      PIANO_PRODUCT_RESET_SHUTDOWN:PIANO_PRODUCT_RESET_NORMAL;
+  }
+  EndCritical(Mask);
+  return Status;
+}
 EFI_STATUS PianoBootPolicyCancelStable(VOID) {
   EFI_STATUS S=AtApp();if(S!=EFI_SUCCESS)return S;
   if(mReport.Retained||mReport.Pumping||mReport.Dispatching||mReport.ActiveAction!=PIANO_PRODUCT_ACTION_NONE||

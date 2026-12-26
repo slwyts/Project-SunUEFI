@@ -330,8 +330,16 @@ lwext4 的固定来源在 [`config/uefi-ext4.json`](../../../config/uefi-ext4.js
 “电源与重启”提供关机、普通重启、Recovery、Bootloader 和 EDL（9008）。
 动作先在菜单中登记。界面退出后，驻留核心保存设置、关闭文件系统，并完成存储、
 输入、USB 和显示资源的安全退出。`ExitBootServices` 成功后才调用 `ResetSystem`。
-Shell 的 `reset` 和 `drvcfg` 发出的重启请求也交给驻留核心。固件拒绝在交接前直接调用
-`ResetSystem` 的请求，退出启动服务后的系统重启继续使用标准接口。
+Shell 的 `reset` 和 `drvcfg` 也把重启请求交给驻留核心。由固件直接启动的 EFI 引导程序
+调用 `ResetSystem` 请求普通重启或关机时，固件先退出引导程序，再走同一套退出流程。
+
+在 systemd-boot 选择“Reboot Into Firmware Interface”会打开与 F12 相同的固件设置。
+临时启动的 SunUEFI 在整机重启后可能直接回到 Android，因此驻留核心在本次启动中打开设置。
+它只清除 `OsIndications` 中的 `BOOT_TO_FW_UI` 位，保留其他请求。启动时从变量文件
+读到这一请求，只有把清除结果写回成功后才打开设置，避免只读存储让设备每次都进入设置。
+
+通过 `Exit` 退出 systemd-boot 会跳过它关闭 ESP 根目录的步骤。如果随后 Fastboot
+因分区仍在使用而拒绝刷写 ESP，重启后直接在 SunUEFI 菜单刷写即可。
 
 Recovery／Bootloader 使用原厂设备树的 PMK8550 SDAM 重启原因字段；
 EDL 使用 TCSR／SCM 下载模式，代码位于 `uefi/components/reset/`。

@@ -907,7 +907,7 @@ index 3b8374223636dc8c0cc243699867c084d2dab16a..3fd6cc663a1609d37b26d6a36713a91a
 diff --git a/MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystem.c b/MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystem.c
 --- a/MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystem.c
 +++ b/MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystem.c
-@@ -234,6 +234,17 @@
+@@ -234,6 +234,33 @@
    LIST_ENTRY          *Link;
    RESET_NOTIFY_ENTRY  *Entry;
  
@@ -917,6 +917,22 @@ diff --git a/MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystem.c b/MdeMod
 +  if (!EfiAtRuntime () ||
 +      (!EfiGoneVirtual () && ((gST == NULL) || (gST->BootServices != NULL))))
 +  {
++    // A loader can request a reset while it is still the current application.
++    // The platform handler can Exit() to its parent, bypassing the depth counter
++    // below. Never reach the hardware reset path if the handler returns.
++    if (!EfiAtRuntime () && (gBS != NULL) && (gST != NULL) &&
++        (gST->BootServices == gBS) && (EfiGetCurrentTpl () == TPL_APPLICATION))
++    {
++      for ( Link = GetFirstNode (&mPlatformSpecificResetHandler.ResetNotifies)
++            ; !IsNull (&mPlatformSpecificResetHandler.ResetNotifies, Link)
++            ; Link = GetNextNode (&mPlatformSpecificResetHandler.ResetNotifies, Link)
++            )
++      {
++        Entry = RESET_NOTIFY_ENTRY_FROM_LINK (Link);
++        Entry->ResetNotify (ResetType, ResetStatus, DataSize, ResetData);
++      }
++    }
++
 +    DEBUG ((DEBUG_ERROR, "Piano reset refused before ExitBootServices\n"));
 +    return;
 +  }

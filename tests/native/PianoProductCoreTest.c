@@ -2,15 +2,25 @@
 // Include the actual Core; GC removes startup hardware paths from this host test.
 #define MDEPKG_NDEBUG
 #include "../../uefi/core/product/PianoProductCore.c"
+#define PIANO_PRODUCT_NATIVE_LATE 1
+#define _PCD_GET_MODE_32_PcdMaximumLinkedListLength 1024
+#include "LinkedList.c"
+#include "ResetSystem.h"
+#undef REPORT_STATUS_CODE
+#define REPORT_STATUS_CODE(Type,Value) ((VOID)0)
+#include "ResetSystem.c"
 #include <assert.h>
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 EFI_BOOT_SERVICES *gBS;
 EFI_SYSTEM_TABLE *gST;
 EFI_RUNTIME_SERVICES *gRT;
 EFI_GUID gEfiLoadedImageProtocolGuid={.Data1=1};
+EFI_GUID gEfiGlobalVariableGuid={.Data1=3};
+EFI_GUID gEdkiiPlatformSpecificResetHandlerProtocolGuid=EDKII_PLATFORM_SPECIFIC_RESET_HANDLER_PROTOCOL_GUID;
 STATIC EFI_BOOT_SERVICES Services;
 STATIC EFI_SYSTEM_TABLE System;
 STATIC EFI_LOADED_IMAGE_PROTOCOL ChildLoaded;
@@ -55,9 +65,57 @@ STATIC CONST CHAR16 *FailureDetail;
 STATIC EFI_STATUS AndroidNvStatus,AndroidFsStatus,AndroidTouchStatus,AndroidPogoStatus;
 STATIC UINT32 AndroidOrder[4],AndroidSteps;
 STATIC BOOLEAN AndroidTesting;
+STATIC BOOLEAN RequestReset,RejectExit,AtRuntime;
+STATIC EFI_TPL CurrentTpl;
+STATIC EFI_RESET_TYPE LoaderType;
+STATIC UINT32 LoaderAction,VariableAttributes;
+STATIC UINT64 Indications;
+STATIC UINTN VariableSize,VariableSaves,ImageExits,HardwareResets;
+STATIC EFI_STATUS SaveStatus;
+STATIC jmp_buf LoaderExit;
+
+VOID *EFIAPI AllocatePool(UINTN Size){return malloc(Size);}
+VOID EFIAPI FreePool(VOID *Data){free(Data);}
+BOOLEAN EFIAPI EfiAtRuntime(VOID){return AtRuntime;}
+BOOLEAN EFIAPI EfiGoneVirtual(VOID){return FALSE;}
+EFI_TPL EFIAPI EfiGetCurrentTpl(VOID){return CurrentTpl;}
+VOID EFIAPI ResetCold(VOID){assert(AtRuntime&&!gST->BootServices);++HardwareResets;}
+VOID EFIAPI ResetWarm(VOID){assert(FALSE);}
+VOID EFIAPI ResetShutdown(VOID){assert(FALSE);}
+VOID EFIAPI ResetPlatformSpecific(UINTN Bytes,VOID *Data){(VOID)Bytes;(VOID)Data;assert(FALSE);}
+STATIC EFI_STATUS EFIAPI LocateReset(EFI_GUID *Guid,VOID *Registration,VOID **Interface){
+  assert(Guid==&gEdkiiPlatformSpecificResetHandlerProtocolGuid&&!Registration);
+  *Interface=&mPlatformSpecificResetHandler.ResetNotification;
+  return EFI_SUCCESS;
+}
+STATIC EFI_STATUS EFIAPI ExitLoader(EFI_HANDLE Image,EFI_STATUS Status,UINTN Size,CHAR16 *Data){
+  assert(Image==MANAGER&&Status==EFI_SUCCESS&&!Size&&!Data&&!LoaderAction);
+  ++ImageExits;
+  if(RejectExit)return EFI_INVALID_PARAMETER;
+  longjmp(LoaderExit,1);
+}
+STATIC EFI_STATUS EFIAPI GetIndications(CHAR16 *Name,EFI_GUID *Guid,UINT32 *Attributes,UINTN *Size,VOID *Data){
+  assert(Guid==&gEfiGlobalVariableGuid&&!memcmp(Name,L"OsIndications",sizeof(L"OsIndications")));
+  assert(*Size==sizeof(Indications)&&!mLinuxActive);
+  *Size=VariableSize;
+  *Attributes=VariableAttributes;
+  memcpy(Data,&Indications,sizeof(Indications));
+  return EFI_SUCCESS;
+}
+STATIC EFI_STATUS EFIAPI SetIndications(CHAR16 *Name,EFI_GUID *Guid,UINT32 Attributes,UINTN Size,VOID *Data){
+  assert(Guid==&gEfiGlobalVariableGuid&&!memcmp(Name,L"OsIndications",sizeof(L"OsIndications")));
+  assert(Attributes==VariableAttributes&&Size==sizeof(Indications)&&!mLinuxActive);
+  memcpy(&Indications,Data,Size);
+  return EFI_SUCCESS;
+}
+EFI_STATUS PianoBootPolicyLoaderReset(UINT32 Action){
+  assert(!mLinuxActive&&!mLinuxApplication.Busy&&!mLinuxBootDevice&&!LoaderAction);
+  LoaderAction=Action;
+  return EFI_SUCCESS;
+}
 
 EFI_STATUS PianoNvFileSave(BOOLEAN Freeze){
-  assert(Freeze);
+  if(!Freeze){++VariableSaves;return SaveStatus;}
   if(AndroidTesting){assert(AndroidSteps<ARRAY_SIZE(AndroidOrder));AndroidOrder[AndroidSteps++]=1;}
   return AndroidNvStatus;
 }
@@ -99,6 +157,18 @@ EFI_STATUS PianoStartBootOption(EFI_HANDLE Parent,EFI_HANDLE *Device,PIANO_FV_AP
   if(EspStatus!=EFI_SUCCESS)return EspStatus;
   assert(Dispatch->Selection==Policy.BootSelection && Dispatch->PrepareSystem(&BootPath)==EFI_SUCCESS && mLinuxActive);
   Application->StartCalled=Dispatch->StartedSystem=TRUE;
+  if(RequestReset){
+    Application->Busy=TRUE;
+    Application->StartReturned=FALSE;
+    if(!setjmp(LoaderExit)){
+      gRT->ResetSystem(LoaderType,EFI_SUCCESS,0,NULL);
+      assert(!"ResetSystem returned to the loader");
+    }
+    Application->StartReturned=TRUE;
+    Application->Busy=FALSE;
+    Application->Image=NULL;
+    Application->Start=Application->Cleanup=EFI_SUCCESS;
+  }
   if(CheckFallback)assert(!Dispatch->CanTryNextSystem(LoadStatus));
   ++FileLoads;return LoadStatus;
 }
@@ -274,6 +344,71 @@ STATIC VOID UkiLoadFailure(VOID){
   Reset();mStartupTarget=2;EspStatus=EFI_NOT_FOUND;Policy.BootSelection=PianoBootAutomatic;
   assert(StartInstalledLinux(CORE)==EFI_NOT_READY&&!FileLoads&&!HostLeaves&&BootCancels==1);
 }
+STATIC VOID LoaderReset(VOID){
+  Reset();
+  EFI_RUNTIME_SERVICES Rt={.ResetSystem=RuntimeServiceResetSystem,
+    .GetVariable=GetIndications,.SetVariable=SetIndications};
+  gRT=&Rt;
+  Services.LocateProtocol=LocateReset;
+  Services.Exit=ExitLoader;
+  mOwners.Report.Phase=PianoProductOwnersRunning;
+  mOwners.Report.Initialized=TRUE;
+  CurrentTpl=TPL_APPLICATION;
+  assert(RegisterInstalledSystemReset()==EFI_SUCCESS);
+
+  // Only the current loader at application TPL can unwind to the parent.
+  CurrentTpl=TPL_NOTIFY;
+  gRT->ResetSystem(EfiResetCold,EFI_SUCCESS,0,NULL);
+  CurrentTpl=TPL_APPLICATION;
+  Policy.Pumping=TRUE;
+  gRT->ResetSystem(EfiResetCold,EFI_SUCCESS,0,NULL);
+  Policy.Pumping=FALSE;
+  mLateHandoff.Phase=PianoExitRetiring;
+  gRT->ResetSystem(EfiResetCold,EFI_SUCCESS,0,NULL);
+  mLateHandoff.Phase=PianoExitUnarmed;
+  assert(!ImageExits&&!mLoaderResetAction&&!HardwareResets);
+  RejectExit=TRUE;
+  gRT->ResetSystem(EfiResetCold,EFI_SUCCESS,0,NULL);
+  assert(ImageExits==1&&!mLoaderResetAction);
+  RejectExit=FALSE;
+
+  mLinuxActive=FALSE;
+  VariableAttributes=EFI_VARIABLE_NON_VOLATILE|EFI_VARIABLE_BOOTSERVICE_ACCESS|EFI_VARIABLE_RUNTIME_ACCESS;
+  VariableSize=sizeof(Indications);
+  RequestReset=TRUE;
+  LoaderType=EfiResetCold;
+  Indications=BIT63|EFI_OS_INDICATIONS_BOOT_TO_FW_UI;
+  assert(StartInstalledLinux(CORE)==EFI_NOT_READY&&LoaderAction==PIANO_PRODUCT_ACTION_SETUP);
+  assert(Indications==BIT63&&VariableSaves==1&&!mLoaderResetAction&&!Retires);
+  LoaderAction=0;mLinuxApplication.Image=MANAGER;
+  assert(StartInstalledLinux(CORE)==EFI_NOT_READY&&LoaderAction==PIANO_PRODUCT_ACTION_REQUEST_REBOOT);
+  LoaderAction=0;mLinuxApplication.Image=MANAGER;LoaderType=EfiResetShutdown;
+  assert(StartInstalledLinux(CORE)==EFI_NOT_READY&&LoaderAction==PIANO_PRODUCT_ACTION_REQUEST_SHUTDOWN);
+  assert(!mResetNotifyDepth&&!HardwareResets&&ImageExits==4&&VariableSaves==1);
+
+  Indications=EFI_OS_INDICATIONS_BOOT_TO_FW_UI;
+  VariableSize=4;
+  assert(!TakeFirmwareSetup(FALSE));
+  VariableSize=sizeof(Indications);VariableAttributes^=EFI_VARIABLE_NON_VOLATILE;
+  assert(!TakeFirmwareSetup(FALSE)&&VariableSaves==1);
+  VariableAttributes|=EFI_VARIABLE_NON_VOLATILE;
+  assert(TakeFirmwareSetup(FALSE)&&!TakeFirmwareSetup(FALSE)&&VariableSaves==2);
+  SaveStatus=EFI_NOT_STARTED;
+  Indications=EFI_OS_INDICATIONS_BOOT_TO_FW_UI;
+  assert(!TakeFirmwareSetup(FALSE)&&!Indications);
+  Indications=EFI_OS_INDICATIONS_BOOT_TO_FW_UI;
+  assert(TakeFirmwareSetup(TRUE)&&!Indications);
+
+  LoaderAction=0;mLinuxApplication.Image=MANAGER;HostStatus=EFI_SUCCESS;
+  assert(StartInstalledLinux(CORE)==EFI_SUCCESS&&!LoaderAction&&!mLoaderResetAction);
+  // The runtime event alone is too early for the real reset.
+  AtRuntime=TRUE;
+  gRT->ResetSystem(EfiResetCold,EFI_SUCCESS,0,NULL);
+  assert(!HardwareResets);
+  gST->BootServices=NULL;
+  gRT->ResetSystem(EfiResetCold,EFI_SUCCESS,0,NULL);
+  assert(HardwareResets==1&&ImageExits==5);
+}
 STATIC VOID PrepareFallback(VOID){
   Reset();mLateHandoff.Phase=PianoExitArmed;
   mOwners.Report.Initialized=TRUE;mOwners.Report.Phase=PianoProductOwnersRunning;
@@ -447,6 +582,7 @@ STATIC VOID AndroidQuiesce(VOID){
 int main(int Argc,char **Argv){
   assert(Argc==2);
   if(!strcmp(Argv[1],"efi-admission"))EfiAdmission();
+  else if(!strcmp(Argv[1],"loader-reset"))LoaderReset();
   else if(!strcmp(Argv[1],"uki-load-failure"))UkiLoadFailure();
   else if(!strcmp(Argv[1],"boot-fallback"))BootFallback();
   else if(!strcmp(Argv[1],"error-diagnostics"))ErrorDiagnostics();

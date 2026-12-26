@@ -1,6 +1,7 @@
 """Execute the actual resident Core entry with host-only service boundaries."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -16,6 +17,10 @@ class ProductCoreTests(unittest.TestCase):
         cls.addClassCleanup(cls.temporary.cleanup)
         directory = Path(cls.temporary.name)
         cls.executable = directory / 'core'
+        reset = Path('MdeModulePkg/Universal/ResetSystemRuntimeDxe')
+        shutil.copytree(WS / 'Mu_Basecore' / reset, directory / reset)
+        subprocess.run(['git', 'apply', '--include=' + str(reset / 'ResetSystem.c'),
+                        ROOT / 'patches/firmware/mu-basecore.patch'], cwd=directory, check=True)
         mirror = directory / 'includes'
         mirror.mkdir()
         app = ROOT / 'uefi/core'
@@ -44,6 +49,7 @@ class ProductCoreTests(unittest.TestCase):
             ['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-misleading-indentation',
              '-fshort-wchar', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
              '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+             '-isystem', str(directory / reset), '-isystem', str(WS / 'Mu_Basecore/MdePkg/Library/BaseLib'),
              *['-I' + str(path) for path in includes],
              str(ROOT / 'tests/native/PianoProductCoreTest.c'),
              str(ROOT / 'uefi/core/usb/PianoFastbootBoot.c'),
@@ -59,6 +65,9 @@ class ProductCoreTests(unittest.TestCase):
 
     def test_standard_efi_requires_actual_active_uki_descendant(self):
         self.run_case('efi-admission')
+
+    def test_loader_reset_exits_to_core_and_consumes_firmware_request_once(self):
+        self.run_case('loader-reset')
 
     def test_failed_uki_reports_original_error_without_menu_retry(self):
         self.run_case('uki-load-failure')

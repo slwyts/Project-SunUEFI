@@ -44,6 +44,8 @@ EFI_STATUS PianoBootPolicyStartupWindow(UINTN Milliseconds);
 // actions dispatch only at APP after the preceding child cooperatively exits.
 EFI_STATUS PianoBootPolicyRun(VOID);
 EFI_STATUS PianoBootPolicyDispatchPending(VOID);
+// Only the parent can replace an active boot after the loader has exited.
+EFI_STATUS PianoBootPolicyLoaderReset(UINT32 Action);
 // Core may return to the existing menu after a clean failed ESP read.
 EFI_STATUS PianoBootPolicyCancelStable(VOID);
 // Back to the menu when an exit cannot start yet (USB host still in use)

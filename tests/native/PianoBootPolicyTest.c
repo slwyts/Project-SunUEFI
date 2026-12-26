@@ -391,7 +391,7 @@ EFI_STATUS PianoUsbControllerServiceGetStatus(PIANO_DWC3_SERVICE_STATUS *S){
 }
 EFI_STATUS PianoUsbControllerServiceStop(EFI_STATUS Reason,PIANO_USB_SERVICE_RETIRE_REPORT *Report){(void)Reason;(void)Report;++stops;assert(!"UI return must not stop shared USB");return EFI_DEVICE_ERROR;}
 int main(int argc,char **argv){
-  assert(argc==2);scenario=(UINT32)strtoul(argv[1],NULL,10);assert(scenario<=173);
+  assert(argc==2);scenario=(UINT32)strtoul(argv[1],NULL,10);assert(scenario<=177);
   gST=&system_table;if(scenario==151)gST->ConsoleInHandle=(VOID *)201;
   gBS=mmap(NULL,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);assert(gBS!=MAP_FAILED);
   *gBS=(EFI_BOOT_SERVICES){.RaiseTPL=raise,.RestoreTPL=restore,.CreateEventEx=create_ex,.CreateEvent=create,.CloseEvent=close_event,
@@ -407,6 +407,32 @@ int main(int argc,char **argv){
   if(scenario==13){assert(S==EFI_COMPROMISED_DATA && PianoBootPolicyReport()->Retained);goto Done;}
   if(scenario>=23 && scenario<=25){assert(S==EFI_COMPROMISED_DATA && PianoBootPolicyReport()->Retained && !starts);goto Done;}
   assert(S==EFI_SUCCESS && runtime && key_reg==1);
+  if(scenario>=174){
+    assert(PianoBootPolicyLoaderReset(PIANO_PRODUCT_ACTION_SETUP)==EFI_ACCESS_DENIED);
+    assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE)==EFI_SUCCESS);
+    assert(PianoBootPolicyRun()==EFI_END_OF_FILE);
+    assert(PianoBootPolicyLoaderReset(PIANO_PRODUCT_ACTION_REQUEST_EDL)==EFI_UNSUPPORTED);
+    if(scenario==174){
+      assert(PianoBootPolicyLoaderReset(PIANO_PRODUCT_ACTION_SETUP)==EFI_SUCCESS);
+      assert(PianoBootPolicyReport()->RequestedCoreAction==PianoUsbServiceActionNone);
+      assert(PianoBootPolicyDispatchPending()==EFI_SUCCESS && starts==1 && usb_connects==1);
+      assert(current_action==PIANO_PRODUCT_ACTION_SETUP && !stops);
+      assert(PianoBootPolicyDispatchPending()==EFI_NOT_FOUND);
+    }else if(scenario==177){
+      assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_RETURN_CORE)==EFI_SUCCESS);
+      assert(PianoBootPolicyLoaderReset(PIANO_PRODUCT_ACTION_SETUP)==EFI_ACCESS_DENIED);
+      assert(PianoBootPolicyDispatchPending()==EFI_END_OF_FILE && !starts);
+    }else{
+      UINT32 Action=scenario==175?PIANO_PRODUCT_ACTION_REQUEST_REBOOT:PIANO_PRODUCT_ACTION_REQUEST_SHUTDOWN;
+      assert(PianoBootPolicyLoaderReset(Action)==EFI_SUCCESS);
+      assert(PianoBootPolicyRun()==EFI_END_OF_FILE && !starts && !stops);
+      assert(PianoBootPolicyReport()->RequestedCoreAction==PianoUsbServiceActionReboot);
+      assert(PianoBootPolicyReport()->RequestedResetTarget==(scenario==175?
+        PIANO_PRODUCT_RESET_NORMAL:PIANO_PRODUCT_RESET_SHUTDOWN));
+    }
+    assert(PianoBootPolicyStop()==EFI_SUCCESS);
+    goto Done;
+  }
   if(scenario==168 || scenario==169){
     if(scenario==168){
       // A missing USB resource must not look like a missing boot picker.
