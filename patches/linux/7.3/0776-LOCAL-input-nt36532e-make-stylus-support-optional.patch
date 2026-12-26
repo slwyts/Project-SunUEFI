@@ -10,7 +10,8 @@ input alone has no use for those files or the pen dock input handler.
 Add TOUCHSCREEN_NT36532E_PEN to select the decoder, dock handling and
 stylus controls separately from the touch matrix. Require a reachable
 hid-xiaomi driver for the pressure notifier. Keep the IRQ drain and
-finger state reset unconditional during suspend.
+finger state reset unconditional during suspend. Omit stylus state
+and the scan-rate query from the finger-only diagnostic interface.
 
 This extends the NT36532E driver in Project SunUEFI. Build the arm64
 touchscreen module with and without the option and check that the
@@ -22,11 +23,11 @@ tests and symbol checks.
 Assisted-by: LLM
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- drivers/input/touchscreen/nt36532e/Kconfig   | 11 +++++
+ drivers/input/touchscreen/nt36532e/Kconfig   | 11 +++
  drivers/input/touchscreen/nt36532e/Makefile  |  3 +-
- drivers/input/touchscreen/nt36532e/nt36xxx.c | 47 +++++++++++++++-----
- drivers/input/touchscreen/nt36532e/nt36xxx.h |  4 ++
- 4 files changed, 52 insertions(+), 13 deletions(-)
+ drivers/input/touchscreen/nt36532e/nt36xxx.c | 73 +++++++++++++++-----
+ drivers/input/touchscreen/nt36532e/nt36xxx.h | 14 ++--
+ 4 files changed, 79 insertions(+), 22 deletions(-)
 
 diff --git a/drivers/input/touchscreen/nt36532e/Kconfig b/drivers/input/touchscreen/nt36532e/Kconfig
 index a0e0f16b38..73ed3d2ab6 100644
@@ -59,7 +60,7 @@ index a5b7c55e72..a152b4c69e 100644
 +nt36532e_ts-y := nt36xxx.o nt36xxx_fw_update.o nt36xxx-matrix.o
 +nt36532e_ts-$(CONFIG_TOUCHSCREEN_NT36532E_PEN) += nt36xxx-pen.o nt36xxx-pen-input.o
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.c b/drivers/input/touchscreen/nt36532e/nt36xxx.c
-index 856344306b..b6e394280f 100644
+index 856344306b..2e238af70d 100644
 --- a/drivers/input/touchscreen/nt36532e/nt36xxx.c
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx.c
 @@ -119,7 +119,8 @@ static void nvt_input_reset(void)
@@ -81,7 +82,17 @@ index 856344306b..b6e394280f 100644
  		nvt_input_release(true);
  		return;
  	}
-@@ -320,7 +321,8 @@ static bool nvt_input_frame(void)
+@@ -277,7 +278,9 @@ static void nvt_thp_idle_scan(const u8 *payload, bool empty)
+ 
+ 	if (!empty || payload[24] != 4 || payload[56] != 3 ||
+ 	    !READ_ONCE(ts->panel_on) || !bTouchIsAwake || ts->dev_pm_suspend ||
++#ifdef CONFIG_TOUCHSCREEN_NT36532E_PEN
+ 	    ts->thp_stylus_mode || ts->thp_stylus_stop_pending ||
++#endif
+ 	    (ts->thp_game_valid && ts->thp_game_requested)) {
+ 		ts->quiet_since = 0;
+ 		return;
+@@ -320,7 +323,8 @@ static bool nvt_input_frame(void)
  	nvt_thp_idle_scan(payload, ret > 0 && !frame.count);
  	if (ret < 0)
  		return false;
@@ -91,7 +102,46 @@ index 856344306b..b6e394280f 100644
  		if (!nvt_input_pen_frame_valid(payload, ts->thp_payload_len))
  			return false;
  		nvt_input_release(true);
-@@ -834,6 +836,7 @@ static int nvt_thp_game_open(struct inode *inode, struct file *file)
+@@ -724,9 +728,17 @@ static void nvt_thp_game_show_cache(struct seq_file *m)
+ /* Explicit controller queries; nvt_thp_status remains entirely passive. */
+ static int nvt_thp_controller_show(struct seq_file *m, void *v)
+ {
+-	static const u8 commands[] = { 0x0f, 0x08, 0x09, 0x0a, 0x0b };
+-	static const char * const names[] = {
+-		"game_mode", "scan_freq_no", "scan_freq", "hand_scan_rate", "pen_scan_rate"
++	static const struct {
++		u8 id;
++		const char *name;
++	} commands[] = {
++		{ 0x0f, "game_mode" },
++		{ 0x08, "scan_freq_no" },
++		{ 0x09, "scan_freq" },
++		{ 0x0a, "hand_scan_rate" },
++#ifdef CONFIG_TOUCHSCREEN_NT36532E_PEN
++		{ 0x0b, "pen_scan_rate" },
++#endif
+ 	};
+ 	u16 values[ARRAY_SIZE(commands)] = { 0 };
+ 	int i, ret;
+@@ -737,7 +749,7 @@ static int nvt_thp_controller_show(struct seq_file *m, void *v)
+ 	if (ret)
+ 		return ret;
+ 	for (i = 0; i < ARRAY_SIZE(commands); i++) {
+-		ret = nvt_thp_extended_cmd(commands[i], true, &values[i]);
++		ret = nvt_thp_extended_cmd(commands[i].id, true, &values[i]);
+ 		if (ret)
+ 			goto out;
+ 	}
+@@ -745,7 +757,7 @@ static int nvt_thp_controller_show(struct seq_file *m, void *v)
+ 		   ts->fw_name, ts->fw_ver, ts->nvt_pid);
+ 	seq_printf(m, "firmware_crc32: 0x%08x\n", ts->thp_firmware_crc);
+ 	for (i = 0; i < ARRAY_SIZE(commands); i++)
+-		seq_printf(m, "%s: %d\n", names[i], (s16)values[i]);
++		seq_printf(m, "%s: %d\n", commands[i].name, (s16)values[i]);
+ 	nvt_thp_game_show_cache(m);
+ out:
+ 	nvt_thp_control_end();
+@@ -834,6 +846,7 @@ static int nvt_thp_game_open(struct inode *inode, struct file *file)
  	return single_open(file, nvt_thp_game_show, NULL);
  }
  
@@ -99,7 +149,7 @@ index 856344306b..b6e394280f 100644
  static ssize_t nvt_thp_stylus_read(struct file *file, char __user *buf,
  				   size_t count, loff_t *ppos)
  {
-@@ -972,6 +975,7 @@ out:
+@@ -972,6 +985,7 @@ static ssize_t nvt_thp_stylus_write(struct file *file,
  	NVT_ERR("THP stylus scanning mode %u\n", mode);
  	return count;
  }
@@ -107,7 +157,7 @@ index 856344306b..b6e394280f 100644
  
  /*
   * Send one Xiaomi extended host command (0x50 0xBF <cmd> 0 <value>) for
-@@ -1014,6 +1018,7 @@ static ssize_t nvt_thp_cmd_write(struct file *file, const char __user *buf,
+@@ -1014,6 +1028,7 @@ static ssize_t nvt_thp_cmd_write(struct file *file, const char __user *buf,
  	return ret ? -EIO : count;
  }
  
@@ -115,7 +165,7 @@ index 856344306b..b6e394280f 100644
  int nvt_thp_restore_stylus(void)
  {
  	u8 mode;
-@@ -1157,6 +1162,7 @@ static void nvt_pen_dock_free(void)
+@@ -1157,6 +1172,7 @@ static void nvt_pen_dock_free(void)
  	cancel_work_sync(&ts->pen_scan_work);
  	WRITE_ONCE(ts->pen_docked, false);
  }
@@ -123,7 +173,7 @@ index 856344306b..b6e394280f 100644
  
  static bool nvt_thp_stream_ready(void)
  {
-@@ -1225,8 +1231,10 @@ static int nvt_thp_status_show(struct seq_file *m, void *v)
+@@ -1225,8 +1241,10 @@ static int nvt_thp_status_show(struct seq_file *m, void *v)
  	seq_printf(m, "sensor_y: %u\n", ts->y_num);
  	seq_printf(m, "irq_enabled: %u\n", ts->irq_enabled);
  	seq_printf(m, "irqs: %llu\n", (unsigned long long)ts->thp_irq_count);
@@ -134,7 +184,7 @@ index 856344306b..b6e394280f 100644
  	seq_puts(m, "kernel_input: enabled\n");
  	seq_printf(m, "payload_length: %u\n", ts->thp_payload_len);
  	seq_printf(m, "raw_frame_length: %u\n", nvt_thp_frame_len());
-@@ -1269,11 +1277,13 @@ static const struct proc_ops nvt_thp_stream_ops = {
+@@ -1269,11 +1287,13 @@ static const struct proc_ops nvt_thp_stream_ops = {
  	.proc_lseek = noop_llseek,
  };
  
@@ -148,7 +198,7 @@ index 856344306b..b6e394280f 100644
  
  static const struct proc_ops nvt_thp_cmd_ops = {
  	.proc_write = nvt_thp_cmd_write,
-@@ -2460,7 +2470,8 @@ XFER_ERROR:
+@@ -2460,7 +2480,8 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
  	ts->quiet_since = 0;
  	nvt_thp_invalidate_frame_page();
  	nvt_input_release(false);
@@ -158,7 +208,7 @@ index 856344306b..b6e394280f 100644
  
  out:
  	mutex_unlock(&ts->lock);
-@@ -2823,8 +2834,10 @@ static int32_t nvt_ts_probe(struct spi_device *client)
+@@ -2823,8 +2844,10 @@ static int32_t nvt_ts_probe(struct spi_device *client)
  					  &nvt_thp_stream_ops);
  	ts->thp_status_proc = proc_create("nvt_thp_status", 0400, NULL,
  					  &nvt_thp_status_ops);
@@ -169,17 +219,19 @@ index 856344306b..b6e394280f 100644
  	ts->thp_cmd_proc = proc_create("nvt_thp_cmd", 0200, NULL,
  				       &nvt_thp_cmd_ops);
  	ts->thp_controller_proc = proc_create("nvt_thp_controller_state", 0400,
-@@ -2834,7 +2847,8 @@ static int32_t nvt_ts_probe(struct spi_device *client)
+@@ -2834,7 +2857,10 @@ static int32_t nvt_ts_probe(struct spi_device *client)
  	ts->thp_game_rollback_proc = proc_create("nvt_thp_game_rollback", 0200,
  						 NULL, &nvt_thp_game_rollback_ops);
  	if (!ts->thp_raw_proc || !ts->thp_stream_proc ||
 -	    !ts->thp_status_proc || !ts->thp_stylus_proc ||
 +	    !ts->thp_status_proc ||
-+	    (IS_ENABLED(CONFIG_TOUCHSCREEN_NT36532E_PEN) && !ts->thp_stylus_proc) ||
++#ifdef CONFIG_TOUCHSCREEN_NT36532E_PEN
++	    !ts->thp_stylus_proc ||
++#endif
  	    !ts->thp_cmd_proc || !ts->thp_controller_proc ||
  	    !ts->thp_game_proc || !ts->thp_game_rollback_proc) {
  		ret = -ENOMEM;
-@@ -2842,6 +2856,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
+@@ -2842,6 +2868,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
  	}
  
  	bTouchIsAwake = 1;
@@ -187,7 +239,7 @@ index 856344306b..b6e394280f 100644
  	ret = nvt_pen_dock_init();
  	if (ret) {
  		nvt_pen_dock_free();
-@@ -2853,6 +2868,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
+@@ -2853,6 +2880,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
  			dev_warn(&client->dev,
  				 "pen calibration unavailable: %d; keeping finger input\n", ret);
  	}
@@ -195,7 +247,18 @@ index 856344306b..b6e394280f 100644
  	NVT_LOG("end\n");
  
  #if BOOT_UPDATE_FIRMWARE
-@@ -2948,8 +2964,10 @@ static void nvt_ts_remove(struct spi_device *client)
+@@ -2875,8 +2903,10 @@ static int32_t nvt_ts_probe(struct spi_device *client)
+ 		proc_remove(ts->thp_cmd_proc);
+ 	if (ts->thp_status_proc)
+ 		proc_remove(ts->thp_status_proc);
++#ifdef CONFIG_TOUCHSCREEN_NT36532E_PEN
+ 	if (ts->thp_stylus_proc)
+ 		proc_remove(ts->thp_stylus_proc);
++#endif
+ 	if (ts->thp_stream_proc)
+ 		proc_remove(ts->thp_stream_proc);
+ 	if (ts->thp_raw_proc)
+@@ -2948,8 +2978,10 @@ static void nvt_ts_remove(struct spi_device *client)
  	nvt_panel_remove_follower(ts);
  
  	bTouchIsAwake = 0;
@@ -206,17 +269,19 @@ index 856344306b..b6e394280f 100644
  	WRITE_ONCE(ts->thp_capture_enabled, false);
  	wake_up_interruptible(&ts->thp_stream_wait);
  	proc_remove(ts->thp_game_rollback_proc);
-@@ -2957,7 +2975,8 @@ static void nvt_ts_remove(struct spi_device *client)
+@@ -2957,7 +2989,10 @@ static void nvt_ts_remove(struct spi_device *client)
  	proc_remove(ts->thp_controller_proc);
  	proc_remove(ts->thp_cmd_proc);
  	proc_remove(ts->thp_status_proc);
 -	proc_remove(ts->thp_stylus_proc);
++#ifdef CONFIG_TOUCHSCREEN_NT36532E_PEN
 +	if (ts->thp_stylus_proc)
 +		proc_remove(ts->thp_stylus_proc);
++#endif
  	proc_remove(ts->thp_stream_proc);
  	proc_remove(ts->thp_raw_proc);
  	if (ts->power_supply_registered) {
-@@ -3018,8 +3037,10 @@ static void nvt_ts_shutdown(struct spi_device *client)
+@@ -3018,8 +3053,10 @@ static void nvt_ts_shutdown(struct spi_device *client)
  
  	nvt_panel_remove_follower(ts);
  	bTouchIsAwake = 0;
@@ -227,7 +292,7 @@ index 856344306b..b6e394280f 100644
  
  	if (ts->power_supply_registered) {
  		power_supply_unreg_notifier(&ts->power_supply_notifier);
-@@ -3053,8 +3074,6 @@ return:
+@@ -3053,8 +3090,6 @@ static void nvt_ts_shutdown(struct spi_device *client)
  *******************************************************/
  static int32_t nvt_ts_suspend(struct device *dev)
  {
@@ -236,7 +301,7 @@ index 856344306b..b6e394280f 100644
  	if (!bTouchIsAwake) {
  		NVT_LOG("Touch is already suspend\n");
  		return 0;
-@@ -3070,12 +3089,15 @@ static int32_t nvt_ts_suspend(struct device *dev)
+@@ -3070,12 +3105,15 @@ static int32_t nvt_ts_suspend(struct device *dev)
  	nvt_thp_invalidate_frame_page();
  	NVT_LOG("start\n");
  
@@ -253,7 +318,7 @@ index 856344306b..b6e394280f 100644
  	bTouchIsAwake = 0;
  	nvt_input_reset();
  
-@@ -3211,19 +3233,20 @@ MODULE_DEVICE_TABLE(of, nvt_match_table);
+@@ -3211,19 +3249,20 @@ MODULE_DEVICE_TABLE(of, nvt_match_table);
  #ifdef CONFIG_PM
  static int nvt_pm_suspend(struct device *dev)
  {
@@ -278,10 +343,45 @@ index 856344306b..b6e394280f 100644
  	ts->dev_pm_suspend = true;
  	reinit_completion(&ts->dev_pm_suspend_completion);
 diff --git a/drivers/input/touchscreen/nt36532e/nt36xxx.h b/drivers/input/touchscreen/nt36532e/nt36xxx.h
-index 5e25d8e6b3..2a28d1233d 100644
+index 5e25d8e6b3..9237f776b0 100644
 --- a/drivers/input/touchscreen/nt36532e/nt36xxx.h
 +++ b/drivers/input/touchscreen/nt36532e/nt36xxx.h
-@@ -264,8 +264,12 @@ int32_t nvt_read_reg(nvt_ts_reg_t reg, uint8_t *val);
+@@ -152,20 +152,23 @@ struct nvt_ts_data {
+ 	int power_supply_status;
+ 	bool power_supply_registered;
+ 	bool panel_on;
++#ifdef CONFIG_TOUCHSCREEN_NT36532E_PEN
+ 	struct input_handler pen_dock_handler;
+ 	struct input_handle pen_dock_handle;
+ 	struct work_struct pen_scan_work;
+ 	bool pen_docked;
+ 	bool pen_dock_registered;
++	struct nvt_pen_input *pen;
++	u8 thp_stylus_mode;
++	bool thp_stylus_stop_pending;
++	struct proc_dir_entry *thp_stylus_proc;
++#endif
+ 	struct input_dev *input;
+ 	struct nvt_matrix *matrix;
+-	struct nvt_pen_input *pen;
+ 	struct nvt_input_slot input_slots[NVT_MATRIX_MAX_POINTS];
+ 	struct mutex thp_lock; /* protects the frame buffer and stream FIFO */
+ 	u8 *thp_frame;
+ 	bool thp_capture_enabled;
+-	u8 thp_stylus_mode;
+-	bool thp_stylus_stop_pending;
+ 	bool thp_firmware_ready; /* successful download and firmware-info read */
+ 	u32 thp_firmware_crc;
+ 	bool thp_game_valid;
+@@ -198,7 +201,6 @@ struct nvt_ts_data {
+ 	struct proc_dir_entry *thp_raw_proc;
+ 	struct proc_dir_entry *thp_stream_proc;
+ 	struct proc_dir_entry *thp_status_proc;
+-	struct proc_dir_entry *thp_stylus_proc;
+ 	struct proc_dir_entry *thp_cmd_proc;
+ 	struct proc_dir_entry *thp_controller_proc;
+ 	struct proc_dir_entry *thp_game_proc;
+@@ -264,8 +266,12 @@ int32_t nvt_read_reg(nvt_ts_reg_t reg, uint8_t *val);
  int32_t nvt_check_spi_dma_tx_info(void);
  int32_t nvt_check_tx_auto_copy(void);
  int nvt_set_custom_cmd(u8 cmd, u16 value);
