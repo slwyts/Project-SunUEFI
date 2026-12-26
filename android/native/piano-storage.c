@@ -1230,8 +1230,8 @@ int main(int argc, char **argv) {
   }
   if (argc >= 4 && !strcmp(argv[argc - 2], "--reserve-android")) {
     reserve_android_gib = number(argv[argc - 1]);
-    need(reserve_android_gib >= 16 && reserve_android_gib <= 2048,
-         "Android 保留容量必须在 16 到 2048 GiB 之间。");
+    need(reserve_android_gib >= 16 && reserve_android_gib <= 768,
+         "Android 保留容量必须在 16 到 768 GiB 之间。");
     argc -= 2;
   }
   if (argc >= 4 && !strcmp(argv[argc - 2], "--userdata-section-bytes")) {
@@ -1248,8 +1248,8 @@ int main(int argc, char **argv) {
   if (argc >= 4 && !strcmp(argv[argc - 2], "--reserve-android")) {
     need(!reserve_android_gib, "不能重复指定 --reserve-android。");
     reserve_android_gib = number(argv[argc - 1]);
-    need(reserve_android_gib >= 16 && reserve_android_gib <= 2048,
-         "Android 保留容量必须在 16 到 2048 GiB 之间。");
+    need(reserve_android_gib >= 16 && reserve_android_gib <= 768,
+         "Android 保留容量必须在 16 到 768 GiB 之间。");
     argc -= 2;
   }
   if (argc >= 4 && !strcmp(argv[argc - 2], "--images")) {
@@ -1296,8 +1296,8 @@ int main(int argc, char **argv) {
     if (op == CREATE && reserve_android_gib) {
       need(gib == 0, "使用 --reserve-android 时，ROOT_GIB 必须为 0。");
     } else if (op == CREATE || op == RESIZE) {
-      need(gib >= 16 && gib <= 2048,
-           "容量必须是 16 到 2048 GiB 之间的整数。");
+      need(gib >= 16 && gib <= 768,
+           "容量必须是 16 到 768 GiB 之间的整数。");
     } else {
       need(gib == 0, "此操作不接受容量参数。");
     }

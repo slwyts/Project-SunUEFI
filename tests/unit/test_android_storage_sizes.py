@@ -141,8 +141,8 @@ class AndroidStorageSizeTests(unittest.TestCase):
             self.assertEqual(after['sunuefi_esp']['first'], after['userdata']['last'] + 1)
             self.assertEqual(after['sunuefi_root']['first'], after['sunuefi_esp']['last'] + 1)
 
-            # Reject invalid reserve values (too small or larger than userdata).
-            for bad in (8, 500):
+            # Reject invalid reserve values (too small, above 768 GiB cap, or larger than userdata).
+            for bad in (8, 500, 769):
                 bad_plan = folder / f'bad-{bad}.plan'
                 res = self.run_native(disk, 'plan', 'create', 0, bad_plan,
                                       '--userdata-section-bytes', section,

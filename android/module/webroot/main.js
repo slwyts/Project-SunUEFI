@@ -26,27 +26,27 @@ Object.assign(strings.zh, {
   modeRootSize:'按 Linux 容量',modeReserveAndroid:'按 Android 保留空间',
   reserveAndroidSize:'Android 保留容量',customSize:'自定义容量（GiB）',
   reserveAndroidNote:'为 Android 保留指定空间，其余可用空间将全部分配给 Linux root 分区。',
-  invalidSize:'请输入 16 到 2048 之间的整数容量（GiB）。',
+  invalidSize:'请输入 16 到 768 之间的整数容量（GiB）。',
   androidAfter:'Android 保留容量'
 });
 Object.assign(strings.en, {
   modeRootSize:'Linux root size',modeReserveAndroid:'Reserve for Android',
   reserveAndroidSize:'Space reserved for Android',customSize:'Custom size (GiB)',
   reserveAndroidNote:'Keep the requested space for Android and allocate all remaining free space to Linux root.',
-  invalidSize:'Enter a whole number between 16 and 2048 GiB.',
+  invalidSize:'Enter a whole number between 16 and 768 GiB.',
   androidAfter:'Android reserved size'
 });
 function validGibToken(text) {
-  if (!/^[0-9]{2,4}$/.test(String(text || ''))) return false;
+  if (!/^[0-9]{2,3}$/.test(String(text || ''))) return false;
   const n = Number(text);
-  return Number.isInteger(n) && n >= 16 && n <= 2048;
+  return Number.isInteger(n) && n >= 16 && n <= 768;
 }
 let counter = 0;
 function nativeAction(action, target, extra, bytes) {
   let valid = ['quick-status','status','reinstall','storage-status','storage-reboot'].includes(action) && !target && !extra;
   if (action === 'switch') valid = targets.has(target) && !extra;
   if (action === 'storage-select') valid = ['esp','root'].includes(target) && /^[0-9a-f]{2,2048}$/.test(extra || '') && /^[0-9]{1,13}$/.test(String(bytes || ''));
-  if (action === 'storage-plan') valid = target === 'flash' ? ['esp','root','both'].includes(extra) : target === 'create' ? (validGibToken(extra) || (/^reserve-[0-9]{2,4}$/.test(String(extra || '')) && validGibToken(String(extra).slice(8)))) : target === 'resize' ? validGibToken(extra) : ['delete','delete-return'].includes(target) && !extra;
+  if (action === 'storage-plan') valid = target === 'flash' ? ['esp','root','both'].includes(extra) : target === 'create' ? (validGibToken(extra) || (/^reserve-[0-9]{2,3}$/.test(String(extra || '')) && validGibToken(String(extra).slice(8)))) : target === 'resize' ? validGibToken(extra) : ['delete','delete-return'].includes(target) && !extra;
   if (action === 'storage-execute' || action === 'storage-job') valid = /^[a-zA-Z0-9_-]{1,80}$/.test(target || '') && !extra;
   if (!valid) return Promise.reject(new Error(t('failed')));
   if (!window.ksu || typeof window.ksu.exec !== 'function') return Promise.reject(new Error(t('manager')));

@@ -342,7 +342,8 @@ class AndroidModuleTests(unittest.TestCase):
             assert.deepEqual(await m.nativeAction('quick-status'),{wrapped:true,bootloader_confirm_required:true});
             for (const args of [['switch','uefi;bad'], ['storage-execute','bad;id'],
                 ['storage-plan','create','$(id)'], ['storage-plan','create','8'],
-                ['storage-plan','create','reserve-8'], ['storage-plan','create','reserve-bad'],
+                ['storage-plan','create','769'], ['storage-plan','create','reserve-8'],
+                ['storage-plan','create','reserve-769'], ['storage-plan','create','reserve-bad'],
                 ['storage-plan','resize','reserve-64'], ['storage-select','esp','3b6964','-1'],
                 ['storage-plan','flash'], ['storage-plan','flash','none'],
                 ['storage-plan','flash','esp;id'], ['storage-plan','flash','32'],
