@@ -115,6 +115,54 @@ class AndroidStorageSizeTests(unittest.TestCase):
                     span = slice(index * 128, (index + 1) * 128)
                     self.assertEqual(updated.primary_entries[span], original.primary_entries[span])
 
+    def test_create_reserve_android_allocates_remaining_space_to_linux(self):
+        with tempfile.TemporaryDirectory(dir=self.directory) as folder:
+            folder = Path(folder)
+            original = fixture_gpt(512)
+            disk = self.write_disk(folder, original)
+            plan = folder / 'reserve.plan'
+            section = 16 << 20
+            run = self.run_native(disk, 'plan', 'create', 0, plan,
+                                  '--userdata-section-bytes', section,
+                                  '--reserve-android', 64)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            description = json.loads(run.stdout)
+            self.assertTrue(description['requires_userdata_shrink'])
+            self.assertEqual(description['userdata_target_bytes'], 64 << 30)
+            self.assertEqual(description['userdata_target_bytes'] % section, 0)
+            # On a 512 GiB disk with 64 GiB reserved for Android, Linux gets > 400 GiB.
+            self.assertGreater(description['target_root_bytes'], 400 << 30)
+            self.assertEqual(description['target_root_bytes'] % (1 << 20), 0)
+            updated = self.apply_plan(disk, plan, original)
+            after = {row['name']: row for row in updated.partitions}
+            self.assertEqual(after['userdata']['bytes'], 64 << 30)
+            self.assertEqual(after['sunuefi_esp']['bytes'], 512 << 20)
+            self.assertEqual(after['sunuefi_root']['bytes'], description['target_root_bytes'])
+            self.assertEqual(after['sunuefi_esp']['first'], after['userdata']['last'] + 1)
+            self.assertEqual(after['sunuefi_root']['first'], after['sunuefi_esp']['last'] + 1)
+
+            # Reject invalid reserve values (too small or larger than userdata).
+            for bad in (8, 500):
+                bad_plan = folder / f'bad-{bad}.plan'
+                res = self.run_native(disk, 'plan', 'create', 0, bad_plan,
+                                      '--userdata-section-bytes', section,
+                                      '--reserve-android', bad)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertFalse(bad_plan.exists())
+
+    def test_create_custom_root_gib_between_presets_on_512_gib_disk(self):
+        with tempfile.TemporaryDirectory(dir=self.directory) as folder:
+            folder = Path(folder)
+            original = fixture_gpt(512)
+            disk = self.write_disk(folder, original)
+            plan = folder / 'custom.plan'
+            run = self.run_native(disk, 'plan', 'create', 384, plan,
+                                  '--userdata-section-bytes', 2 << 20)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            description = json.loads(run.stdout)
+            self.assertEqual(description['target_root_bytes'], 384 << 30)
+            self.assertGreater(description['userdata_target_bytes'], 100 << 30)
+
     def test_create_512_gib_refuses_insufficient_userdata_on_one_tib_disk(self):
         with tempfile.TemporaryDirectory(dir=self.directory) as folder:
             folder = Path(folder)

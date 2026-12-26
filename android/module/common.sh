@@ -1,6 +1,20 @@
 #!/system/bin/sh
 # These functions also run under host sh with injected key events in tests.
 piano_fail() { ui_print "! $*"; return 1; }
+piano_msg() {
+  if [ "$(piano_language)" = en-US ]; then
+    ui_print "$2"
+  else
+    ui_print "$1"
+  fi
+}
+piano_abort() {
+  if [ "$(piano_language)" = en-US ]; then
+    abort "$2"
+  else
+    abort "$1"
+  fi
+}
 # The firmware offers Simplified Chinese and English. Android may append script,
 # region or -u- preference subtags. An unset locale keeps the Chinese default.
 piano_language() {
@@ -37,15 +51,15 @@ piano_read_key() {
   done
 }
 piano_choose_boot_install() {
-  ui_print "音量＋：安装或更新 SunUEFI 引导。"
-  ui_print "音量－：只安装引导助手，不修改 BOOT。"
-  ui_print "30 秒未选择时，只安装引导助手。"
+  ui_print "- 按【音量＋】安装或更新 SunUEFI 引导 / Vol+: Install or update SunUEFI boot"
+  ui_print "- 按【音量－】仅安装引导助手，不修改 BOOT / Vol-: Install helper only (keep BOOT)"
+  ui_print "  (30 秒内未按键将默认仅安装引导助手 / Defaults to helper-only after 30s)"
   key=$(piano_read_key) || key=down
   if [ "$key" = up ]; then
-    ui_print "已选择安装或更新引导。"
+    piano_msg "已选择：安装或更新 SunUEFI 引导。" "Selected: install or update SunUEFI boot."
     return 0
   fi
-  ui_print "已选择只安装引导助手，可稍后在维护页安装引导。"
+  piano_msg "已选择：仅安装引导助手（可稍后在 WebUI「维护」页安装引导）。" "Selected: helper only (you can install boot later from the WebUI Maintenance tab)."
   return 1
 }
 piano_partition_state() {
@@ -160,10 +174,12 @@ piano_check_bootloader() {
   [ "${PIANO_CONFIRMED_UNVERIFIED_BOOTLOADER:-}" = 1 ] && return 0
   # Root managers do not all display a child process's stderr. Publish the
   # confirmation through their installer UI before the native key reader waits.
-  ui_print "无法确认 BL 已解锁，可能启用了状态伪装模块。"
-  ui_print "若实际未解锁、只有临时 Root，写入引导可能导致设备无法启动。"
-  ui_print "确认实际已解锁后，松开音量键，在 30 秒内按下并松开三次音量下。"
-  ui_print "按音量上取消；超时不写入 BOOT。"
+  piano_msg "无法确认 Bootloader 已解锁（可能启用了状态伪装模块）。" \
+            "Bootloader unlock could not be confirmed (a state-spoofing module may be active)."
+  piano_msg "若实际未解锁且仅有临时 Root，写入引导可能导致设备无法启动。" \
+            "If the bootloader is actually locked with temporary Root only, writing BOOT may brick the device."
+  piano_msg "确认已解锁后，请在 30 秒内按下并松开【音量－】三次以继续；按【音量＋】或超时取消。" \
+            "If unlocked, press and release Volume Down three times within 30s to continue; Volume Up or timeout cancels."
   "$MODPATH/bin/piano-boot-repack" confirm-bootloader || return 1
   # Private to this operation and its child tools; never saved across boots or
   # later WebUI requests, and never used to bypass any other identity check.
@@ -172,10 +188,12 @@ piano_check_bootloader() {
 }
 piano_boot_source_warning() {
   if grep -Eq '"boot_source_confirm_required"[[:space:]]*:[[:space:]]*true' "$1"; then
-    ui_print "当前 BOOT 的 AVB 摘要缺失或不一致，可能装有自定义 GKI 或被 Root 工具修改。"
-    ui_print "安装会保留当前内核，不换回原厂；完整还原检查通过后会请求实体音量键确认。"
-    ui_print "确认这是目前正常启动 Android 所用的 BOOT 后，按下并松开三次音量下继续。"
-    ui_print "按音量上取消；30 秒未完成则退出，尚未写入 BOOT。"
+    piano_msg "当前 BOOT 的 AVB 校验信息缺失或不一致（常见于自定义 GKI 内核或 Root 工具修改）。" \
+              "Current BOOT AVB verification is missing or modified (common with custom GKI kernels or Root tools)."
+    piano_msg "安装将保留你当前的内核，不会换回原厂；完整校验通过后会请求实体音量键确认。" \
+              "Installation preserves your current kernel; hardware volume-key confirmation will be requested next."
+    piano_msg "确认当前内核可正常启动 Android 后，按下并松开【音量－】三次继续；按【音量＋】或超时取消。" \
+              "Confirm your current kernel boots Android normally, then press and release Volume Down three times (Volume Up or timeout cancels)."
   fi
 }
 piano_current_identity() {

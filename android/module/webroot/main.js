@@ -22,12 +22,31 @@ Object.assign(strings.en, {
   installKeyPrompt:'After continuing, follow the prompt to press and release Volume Down three times within 30 seconds. Volume Up or a timeout cancels without writing BOOT.',
   installBothKeyPrompt:'After continuing, separate prompts confirm bootloader unlock and boot verification data. For each prompt, press and release Volume Down three times within 30 seconds. Volume Up or a timeout cancels without writing BOOT.'
 });
+Object.assign(strings.zh, {
+  modeRootSize:'按 Linux 容量',modeReserveAndroid:'按 Android 保留空间',
+  reserveAndroidSize:'Android 保留容量',customSize:'自定义容量（GiB）',
+  reserveAndroidNote:'为 Android 保留指定空间，其余可用空间将全部分配给 Linux root 分区。',
+  invalidSize:'请输入 16 到 2048 之间的整数容量（GiB）。',
+  androidAfter:'Android 保留容量'
+});
+Object.assign(strings.en, {
+  modeRootSize:'Linux root size',modeReserveAndroid:'Reserve for Android',
+  reserveAndroidSize:'Space reserved for Android',customSize:'Custom size (GiB)',
+  reserveAndroidNote:'Keep the requested space for Android and allocate all remaining free space to Linux root.',
+  invalidSize:'Enter a whole number between 16 and 2048 GiB.',
+  androidAfter:'Android reserved size'
+});
+function validGibToken(text) {
+  if (!/^[0-9]{2,4}$/.test(String(text || ''))) return false;
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 16 && n <= 2048;
+}
 let counter = 0;
 function nativeAction(action, target, extra, bytes) {
   let valid = ['quick-status','status','reinstall','storage-status','storage-reboot'].includes(action) && !target && !extra;
   if (action === 'switch') valid = targets.has(target) && !extra;
   if (action === 'storage-select') valid = ['esp','root'].includes(target) && /^[0-9a-f]{2,2048}$/.test(extra || '') && /^[0-9]{1,13}$/.test(String(bytes || ''));
-  if (action === 'storage-plan') valid = target === 'flash' ? ['esp','root','both'].includes(extra) : ['create','resize'].includes(target) ? ['32','64','128','256','512'].includes(String(extra)) : ['delete','delete-return'].includes(target) && !extra;
+  if (action === 'storage-plan') valid = target === 'flash' ? ['esp','root','both'].includes(extra) : target === 'create' ? (validGibToken(extra) || (/^reserve-[0-9]{2,4}$/.test(String(extra || '')) && validGibToken(String(extra).slice(8)))) : target === 'resize' ? validGibToken(extra) : ['delete','delete-return'].includes(target) && !extra;
   if (action === 'storage-execute' || action === 'storage-job') valid = /^[a-zA-Z0-9_-]{1,80}$/.test(target || '') && !extra;
   if (!valid) return Promise.reject(new Error(t('failed')));
   if (!window.ksu || typeof window.ksu.exec !== 'function') return Promise.reject(new Error(t('manager')));
@@ -56,7 +75,7 @@ function nativeAction(action, target, extra, bytes) {
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
   let status = null, entries = [], selectedEntry = 'linux', busy = false, selectionChanged = false, messageKey = '';
-  let storage = null, storagePlan = null, rootSize = '64', activeTab = 'boot', activeAction = '', activeJob = null, needsStorageReboot = false;
+  let storage = null, storagePlan = null, rootSize = '64', sizeMode = 'root', activeTab = 'boot', activeAction = '', activeJob = null, needsStorageReboot = false;
   const imageKinds = ['esp','root'];
   const checkedImages = () => imageKinds.filter(kind => $('update-' + kind).checked);
   const imageAvailable = kind => (storage && storage.sources || []).some(item => item.kind === kind && item.selected && item.available);
@@ -200,9 +219,23 @@ if (typeof document !== 'undefined') {
       selectTab(names[event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? 2 : 1)) % 3], true);
     });
   });
-  document.querySelectorAll('[data-size]').forEach(button => button.addEventListener('click', () => {
-    rootSize = button.dataset.size; document.querySelectorAll('[data-size]').forEach(choice => choice.setAttribute('aria-pressed',String(choice.dataset.size === rootSize)));
+  function syncSizeChoiceUI() {
+    document.querySelectorAll('[data-size-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sizeMode === sizeMode)));
+    document.querySelectorAll('[data-size]').forEach(choice => choice.setAttribute('aria-pressed', String(choice.dataset.size === rootSize)));
+    if ($('storage-custom-size').value !== rootSize) $('storage-custom-size').value = rootSize;
+    $('storage-size-label').textContent = t(sizeMode === 'reserve' ? 'reserveAndroidSize' : 'rootSize');
+    $('storage-reserve-note').hidden = sizeMode !== 'reserve';
+  }
+  document.querySelectorAll('[data-size-mode]').forEach(button => button.addEventListener('click', () => {
+    sizeMode = button.dataset.sizeMode; syncSizeChoiceUI();
   }));
+  document.querySelectorAll('[data-size]').forEach(button => button.addEventListener('click', () => {
+    rootSize = button.dataset.size; syncSizeChoiceUI();
+  }));
+  $('storage-custom-size').addEventListener('input', event => {
+    rootSize = String(event.target.value || '').trim();
+    document.querySelectorAll('[data-size]').forEach(choice => choice.setAttribute('aria-pressed', String(choice.dataset.size === rootSize)));
+  });
   for (const kind of imageKinds) {
     $('update-' + kind).checked = false;
     $('update-' + kind).addEventListener('change', () => { if (!busy && !storagePlan) renderStorage(); });
@@ -221,15 +254,20 @@ if (typeof document !== 'undefined') {
   async function prepareStorage(operation, confirmSize) {
     if (busy) return;
     if (['create','resize'].includes(operation) && !confirmSize) {
+      if (operation === 'resize') sizeMode = 'root';
       storagePlan = {operation,needsSize:true}; $('storage-dialog-title').textContent = t(operation);
       $('storage-warning').textContent = t(operation + 'Warning'); $('storage-plan-details').replaceChildren();
+      $('storage-size-modes').hidden = operation !== 'create';
+      syncSizeChoiceUI();
       $('storage-size-choice').hidden = false; $('storage-confirm').textContent = t('continue'); $('storage-dialog').showModal(); return;
     }
     busy = true; activeAction = 'storage-' + operation; updateButtons(); say('planning');
     try {
       const images = operation === 'flash' ? checkedImages() : [];
       if (operation === 'flash' && (!images.length || !images.every(imageAvailable))) throw new Error(t('selectImages'));
-      const argument = operation === 'flash' ? images.length === 2 ? 'both' : images[0] : ['create','resize'].includes(operation) ? rootSize : null;
+      if (['create','resize'].includes(operation) && !validGibToken(rootSize)) throw new Error(t('invalidSize'));
+      const sizeArg = operation === 'create' && sizeMode === 'reserve' ? 'reserve-' + rootSize : rootSize;
+      const argument = operation === 'flash' ? images.length === 2 ? 'both' : images[0] : ['create','resize'].includes(operation) ? sizeArg : null;
       const plan = await nativeAction('storage-plan',operation === 'delete' ? 'delete-return' : operation,argument);
       if (operation === 'flash' && (!Array.isArray(plan.flash_images) || plan.flash_images.length !== images.length || !images.every(kind => plan.flash_images.includes(kind)))) throw new Error(t('invalid'));
       storagePlan = plan; storagePlan.operation = operation;
@@ -239,6 +277,7 @@ if (typeof document !== 'undefined') {
       const details = [];
       if (operation !== 'flash' && storagePlan.current_root_bytes) details.push(['before', sizeText(storagePlan.current_root_bytes)]);
       if (storagePlan.target_root_bytes) details.push(['after', sizeText(storagePlan.target_root_bytes)]);
+      if (operation === 'create' && storagePlan.requires_userdata_shrink && storagePlan.userdata_target_bytes) details.push(['androidAfter', sizeText(storagePlan.userdata_target_bytes)]);
       if (storagePlan.returned_bytes) details.push(['returned', sizeText(storagePlan.returned_bytes)]);
       for (const source of storagePlan.sources || []) if (source.selected && (operation !== 'flash' || storagePlan.flash_images.includes(source.kind))) details.push([source.kind === 'esp' ? 'espImage' : 'rootImage', source.name + ' · ' + sizeText(source.bytes)]);
       for (const [key,value] of details) { const row = document.createElement('div'), label = document.createElement('dt'), text = document.createElement('dd'); label.textContent=t(key); text.textContent=value; row.append(label,text); $('storage-plan-details').append(row); }

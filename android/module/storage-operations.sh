@@ -271,8 +271,25 @@ case "${1:-}" in
   plan)
     operation=${2:-}; value=${3:-}
     images=
+    reserve_android=
+    valid_gib() {
+      case "$1" in ''|*[!0-9]*) return 1 ;; esac
+      [ "${#1}" -le 4 ] && [ "$1" -ge 16 ] && [ "$1" -le 2048 ]
+    }
     case "$operation" in
-      create|resize) case "$value" in 32|64|128|256|512) ;; *) echo '请选择 32、64、128、256 或 512 GiB。' >&2; exit 2 ;; esac ;;
+      create)
+        case "$value" in
+          reserve-*)
+            reserve_android=${value#reserve-}
+            valid_gib "$reserve_android" || { echo 'Android 保留空间需为 16 到 2048 GiB 之间的整数。' >&2; exit 2; }
+            value=0
+            ;;
+          *)
+            valid_gib "$value" || { echo 'Linux 容量需为 16 到 2048 GiB 之间的整数。' >&2; exit 2; }
+            ;;
+        esac ;;
+      resize)
+        valid_gib "$value" || { echo 'root 目标容量需为 16 到 2048 GiB 之间的整数。' >&2; exit 2; } ;;
       flash)
         images=${value:-both}
         case "$images" in esp|root|both) ;; *) echo '请选择本次更新的镜像。' >&2; exit 2 ;; esac
@@ -302,6 +319,10 @@ case "${1:-}" in
     fi
     if [ "$operation" = flash ]; then
       "$NATIVE" plan flash 0 "$STATE/$job.plan" --images "$images" > "$STATE/$job.description.json"
+    elif [ -n "$reserve_android" ] && [ -n "$section_bytes" ]; then
+      "$NATIVE" plan create 0 "$STATE/$job.plan" --userdata-section-bytes "$section_bytes" --reserve-android "$reserve_android" > "$STATE/$job.description.json"
+    elif [ -n "$reserve_android" ]; then
+      "$NATIVE" plan create 0 "$STATE/$job.plan" --reserve-android "$reserve_android" > "$STATE/$job.description.json"
     elif [ -n "$section_bytes" ]; then
       "$NATIVE" plan "$operation" "$value" "$STATE/$job.plan" --userdata-section-bytes "$section_bytes" > "$STATE/$job.description.json"
     else

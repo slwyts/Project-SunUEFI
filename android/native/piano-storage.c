@@ -491,7 +491,8 @@ static uint64_t align_up(uint64_t n, uint64_t alignment) {
 static int selected_image(const char *kind, struct image *out,
                           uint64_t capacity);
 static void make_plan(struct plan *p, unsigned op, unsigned gib,
-                      uint64_t userdata_section_bytes, unsigned images) {
+                      uint64_t userdata_section_bytes, unsigned images,
+                      unsigned reserve_android_gib) {
   memset(p, 0, sizeof(*p));
   memcpy(p->magic, magic, 16);
   p->operation = op;
@@ -571,35 +572,9 @@ static void make_plan(struct plan *p, unsigned op, unsigned gib,
     p64(e + 40, end);
   } else if (op == CREATE) {
     need(!pair, "SunUEFI 分区已存在，无需重复建立。");
-    uint64_t needed = (512 * MIB + (uint64_t)gib * GIB) / g->sector,
-             alignment = MIB / g->sector;
-    uint64_t candidate = align_up(u64(g->head + 40), alignment), start = 0,
-             last = u64(g->head + 48);
-    // Search existing free intervals before considering an online userdata
-    // shrink.
-    while (candidate <= last) {
-      uint64_t next = last + 1, occupied_end = 0;
-      for (unsigned i = 0; i < count(g); i++) {
-        const unsigned char *e = centry(g, i);
-        if (zero(e, 16))
-          continue;
-        uint64_t a = u64(e + 32), b = u64(e + 40);
-        if (a <= candidate && b >= candidate)
-          occupied_end = b + 1;
-        else if (a > candidate && a < next)
-          next = a;
-      }
-      if (occupied_end) {
-        candidate = align_up(occupied_end, alignment);
-        continue;
-      }
-      if (next - candidate >= needed) {
-        start = candidate;
-        break;
-      }
-      candidate = align_up(next, alignment);
-    }
-    if (!start) {
+    uint64_t alignment = MIB / g->sector, start = 0, last = u64(g->head + 48);
+    uint64_t root_sectors = 0;
+    if (reserve_android_gib) {
       unsigned char *u = entry(g, p->userdata_index);
       uint64_t oldend = u64(u + 40), ustart = u64(u + 32);
       for (unsigned i = 0; i < count(g); i++) {
@@ -608,22 +583,78 @@ static void make_plan(struct plan *p, unsigned op, unsigned gib,
           continue;
         need(u64(e + 40) < ustart, "userdata 后存在其他分区，不能从尾部划分。");
       }
-      need(last + 1 > needed, "磁盘容量不足。");
       need(userdata_section_bytes >= 2 * MIB &&
                userdata_section_bytes % 4096 == 0,
            "需要先读取当前 Android F2FS section 大小，才能缩小 userdata。");
-      uint64_t section_sectors = userdata_section_bytes / g->sector;
-      uint64_t latest_start = last + 1 - needed;
-      need(latest_start > ustart, "Android 数据分区没有足够空间可划分。");
-      // F2FS sections are relative to the beginning of userdata, not LBA 0.
-      // Align its new length; the verified resizer rechecks the actual section
-      // size immediately before issuing F2FS_IOC_RESIZE_FS.
-      start =
-          ustart + (latest_start - ustart) / section_sectors * section_sectors;
-      need(start > ustart && start - 1 < oldend,
-           "Android 数据分区没有足够空间可划分。");
+      uint64_t reserved_bytes =
+          align_up((uint64_t)reserve_android_gib * GIB, userdata_section_bytes);
+      uint64_t reserved_sectors = reserved_bytes / g->sector;
+      need(reserved_sectors < oldend - ustart + 1,
+           "Android 保留空间不能大于或等于当前 Android 数据分区容量。");
+      start = ustart + reserved_sectors;
+      uint64_t esp_sectors = 512 * MIB / g->sector;
+      need(last + 1 > start + esp_sectors,
+           "扣除 Android 保留空间后，剩余空间不足以建立 ESP 和 Linux 分区。");
+      uint64_t rootstart = start + esp_sectors;
+      root_sectors = ((last + 1 - rootstart) / alignment) * alignment;
+      need(root_sectors >= 16 * GIB / g->sector,
+           "扣除 Android 保留空间后，剩余空间不足 16 GiB，无法建立 Linux 分区。");
       p64(u + 40, start - 1);
       p->userdata_bytes = (start - ustart) * g->sector;
+    } else {
+      uint64_t needed = (512 * MIB + (uint64_t)gib * GIB) / g->sector;
+      uint64_t candidate = align_up(u64(g->head + 40), alignment);
+      // Search existing free intervals before considering an online userdata
+      // shrink.
+      while (candidate <= last) {
+        uint64_t next = last + 1, occupied_end = 0;
+        for (unsigned i = 0; i < count(g); i++) {
+          const unsigned char *e = centry(g, i);
+          if (zero(e, 16))
+            continue;
+          uint64_t a = u64(e + 32), b = u64(e + 40);
+          if (a <= candidate && b >= candidate)
+            occupied_end = b + 1;
+          else if (a > candidate && a < next)
+            next = a;
+        }
+        if (occupied_end) {
+          candidate = align_up(occupied_end, alignment);
+          continue;
+        }
+        if (next - candidate >= needed) {
+          start = candidate;
+          break;
+        }
+        candidate = align_up(next, alignment);
+      }
+      if (!start) {
+        unsigned char *u = entry(g, p->userdata_index);
+        uint64_t oldend = u64(u + 40), ustart = u64(u + 32);
+        for (unsigned i = 0; i < count(g); i++) {
+          const unsigned char *e = centry(g, i);
+          if (i == p->userdata_index || zero(e, 16))
+            continue;
+          need(u64(e + 40) < ustart, "userdata 后存在其他分区，不能从尾部划分。");
+        }
+        need(last + 1 > needed, "磁盘容量不足。");
+        need(userdata_section_bytes >= 2 * MIB &&
+                 userdata_section_bytes % 4096 == 0,
+             "需要先读取当前 Android F2FS section 大小，才能缩小 userdata。");
+        uint64_t section_sectors = userdata_section_bytes / g->sector;
+        uint64_t latest_start = last + 1 - needed;
+        need(latest_start > ustart, "Android 数据分区没有足够空间可划分。");
+        // F2FS sections are relative to the beginning of userdata, not LBA 0.
+        // Align its new length; the verified resizer rechecks the actual section
+        // size immediately before issuing F2FS_IOC_RESIZE_FS.
+        start =
+            ustart + (latest_start - ustart) / section_sectors * section_sectors;
+        need(start > ustart && start - 1 < oldend,
+             "Android 数据分区没有足够空间可划分。");
+        p64(u + 40, start - 1);
+        p->userdata_bytes = (start - ustart) * g->sector;
+      }
+      root_sectors = (uint64_t)gib * GIB / g->sector;
     }
     for (unsigned i = 0; i < count(g); i++)
       if (zero(centry(g, i), 16)) {
@@ -638,8 +669,9 @@ static void make_plan(struct plan *p, unsigned op, unsigned gib,
     uint64_t rootstart = start + 512 * MIB / g->sector;
     new_entry(g, p->esp_index, esp_type, "sunuefi_esp", start, rootstart - 1);
     new_entry(g, p->root_index, root_type, "sunuefi_root", rootstart,
-              rootstart + (uint64_t)gib * GIB / g->sector - 1);
-    p->root_bytes = (uint64_t)gib * GIB;
+              rootstart + root_sectors - 1);
+    p->root_bytes = root_sectors * g->sector;
+    p->root_gib = (unsigned)(p->root_bytes / GIB);
   }
   finish_gpt(g);
 }
@@ -1179,6 +1211,7 @@ int main(int argc, char **argv) {
   uint64_t userdata_section_bytes = 0;
   unsigned images = IMAGE_BOTH;
   int images_specified = 0;
+  unsigned reserve_android_gib = 0;
   if (argc >= 4 && !strcmp(argv[argc - 3], "--offline")) {
     offline = 1;
     need(realpath(argv[argc - 2], disk_path) != NULL, "找不到离线磁盘文件。");
@@ -1195,6 +1228,12 @@ int main(int argc, char **argv) {
          "离线来源路径过长。");
     argc -= 4;
   }
+  if (argc >= 4 && !strcmp(argv[argc - 2], "--reserve-android")) {
+    reserve_android_gib = number(argv[argc - 1]);
+    need(reserve_android_gib >= 16 && reserve_android_gib <= 2048,
+         "Android 保留容量必须在 16 到 2048 GiB 之间。");
+    argc -= 2;
+  }
   if (argc >= 4 && !strcmp(argv[argc - 2], "--userdata-section-bytes")) {
     char *end;
     errno = 0;
@@ -1204,6 +1243,13 @@ int main(int argc, char **argv) {
              userdata_section_bytes <= UINT64_C(512) * UINT32_MAX * 4096 &&
              userdata_section_bytes % (2 * MIB) == 0,
          "F2FS section 大小无效。");
+    argc -= 2;
+  }
+  if (argc >= 4 && !strcmp(argv[argc - 2], "--reserve-android")) {
+    need(!reserve_android_gib, "不能重复指定 --reserve-android。");
+    reserve_android_gib = number(argv[argc - 1]);
+    need(reserve_android_gib >= 16 && reserve_android_gib <= 2048,
+         "Android 保留容量必须在 16 到 2048 GiB 之间。");
     argc -= 2;
   }
   if (argc >= 4 && !strcmp(argv[argc - 2], "--images")) {
@@ -1219,6 +1265,10 @@ int main(int argc, char **argv) {
            (argc >= 3 && !strcmp(argv[1], "plan") &&
             !strcmp(argv[2], "flash")),
        "镜像范围只用于刷写计划。");
+  need(!reserve_android_gib ||
+           (argc >= 3 && !strcmp(argv[1], "plan") &&
+            !strcmp(argv[2], "create")),
+       "保留 Android 空间仅用于创建分区计划。");
   need(getuid() == 0 || offline, "需要 Root 权限。");
   need(argc >= 2, "缺少操作参数。");
   if (!strcmp(argv[1], "select")) {
@@ -1234,7 +1284,7 @@ int main(int argc, char **argv) {
   struct plan *p = calloc(1, sizeof(*p));
   need(p != NULL, "分配计划缓冲区失败。");
   if (!strcmp(argv[1], "plan")) {
-    need(argc == 5, "Usage: plan OP ROOT_GIB PLANFILE [--images esp|root|both]");
+    need(argc == 5, "Usage: plan OP ROOT_GIB PLANFILE [--reserve-android GIB] [--images esp|root|both]");
     unsigned op = !strcmp(argv[2], "flash")           ? FLASH
                   : !strcmp(argv[2], "create")        ? CREATE
                   : !strcmp(argv[2], "resize")        ? RESIZE
@@ -1243,11 +1293,15 @@ int main(int argc, char **argv) {
                                                       : 0;
     need(op != 0, "不支持此存储操作。");
     unsigned gib = number(argv[3]);
-    need((op == CREATE || op == RESIZE)
-             ? gib == 32 || gib == 64 || gib == 128 || gib == 256 || gib == 512
-             : gib == 0,
-         "容量必须是 32、64、128、256 或 512 GiB。");
-    make_plan(p, op, gib, userdata_section_bytes, images);
+    if (op == CREATE && reserve_android_gib) {
+      need(gib == 0, "使用 --reserve-android 时，ROOT_GIB 必须为 0。");
+    } else if (op == CREATE || op == RESIZE) {
+      need(gib >= 16 && gib <= 2048,
+           "容量必须是 16 到 2048 GiB 之间的整数。");
+    } else {
+      need(gib == 0, "此操作不接受容量参数。");
+    }
+    make_plan(p, op, gib, userdata_section_bytes, images, reserve_android_gib);
     save_plan(argv[4], p);
     describe(p);
   } else {

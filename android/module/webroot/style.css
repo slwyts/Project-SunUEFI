@@ -139,3 +139,9 @@ body.working #message { position:fixed; z-index:20; bottom:22px; left:50%; trans
 .advanced { margin:10px 0 0; }
 #flash-reason:empty { display:none; }
 #storage-size-choice .hint { margin-bottom:12px; }
+.size-modes { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
+.size-modes button { min-height:44px; padding:8px 10px; border-radius:14px; background:#f2f3f5; color:#515761; font-size:14px; border:1px solid transparent; }
+.size-modes button[aria-pressed="true"] { color:#1a695b; background:#e7f3ef; border-color:#a8cdbf; font-weight:600; }
+.custom-size { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; font-size:14px; color:var(--muted); }
+.custom-size input { width:112px; min-height:44px; padding:6px 12px; border:1px solid #d5dbe2; border-radius:14px; font:inherit; font-size:16px; color:#202329; background:#f9fafb; text-align:right; }
+.custom-size input:focus-visible { outline:3px solid #92c7c1; outline-offset:2px; }
