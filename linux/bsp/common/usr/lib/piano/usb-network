@@ -19,18 +19,74 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 set -eu
-if [ "${1:-start}" = stop ]; then
-    g=/sys/kernel/config/usb_gadget/piano
-    if [ -r "$g/UDC" ] && [ -n "$(cat "$g/UDC")" ]; then
-        echo "" > "$g/UDC"
+
+GADGET=/sys/kernel/config/usb_gadget/piano
+FFS_DIR=/dev/usb-ffs/adb
+ADBD_BIN=/usr/lib/piano/piano-adbd.py
+ADBD_PID=/run/piano-adbd.pid
+ADBD_READY=/run/piano-adbd.ready
+
+stop_adbd() {
+    if [ -r "$ADBD_PID" ]; then
+        pid=$(cat "$ADBD_PID" 2>/dev/null || true)
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            kill "$pid" 2>/dev/null || true
+            i=0
+            while [ "$i" -lt 20 ] && kill -0 "$pid" 2>/dev/null; do
+                sleep 0.1
+                i=$((i + 1))
+            done
+            kill -9 "$pid" 2>/dev/null || true
+        fi
+        rm -f "$ADBD_PID"
     fi
+    rm -f "$ADBD_READY"
+    if grep -q " $FFS_DIR " /proc/mounts 2>/dev/null; then
+        umount "$FFS_DIR" 2>/dev/null || true
+    fi
+}
+
+read_serial() {
+    for src in /proc/device-tree/serial-number /sys/devices/soc0/serial_number; do
+        if [ -r "$src" ]; then
+            val=$(tr -cd '0-9A-Za-z' < "$src" | head -c 20 || true)
+            if [ -n "$val" ]; then
+                printf '%s\n' "$val"
+                return
+            fi
+        fi
+    done
+    if [ -r /etc/machine-id ]; then
+        val=$(tr -cd '0-9A-Za-z' < /etc/machine-id | head -c 16 || true)
+        if [ -n "$val" ]; then
+            printf 'piano-%s\n' "$val"
+            return
+        fi
+    fi
+    printf '%s\n' 'piano-sunuefi'
+}
+
+adb_enabled() {
+    if [ -r /etc/piano/usb-adb.conf ] && grep -qx 'adb=off' /etc/piano/usb-adb.conf; then
+        return 1
+    fi
+    [ -x "$ADBD_BIN" ] && command -v python3 >/dev/null 2>&1
+}
+
+if [ "${1:-start}" = stop ]; then
+    if [ -r "$GADGET/UDC" ] && [ -n "$(cat "$GADGET/UDC")" ]; then
+        echo "" > "$GADGET/UDC" 2>/dev/null || true
+    fi
+    stop_adbd
     ip link set usb0 down 2>/dev/null || true
     exit 0
 fi
+
 mkdir -p /sys/kernel/config
 if ! grep -q ' /sys/kernel/config ' /proc/mounts; then
     mount -t configfs configfs /sys/kernel/config
 fi
+
 n=0; udc=
 while [ "$n" -lt 120 ]; do
     for u in /sys/class/udc/*; do
@@ -40,25 +96,78 @@ while [ "$n" -lt 120 ]; do
     sleep 1; n=$((n + 1))
 done
 [ -n "$udc" ] || { echo 'No USB device controller after 120 seconds'; exit 1; }
-g=/sys/kernel/config/usb_gadget/piano
+
+g="$GADGET"
 mkdir -p "$g"
 if [ ! -s "$g/UDC" ] || [ -z "$(cat "$g/UDC")" ]; then
+    serial=$(read_serial)
     echo 0x18d1 > "$g/idVendor"
-    echo 0xd001 > "$g/idProduct"
     echo 0x0200 > "$g/bcdUSB"
+    # Composite IAD class so Windows/Linux/macOS bind NCM + ADB cleanly.
+    echo 0xef > "$g/bDeviceClass"
+    echo 0x02 > "$g/bDeviceSubClass"
+    echo 0x01 > "$g/bDeviceProtocol"
+
     mkdir -p "$g/strings/0x409" "$g/configs/b.1/strings/0x409"
-    echo piano-linux > "$g/strings/0x409/manufacturer"
-    echo 'Piano Linux USB' > "$g/strings/0x409/product"
-    echo 0123456789 > "$g/strings/0x409/serialnumber"
+    echo 'Project SunUEFI' > "$g/strings/0x409/manufacturer"
+    echo 'Xiaomi Pad 8 Pro Linux' > "$g/strings/0x409/product"
+    echo "$serial" > "$g/strings/0x409/serialnumber"
+
     if [ ! -d "$g/functions/ncm.usb0" ]; then
         mkdir -p "$g/functions/ncm.usb0"
         echo 02:11:22:33:44:55 > "$g/functions/ncm.usb0/dev_addr"
         echo 02:66:77:88:99:aa > "$g/functions/ncm.usb0/host_addr"
     fi
-    echo ncm > "$g/configs/b.1/strings/0x409/configuration"
+    cfg_desc="ncm"
     echo 500 > "$g/configs/b.1/MaxPower"
     [ -e "$g/configs/b.1/ncm.usb0" ] ||
         ln -s "$g/functions/ncm.usb0" "$g/configs/b.1/ncm.usb0"
+
+    # Optional FunctionFS ADB interface alongside USB NCM (Raspberry Pi / postmarketOS style).
+    adb_active=0
+    if adb_enabled && mkdir -p "$g/functions/ffs.adb" 2>/dev/null; then
+        [ -e "$g/configs/b.1/ffs.adb" ] ||
+            ln -s "$g/functions/ffs.adb" "$g/configs/b.1/ffs.adb"
+        mkdir -p "$FFS_DIR"
+        if grep -q " $FFS_DIR " /proc/mounts 2>/dev/null ||
+           mount -t functionfs adb "$FFS_DIR" 2>/dev/null; then
+            stop_adbd
+            # Re-mount after stop_adbd if needed
+            grep -q " $FFS_DIR " /proc/mounts 2>/dev/null ||
+                mount -t functionfs adb "$FFS_DIR"
+            python3 "$ADBD_BIN" --ffs "$FFS_DIR" --ready-file "$ADBD_READY" >/dev/null 2>&1 &
+            echo $! > "$ADBD_PID"
+            w=0
+            while [ "$w" -lt 50 ] && [ ! -f "$ADBD_READY" ]; do
+                sleep 0.1
+                w=$((w + 1))
+            done
+            if [ -f "$ADBD_READY" ]; then
+                adb_active=1
+                cfg_desc="$cfg_desc + adb"
+            else
+                stop_adbd
+                rm -f "$g/configs/b.1/ffs.adb"
+            fi
+        else
+            rm -f "$g/configs/b.1/ffs.adb"
+        fi
+    fi
+
+    if [ "$adb_active" = 1 ]; then
+        echo 0x4ee2 > "$g/idProduct"
+    else
+        echo 0xd001 > "$g/idProduct"
+    fi
+
+    # Microsoft OS Descriptors for automatic WinUSB + NCM binding on Windows.
+    if [ -d "$g/os_desc" ]; then
+        echo 1 > "$g/os_desc/use" 2>/dev/null || true
+        echo 0xcd > "$g/os_desc/b_vendor_code" 2>/dev/null || true
+        echo MSFT100 > "$g/os_desc/qw_sign" 2>/dev/null || true
+        [ -e "$g/os_desc/b.1" ] || ln -s "$g/configs/b.1" "$g/os_desc/b.1" 2>/dev/null || true
+    fi
+
     # Honor the existing debug transport setting. The serial channel carries
     # logs independently of SSH; it does not start a shell or another gadget.
     if [ -r /etc/piano/linux-debug.conf ] &&
@@ -66,8 +175,9 @@ if [ ! -s "$g/UDC" ] || [ -z "$(cat "$g/UDC")" ]; then
         mkdir -p "$g/functions/acm.usb0"
         [ -e "$g/configs/b.1/acm.usb0" ] ||
             ln -s "$g/functions/acm.usb0" "$g/configs/b.1/acm.usb0"
-        echo 'ncm + serial' > "$g/configs/b.1/strings/0x409/configuration"
+        cfg_desc="$cfg_desc + serial"
     fi
+    echo "$cfg_desc" > "$g/configs/b.1/strings/0x409/configuration"
     echo "$udc" > "$g/UDC"
 fi
 ip link set usb0 up

@@ -315,8 +315,22 @@
       "source_component": "Project SunUEFI",
       "source_git_mode": "100755",
       "license": "MIT",
-      "sha256": "4c1b10146434d2623a3291b49df7fcbbf61c4e5979e6f50089828fcabd39e008",
-      "source_sha256": "4c1b10146434d2623a3291b49df7fcbbf61c4e5979e6f50089828fcabd39e008"
+      "sha256": "89c4684b4f81607fd22af9fe7731672fed06a2d6f73402ea0d6a439ff117bce2",
+      "source_sha256": "89c4684b4f81607fd22af9fe7731672fed06a2d6f73402ea0d6a439ff117bce2"
+    },
+    {
+      "group": "common",
+      "path": "usr/lib/piano/piano-adbd.py",
+      "type": "file",
+      "mode": "0755",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/usr/lib/piano/piano-adbd.py",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100755",
+      "license": "MIT",
+      "sha256": "d142aa942ca31db725979add9ed6e81cd8e52afaf9d23f041585ba94ba081b11",
+      "source_sha256": "d142aa942ca31db725979add9ed6e81cd8e52afaf9d23f041585ba94ba081b11"
     },
     {
       "group": "common",
