@@ -100,6 +100,12 @@ jobs:
                     --published-packages "$packages"
                   ./build.sh package --root-size-mib 8192
                   ;;
+                ubuntu-26.10)
+                  ./build.sh ubuntu-26.10-rootfs --execute --published-packages "$packages"
+                  root="build/distros/ubuntu-26.10-piano"
+                  ./build.sh package --rootfs "$root/rootfs" --rootfs-manifest "$root/manifest.json" \
+                    --initramfs "$root/initramfs/initramfs.cpio.gz" --root-size-mib 12288
+                  ;;
               esac
               python3 tools/package_sparse_images.py --bundle artifacts/release --output artifacts/fastboot-sparse
             ' 2>&1 | tee build/logs/ci-build.log

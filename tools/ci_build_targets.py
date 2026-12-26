@@ -9,11 +9,12 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 
-DISTROS = ['debian-gnome', 'debian-kde', 'nyarch-gnome', 'arch-kde',
-           'denial-os', 'steamos']
+DISTROS = ['debian-gnome', 'debian-kde', 'ubuntu-26.10', 'nyarch-gnome',
+           'arch-kde', 'denial-os', 'steamos']
 DEBIAN_TARGETS = ('debian-gnome', 'debian-kde')
+UBUNTU_TARGETS = ('ubuntu-26.10',)
 ARCH_TARGETS = ('nyarch-gnome', 'arch-kde', 'denial-os')
-GNOME_TARGETS = ('debian-gnome', 'nyarch-gnome')
+GNOME_TARGETS = ('debian-gnome', 'ubuntu-26.10', 'nyarch-gnome')
 KDE_TARGETS = ('debian-kde', 'arch-kde')
 TARGETS = ('uefi', 'linux', *DISTROS)
 
@@ -185,6 +186,15 @@ SCOPED_RULES = (
         ),
         ('steamos',),
     ),
+    # Ubuntu 26.10 specific
+    (
+        {
+            'config/ubuntu.json', 'linux/rootfs/ubuntu.json',
+            'tools/build_ubuntu_rootfs.py',
+        },
+        (),
+        UBUNTU_TARGETS,
+    ),
     # Debian-family shared build scripts
     (
         {
@@ -225,6 +235,8 @@ def overlay_targets(targets):
     """Build only the overlay groups needed by the selected distribution targets."""
     selected = set(targets)
     result = ['debian-gnome'] if any(name.startswith('debian-') for name in selected) else []
+    if 'ubuntu-26.10' in selected:
+        result.append('ubuntu-26.10')
     # The shared Arch sensor package must have an ABI-matched SSC provider in both repositories.
     if selected & {'nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'}:
         result.extend(('nyarch-gnome', 'steamos'))
@@ -235,11 +247,14 @@ def filter_publication(requested_overlays, requested_rootfs, available_overlays)
     """Keep only complete overlay groups and distros whose required overlays succeeded."""
     available = set(available_overlays)
     debian_ready = 'debian-gnome' in available
+    ubuntu_ready = 'ubuntu-26.10' in available
     arch_ready = {'nyarch-gnome', 'steamos'} <= available
 
     publishable_overlays = set()
     if debian_ready:
         publishable_overlays.add('debian-gnome')
+    if ubuntu_ready:
+        publishable_overlays.add('ubuntu-26.10')
     if arch_ready:
         publishable_overlays.update(('nyarch-gnome', 'steamos'))
 
@@ -251,6 +266,8 @@ def filter_publication(requested_overlays, requested_rootfs, available_overlays)
     for target in requested_rootfs:
         if target in DEBIAN_TARGETS:
             ok = 'debian-gnome' in publishable_overlays
+        elif target in UBUNTU_TARGETS:
+            ok = 'ubuntu-26.10' in publishable_overlays
         elif target in (*ARCH_TARGETS, 'steamos'):
             ok = {'nyarch-gnome', 'steamos'} <= publishable_overlays
         else:

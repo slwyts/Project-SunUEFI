@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 import ci_build_targets as targets
 
-PRODUCTS = ['debian-gnome', 'debian-kde', 'nyarch-gnome', 'arch-kde',
-            'denial-os', 'steamos']
+PRODUCTS = ['debian-gnome', 'debian-kde', 'ubuntu-26.10', 'nyarch-gnome',
+            'arch-kde', 'denial-os', 'steamos']
 
 
 class CiBuildTargetsTests(unittest.TestCase):
@@ -21,6 +21,7 @@ class CiBuildTargetsTests(unittest.TestCase):
             self.assertEqual(selected, [target])
             self.assertEqual(targets.overlay_targets(selected), ['nyarch-gnome', 'steamos'])
         self.assertEqual(targets.overlay_targets(['debian-kde']), ['debian-gnome'])
+        self.assertEqual(targets.overlay_targets(['ubuntu-26.10']), ['ubuntu-26.10'])
         self.assertEqual(targets.overlay_targets(['linux']), [])
         self.assertEqual(targets.overlay_targets(['uefi']), [])
 
@@ -50,7 +51,10 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.select(['tools/build_gnome_shell_packages.py']), ['debian-gnome'])
         self.assertEqual(targets.select(['tools/build_control_center_packages.py']), ['debian-gnome'])
         self.assertEqual(targets.select(['tools/desktop/build_kwin_package.py']), ['debian-kde'])
-        self.assertEqual(targets.select(['linux/desktops/gnome/defaults.ini']), ['debian-gnome', 'nyarch-gnome'])
+        self.assertEqual(targets.select(['linux/desktops/gnome/defaults.ini']),
+                         ['debian-gnome', 'ubuntu-26.10', 'nyarch-gnome'])
+        self.assertEqual(targets.select(['config/ubuntu.json']), ['ubuntu-26.10'])
+        self.assertEqual(targets.select(['tools/build_ubuntu_rootfs.py']), ['ubuntu-26.10'])
         self.assertEqual(targets.select(['config/nyarch.json']), ['nyarch-gnome'])
         self.assertEqual(targets.select(['linux/desktops/kde/config/kwinoutputconfig.json']),
                          ['debian-kde', 'arch-kde'])
@@ -164,23 +168,23 @@ class CiBuildTargetsTests(unittest.TestCase):
 
     def test_filter_publication_decouples_debian_and_arch_overlay_groups(self):
         all_overlays = targets.overlay_targets(PRODUCTS)
-        # Arch failure must not block Debian publication or Debian image builds.
+        # Arch failure must not block Debian or Ubuntu publication/image builds.
         pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(
-            all_overlays, PRODUCTS, ['debian-gnome', 'steamos']
+            all_overlays, PRODUCTS, ['debian-gnome', 'ubuntu-26.10', 'steamos']
         )
-        self.assertEqual(pub_ov, ['debian-gnome'])
-        self.assertEqual(pub_root, ['debian-gnome', 'debian-kde'])
+        self.assertEqual(pub_ov, ['debian-gnome', 'ubuntu-26.10'])
+        self.assertEqual(pub_root, ['debian-gnome', 'debian-kde', 'ubuntu-26.10'])
         self.assertEqual(skip_ov, ['nyarch-gnome', 'steamos'])
         self.assertEqual(skip_root, ['nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'])
 
-        # Debian failure must not block matched Arch + SteamOS publication.
+        # Debian and Ubuntu failure must not block matched Arch + SteamOS publication.
         pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(
             all_overlays, PRODUCTS, ['nyarch-gnome', 'steamos']
         )
         self.assertEqual(pub_ov, ['nyarch-gnome', 'steamos'])
         self.assertEqual(pub_root, ['nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'])
-        self.assertEqual(skip_ov, ['debian-gnome'])
-        self.assertEqual(skip_root, ['debian-gnome', 'debian-kde'])
+        self.assertEqual(skip_ov, ['debian-gnome', 'ubuntu-26.10'])
+        self.assertEqual(skip_root, ['debian-gnome', 'debian-kde', 'ubuntu-26.10'])
 
         # Total overlay failure still leaves an empty publishable list without raising.
         pub_ov, pub_root, skip_ov, skip_root = targets.filter_publication(all_overlays, PRODUCTS, [])

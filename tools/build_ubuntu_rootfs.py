@@ -1,0 +1,616 @@
+#!/usr/bin/env python3
+"""Build full-featured Ubuntu 26.10 (stonking) ARM64 overlays and product images for Piano."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+import build_piano_runtime_helpers as runtime
+import build_release_rootfs as release
+import stage_piano_full_userspace as userspace
+import stage_piano_kernel_modules as modules
+import stage_piano_ram_hardware as hardware
+from assemble_rootfs import product_fstab
+from build import mesa, overlay_packages, overlay_release, sensors
+from package import camera, keyboard_auth
+from package.archive import debian_identity
+from package.boot import PUBLIC_REPOSITORY_URL
+from package.download import download_debian
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / 'config/ubuntu.json'
+TARGET = 'ubuntu-26.10'
+REPO_NAME = 'apt-ubuntu'
+MESA_RUNTIME_PACKAGES = (
+    'mesa-libgallium', 'libgbm1', 'libgbm-dev', 'libegl-mesa0', 'libglx-mesa0',
+    'libgl1-mesa-dri', 'mesa-vulkan-drivers', 'mesa-opencl-icd', 'mesa-teflon-delegate',
+)
+
+
+def policy(root=ROOT):
+    data = json.loads((Path(root) / 'config/ubuntu.json').read_text())
+    if data.get('schema_version') != 1 or data.get('suite') != 'stonking':
+        raise ValueError('config/ubuntu.json must configure Ubuntu 26.10 (stonking)')
+    if not data.get('mirror', '').startswith('https://'):
+        raise ValueError('Ubuntu mirror must use HTTPS')
+    if 'ubuntu-desktop' not in data.get('desktop_packages', ()):
+        raise ValueError('Ubuntu 26.10 image must install the full ubuntu-desktop suite')
+    return data
+
+
+def ubuntu_sources_deb822(cfg):
+    suites = ' '.join(cfg['suites'])
+    components = ' '.join(cfg['components'])
+    return (
+        'Types: deb deb-src\n'
+        f"URIs: {cfg['mirror']}\n"
+        f'Suites: {suites}\n'
+        f'Components: {components}\n'
+        f"Signed-By: {cfg['keyring']}\n"
+    )
+
+
+def sunuefi_ubuntu_sources(cfg):
+    repo = cfg['apt_repository']
+    return (
+        'Types: deb\n'
+        f"URIs: {repo['url']}\n"
+        f"Suites: {repo['suite']}\n"
+        'Components: main\n'
+        'Architectures: arm64\n'
+        'Signed-By: /usr/share/keyrings/sunuefi-archive-keyring.gpg\n'
+    )
+
+
+def desktop_install_args(cfg):
+    excluded = [f'{pkg}-' for pkg in cfg.get('chroot_excluded_snap_stubs', ())]
+    return ['apt-get', 'install', '-y', '--install-recommends',
+            *cfg['desktop_packages'], *excluded]
+
+
+def read_ubuntu_overlay_manifest(path):
+    path = Path(path).resolve()
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('Ubuntu overlay manifest is missing: ' + str(path))
+    record = json.loads(path.read_text())
+    if (record.get('schema_version') != 1 or record.get('target') != TARGET or
+            record.get('repo') != REPO_NAME or not record.get('packages')):
+        raise ValueError('Ubuntu overlay manifest does not match ubuntu-26.10 / apt-ubuntu')
+    return record
+
+
+def plan(kernel, source, output, *, kernel_build=None, root=ROOT, resume=False,
+         packages_only=None, published_packages=None):
+    root = Path(root).resolve()
+    cfg = policy(root)
+    rel_cfg = json.loads((root / 'config/release.json').read_text())
+    kernel, source, output = [Path(p).resolve() for p in (kernel, source, output)]
+    if packages_only and published_packages:
+        raise ValueError('--packages-only and --published-packages are mutually exclusive')
+    package_output = None
+    if packages_only:
+        package_output = Path(packages_only).resolve()
+        if (package_output.exists() or not package_output.is_relative_to(root / 'artifacts/packages') or
+                package_output == root / 'artifacts/packages'):
+            raise ValueError('Use a new project artifacts/packages directory for Ubuntu overlay packages')
+        if output == root / 'build/distros/ubuntu-26.10-piano':
+            output = root / 'build/distros/overlays' / TARGET
+        if output == root / 'build/distros/overlays' or not output.is_relative_to(root / 'build/distros/overlays'):
+            raise ValueError('Use a separate build/distros/overlays directory for package builds')
+    if published_packages:
+        read_ubuntu_overlay_manifest(published_packages)
+    if not output.is_relative_to(root / 'build/distros') or output.is_symlink() or (output.exists() and not resume):
+        raise ValueError('Output must be a new project build/distros directory')
+    if not kernel.is_relative_to(root / 'artifacts/kernels') or not source.is_relative_to(root / 'build/kernel-worktrees'):
+        raise ValueError('Use project release kernel source and artifacts')
+
+    missing = []
+    if not (kernel / 'manifest.json').is_file():
+        missing.append('kernel manifest')
+    if not (source / 'Makefile').is_file():
+        missing.append('kernel source')
+    if not packages_only:
+        firmware_dir = root / rel_cfg['firmware']['components']
+        if not next(iter(sorted(firmware_dir.glob('*/manifest.json'))), None):
+            missing.append('firmware')
+    if not (root / rel_cfg['sensors']['source'] / 'scripts/build-sensors-debs.sh').is_file():
+        missing.append('fixed Piano sensors source')
+
+    steps = (
+        ['bootstrap signed Ubuntu 26.10 (stonking) ARM64 package builder',
+         'compile native Mesa 27, Piano sensors, Goodix libfprint and libwacom .deb packages',
+         'export sealed apt-ubuntu package manifest']
+        if packages_only else
+        ['bootstrap signed Ubuntu 26.10 (stonking) ARM64 rootfs via debootstrap',
+         'install full ubuntu-desktop, Chinese language packs, IBus Pinyin, Flatpak and snapd',
+         'install Piano kernel, BSP, firmware, camera, keyboard-auth and Ubuntu 26.10 overlays',
+         'apply GNOME defaults, configure GDM3 autologin, generate initramfs and seal manifest']
+    )
+    return {
+        'status': 'PLAN_ONLY',
+        'target': TARGET,
+        'distro': 'ubuntu',
+        'suite': cfg['suite'],
+        'version': cfg['version'],
+        'resume': resume,
+        'root_policy': 'LABEL=PIANOROOT',
+        'kernel': str(kernel),
+        'source': str(source),
+        'kernel_build': str(Path(kernel_build or root / 'build/kernels/release').resolve()),
+        'output': str(output),
+        'rootfs': str(output / 'rootfs'),
+        'packages_only': str(package_output) if package_output else None,
+        'published_packages': str(Path(published_packages).resolve()) if published_packages else None,
+        'ubuntu_config': cfg,
+        'release_config': rel_cfg,
+        'missing_inputs': missing,
+        'steps': steps,
+    }
+
+
+def _run(argv, log, *, env=None, input_text=None):
+    with log.open('a') as stream:
+        stream.write('+ ' + ' '.join(map(str, argv)) + '\n')
+        stream.flush()
+        subprocess.run(list(map(str, argv)), stdout=stream, stderr=subprocess.STDOUT,
+                       env=env, input=input_text, text=input_text is not None, check=True)
+
+
+def _guest_apt(rootfs, args, log):
+    _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
+          'LC_ALL=C.UTF-8', 'LANG=C.UTF-8',
+          'apt-get', '-o', 'Acquire::Retries=5', '-o', 'Acquire::http::Timeout=60',
+          '-o', 'Acquire::https::Timeout=60', '-o', 'Acquire::http::Pipeline-Depth=0',
+          *args], log)
+
+
+def bootstrap_ubuntu(rootfs, cfg, log):
+    keyring = Path(cfg['keyring'])
+    if not keyring.is_file():
+        raise ValueError('Missing Ubuntu archive keyring: ' + str(keyring))
+    script = Path(cfg['debootstrap_script'])
+    if not script.is_file():
+        raise ValueError('Missing debootstrap script for Ubuntu: ' + str(script))
+    cross = platform.machine() not in ('aarch64', 'arm64')
+    cmd = ['debootstrap', '--arch=' + cfg['arch'], '--force-check-gpg',
+           '--keyring=' + str(keyring), '--include=ca-certificates,gnupg,locales,sudo,systemd-sysv']
+    if cross:
+        cmd.append('--foreign')
+    cmd.extend([cfg['suite'], str(rootfs), cfg['mirror'], str(script)])
+    _run(cmd, log)
+    if cross:
+        qemu = shutil.which('qemu-aarch64-static')
+        if not qemu:
+            raise ValueError('Cross Ubuntu bootstrap requires qemu-aarch64-static')
+        shutil.copy2(qemu, rootfs / 'usr/bin/qemu-aarch64-static')
+        _run(['chroot', rootfs, '/debootstrap/debootstrap', '--second-stage'], log)
+    # Remove default sources.list and configure signed DEB822 ubuntu.sources.
+    (rootfs / 'etc/apt/sources.list').unlink(missing_ok=True)
+    for stale in (rootfs / 'etc/apt/sources.list.d').glob('*.sources'):
+        stale.unlink()
+    release.put(rootfs, 'etc/apt/sources.list.d/ubuntu.sources', ubuntu_sources_deb822(cfg))
+    policy_rc = rootfs / 'usr/sbin/policy-rc.d'
+    policy_rc.parent.mkdir(parents=True, exist_ok=True)
+    policy_rc.write_text('#!/bin/sh\nexit 101\n')
+    policy_rc.chmod(0o755)
+    with release.build_devices(rootfs), release.build_resolver(rootfs):
+        _guest_apt(rootfs, ['-o', 'APT::Update::Error-Mode=any', 'update'], log)
+        _guest_apt(rootfs, ['upgrade', '-y'], log)
+
+
+def _collect_debs(directory, component):
+    found = {}
+    for deb in sorted(Path(directory).glob('*.deb')):
+        name, version, arch = debian_identity(deb)
+        if name.endswith('-dbgsym') or arch not in ('arm64', 'all'):
+            continue
+        found[deb.name] = (deb, {
+            'name': name, 'version': version, 'architecture': arch,
+            'sha256': release.digest(deb), 'component': component,
+        })
+    if not found:
+        raise ValueError(f'Ubuntu {component} build produced no .deb packages in {directory}')
+    return found
+
+
+def build_ubuntu_mesa(rootfs, work, log):
+    """Build pinned Mesa 27.0.0-devel against Ubuntu 26.10 stonking ABI."""
+    mesa_cfg = mesa.policy()
+    patches = mesa.patch_proof()
+    version = overlay_release.debian_version(mesa_cfg['debian']['package_version'] + 'ubuntu1')
+    stage = rootfs / 'tmp/ubuntu-mesa'
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    _guest_apt(rootfs, ['build-dep', '-y', 'mesa'], log)
+    _guest_apt(rootfs, ['install', '-y', 'devscripts', 'quilt', 'debhelper', 'dpkg-dev', 'curl'], log)
+    _run(['chroot', rootfs, 'bash', '-euc',
+          'cd /tmp/ubuntu-mesa && apt-get source --download-only mesa && '
+          'dpkg-source -x mesa_*.dsc ubuntu-recipe'], log)
+    src = stage / 'mesa-27'
+    src.mkdir()
+    mesa.extract_source(src)
+    shutil.copytree(stage / 'ubuntu-recipe/debian', src / 'debian')
+    if (src / 'debian/patches').exists():
+        shutil.rmtree(src / 'debian/patches')
+    from build import debian as deb_helper
+    deb_helper.add_patches(src, [ROOT / row['path'] for row in patches], 'mesa', version,
+                           'Ubuntu 26.10 Piano Mesa 27.0 development overlay.')
+    rules_path = src / 'debian/rules'
+    rules_path.write_text(mesa.debian_rules(rules_path.read_text()))
+    mesa.subprojects(src)
+    jobs = max(1, os.cpu_count() or 4)
+    _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
+          'DEB_BUILD_OPTIONS=nocheck', 'bash', '-euc',
+          f'cd /tmp/ubuntu-mesa/mesa-27 && dpkg-buildpackage -B -us -uc -j{jobs}'], log)
+    out = work / 'mesa'
+    out.mkdir(parents=True, exist_ok=True)
+    for deb in stage.glob('*.deb'):
+        name, _, _ = debian_identity(deb)
+        if name in MESA_RUNTIME_PACKAGES:
+            shutil.copy2(deb, out / deb.name)
+    shutil.rmtree(stage)
+    return _collect_debs(out, 'mesa')
+
+
+def build_ubuntu_sensors(rootfs, work, rel_cfg, log):
+    """Build fastrpc, libssc, and iio-sensor-proxy against Ubuntu 26.10 ABI."""
+    sensor_src, _ = sensors.source_workspace(work / 'sensors-src', rel_cfg['sensors'])
+    stage = rootfs / 'tmp/ubuntu-sensors'
+    if stage.exists():
+        shutil.rmtree(stage)
+    shutil.copytree(sensor_src, stage)
+    _guest_apt(rootfs, ['install', '-y', 'build-essential', 'debhelper', 'devscripts',
+                        'meson', 'ninja-build', 'pkg-config', 'cmake', 'git', 'curl',
+                        'libglib2.0-dev', 'libgudev-1.0-dev', 'libpolkit-gobject-1-dev',
+                        'libqrtr-glib-dev', 'protobuf-c-compiler', 'libprotobuf-c-dev',
+                        'libprotobuf-dev', 'protobuf-compiler', 'systemd', 'gtk-doc-tools'], log)
+    _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
+          'bash', '-euc', 'cd /tmp/ubuntu-sensors && bash scripts/build-sensors-debs.sh /tmp/ubuntu-sensors/out'], log)
+    out = work / 'sensors'
+    out.mkdir(parents=True, exist_ok=True)
+    for deb in (stage / 'out').rglob('*.deb'):
+        shutil.copy2(deb, out / deb.name)
+    shutil.rmtree(stage)
+    return _collect_debs(out, 'sensors')
+
+
+def build_ubuntu_libwacom(rootfs, work, log):
+    """Build libwacom with the shared Piano SPI digitizer/stylus patch."""
+    series = ROOT / 'patches/libwacom/2.20/series.json'
+    patches = runtime.source_patches(series)
+    stage = rootfs / 'tmp/ubuntu-libwacom'
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    _guest_apt(rootfs, ['build-dep', '-y', 'libwacom'], log)
+    _run(['chroot', rootfs, 'bash', '-euc',
+          'cd /tmp/ubuntu-libwacom && apt-get source libwacom'], log)
+    src = next(p for p in stage.iterdir() if p.is_dir() and p.name.startswith('libwacom-'))
+    from build import debian as deb_helper
+    orig_ver = subprocess.check_output(
+        ['chroot', rootfs, 'dpkg-parsechangelog', '-l',
+         '/' + (src / 'debian/changelog').relative_to(rootfs).as_posix(), '-SVersion'],
+        text=True).strip()
+    version = overlay_release.debian_version(orig_ver + '+sunuefi1')
+    deb_helper.add_patches(src, patches, 'libwacom', version, 'Add Xiaomi Pad 8 Pro digitizer and stylus.')
+    jobs = max(1, os.cpu_count() or 4)
+    _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
+          'DEB_BUILD_OPTIONS=nocheck', 'bash', '-euc',
+          f'cd /{src.relative_to(rootfs).as_posix()} && dpkg-buildpackage -B -us -uc -j{jobs}'], log)
+    out = work / 'libwacom'
+    out.mkdir(parents=True, exist_ok=True)
+    for deb in stage.glob('*.deb'):
+        shutil.copy2(deb, out / deb.name)
+    shutil.rmtree(stage)
+    return _collect_debs(out, 'libwacom')
+
+
+def build_ubuntu_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, commit, log):
+    """Build Goodix UIO libfprint against Ubuntu 26.10 stonking ABI."""
+    from build_piano_fingerprint import prepare_desktop_backend, source as fp_source
+    from build_release_helpers import export_uapi
+
+    fp_cfg = json.loads((ROOT / 'config/fingerprint.json').read_text())
+    lib_cfg = fp_cfg['desktop']['libfprint']
+    uapi = work / 'uapi'
+    export_uapi(kernel_source, kernel_build, commit, uapi)
+    backend_work = work / 'fingerprint-backend'
+    if backend_work.exists():
+        shutil.rmtree(backend_work)
+    backend_work.mkdir(parents=True)
+    prepare_desktop_backend(backend_work, uapi)
+    backend_tar = backend_work / 'fingerprint/piano-goodix-sources.tar'
+
+    stage = rootfs / 'tmp/ubuntu-libfprint'
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    _guest_apt(rootfs, ['build-dep', '-y', 'libfprint'], log)
+    _run(['chroot', rootfs, 'bash', '-euc',
+          'cd /tmp/ubuntu-libfprint && apt-get source --download-only libfprint && '
+          'dpkg-source -x libfprint_*.dsc recipe'], log)
+    upstream = fp_source('libfprint', lib_cfg)
+    src = stage / 'libfprint-src'
+    src.mkdir()
+    tar_path = stage / 'libfprint.tar'
+    subprocess.run(['git', '-C', str(upstream), 'archive', '--format=tar',
+                    '--output=' + str(tar_path), lib_cfg['commit']], check=True)
+    subprocess.run(['tar', '-xf', str(tar_path), '-C', str(src)], check=True)
+    tar_path.unlink()
+    goodix_dir = src / 'libfprint/drivers/piano_goodix_backend'
+    goodix_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['tar', '-xf', str(backend_tar), '-C', str(goodix_dir)], check=True)
+    shutil.copytree(stage / 'recipe/debian', src / 'debian')
+    if (src / 'debian/patches').exists():
+        shutil.rmtree(src / 'debian/patches')
+    patches = runtime.source_patches(ROOT / lib_cfg['patch_series'])
+    version = overlay_release.debian_version(cfg['fingerprint_package_version'])
+    from build import debian as deb_helper
+    deb_helper.add_patches(src, patches, 'libfprint', version, 'Enable Xiaomi Pad 8 Pro Goodix UIO backend.')
+    jobs = max(1, os.cpu_count() or 4)
+    _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
+          'DEB_BUILD_OPTIONS=nocheck', 'bash', '-euc',
+          f'cd /tmp/ubuntu-libfprint/libfprint-src && dpkg-buildpackage -B -us -uc -j{jobs}'], log)
+    out = work / 'fingerprint'
+    out.mkdir(parents=True, exist_ok=True)
+    for deb in stage.glob('*.deb'):
+        shutil.copy2(deb, out / deb.name)
+    shutil.rmtree(stage)
+    return _collect_debs(out, 'fingerprint')
+
+
+def export_overlays(package_output, packages, components):
+    package_output = Path(package_output).resolve()
+    package_output.mkdir(parents=True)
+    (package_output / '.incomplete').write_text('Ubuntu overlay export in progress.\n')
+    exported = {}
+    for filename, (path, meta) in sorted(packages.items()):
+        shutil.copy2(path, package_output / filename)
+        exported[filename] = meta
+    manifest = {
+        'schema_version': 1,
+        'target': TARGET,
+        'repo': REPO_NAME,
+        'packages': exported,
+        'components': components,
+    }
+    (package_output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    (package_output / '.incomplete').unlink()
+    return manifest
+
+
+def execute(record):
+    release.require_host()
+    out = Path(record['output'])
+    rootfs = Path(record['rootfs'])
+    cfg = record['ubuntu_config']
+    rel_cfg = record['release_config']
+    kernel = Path(record['kernel'])
+    source = Path(record['source'])
+    kernel_build = Path(record['kernel_build'])
+    packages_only = Path(record['packages_only']) if record.get('packages_only') else None
+    published = Path(record['published_packages']) if record.get('published_packages') else None
+    log = out / 'build.log'
+    out.mkdir(parents=True, exist_ok=True)
+
+    kernel_manifest, kernel_hash = modules.inspect(kernel)
+    if not (rootfs / 'etc/os-release').is_file():
+        bootstrap_ubuntu(rootfs, cfg, log)
+
+    if packages_only:
+        work = out / 'overlay-work'
+        work.mkdir(exist_ok=True)
+        with release.build_devices(rootfs), release.build_resolver(rootfs):
+            all_packages = {}
+            components = {}
+            for name, builder_fn in (
+                ('mesa', lambda: build_ubuntu_mesa(rootfs, work, log)),
+                ('sensors', lambda: build_ubuntu_sensors(rootfs, work, rel_cfg, log)),
+                ('libwacom', lambda: build_ubuntu_libwacom(rootfs, work, log)),
+                ('fingerprint', lambda: build_ubuntu_fingerprint(
+                    rootfs, work, cfg, source, kernel_build, kernel_manifest['source_commit'], log)),
+            ):
+                built = builder_fn()
+                all_packages.update(built)
+                components[name] = {'packages': {meta['name']: {**meta, 'file': fn}
+                                                 for fn, (_, meta) in built.items()}}
+        return export_overlays(packages_only, all_packages, components)
+
+    # Full Ubuntu 26.10 image assembly
+    with release.build_devices(rootfs), release.build_resolver(rootfs):
+        _guest_apt(rootfs, desktop_install_args(cfg), log)
+        # Ensure Chinese locale is generated and default.
+        release.put(rootfs, 'etc/locale.gen', 'en_US.UTF-8 UTF-8\nzh_CN.UTF-8 UTF-8\n')
+        _run(['chroot', rootfs, 'locale-gen'], log)
+        release.put(rootfs, 'etc/default/locale', 'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
+        release.put(rootfs, 'etc/locale.conf', 'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
+
+        # Configure SunUEFI signed apt-ubuntu keyring & repository.
+        keyring_dst = release.target(rootfs, 'usr/share/keyrings/sunuefi-archive-keyring.gpg')
+        keyring_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / 'config/keys/sunuefi-archive-keyring.gpg', keyring_dst)
+        release.put(rootfs, 'etc/apt/sources.list.d/sunuefi.sources', sunuefi_ubuntu_sources(cfg))
+
+        # Install Piano kernel + DTB + v4l2loopback + boot config.
+        from package.kernel import install as install_kernel
+        install_kernel(rootfs, 'debian', kernel, published=bool(published))
+        # Keep Ubuntu's stonking suite on sunuefi.sources (piano-boot-config defaults to sid).
+        release.put(rootfs, 'etc/apt/sources.list.d/sunuefi.sources', sunuefi_ubuntu_sources(cfg))
+
+        # Install Ubuntu 26.10 native overlay packages.
+        if published:
+            pub_manifest = read_ubuntu_overlay_manifest(published)
+            _guest_apt(rootfs, ['-o', 'APT::Update::Error-Mode=any', 'update'], log)
+            tmp = release.target(rootfs, 'var/tmp')
+            tmp.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix='sunuefi-ubuntu-ov-', dir=tmp) as folder:
+                work = Path(folder)
+                work.chmod(0o755)
+                paths = download_debian(rootfs, work, pub_manifest['packages'],
+                                        lambda cmd, **kw: _run(cmd, log))
+                _guest_apt(rootfs, ['install', '-y', '--allow-downgrades', *paths], log)
+        else:
+            work = out / 'overlay-work'
+            work.mkdir(exist_ok=True)
+            debs = []
+            for builder_fn in (
+                lambda: build_ubuntu_mesa(rootfs, work, log),
+                lambda: build_ubuntu_sensors(rootfs, work, rel_cfg, log),
+                lambda: build_ubuntu_libwacom(rootfs, work, log),
+                lambda: build_ubuntu_fingerprint(
+                    rootfs, work, cfg, source, kernel_build, kernel_manifest['source_commit'], log),
+            ):
+                for _, (path, _) in builder_fn().items():
+                    dst = rootfs / 'tmp' / path.name
+                    shutil.copy2(path, dst)
+                    debs.append('/tmp/' + path.name)
+            _guest_apt(rootfs, ['install', '-y', '--allow-downgrades', *debs], log)
+            for p in debs:
+                (rootfs / p.lstrip('/')).unlink(missing_ok=True)
+
+        # Install shared Piano BSP, topology, power profiles, camera, keyboard-auth, firmware.
+        bsp_archive, bsp = (overlay_packages.shared_bsp('debian') if published
+                            else overlay_packages.build_bsp(out / 'bsp', 'debian'))
+        topo_archive, topology = (overlay_packages.shared_topology('debian') if published
+                                  else overlay_packages.build_bsp(out / 'topo', 'debian', component='audio-topology'))
+        pwr_archive, power = (overlay_packages.shared_bsp('debian', component='power-profiles') if published
+                              else overlay_packages.build_bsp(out / 'power', 'debian', component='power-profiles'))
+        cam_archive, cam_record = (camera.shared_package('debian') if published else camera.ensure('debian'))
+        kbd_archive, kbd_record = (keyboard_auth.shared_package('debian') if published else keyboard_auth.ensure('debian'))
+        local_debs = []
+        for arch_path in (bsp_archive, topo_archive, pwr_archive, cam_archive, kbd_archive):
+            dst = rootfs / 'tmp' / arch_path.name
+            shutil.copy2(arch_path, dst)
+            local_debs.append('/tmp/' + arch_path.name)
+        _guest_apt(rootfs, ['install', '-y', *local_debs], log)
+        for p in local_debs:
+            (rootfs / p.lstrip('/')).unlink(missing_ok=True)
+
+    # Stage shared Piano userspace overlay, adapters, runtime helpers, firmware.
+    userspace.stage(rootfs, ROOT / rel_cfg['debian']['source'], desktop='gnome')
+    adapters = out / 'adapters'
+    if adapters.exists():
+        shutil.rmtree(adapters)
+    hardware.build(adapters, ROOT / rel_cfg['debian']['source'], rootfs)
+    bundle = out / 'runtime'
+    if not (bundle / 'manifest.json').is_file():
+        with release.runtime_build_sysroot(rootfs, out, lambda cmd, **kw: _run(cmd, log)) as sysroot:
+            _run([sys.executable, ROOT / 'tools/build_release_helpers.py',
+                  '--kernel', kernel, '--source', source,
+                  '--kernel-build', kernel_build, '--output', bundle,
+                  '--sysroot', sysroot], log)
+    runtime.stage(bundle, rootfs)
+    from stage_piano_firmware import stage as stage_firmware, verify_firmware_packages
+    firmware = stage_firmware(ROOT / rel_cfg['firmware']['components'], rootfs, 'debian',
+                              shared=bool(published), run=lambda cmd, **kw: _run(cmd, log))
+    release.apply_policy(rootfs, out, rel_cfg)
+
+    # Create piano user with standard password + GDM3 Wayland autologin + services.
+    with release.build_devices(rootfs):
+        if subprocess.run(['chroot', rootfs, 'id', 'piano'], capture_output=True).returncode != 0:
+            _run(['chroot', rootfs, 'useradd', '-m', '-u', '1000', '-s', '/bin/bash', 'piano'], log)
+        _run(['chroot', rootfs, 'usermod', '-aG', 'sudo,audio,video,input,render,plugdev', 'piano'], log)
+        _run(['chroot', rootfs, 'chpasswd'], log, input_text='piano:' + rel_cfg['login']['password'] + '\n')
+        release.put(rootfs, 'etc/gdm3/custom.conf',
+                    '[daemon]\nWaylandEnable=true\nAutomaticLoginEnable=true\nAutomaticLogin=piano\n')
+        release.put(rootfs, 'etc/hostname', 'piano\n')
+        release.put(rootfs, 'etc/fstab', product_fstab(pacman=False))
+        localtime = release.target(rootfs, 'etc/localtime')
+        localtime.unlink(missing_ok=True)
+        localtime.symlink_to('/usr/share/zoneinfo/Asia/Shanghai')
+        _run(['chroot', rootfs, 'dconf', 'update'], log)
+        _run(['chroot', rootfs, 'systemctl', 'enable', 'NetworkManager', 'ssh', 'bluetooth',
+              'gdm3', 'tuned-ppd.service', 'piano-camerad', 'xiaomi-keyboard-auth',
+              'adsprpcd-sensorspd', 'systemd-boot-update.service'], log)
+        _run(['chroot', rootfs, 'systemctl', 'set-default', 'graphical.target'], log)
+
+    boot_request = release.native_boot_request(rootfs, out)
+    release.sanitize(rootfs, out)
+    (rootfs / 'usr/sbin/policy-rc.d').unlink(missing_ok=True)
+    from package.v4l2loopback import verify_installed
+    verify_installed(rootfs, 'debian', kernel_manifest['kernel_release'])
+    overlay_packages.verify_bsp_files(rootfs, 'debian')
+    overlay_packages.verify_bsp_files(rootfs, 'debian', component='power-profiles')
+    overlay_packages.verify_topology(rootfs, 'debian', topology)
+    verify_firmware_packages(rootfs, 'debian', firmware['packages'])
+    camera.verify_installed(rootfs, 'debian', cam_archive)
+    keyboard_auth.verify_installed(rootfs, 'debian', kbd_archive)
+
+    packages = release.capture(['chroot', rootfs, 'dpkg-query', '-W',
+                                '-f=${binary:Package}\t${Version}\t${Architecture}\t${db:Status-Status}\n'])
+    (out / 'packages.tsv').write_text(packages + '\n')
+    boot = release.bootstrap(kernel, out, kernel_manifest['kernel_release'])
+    clock = release.clock_epoch(rootfs)
+    result = {
+        'status': 'HOST_BUILT_UBUNTU_26_10_ROOT_NOT_BOOT_VERIFIED',
+        'distro': 'ubuntu',
+        'suite': cfg['suite'],
+        'version': cfg['version'],
+        'desktop': 'gnome',
+        'rootfs': str(rootfs),
+        'root_policy': 'LABEL=PIANOROOT',
+        'kernel_release': kernel_manifest['kernel_release'],
+        'kernel_commit': kernel_manifest['source_commit'],
+        'kernel_manifest_sha256': kernel_hash,
+        'packages_sha256': release.digest(out / 'packages.tsv'),
+        'device_configuration': bsp,
+        'audio_topology_package': topology,
+        'power_profiles_package': power,
+        'camera_package': cam_record,
+        'keyboard_auth_package': kbd_record,
+        'firmware_packages': firmware['packages'],
+        'boot_request': boot_request,
+        'initramfs': boot,
+        'clock_epoch': clock,
+        'login': rel_cfg['login'],
+    }
+    if published:
+        result['overlay_manifest_sha256'] = release.digest(published)
+    (out / 'manifest.json').write_text(json.dumps(result, indent=2) + '\n')
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--kernel', type=Path, default=ROOT / 'artifacts/kernels/release')
+    parser.add_argument('--source', type=Path)
+    parser.add_argument('--kernel-build', type=Path, default=ROOT / 'build/kernels/release')
+    parser.add_argument('--output', type=Path, default=ROOT / 'build/distros/ubuntu-26.10-piano')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--plan', action='store_true')
+    mode.add_argument('--execute', action='store_true')
+    pkg_mode = parser.add_mutually_exclusive_group()
+    pkg_mode.add_argument('--packages-only', type=Path, metavar='DIRECTORY')
+    pkg_mode.add_argument('--published-packages', type=Path, metavar='MANIFEST')
+    parser.add_argument('--resume', action='store_true')
+    parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    source = args.source
+    if source is None:
+        source = Path(json.loads((ROOT / 'build/release/source-manifest.json').read_text())['worktree'])
+    do_execute = args.execute or not args.plan
+    if do_execute and not args.worker:
+        raise SystemExit(subprocess.run(
+            ['unshare', '--mount', '--propagation', 'private',
+             sys.executable, __file__, *sys.argv[1:], '--worker']).returncode)
+    try:
+        rec = plan(args.kernel, source, args.output, kernel_build=args.kernel_build,
+                   resume=args.resume, packages_only=args.packages_only,
+                   published_packages=args.published_packages)
+        print(json.dumps(execute(rec) if do_execute else rec, indent=2))
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise SystemExit(str(exc))
+
+
+if __name__ == '__main__':
+    main()

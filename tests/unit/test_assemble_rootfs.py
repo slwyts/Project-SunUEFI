@@ -42,10 +42,10 @@ class AssembleTests(unittest.TestCase):
         self.assertEqual(result['storage']['root_label'], 'PIANOROOT')
         self.assertFalse(Path(result['output']).exists())
 
-    def test_ubuntu_is_verified_noble24_profile_not_invented26(self):
+    def test_ubuntu_is_verified_stonking26_profile(self):
         result = tool.plan(self.args('ubuntu'), self.root)
-        self.assertEqual(result['target'], {'distro': 'ubuntu', 'suite': 'noble', 'arch': 'aarch64'})
-        self.assertEqual(result['profile']['name'], 'Ubuntu 24.04 LTS')
+        self.assertEqual(result['target'], {'distro': 'ubuntu', 'suite': 'stonking', 'arch': 'aarch64'})
+        self.assertEqual(result['profile']['name'], 'Ubuntu 26.10')
         self.assertIn('ubuntu-archive-keyring.gpg', result['keyring'])
         with self.assertRaisesRegex(ValueError, 'Suite differs'):
             tool.plan(self.args('ubuntu', 'gnome', '--suite', 'unreviewed'), self.root)

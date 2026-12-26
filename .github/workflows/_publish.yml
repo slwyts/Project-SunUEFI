@@ -111,6 +111,11 @@ jobs:
         with:
           operation: download
           name: overlay-debian-gnome
+      - if: contains(fromJSON(steps.select.outputs.overlay_matrix).target, 'ubuntu-26.10')
+        uses: ./.github/actions/build-input
+        with:
+          operation: download
+          name: overlay-ubuntu-26.10
       - if: contains(fromJSON(steps.select.outputs.overlay_matrix).target, 'nyarch-gnome')
         uses: ./.github/actions/build-input
         with:

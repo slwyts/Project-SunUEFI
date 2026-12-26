@@ -89,6 +89,7 @@ jobs:
               python3 tools/build/shared_products.py verify --kind kernel
               case "$SUNUEFI_BUILD_TARGET" in
                 debian-gnome) ./build.sh release-rootfs --desktop gnome --packages-only "$output" ;;
+                ubuntu-26.10) ./build.sh ubuntu-26.10-rootfs --execute --packages-only "$output" ;;
                 nyarch-gnome|steamos) ./build.sh "$SUNUEFI_BUILD_TARGET-rootfs" --packages-only "$output" ;;
               esac
             ' 2>&1 | tee build/logs/overlay-packages.log

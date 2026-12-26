@@ -10,7 +10,7 @@ on:
       target:
         description: Product to build
         type: choice
-        options: [all, uefi, linux, debian-gnome, debian-kde, nyarch-gnome, arch-kde, denial-os, steamos]
+        options: [all, uefi, linux, debian-gnome, debian-kde, ubuntu-26.10, nyarch-gnome, arch-kde, denial-os, steamos]
         default: all
 
 permissions:
@@ -85,7 +85,7 @@ jobs:
                 --pattern "test_overlay*.py" --pattern test_debian_overlay_cache.py \
                 --pattern test_build_nyarch_apps.py --pattern test_stage_arch_piano.py \
                 --pattern test_build_libcamera_packages.py --pattern test_build_pipewire_packages.py \
-                --pattern test_denial_os.py
+                --pattern test_denial_os.py --pattern test_ubuntu_rootfs.py
             '
       - name: Pass the verified builder image to this run
         uses: ./.github/actions/build-input

@@ -6,7 +6,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from publish import (APT_INDEX_HASHES, APT_INDEXES, REPOSITORIES, ROOT, apt_index_hashes,
+from publish import (APT_INDEX_HASHES, APT_INDEXES, APT_REPOSITORIES, REPOSITORIES, ROOT, apt_index_hashes,
                      field, pacman_metadata, run, sha, stanzas)
 
 
@@ -71,8 +71,9 @@ def published_kernel_versions(public_url, repository, package):
     try:
         with tempfile.TemporaryDirectory(prefix='sunuefi-kernel-index-') as temporary:
             work = Path(temporary)
-            if repository == 'apt':
-                prefix = 'apt/dists/sid'
+            if repository in APT_REPOSITORIES:
+                suite = APT_REPOSITORIES[repository]
+                prefix = f'{repository}/dists/{suite}'
                 key = prefix + '/InRelease'
                 signed, release = work / 'InRelease', work / 'Release'
                 fetch(public_url, key, signed, INDEX_SIZE_LIMIT)
@@ -105,10 +106,11 @@ def verify_public(public_url, repository, output):
     public_url = checked_public_url(public_url)
     keyring = archive_keyring()
 
-    if repository == 'apt':
-        prefix = 'apt/dists/sid'
+    if repository in APT_REPOSITORIES:
+        suite = APT_REPOSITORIES[repository]
+        prefix = f'{repository}/dists/{suite}'
         names = ('InRelease',)
-        folder = Path(output) / 'dists/sid'
+        folder = Path(output) / 'dists' / suite
     else:
         prefix = f'pacman/{repository}/os/aarch64'
         names = tuple(repository + ext for ext in ('.db', '.db.sig', '.files', '.files.sig'))
@@ -123,7 +125,7 @@ def verify_public(public_url, repository, output):
                 work = Path(temporary)
                 for name, (size, digest) in expected.items():
                     download(public_url, prefix + '/' + name, work / name, size, digest)
-                if repository == 'apt':
+                if repository in APT_REPOSITORIES:
                     release = work / 'Release'
                     check_signature(keyring, prefix + '/InRelease',
                                     '--output', release, work / 'InRelease')

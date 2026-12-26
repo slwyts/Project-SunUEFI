@@ -7,7 +7,7 @@ import re
 import subprocess
 import tempfile
 
-from publish import (APT_INDEX_HASHES, DEBIAN_ARCHIVE, PACMAN_ARCHIVE, REPOSITORIES,
+from publish import (APT_INDEX_HASHES, APT_REPOSITORIES, DEBIAN_ARCHIVE, PACMAN_ARCHIVE, REPOSITORIES,
                      apt_index_hashes, field, pacman_metadata, pacman_index_paths, stanzas)
 
 
@@ -92,8 +92,11 @@ class History:
         if not isinstance(publication_id, str) or not re.fullmatch(r'[1-9][0-9]*', publication_id):
             raise ValueError('Package publication requires a GitHub workflow run ID')
         self.repo = repository
-        self.prefix = ('apt/' if repository == 'apt' else
+        self.apt_suite = APT_REPOSITORIES.get(repository)
+        self.prefix = (f'{repository}/' if self.apt_suite else
                        f'pacman/{repository}/os/aarch64/')
+        self.apt_pool = f'{repository}/pool/main/' if self.apt_suite else ''
+        self.apt_dist = f'{repository}/dists/{self.apt_suite}/' if self.apt_suite else ''
         self.store = store
         self.id = publication_id
         self.started_at = started_at
@@ -112,14 +115,14 @@ class History:
             self.recent.update(self.previous_attempt['packages'])
 
     def is_archive(self, key):
-        if self.repo == 'apt':
-            return key.startswith(APT_POOL) and DEBIAN_ARCHIVE.fullmatch(key.removeprefix(APT_POOL))
+        if self.apt_suite:
+            return key.startswith(self.apt_pool) and DEBIAN_ARCHIVE.fullmatch(key.removeprefix(self.apt_pool))
         return key.startswith(self.prefix) and PACMAN_ARCHIVE.fullmatch(
             key.removeprefix(self.prefix).removesuffix('.sig'))
 
     def is_index(self, key):
-        if self.repo == 'apt':
-            return re.fullmatch(re.escape(APT_SID) + r'main/binary-arm64/by-hash/'
+        if self.apt_suite:
+            return re.fullmatch(re.escape(self.apt_dist) + r'main/binary-arm64/by-hash/'
                                 r'(?:SHA256/[0-9a-f]{64}|SHA512/[0-9a-f]{128})', key)
         return re.fullmatch(re.escape(self.prefix) + r'by-hash/SHA256/[0-9a-f]{64}', key)
 
@@ -143,7 +146,7 @@ class History:
                 not 0 < len(history['publications']) <= KEEP):
             raise ValueError(f'Invalid package publication history for {self.repo}')
         runs = set()
-        pattern = DEBIAN_ARCHIVE if self.repo == 'apt' else PACMAN_ARCHIVE
+        pattern = DEBIAN_ARCHIVE if self.apt_suite else PACMAN_ARCHIVE
         for record in history['publications']:
             if (not isinstance(record, dict) or
                     not isinstance(record.get('run'), str) or
@@ -159,13 +162,13 @@ class History:
         return history['publications']
 
     def package_objects(self, archives):
-        if self.repo == 'apt':
-            return {APT_POOL + name for name in archives}
+        if self.apt_suite:
+            return {self.apt_pool + name for name in archives}
         return {self.prefix + name + suffix for name in archives for suffix in ('', '.sig')}
 
     def apt_objects(self, rows, release):
         return self.package_objects(debian_filename(row) for row in rows) | {
-            f'{APT_SID}{name.rsplit("/", 1)[0]}/by-hash/{algorithm}/{digest}'
+            f'{self.apt_dist}{name.rsplit("/", 1)[0]}/by-hash/{algorithm}/{digest}'
             for algorithm in APT_INDEX_HASHES
             for name, (_, digest) in apt_index_hashes(release, algorithm).items()
         }
@@ -204,8 +207,8 @@ class History:
                 if (release := kernel_release(name)) and release not in releases}
 
     def record(self, work):
-        if self.repo == 'apt':
-            dist = work / 'dists/sid'
+        if self.apt_suite:
+            dist = work / 'dists' / self.apt_suite
             rows = stanzas((dist / 'main/binary-arm64/Packages').read_text())
             current_objects = self.apt_objects(rows, dist / 'Release')
         else:
@@ -243,7 +246,7 @@ class History:
         if len(self.releases) < KEEP:
             return ()
         cutoff = min(record['started_at'] for record in self.releases)
-        prefixes = (APT_POOL, APT_SID + 'main/binary-arm64/by-hash/') if self.repo == 'apt' else (
+        prefixes = (self.apt_pool, self.apt_dist + 'main/binary-arm64/by-hash/') if self.apt_suite else (
             self.prefix,)
         existing = dict(item for prefix in prefixes for item in self.store.list_objects(prefix))
         if missing := current_objects - existing.keys():

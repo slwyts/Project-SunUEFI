@@ -14,14 +14,15 @@ import tarfile
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
-REPOSITORIES = ('apt', 'sunuefi', 'sunuefi-steamos')
+APT_REPOSITORIES = {'apt': 'sid', 'apt-ubuntu': 'stonking'}
+REPOSITORIES = ('apt', 'apt-ubuntu', 'sunuefi', 'sunuefi-steamos')
 APT_INDEXES = ('main/binary-arm64/Packages', 'main/binary-arm64/Packages.gz')
 APT_INDEX_HASHES = ('SHA512', 'SHA256')
 DEBIAN_ARCHIVE = re.compile(r'[A-Za-z0-9_.+~:%-]+\.deb')
 PACMAN_ARCHIVE = re.compile(r'[A-Za-z0-9_.+~:%-]+\.pkg\.tar\.(zst|xz|gz)')
 PACMAN_V4L2_OWNERS = {'sunuefi': 'libpipewire', 'sunuefi-steamos': 'libpipewire'}
 PACMAN_V4L2_LEGACY = 'pipewire-v4l2-source'
-KERNEL_META_PACKAGES = {'apt': 'linux-image-piano', 'sunuefi': 'linux-piano'}
+KERNEL_META_PACKAGES = {'apt': 'linux-image-piano', 'apt-ubuntu': 'linux-image-piano', 'sunuefi': 'linux-piano'}
 KERNEL_META_VERSION = re.compile(
     r'([0-9]+\.[0-9]+\.[0-9]+(?:~?rc[0-9]+)?)'
     r'\+([0-9]+)\.[0-9]+\.([0-9a-f]{12}(?:\.[0-9a-f]{12})?)-[1-9][0-9]*')
@@ -170,21 +171,21 @@ def copy_package(package, destination, digests):
         raise ValueError('Package changed while preparing publication: ' + package.name)
 
 
-def apt_index(work, packages, key, store=None, *, digests=None, history=None):
+def apt_index(work, packages, key, store=None, *, digests=None, history=None,
+              prefix='apt', suite='sid'):
     """Merge the previous signed package list and publish by-hash before InRelease."""
-    prefix = 'apt'
     keyring = ROOT / 'config/keys/sunuefi-archive-keyring.gpg'
     pool = work / 'pool/main'
     pool.mkdir(parents=True)
     old = []
     if store:
         signed_release, release = work / 'old-InRelease', work / 'old-Release'
-        if store.get('apt/dists/sid/InRelease', signed_release):
+        if store.get(f'{prefix}/dists/{suite}/InRelease', signed_release):
             run('gpgv', '--keyring', keyring, '--output', release, signed_release)
             index = work / 'old-Packages'
             # Previous generations may only have the SHA256 by-hash objects.
             size, digest = apt_index_hashes(release, 'SHA256')[APT_INDEXES[0]]
-            if not store.get('apt/dists/sid/main/binary-arm64/by-hash/SHA256/' + digest, index):
+            if not store.get(f'{prefix}/dists/{suite}/main/binary-arm64/by-hash/SHA256/{digest}', index):
                 raise ValueError('Published APT by-hash index is missing')
             if sha(index) != digest or index.stat().st_size != size:
                 raise ValueError('Published APT Packages digest differs')
@@ -201,7 +202,7 @@ def apt_index(work, packages, key, store=None, *, digests=None, history=None):
                capture_output=True, text=True).stdout
     new = stanzas(data)
     if digests is not None:
-        name = KERNEL_META_PACKAGES['apt']
+        name = KERNEL_META_PACKAGES[prefix]
         previous = [field(row, 'Version') for row in old if field(row, 'Package') == name]
         for row in new:
             if field(row, 'Package') == name:
@@ -214,7 +215,7 @@ def apt_index(work, packages, key, store=None, *, digests=None, history=None):
         entries[identity] = row
     if history is not None:
         entries = history.apt_entries(entries)
-    target = work / 'dists/sid'
+    target = work / 'dists' / suite
     binary = target / 'main/binary-arm64'
     binary.mkdir(parents=True)
     (binary / 'Packages').write_text('\n'.join(entries[key] for key in sorted(entries)) + '\n')
@@ -223,8 +224,8 @@ def apt_index(work, packages, key, store=None, *, digests=None, history=None):
     release = target / 'Release'
     release.write_bytes(run(
         'apt-ftparchive', '-o', 'APT::FTPArchive::Release::Origin=SunUEFI',
-        '-o', 'APT::FTPArchive::Release::Suite=sid',
-        '-o', 'APT::FTPArchive::Release::Codename=sid',
+        '-o', f'APT::FTPArchive::Release::Suite={suite}',
+        '-o', f'APT::FTPArchive::Release::Codename={suite}',
         '-o', 'APT::FTPArchive::Release::Architectures=arm64',
         '-o', 'APT::FTPArchive::Release::Components=main',
         '-o', 'APT::FTPArchive::Release::Acquire-By-Hash=yes',
@@ -453,7 +454,7 @@ def prepare_publication(args, store=None, *, digests=None, history=None):
         raise ValueError('Pass a nonempty package list with unique filenames')
     if digests is not None and set(digests) != names:
         raise ValueError('Package checksums do not match the files selected for publication')
-    pattern = DEBIAN_ARCHIVE if args.repo == 'apt' else PACMAN_ARCHIVE
+    pattern = DEBIAN_ARCHIVE if args.repo in APT_REPOSITORIES else PACMAN_ARCHIVE
     for path in packages:
         if not path.is_file() or not pattern.fullmatch(path.name):
             raise ValueError('Invalid package filename: ' + path.name)
@@ -462,9 +463,10 @@ def prepare_publication(args, store=None, *, digests=None, history=None):
     args.output.mkdir(parents=True)
     work = args.output.resolve()
     retired = set()
-    if args.repo == 'apt':
+    if args.repo in APT_REPOSITORIES:
         prefix, immutable, mutable = apt_index(
-            work, packages, args.key, store, digests=digests, history=history)
+            work, packages, args.key, store, digests=digests, history=history,
+            prefix=args.repo, suite=APT_REPOSITORIES[args.repo])
     else:
         prefix, immutable, mutable, retired = pacman_index(
             work, packages, args.repo, args.key, store, digests=digests, history=history)

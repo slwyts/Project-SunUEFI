@@ -26,10 +26,11 @@ from package.boot import PUBLIC_REPOSITORY_URL
 
 
 KERNEL_REPOSITORIES = {'debian': 'apt', 'pacman': 'sunuefi'}
-PUBLICATION_ORDER = ('apt', 'sunuefi-steamos', 'sunuefi')
+PUBLICATION_ORDER = ('apt', 'apt-ubuntu', 'sunuefi-steamos', 'sunuefi')
 OVERLAY_REPOSITORIES = {
     'debian-gnome': 'apt',
     'debian-kde': 'apt',
+    'ubuntu-26.10': 'apt-ubuntu',
     'nyarch-gnome': 'sunuefi',
     'steamos': 'sunuefi-steamos',
 }
@@ -88,6 +89,13 @@ def overlay_set(directory, target):
         _, entries = read_debian(directory / 'manifest.json', target.removeprefix('debian-'))
         if set(archives) != set(entries):
             raise ValueError('Debian overlay files differ from the package set')
+    elif repo == 'apt-ubuntu':
+        record = json.loads((directory / 'manifest.json').read_text())
+        entries = record['packages']
+        for name, (path, _) in archives.items():
+            row = entries[name]
+            if debian_identity(path) != (row['name'], row['version'], row['architecture']):
+                raise ValueError('Ubuntu overlay archive differs from the package set: ' + name)
     else:
         _, entries, _ = read_pacman(directory / 'manifest.json', target)
         for name, (path, _) in archives.items():
@@ -149,6 +157,8 @@ def publication_batches(root, *, kernel, overlays):
             path, metadata = sensors.pacman_package(root / 'bsp/sensors')
             groups['sunuefi'][path.name] = (path, metadata['sha256'])
             shared.add(path.name)
+        if 'ubuntu-26.10' in overlays or not overlays:
+            groups['apt-ubuntu'].update(groups['apt'])
     arch_records = {}
     for target in overlays:
         repository = OVERLAY_REPOSITORIES[target]

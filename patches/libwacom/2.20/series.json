@@ -4,7 +4,7 @@
   "pacman_version": "2.20.1",
   "versions": ["2.20.0", "2.20.1"],
   "pacman_pkgrel": "1.1",
-  "targets": ["debian-gnome", "debian-kde", "nyarch-gnome", "steamos", "nixos"],
+  "targets": ["debian-gnome", "debian-kde", "ubuntu-26.10", "nyarch-gnome", "arch-kde", "denial-os", "steamos", "nixos"],
   "source": {
     "url": "https://deb.debian.org/debian/pool/main/libw/libwacom/libwacom_2.20.0.orig.tar.gz",
     "sha256": "aad76712118a522133e90ad701b92a7c30b0334c459b8174777e4b31aab00ba7"
