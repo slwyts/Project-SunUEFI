@@ -9,7 +9,7 @@
   "patches": [
     {
       "file": "PKGBUILD.patch",
-      "sha256": "2f4809a406b0e213c29959af6699a1e196660895998ad0eb2a97e6cb297af37b"
+      "sha256": "607693628e883c6581d912b87b5bdb540fefa4399bf516663979ba7c8159cfd4"
     }
   ],
   "upstream": {

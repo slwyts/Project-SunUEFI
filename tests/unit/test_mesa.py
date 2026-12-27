@@ -3,6 +3,8 @@ from contextlib import contextmanager, redirect_stdout
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
+import re
+import subprocess
 import json
 from pathlib import Path
 import sys
@@ -88,7 +90,9 @@ class MesaTests(unittest.TestCase):
             self.assertIn('GALLIUM_DRIVERS += freedreno llvmpipe', changed)
             self.assertNotIn('GALLIUM_DEFAULTS = softpipe', changed)
             self.assertIn('vram-report-limit', changed)
-            self.assertIn('dh_auto_install -- --skip-subprojects', changed)
+            self.assertIn('meson install -C build --destdir "$(CURDIR)/debian/tmp" ', changed)
+            self.assertIn('--skip-subprojects', changed)
+            self.assertNotIn('dh_auto_install -- --skip-subprojects', changed)
             self.assertNotIn('anti-lag', changed)
             mesa.patch_debian_recipe(root, 'ubuntu')
             self.assertEqual((original / 'rules').read_text(), changed)
@@ -99,6 +103,78 @@ class MesaTests(unittest.TestCase):
             install.write_text('usr/lib/*.so\n')
             with self.assertRaisesRegex(ValueError, 'Mesa recipe changed'):
                 mesa.prepare_debian(*args, reset=False)
+
+    def test_arch_recipe_drops_unused_fragile_drivers(self):
+        """earthqaic and the WSL-only d3d12 driver broke Arch builds against fresh distro packages."""
+        patch_text = (mesa.ROOT / 'linux/bsp/patches/mesa/PKGBUILD.patch').read_text()
+        added = [line[1:] for line in patch_text.splitlines()
+                 if line.startswith('+') and not line.startswith('+++')]
+        gallium = [line for line in added if '-D gallium-drivers=' in line]
+        self.assertEqual(len(gallium), 1)
+        drivers = gallium[0].split('-D gallium-drivers=', 1)[1].strip().split(',')
+        self.assertNotIn('all', drivers)
+        for unused in ('earthqaic', 'd3d12'):
+            self.assertNotIn(unused, drivers)
+        # The tablet drivers and the split-package drivers stay enabled.
+        for kept in ('freedreno', 'panfrost', 'zink', 'llvmpipe', 'softpipe'):
+            self.assertIn(kept, drivers)
+        validator = (mesa.ROOT / 'tools/build/arch_mesa.py').read_text()
+        expected = re.search(r"'gallium-drivers': \[(.*?)\]", validator, re.S)
+        self.assertIsNotNone(expected)
+        self.assertEqual(re.findall(r"'([^']+)'", expected[1]), drivers)
+
+    def test_debian_rules_install_skips_subprojects_through_meson(self):
+        """dh_auto_install passes extra arguments to ninja, which rejects --skip-subprojects."""
+        rules_patch = mesa.ROOT / 'linux/bsp/patches/mesa/debian-rules.patch'
+        install_patch = mesa.ROOT / 'linux/bsp/patches/mesa/debian-install.patch'
+        for distribution in ('debian', 'ubuntu'):
+            series = json.loads(
+                (mesa.ROOT / f'linux/bsp/patches/mesa/series-{distribution}.json').read_text())
+            recorded = {row['file']: row['sha256'] for row in series['patches']}
+            for item in (rules_patch, install_patch):
+                self.assertEqual(recorded.get(item.name),
+                                 hashlib.sha256(item.read_bytes()).hexdigest())
+        added = [line[1:] for line in rules_patch.read_text().splitlines()
+                 if line.startswith('+') and not line.startswith('+++')]
+        self.assertFalse(
+            any('dh_auto_install' in line and '--skip-subprojects' in line for line in added))
+
+        # Debian 26.2.7-1 and Ubuntu 26.2.4-1ubuntu1 share this override_dh_auto_install block.
+        rules = (
+            '#!/usr/bin/make -f\n'
+            '\n'
+            'override_dh_auto_install:\n'
+            '\tdh_auto_install\n'
+            '\tfor file in debian/*.links.in; \\\n'
+            '\tdo \\\n'
+            '\t\tsed -e"s,\\$${DEB_HOST_MULTIARCH},$(DEB_HOST_MULTIARCH),g" \\\n'
+            '\t\t\t$${file} > $${file%%.in}; \\\n'
+            '\tdone\n'
+            '\n'
+            '%:\n'
+            '\tdh $@ \\\n'
+            '\t\t--builddirectory=build/ \\\n'
+            '\t\t--buildsystem=meson\n'
+        )
+        text = rules_patch.read_text()
+        header = ''.join(line + '\n' for line in text.splitlines()[:2])
+        hunk = text[text.index('@@ -233'):]
+        with tempfile.TemporaryDirectory() as temporary:
+            debian = Path(temporary) / 'debian'
+            debian.mkdir()
+            (debian / 'rules').write_text(rules)
+            partial = Path(temporary) / 'install-only.patch'
+            partial.write_text(header + hunk)
+            subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', partial],
+                           cwd=temporary, check=True, capture_output=True)
+            patched = (debian / 'rules').read_text()
+        block = patched[patched.index('override_dh_auto_install:'):patched.index('\n%:')]
+        commands = [line for line in block.splitlines()[1:] if line.startswith('\t')]
+        self.assertEqual(
+            commands[0],
+            '\tmeson install -C build --destdir "$(CURDIR)/debian/tmp" '
+            '--no-rebuild --skip-subprojects')
+        self.assertIn('\tfor file in debian/*.links.in; \\', commands)
 
     def test_debian_recipe_uses_pinned_archive_without_live_source_index(self):
         recipe = {'debian/rules': b'#!/usr/bin/make -f\n',
