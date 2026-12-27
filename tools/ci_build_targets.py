@@ -228,7 +228,8 @@ SCOPED_RULES = (
     ),
     (
         {'tools/build/policy-rc.d', 'linux/packaging/debian/service.rules',
-         'linux/bsp/patches/mesa/debian-rules.patch'},
+         'linux/bsp/patches/mesa/debian-rules.patch',
+         'linux/bsp/patches/mesa/debian-install.patch'},
         ('linux/packaging/bsp/debian/', 'linux/packaging/camera/debian/',
          'linux/packaging/keyboard-auth/debian/'),
         (*DEBIAN_TARGETS, *UBUNTU_TARGETS),
@@ -238,7 +239,7 @@ SCOPED_RULES = (
         {
             'tools/desktop/debian_package.py', 'tools/build/debian.py',
             'tools/build/debian_snapshot.py', 'upstream/debian-piano-current',
-            'linux/bsp/patches/mesa/series-debian.json', 'linux/bsp/patches/mesa/debian-install.patch',
+            'linux/bsp/patches/mesa/series-debian.json',
         },
         ('patches/pipewire/1.6.11/', 'patches/debian-piano/'),
         DEBIAN_TARGETS,
