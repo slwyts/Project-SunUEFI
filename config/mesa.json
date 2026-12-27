@@ -23,7 +23,7 @@
   "subprojects": {
     "venus-protocol": {
       "url": "https://gitlab.freedesktop.org/virgl/venus-protocol/-/archive/ca19b6358d7cc491bc3e4de76f04c6700876a8fa/venus-protocol-ca19b6358d7cc491bc3e4de76f04c6700876a8fa.tar.bz2",
-      "sha256": "9638b27cfda9be58dfa7a0670d60df15ddb010e08609c916bb23c87c3201ad89"
+      "sha256": "cdcc37837c3c16cef55bd825461af95fdaa6a93954c2b0a993dfcd324d167e4b"
     }
   },
   "arch": {

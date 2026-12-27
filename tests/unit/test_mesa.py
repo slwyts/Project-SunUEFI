@@ -154,7 +154,9 @@ class MesaTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                     mesa.subproject_archive(pin)
             self.assertEqual(calls, ['/source.tar.gz'] * 2)
-            wait.assert_called_once_with(15)
+            self.assertEqual(wait.call_count, 1)
+            self.assertGreaterEqual(wait.call_args.args[0], 15)
+            self.assertLessEqual(wait.call_args.args[0], 18)
             self.assertIn(url, output.getvalue())
 
     def test_download_retries_truncated_http_body(self):
@@ -168,7 +170,9 @@ class MesaTests(unittest.TestCase):
             mesa.download(url, destination, hashlib.sha256(archive).hexdigest(), len(archive))
             self.assertEqual(destination.read_bytes(), archive)
             self.assertEqual(calls, ['/source.tar.gz'] * 2)
-            wait.assert_called_once_with(15)
+            self.assertEqual(wait.call_count, 1)
+            self.assertGreaterEqual(wait.call_args.args[0], 15)
+            self.assertLessEqual(wait.call_args.args[0], 18)
 
     def test_download_attempts_are_bounded_and_permanent_errors_are_terminal(self):
         for status, requests in ((500, 3), (403, 1), (404, 1)):
@@ -185,20 +189,36 @@ class MesaTests(unittest.TestCase):
                 self.assertEqual(wait.call_count, requests - 1)
                 self.assertEqual(list(destination.parent.iterdir()), [])
 
-    def test_download_rejects_wrong_checksum_or_size_without_retry(self):
+    def test_download_rejects_wrong_checksum_or_size_without_keeping_the_archive(self):
         archive = b'fixed source bytes'
         digest = hashlib.sha256(archive).hexdigest()
         for wanted_hash, wanted_size in (('a' * 64, len(archive)), (digest, len(archive) + 1)):
             with (self.subTest(digest=wanted_hash, size=wanted_size),
                   archive_server([(200, archive, len(archive))]) as (url, calls),
                   tempfile.TemporaryDirectory() as temporary,
-                  patch.object(mesa.time, 'sleep') as wait):
+                  patch.object(mesa.time, 'sleep') as wait,
+                  patch.object(mesa, 'random_jitter', return_value=0),
+                  redirect_stdout(io.StringIO())):
                 destination = Path(temporary) / 'archive'
                 with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                     mesa.download(url, destination, wanted_hash, wanted_size)
-                self.assertEqual(calls, ['/source.tar.gz'])
+                self.assertEqual(calls, ['/source.tar.gz'] * 3)
                 self.assertEqual(list(destination.parent.iterdir()), [])
-                wait.assert_not_called()
+                self.assertEqual(wait.call_count, 2)
+
+    def test_download_uses_the_next_mirror_after_http_429(self):
+        archive = b'fixed source bytes'
+        with (archive_server([(429, b'', 0)]) as (bad, bad_calls),
+              archive_server([(200, archive, len(archive))]) as (good, good_calls),
+              tempfile.TemporaryDirectory() as temporary,
+              patch.object(mesa.time, 'sleep') as wait,
+              redirect_stdout(io.StringIO())):
+            destination = Path(temporary) / 'archive'
+            mesa.download(bad, destination, hashlib.sha256(archive).hexdigest(), mirrors=[good])
+            self.assertEqual(destination.read_bytes(), archive)
+            self.assertEqual(bad_calls, ['/source.tar.gz'])
+            self.assertEqual(good_calls, ['/source.tar.gz'])
+            wait.assert_not_called()
 
 
 if __name__ == '__main__':

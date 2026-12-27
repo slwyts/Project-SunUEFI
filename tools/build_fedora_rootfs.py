@@ -40,6 +40,12 @@ def policy(root=ROOT):
     for name, url in data.get('mirrors', {}).items():
         if not url.startswith('https://'):
             raise ValueError(f'Fedora mirror {name} must use HTTPS')
+    for name, urls in data.get('mirror_fallbacks', {}).items():
+        if name not in data.get('mirrors', {}) or not isinstance(urls, list) or not urls:
+            raise ValueError(f'Fedora mirror fallback {name} must list HTTPS mirrors')
+        for url in urls:
+            if not isinstance(url, str) or not url.startswith('https://'):
+                raise ValueError(f'Fedora mirror fallback {name} must use HTTPS')
     key_cfg = data['gpg_key']
     key_path = root / key_cfg['path']
     if not key_path.is_file():
@@ -53,6 +59,11 @@ def policy(root=ROOT):
     return data
 
 
+def fedora_baseurls(cfg, name):
+    urls = [cfg['mirrors'][name], *cfg.get('mirror_fallbacks', {}).get(name, [])]
+    return ' '.join(dict.fromkeys(urls))
+
+
 def fedora_repo_config(cfg, key_path, *, include_sunuefi=False, sunuefi_key=None):
     lines = [
         '[main]',
@@ -62,17 +73,19 @@ def fedora_repo_config(cfg, key_path, *, include_sunuefi=False, sunuefi_key=None
         'best=True',
         'skip_if_unavailable=False',
         'max_parallel_downloads=8',
+        'retries=10',
+        'timeout=60',
         '',
         '[fedora]',
         'name=Fedora $releasever - $basearch',
-        f"baseurl={cfg['mirrors']['fedora']}",
+        f"baseurl={fedora_baseurls(cfg, 'fedora')}",
         'enabled=1',
         'gpgcheck=1',
         f'gpgkey=file://{key_path}',
         '',
         '[updates]',
         'name=Fedora $releasever - $basearch - Updates',
-        f"baseurl={cfg['mirrors']['updates']}",
+        f"baseurl={fedora_baseurls(cfg, 'updates')}",
         'enabled=1',
         'gpgcheck=1',
         f'gpgkey=file://{key_path}',

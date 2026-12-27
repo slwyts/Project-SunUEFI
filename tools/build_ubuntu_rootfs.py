@@ -45,6 +45,10 @@ def policy(root=ROOT):
         raise ValueError('config/ubuntu.json must configure Ubuntu 26.10 (stonking)')
     if not data.get('mirror', '').startswith('https://'):
         raise ValueError('Ubuntu mirror must use HTTPS')
+    mirrors = data.get('mirrors', [data['mirror']])
+    if (not isinstance(mirrors, list) or not mirrors or mirrors[0] != data['mirror'] or
+            any(not isinstance(url, str) or not url.startswith('https://') for url in mirrors)):
+        raise ValueError('Ubuntu mirrors must be an HTTPS list starting with the primary mirror')
     if 'ubuntu-desktop' not in data.get('desktop_packages', ()):
         raise ValueError('Ubuntu 26.10 image must install the full ubuntu-desktop suite')
     return data
@@ -55,7 +59,7 @@ def ubuntu_sources_deb822(cfg):
     components = ' '.join(cfg['components'])
     return (
         'Types: deb deb-src\n'
-        f"URIs: {cfg['mirror']}\n"
+        f"URIs: {' '.join(cfg.get('mirrors', [cfg['mirror']]))}\n"
         f'Suites: {suites}\n'
         f'Components: {components}\n'
         f"Signed-By: {cfg['keyring']}\n"
@@ -175,13 +179,32 @@ def bootstrap_ubuntu(rootfs, cfg, log):
     script = Path(cfg['debootstrap_script'])
     if not script.is_file():
         raise ValueError('Missing debootstrap script for Ubuntu: ' + str(script))
+    # Ubuntu 26.10 publishes SHA512 only. Debian's debootstrap 1.0.141 looks for
+    # SHA256 and rejects the Release file, so use the vendored 1.0.145.
+    vendored = ROOT / 'vendor/debootstrap'
+    debootstrap = vendored / 'debootstrap'
+    if not debootstrap.is_file() or not (vendored / 'functions').is_file():
+        raise ValueError('Missing vendored debootstrap 1.0.145: ' + str(vendored))
     cross = platform.machine() not in ('aarch64', 'arm64')
-    cmd = ['debootstrap', '--arch=' + cfg['arch'], '--force-check-gpg',
-           '--keyring=' + str(keyring), '--include=ca-certificates,gnupg,locales,sudo,systemd-sysv']
-    if cross:
-        cmd.append('--foreign')
-    cmd.extend([cfg['suite'], str(rootfs), cfg['mirror'], str(script)])
-    _run(cmd, log)
+    mirrors = list(cfg.get('mirrors', [cfg['mirror']]))
+    errors = []
+    for mirror in mirrors:
+        if rootfs.exists():
+            shutil.rmtree(rootfs)
+        cmd = [str(debootstrap), '--arch=' + cfg['arch'], '--force-check-gpg',
+               '--keyring=' + str(keyring), '--include=ca-certificates,gnupg,locales,sudo,systemd-sysv']
+        if cross:
+            cmd.append('--foreign')
+        cmd.extend([cfg['suite'], str(rootfs), mirror, str(script)])
+        try:
+            _run(cmd, log, env={**os.environ, 'DEBOOTSTRAP_DIR': str(vendored)})
+            break
+        except subprocess.CalledProcessError as error:
+            errors.append(f'{mirror}: exit {error.returncode}')
+            with log.open('a') as stream:
+                stream.write(f'Ubuntu bootstrap from {mirror} failed; trying the next mirror\n')
+    else:
+        raise OSError('Ubuntu bootstrap failed on every mirror: ' + '; '.join(errors))
     if cross:
         qemu = shutil.which('qemu-aarch64-static')
         if not qemu:

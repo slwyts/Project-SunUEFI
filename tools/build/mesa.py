@@ -6,6 +6,8 @@ import fcntl
 import hashlib
 import http.client
 import json
+import random
+import re
 from pathlib import Path
 import shutil
 import socket
@@ -114,7 +116,46 @@ def transient_download_error(error):
             (isinstance(error, socket.gaierror) and error.errno == socket.EAI_AGAIN))
 
 
-def download(url, destination, digest, size=None):
+def retry_after_seconds(error):
+    if not isinstance(error, urllib.error.HTTPError) or error.headers is None:
+        return None
+    value = error.headers.get('Retry-After', '')
+    if isinstance(value, str) and value.strip().isdecimal():
+        return min(int(value.strip()), 120)
+    return None
+
+
+GITLAB_ARCHIVE = re.compile(
+    r'^(https://gitlab\.freedesktop\.org/.+?)/-/archive/([0-9a-f]{40})/([^/]+)\.(tar\.gz|tar\.bz2)$')
+
+
+def gitlab_archive_fallback(url):
+    """Describe how to rebuild a pinned GitLab archive from the Git repository."""
+    match = GITLAB_ARCHIVE.match(url)
+    if not match:
+        return None
+    repository, commit, prefix, suffix = match.groups()
+    return {'repository': repository + '.git', 'commit': commit, 'prefix': prefix,
+            'compression': 'gz' if suffix == 'tar.gz' else 'bz2'}
+
+
+def git_archive_bytes(fallback):
+    """Rebuild the GitLab source archive bytes from a fresh Git clone."""
+    with tempfile.TemporaryDirectory(prefix='mesa-git-archive-') as temporary:
+        bare = Path(temporary) / 'repo.git'
+        subprocess.run(['git', 'clone', '--bare', '--quiet', fallback['repository'], str(bare)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        tar = subprocess.check_output(
+            ['git', '-C', str(bare), 'archive', '--format=tar',
+             '--prefix=' + fallback['prefix'] + '/', fallback['commit']])
+    if fallback['compression'] == 'gz':
+        return subprocess.run(['gzip', '-n', '-6', '-c'], input=tar, check=True,
+                              stdout=subprocess.PIPE).stdout
+    return subprocess.run(['bzip2', '-9', '-c'], input=tar, check=True,
+                          stdout=subprocess.PIPE).stdout
+
+
+def download(url, destination, digest, size=None, mirrors=()):
     def verify(path):
         if (size is not None and path.stat().st_size != size) or package_build.sha(path) != digest:
             raise ValueError(f'Mesa source or recipe checksum mismatch: {destination.name} ({url})')
@@ -124,28 +165,71 @@ def download(url, destination, digest, size=None):
         return destination
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    for attempt in range(3):
-        try:
-            with tempfile.TemporaryDirectory(prefix='download-', dir=destination.parent) as temporary:
-                partial = Path(temporary) / destination.name
-                with urllib.request.urlopen(url, timeout=120) as stream, partial.open('wb') as target:
-                    length = stream.headers.get('Content-Length', '')
-                    shutil.copyfileobj(stream, target, 1024 * 1024)
-                # With sized reads, urllib may not raise on a truncated body.
-                if length.isdecimal() and partial.stat().st_size < int(length):
-                    raise ConnectionError('Incomplete HTTP response body')
-                verify(partial)
-                partial.replace(destination)
-            return destination
-        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError) as error:
-            if isinstance(error, urllib.error.HTTPError):
-                error.close()
-            if attempt == 2 or not transient_download_error(error):
-                raise OSError(f'Cannot download Mesa input from {url}: {error}') from error
-            wait = 15 * (attempt + 1)
-            print(f'Mesa download from {url} failed: {error}; retrying in {wait}s '
-                  f'({attempt + 2}/3).', flush=True)
-            time.sleep(wait)
+    urls = [url, *[mirror for mirror in mirrors if mirror != url]]
+    errors = []
+    rounds = 3
+    for attempt in range(rounds):
+        retryable = False
+        delay = None
+        for candidate in urls:
+            try:
+                with tempfile.TemporaryDirectory(prefix='download-', dir=destination.parent) as temporary:
+                    partial = Path(temporary) / destination.name
+                    with urllib.request.urlopen(candidate, timeout=120) as stream, partial.open('wb') as target:
+                        length = stream.headers.get('Content-Length', '')
+                        shutil.copyfileobj(stream, target, 1024 * 1024)
+                    # With sized reads, urllib may not raise on a truncated body.
+                    if length.isdecimal() and partial.stat().st_size < int(length):
+                        raise ConnectionError('Incomplete HTTP response body')
+                    if ((size is not None and partial.stat().st_size != size) or
+                            package_build.sha(partial) != digest):
+                        raise ValueError(
+                            f'Mesa source or recipe checksum mismatch: {destination.name} ({candidate})')
+                    partial.replace(destination)
+                return destination
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError,
+                    ConnectionError, ValueError) as error:
+                if isinstance(error, urllib.error.HTTPError):
+                    error.close()
+                errors.append(f'{candidate}: {error}')
+                if isinstance(error, ValueError) or transient_download_error(error):
+                    retryable = True
+                hinted = retry_after_seconds(error)
+                if hinted is not None:
+                    delay = hinted if delay is None else max(delay, hinted)
+                print(f'Mesa download from {candidate} failed: {error}', flush=True)
+        fallback = gitlab_archive_fallback(url)
+        if fallback is not None:
+            try:
+                data = git_archive_bytes(fallback)
+                with tempfile.TemporaryDirectory(prefix='download-', dir=destination.parent) as temporary:
+                    partial = Path(temporary) / destination.name
+                    partial.write_bytes(data)
+                    if ((size is not None and partial.stat().st_size != size) or
+                            package_build.sha(partial) != digest):
+                        raise ValueError(
+                            f'Mesa source or recipe checksum mismatch: {destination.name} (git archive)')
+                    partial.replace(destination)
+                print(f'Mesa download rebuilt {destination.name} from {fallback["repository"]}', flush=True)
+                return destination
+            except (OSError, subprocess.SubprocessError, ValueError) as error:
+                errors.append(f'git archive {fallback["repository"]}: {error}')
+                retryable = True
+                print(f'Mesa git archive fallback failed: {error}', flush=True)
+        if attempt == rounds - 1 or not retryable:
+            break
+        wait = delay if delay is not None else min(60, 15 * (2 ** attempt))
+        wait += random_jitter()
+        print(f'Mesa download retrying in {wait:.1f}s ({attempt + 2}/{rounds}).', flush=True)
+        time.sleep(wait)
+    message = '; '.join(errors) or url
+    if errors and all('checksum mismatch' in item for item in errors):
+        raise ValueError(f'Mesa source or recipe checksum mismatch: {destination.name} ({url})')
+    raise OSError(f'Cannot download Mesa input from {url}: {message}')
+
+
+def random_jitter():
+    return random.uniform(0, 3)
 
 
 def copy_unchanged(source, destination):
@@ -156,7 +240,7 @@ def copy_unchanged(source, destination):
 def source_archive():
     data = policy()['source']
     return download(data['url'], ROOT / 'build/source-cache/mesa-27/mesa.tar.gz',
-                    data['sha256'], data['size'])
+                    data['sha256'], data['size'], data.get('mirrors', ()))
 
 
 def subproject_archive(pin, output=None):
@@ -165,8 +249,8 @@ def subproject_archive(pin, output=None):
     cache = ROOT / 'build/source-cache/mesa-27' / name
     destination = cache if output is None else output / name
     if destination != cache and not destination.is_file():
-        copy_unchanged(download(url, cache, pin['sha256']), destination)
-    return download(url, destination, pin['sha256'])
+        copy_unchanged(download(url, cache, pin['sha256'], mirrors=pin.get('mirrors', ())), destination)
+    return download(url, destination, pin['sha256'], mirrors=pin.get('mirrors', ()))
 
 
 def extract_source(destination):
