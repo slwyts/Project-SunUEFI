@@ -31,7 +31,7 @@
 1. `tools/firmware_workspace.py` 在 `build/firmware-workspace/` 建立独立副本，不污染 `upstream/` 中的子模块。
 2. `tools/apply_firmware_patches.py` 在副本里应用 `patches/firmware/series.json` 中的补丁。
 3. `tools/prepare_product_handoff.py`、`prepare_product_pump.py`、`prepare_product_ui.py`、`prepare_nv_runtime_guard.py` 和 `build_simpleinit.sh` 安装运行时钩子和菜单。
-4. `tools/prepare_product.py` 以 `pianoProbePkg` 为基线，组装 ProductCore INF、DSC/FDF 和 `uefi/components/` 中的组件，写入副本中的 `pianoProductPkg`。
+4. `tools/prepare_product.py` 以 `pianoProbePkg` 为基线，按 [ProductCore.inf](../../uefi/components/product-support/Applications/ProductCore/ProductCore.inf) 准备核心源码，连同 DSC/FDF 和其他组件写入副本中的 `pianoProductPkg`。
 5. `tools/build_stage0.sh product` 编译固件，`tools/build_integrity.py` 核对输入与输出，`tools/package_product.py` 完成最终打包。
 
 修改功能时改 `uefi/core/` 和 `uefi/components/` 中的源文件；修改打包或依赖时改对应工具。

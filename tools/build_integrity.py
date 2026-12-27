@@ -44,25 +44,27 @@ def inputs(root,profile):
         pump_record=pump(root,apply=False);ui_record=ui(root,apply=False)
         files.update(root/path for path in (*pump_record['files'],*ui_record['files']))
         files.update(root/path for path in nv_guard(root,apply=False)['files'])
-        from prepare_product import (SOURCE_NAMES, PRODUCT_COMPONENTS, os_boot_files,
-                                     verify_os_boot, observation_files,
-                                     verify_observation_families, verify_display_mapping,
-                                     early_dxe_files)
+        from core_source import PRODUCT_CORE_INF, product_sources
+        from prepare_product import (component_headers, early_dxe_files, os_boot_files,
+                                     shared_boot_headers, verify_core_sources, verify_display_mapping,
+                                     verify_observation_families, verify_os_boot)
+        sources = product_sources(root)
+        files.add(root / PRODUCT_CORE_INF)
+        files.update(sources.values())
+        files.update(component_headers(root, sources))
         files.update(early_dxe_files(root))
-        canonical=root/'uefi/core'
-        from core_source import core_source
-        files.update(core_source(name, root) for name in SOURCE_NAMES)
-        files.update(root/'uefi/components'/component/name
-                     for component,names in PRODUCT_COMPONENTS.items() for name in names)
-        files.update(path for path in canonical.rglob('*') if path.is_file() and path.suffix in ('.h','.inc'))
+        files.update(shared_boot_headers(root).values())
         files.update(os_boot_files(root).values())
-        prepared=json.loads((root/'build/product/prepared-manifest.json').read_text());os_boot=prepared.get('os_boot',{})
+        prepared = json.loads((root / 'build/product/prepared-manifest.json').read_text())
+        if prepared.get('sources') != list(sources):
+            raise ValueError('Prepared source list differs from ProductCore.inf')
+        os_boot = prepared.get('os_boot', {})
         if prepared.get('vendor_inputs')!=vendor_record:
             raise ValueError('Prepared vendor inputs differ from the fixed input bundle')
-        for rows in observation_files(root).values():files.update(rows.values())
         for app in (platform/'Applications/ProductCore',root/'uefi/platforms/pianoProductPkg/Applications/ProductCore'):
+            verify_core_sources(root, app, sources)
             verify_os_boot(root,app,os_boot)
-            verify_observation_families(root,app,prepared.get('dxe_observation',{}))
+            verify_observation_families(sources,app,prepared.get('dxe_observation',{}))
         from prepare_product_early_memory import verify as verify_early_memory, EARLY_FILES
         for target in (platform,root/'uefi/platforms/pianoProductPkg'):
             verify_early_memory(root,target,prepared.get('early_memory',{}))
@@ -81,9 +83,9 @@ def inputs(root,profile):
             files.add(path)
         for target in (platform,root/'uefi/platforms/pianoProductPkg'):
             verify_provider(root,target/'Applications/ProductCore',prepared.get('late_provider',{}))
-        for folder in ('uefi/components/acpi','uefi/components/product-pump','uefi/components/product-support','uefi/components/product-handoff','uefi/components/board-identity','uefi/components/ext4','uefi/components/simple-init','uefi/components/nv','uefi/components/reset','uefi/components/usb-host','uefi/components/pogo-product','uefi/components/touch-product'):
+        for folder in ('uefi/components/acpi','uefi/components/product-pump','uefi/components/product-support','uefi/components/product-handoff','uefi/components/ext4','uefi/components/simple-init','uefi/components/nv'):
             files.update(path for path in (root/folder).rglob('*') if path.is_file())
-        for relative in ('config/piano-product.json','build/product/prepared-manifest.json',
+        for relative in ('config/piano-product.json','build/product/prepared-manifest.json','tools/core_source.py',
                          'tools/prepare_product.py','tools/build_product.sh','tools/firmware_workspace.py','tools/package_product.py',
                          'tools/prepare_product_pump.py','tools/prepare_product_ui.py','tools/prepare_product_console.py','tools/prepare_nv_runtime_guard.py','tools/prepare_product_early_memory.py','tools/prepare_product_handoff.py','tools/source_input_tail.py','tools/simpleinit_build_identity.py',
                           'tools/build_simpleinit.sh','tools/prepare_simpleinit.py','tools/firmware/prepare_ext4.py','tools/product_payload_digest.py',

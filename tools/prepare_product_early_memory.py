@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from apply_firmware_patches import patches
 from source_input_tail import split_source_tail
-from core_source import core_source
+from core_source import core_source, inf_section
 from piano_display_mapping import MEMORY_MAP
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -35,7 +35,7 @@ OBJECT_DXE_FILES={'PianoProductBootObjects.c':'uefi/core/product/PianoProductBoo
                  'PianoColdMemory.h':'uefi/handoff/early-memory/PianoColdMemory.h',
                  'PianoMemoryLayout.h':'uefi/handoff/early-memory/PianoMemoryLayout.h',
                  'PianoColdBootObjectsContract.c':'uefi/handoff/early-memory/PianoColdBootObjectsContract.c'}
-OBJECT_DXE_SOURCES=('PianoProductBootObjects.c','PianoColdBootObjectsContract.c')
+OBJECT_DXE_SOURCES=tuple(name for name in OBJECT_DXE_FILES if name.endswith('.c'))
 
 
 def sha(path):
@@ -74,14 +74,6 @@ def bootshim_digest(root):
         raise ValueError('BootObjects BootShim differs from reviewed extension source')
     return sha(actual)
 
-def bind_object_sources(text):
-    if text.count('[Sources]\n')!=1:raise ValueError('ProductCore INF source boundary ambiguous')
-    source=text.split('[Sources]\n',1)[1].split('[',1)[0].splitlines()
-    names=[line.strip()for line in source if line.strip()]
-    if any(name in names for name in OBJECT_DXE_SOURCES):raise ValueError('Cold object consumer already staged')
-    return text.replace('[Sources]\n','[Sources]\n'+''.join('  '+name+'\n'for name in OBJECT_DXE_SOURCES),1)
-
-
 def prepare(root=ROOT,target=None):
     root=Path(root);target=Path(target) if target else root/'uefi/platforms/pianoProductPkg'
     source=root/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec'
@@ -119,7 +111,6 @@ def prepare(root=ROOT,target=None):
     if app.exists():
         shutil.copyfile(root/'uefi/handoff/early-memory/PianoEarlyMemory.h',app/'PianoEarlyMemory.h')
         for name,canonical in OBJECT_DXE_FILES.items():shutil.copyfile(root/canonical,app/name)
-        inf=app/'ProductCore.inf';inf.write_text(bind_object_sources(inf.read_text()))
     staged={str(path.relative_to(target)):sha(path)for path in sorted(destination.rglob('*'))if path.is_file()}
     if app.exists():staged.update({str((app/name).relative_to(target)):sha(app/name)for name in OBJECT_DXE_FILES})
     if memory_map.exists():staged['Library/MemoryMapLib/MemoryMapLib.c']=sha(memory_map)
@@ -173,9 +164,10 @@ def verify(root,target,record):
         header=app/'PianoEarlyMemory.h'
         if not header.is_file()or sha(header)!=sha(root/'uefi/handoff/early-memory/PianoEarlyMemory.h'):
             raise ValueError('ProductCore early HOB header differs from the actual SEC producer')
-        classes=(app/'ProductCore.inf').read_text().split('[LibraryClasses]\n',1)[1].split('[Guids]',1)[0].splitlines()
-        if 'HobLib'not in {line.strip()for line in classes}:raise ValueError('ProductCore lacks the actual HOB consumer library')
-        sources=[line.strip()for line in (app/'ProductCore.inf').read_text().split('[Sources]\n',1)[1].split('[',1)[0].splitlines()]
+        inf = app / 'ProductCore.inf'
+        if 'HobLib' not in inf_section(inf, 'LibraryClasses'):
+            raise ValueError('ProductCore lacks the actual HOB consumer library')
+        sources = inf_section(inf, 'Sources')
         if any(sources.count(name)!=1 for name in OBJECT_DXE_SOURCES):raise ValueError('ProductCore cold consumer source missing or duplicated')
         if 'PianoColdBootObjects.c'in sources or 'PianoEarlyMemory.c'in sources:raise ValueError('SEC collector cannot link into DXE')
     return True

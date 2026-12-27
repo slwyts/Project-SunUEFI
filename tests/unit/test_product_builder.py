@@ -3,20 +3,41 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tools'))
 import prepare_product as product
 from product_contract import validate,validate_build_manifest
-from core_source import core_source
+from core_source import PRODUCT_CORE_INF, product_sources
+from firmware_workspace import active_root
 
 
 class ProductBuilderTests(unittest.TestCase):
+    def test_inf_source_order_and_ambiguous_filenames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inf = root / PRODUCT_CORE_INF
+            inf.parent.mkdir(parents=True)
+            (root / 'uefi/handoff/early-memory').mkdir(parents=True)
+            core = root / 'uefi/core/boot'
+            component = root / 'uefi/components/display'
+            for folder in (core, component):
+                folder.mkdir(parents=True)
+            (core / 'Boot.c').touch()
+            (component / 'Panel.c').touch()
+            inf.write_text('[Sources]\n  Panel.c # display\n[Sources.AARCH64]\n  Boot.c\n')
+            self.assertEqual(list(product_sources(root)), ['Panel.c', 'Boot.c'])
+            (component / 'Boot.c').touch()
+            with self.assertRaisesRegex(ValueError, 'ambiguous.*Boot.c'):
+                product_sources(root)
+
     def test_actual_product_sources_not_diagnostic_entry_apps(self):
-        for name in product.SOURCE_NAMES:
-            self.assertTrue((core_source(name, ROOT)).is_file(),name)
-        inf=product.core_inf()
+        inf = (ROOT / PRODUCT_CORE_INF).read_text()
+        sources = product_sources(ROOT)
+        self.assertIn('PianoProductBootObjects.c', sources)
+        self.assertIn('LateHandoff/PianoLateHandoff.c', sources)
         self.assertIn('ENTRY_POINT = PianoProductCoreEntry',inf)
         self.assertIn('PianoProductOwners.c',inf)
         self.assertNotIn('RamApp.c',inf)
@@ -70,14 +91,16 @@ class ProductBuilderTests(unittest.TestCase):
         self.assertIn('PcdFirmwareVersionString|L"SunUEFI"', builder_src)
 
     def test_actual_prepared_manifest_if_present_has_all_shared_bindings(self):
-        path=ROOT/'build/product/prepared-manifest.json'
+        workspace = active_root(ROOT)
+        path=workspace/'build/product/prepared-manifest.json'
         if not path.exists():self.skipTest('product source not prepared')
         data=json.loads(path.read_text());contract=validate(json.loads((ROOT/'config/piano-product.json').read_text()))
         validate_build_manifest(contract,data)
         self.assertEqual(data['status'],'INCOMPLETE_NOT_RELEASE')
         self.assertEqual(set(data['backends']),set(contract['features']))
         self.assertTrue(data['simpleinit']['product_gui_pump'])
-        dsc=(ROOT/'uefi/platforms/pianoProductPkg/pianoProduct.dsc').read_text()
+        self.assertEqual(data['sources'], list(product_sources(ROOT)))
+        dsc=(workspace/'uefi/platforms/pianoProductPkg/pianoProduct.dsc').read_text()
         self.assertIn('LibraryClasses.common.DXE_CORE',dsc)
         self.assertIn('PianoProductPumpLib/PianoProductPumpLib.inf',dsc)
         self.assertIn('ProductCore/ProductCore.inf',dsc)

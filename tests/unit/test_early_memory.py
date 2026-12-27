@@ -177,11 +177,11 @@ class EarlyMemoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):prepare(ROOT,target)
 
     def test_cold_dxe_sources_bound_and_verified_without_sec_link(self):
-        from prepare_product import core_inf
+        from core_source import PRODUCT_CORE_INF
         from prepare_product_early_memory import OBJECT_DXE_FILES,OBJECT_DXE_SOURCES
         with tempfile.TemporaryDirectory(prefix='piano-cold-flat-')as directory:
             target=Path(directory);app=target/'Applications/ProductCore';app.mkdir(parents=True)
-            (app/'ProductCore.inf').write_text(core_inf())
+            shutil.copyfile(ROOT / PRODUCT_CORE_INF, app / 'ProductCore.inf')
             (target/'pianoProduct.dsc').write_text('[Components]\n');(target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
             record=prepare(ROOT,target);self.assertTrue(verify(ROOT,target,record))
             shutil.copyfile(ROOT/'uefi/handoff/early-memory/PianoSmemRam.h',app/'PianoSmemRam.h')

@@ -20,11 +20,14 @@ class ProductObservationWiringTests(unittest.TestCase):
     def test_generated_flat_sources_compile_in_actual_inf_layout(self):
         with tempfile.TemporaryDirectory(prefix='product-observe-')as tmp:
             root=Path(tmp);fixture,app,staged,record=self.fixture(root)
-            self.assertTrue(product.verify_observation_families(root,app,record));self.assertTrue(product.verify_observation_families(root,staged,record))
-            for family,rows in product.observation_files(root).items():
+            inputs = product.product_sources(root)
+            for folder in (app, staged):
+                product.verify_core_sources(root, folder, inputs)
+                product.verify_observation_families(inputs, folder, record)
+            for family,rows in product.observation_files(inputs).items():
                 for name,path in rows.items():self.assertEqual(path.read_bytes(),(staged/name).read_bytes());self.assertEqual(product.sha(path),record['families'][family][name])
             inf=(staged/'ProductCore.inf').read_text();sources={line.strip()for line in inf.split('[Sources]\n',1)[1].split('[Packages]',1)[0].splitlines()}
-            expected=(*product.OBSERVATION_INF_SOURCES,'PianoProductSmem.c');self.assertTrue(set(expected)<=sources)
+            expected=(*record['sources'],'PianoProductSmem.c');self.assertTrue(set(expected)<=sources)
             include=ROOT/'upstream/Mu-Silicium/Mu_Basecore/MdePkg/Include'
             for name in expected:
                 if name.endswith('.c'):
@@ -37,12 +40,13 @@ class ProductObservationWiringTests(unittest.TestCase):
             fixture.fingerprint(root)
 
     def test_freshness_rejects_family_source_copy_header_and_inf_changes(self):
-        for family,names in product.OBSERVATION_FAMILIES.items():
+        for family, files in product.observation_files(product.product_sources(ROOT)).items():
+            names = list(files)
             for mutation in ('canonical_c','canonical_h','missing','target_c','upstream_c','upstream_h','inf_c','inf_h','event_guid','cpu_protocol'):
                 with self.subTest(family=family,mutation=mutation),tempfile.TemporaryDirectory(prefix='product-observe-fresh-')as tmp:
                     root=Path(tmp);fixture,app,staged,record=self.fixture(root);fixture.fingerprint(root)
                     if mutation.startswith('canonical_')or mutation=='missing':
-                        path=product.observation_directory(root,family)/names[1 if mutation=='canonical_h'else 0]
+                        path=root/files[names[1 if mutation=='canonical_h'else 0]].relative_to(ROOT)
                         if mutation=='missing':path.unlink()
                         else:path.write_text(path.read_text()+'\n// changed\n')
                     elif mutation in ('target_c','upstream_c','upstream_h'):
@@ -53,11 +57,16 @@ class ProductObservationWiringTests(unittest.TestCase):
                     with self.assertRaises(ValueError):fixture.fingerprint(root)
 
     def test_coherent_family_reprepare_changes_fingerprint(self):
-        for family,names in product.OBSERVATION_FAMILIES.items():
+        for family, files in product.observation_files(product.product_sources(ROOT)).items():
+            names = list(files)
             with self.subTest(family=family),tempfile.TemporaryDirectory(prefix='product-observe-reprepare-')as tmp:
                 root=Path(tmp);fixture,app,staged,record=self.fixture(root);before=fixture.fingerprint(root)
-                path=product.observation_directory(root,family)/names[0];path.write_text(path.read_text()+'\n// updated canonical source\n')
-                record=product.prepare_observation_families(root,app);shutil.rmtree(staged);shutil.copytree(app,staged)
+                path=root/files[names[0]].relative_to(ROOT);path.write_text(path.read_text()+'\n// updated canonical source\n')
+                sources = product.product_sources(root)
+                product.stage_core_sources(root, app, sources)
+                record = product.observation_record(sources)
+                shutil.rmtree(staged)
+                shutil.copytree(app,staged)
                 manifest=root/'build/product/prepared-manifest.json';prepared=json.loads(manifest.read_text());prepared['dxe_observation']=record;manifest.write_text(json.dumps(prepared))
                 fixture.refresh_early(root,app)
                 self.assertNotEqual(before['sha256'],fixture.fingerprint(root)['sha256'])

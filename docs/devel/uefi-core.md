@@ -8,9 +8,11 @@
 
 1. `tools/apply_firmware_patches.py` 按[补丁清单](../../patches/firmware/series.json)修改工作区中的上游源码，包括菜单导航与退出处理。
 2. `tools/prepare_product_handoff.py`、`prepare_product_pump.py` 和 `prepare_nv_runtime_guard.py` 接入晚期身份检查、事件分发与变量写入保护。`prepare_product_ui.py` 校验界面源码并准备本地菜单和字库。
-3. `tools/build_simpleinit.sh --product-gui-pump` 编译 SimpleInit 图形菜单；
-4. `tools/prepare_product.py` 以 `uefi/platforms/pianoProbePkg` 为基线，组装 `uefi/core/` 与 `uefi/components/` 的源文件，生成 `pianoProductPkg`；
+3. `tools/build_simpleinit.sh --product-gui-pump` 编译 SimpleInit 图形菜单。
+4. `tools/prepare_product.py` 以 `uefi/platforms/pianoProbePkg` 为基线，按 [ProductCore.inf](../../uefi/components/product-support/Applications/ProductCore/ProductCore.inf) 的 `[Sources]` 准备源文件，生成 `pianoProductPkg`。
 5. `tools/build_stage0.sh product` 编译生成固件，`tools/build_integrity.py` 核对输入输出完整性，由 `tools/package_product.py` 封装生成产品镜像。
+
+新增核心源文件时，把 `.c` 文件放进 `uefi/core/` 对应子目录或 `uefi/components/<组件名>/`，在 `[Sources]` 中按编译顺序写入文件名。文件名必须唯一。系统加载器和晚期交接代码保留相对路径，分别使用 `Components/os-boot/` 和 `LateHandoff/` 前缀。运行 `./build.sh uefi` 后，可在 `artifacts/product/manifest.json` 的 `sources` 中核对完整清单。
 
 ## 固件启动流程
 

@@ -3,7 +3,7 @@
 from pathlib import Path
 import hashlib,json,subprocess,shutil
 from source_input_tail import split_source_tail
-from core_source import core_source
+from core_source import core_source, inf_section
 ROOT=Path(__file__).resolve().parents[1]
 BASE='upstream/Mu-Silicium/Mu_Basecore/'
 # Audited LF source bodies. Only independent footer comments/whitespace vary;
@@ -155,6 +155,12 @@ def prepare(root=ROOT,apply=False):
         'product_provider_bound':False,'device_boot_performed':False}
 
 
+def provider_files(root):
+    folder = root / 'uefi/components/product-handoff'
+    return {'LateHandoff/' + path.name: path for path in sorted(folder.iterdir())
+            if path.suffix in ('.c', '.h')}
+
+
 def stage_provider(root,app):
     """Stage exact Root provider source; does not initialize/Arm any image."""
     root=Path(root);app=Path(app);folder=app/'LateHandoff'
@@ -167,26 +173,25 @@ def stage_provider(root,app):
         if not mirror.exists()or mirror.read_bytes()!=canonical.read_bytes():
             raise ValueError('Late provider shared header stale: '+name)
     folder.mkdir()
-    for name in ('PianoLateHandoff.c','PianoLateHandoff.h','PianoDeviceTreeFixup.c','PianoDeviceTreeFixup.h'):
-        shutil.copyfile(root/'uefi/components/product-handoff'/name,folder/name)
+    files = provider_files(root)
+    for name, path in files.items():
+        shutil.copyfile(path, app / name)
     return {'status':'ROOT_PROVIDER_COMPILED_NOT_PLATFORM_ARMED',
-        'sources':['LateHandoff/'+name for name in ('PianoLateHandoff.c','PianoLateHandoff.h','PianoDeviceTreeFixup.c','PianoDeviceTreeFixup.h')],
-        'files':{str(path.relative_to(app)):hashlib.sha256(path.read_bytes()).hexdigest()
-                 for path in sorted(folder.iterdir())},'platform_bound':False}
+            'sources':list(files), 'platform_bound':False,
+            'files':{name:hashlib.sha256(path.read_bytes()).hexdigest() for name,path in files.items()}}
 
 
 def verify_provider(root,app,record):
     root,app=Path(root),Path(app)
-    expected={'LateHandoff/'+name:hashlib.sha256((root/'uefi/components/product-handoff'/name).read_bytes()).hexdigest()
-              for name in ('PianoLateHandoff.c','PianoLateHandoff.h','PianoDeviceTreeFixup.c','PianoDeviceTreeFixup.h')}
+    expected = {name:hashlib.sha256(path.read_bytes()).hexdigest()
+                for name,path in provider_files(root).items()}
     if record.get('files')!=expected:raise ValueError('Late provider canonical manifest differs')
     for name,digest in expected.items():
         path=app/name
         if path.is_symlink()or not path.is_file()or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:
             raise ValueError('Compiled late provider source differs: '+name)
-    inf=(app/'ProductCore.inf').read_text()
-    sources=inf.split('[Sources]\n',1)[1].split('[Packages]',1)[0]
-    if not all('  '+name+'\n'in sources for name in expected):raise ValueError('ProductCore omits actual late provider source')
+    if not expected or not expected.keys() <= set(inf_section(app / 'ProductCore.inf', 'Sources')):
+        raise ValueError('ProductCore omits actual late provider source')
     return True
 
 

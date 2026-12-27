@@ -15,11 +15,11 @@ sys.path.insert(0,str(ROOT/'tools'))
 import prepare_product as product
 import build_integrity as integrity
 from prepare_product_early_memory import (
-    prepare as prepare_early, EARLY_CORE_FILES, OBJECT_DXE_FILES,
+    prepare as prepare_early, OBJECT_DXE_FILES,
 )
 from prepare_product_handoff import prepare as prepare_handoff, stage_provider
 from firmware_workspace import active_root
-from core_source import core_source
+from core_source import PRODUCT_CORE_INF, product_sources
 
 
 class ProductOsBootWiringTests(unittest.TestCase):
@@ -33,34 +33,21 @@ class ProductOsBootWiringTests(unittest.TestCase):
             destination=root/relative;destination.parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(ROOT/relative,destination)
         shutil.copytree(ROOT/'patches/firmware',root/'patches/firmware')
-        shutil.copytree(ROOT/'uefi/components/os-boot',root/'uefi/components/os-boot')
-        for name in product.PRODUCT_COMPONENTS:
-            shutil.copytree(ROOT/'uefi/components'/name,root/'uefi/components'/name)
-        for family in product.OBSERVATION_FAMILIES:shutil.copytree(product.observation_directory(ROOT,family),product.observation_directory(root,family))
-        shared=root/'uefi/core';shared.mkdir(parents=True)
-        for name in EARLY_CORE_FILES:shutil.copyfile(core_source(name, ROOT),shared/name)
-        for path in (*product.shared_boot_headers(ROOT).values(),
-                     *(core_source(name, ROOT) for name in product.SOURCE_NAMES)):
-            target=root/path.relative_to(ROOT)
-            target.parent.mkdir(parents=True,exist_ok=True)
-            shutil.copyfile(path,target)
-        for relative in OBJECT_DXE_FILES.values():
-            target=root/relative;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(ROOT/relative,target)
-        shutil.copytree(ROOT/'uefi/handoff/bootshim',root/'uefi/handoff/bootshim')
-        app=root/'uefi/platforms/pianoProductPkg/Applications/ProductCore';app.mkdir(parents=True)
-        for component,names in product.PRODUCT_COMPONENTS.items():
-            for name in names:shutil.copyfile(root/'uefi/components'/component/name,app/name)
-        for name in product.SOURCE_NAMES:shutil.copyfile(core_source(name,root),app/name)
+        for folder in ('uefi/core', 'uefi/components', 'uefi/handoff'):
+            shutil.copytree(ROOT / folder, root / folder)
+        sources = product_sources(root)
+        app = root / 'uefi/platforms/pianoProductPkg/Applications/ProductCore'
+        app.mkdir(parents=True)
+        shutil.copyfile(root / PRODUCT_CORE_INF, app / 'ProductCore.inf')
+        product.stage_core_sources(root, app, sources)
         for path in product.shared_boot_headers(root).values():
             shutil.copyfile(path,app/path.name)
         record=product.prepare_os_boot(root,app)
-        shutil.copytree(ROOT/'uefi/components/product-handoff',root/'uefi/components/product-handoff')
         for relative in prepare_handoff(prepared,apply=False)['files']:
             src=prepared/relative;dst=root/relative;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dst)
         native=prepare_handoff(root,apply=True)
         provider=stage_provider(root,app)
-        observation=product.prepare_observation_families(root,app)
-        (app/'ProductCore.inf').write_text(product.core_inf())
+        observation=product.observation_record(sources)
         sec=Path('upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec')
         shutil.copytree(ROOT/sec,root/sec)
         target=app.parent.parent
@@ -82,8 +69,8 @@ class ProductOsBootWiringTests(unittest.TestCase):
         display_binding={'mapping':display.inspect(root),'compiled_into_product':True,'hardware_verified':False,'register_access_authorized':False}
         staged=root/'upstream/Mu-Silicium/Platforms/Xiaomi/pianoProductPkg'
         shutil.copytree(app.parent.parent,staged)
-        manifest=root/'build/product/prepared-manifest.json';manifest.parent.mkdir(parents=True);manifest.write_text(json.dumps({'vendor_inputs':vendor.record(root),'os_boot':record,'dxe_observation':observation,'early_memory':early,'native_late_handoff':native,'late_provider':provider,'display_mapping':display_binding}))
-        for relative in ('tools/prepare_product.py','tools/build_product.sh','tools/firmware_workspace.py','tools/package_product.py',
+        manifest=root/'build/product/prepared-manifest.json';manifest.parent.mkdir(parents=True);manifest.write_text(json.dumps({'sources':list(sources),'vendor_inputs':vendor.record(root),'os_boot':record,'dxe_observation':observation,'early_memory':early,'native_late_handoff':native,'late_provider':provider,'display_mapping':display_binding}))
+        for relative in ('tools/prepare_product.py','tools/core_source.py','tools/build_product.sh','tools/firmware_workspace.py','tools/package_product.py',
                           'tools/prepare_product_pump.py','tools/prepare_product_ui.py','tools/prepare_product_console.py','tools/prepare_nv_runtime_guard.py','tools/prepare_product_early_memory.py','tools/prepare_product_handoff.py','tools/simpleinit_build_identity.py',
                           'tools/build_simpleinit.sh','tools/prepare_simpleinit.py','tools/firmware/prepare_ext4.py','tools/product_payload_digest.py',
                           'config/uefi-ext4.json','config/simpleinit.static.uefi.cfg',
@@ -96,9 +83,6 @@ class ProductOsBootWiringTests(unittest.TestCase):
         shutil.rmtree(target/'Sec')
         (target/'pianoProduct.dsc').write_text('[Components]\n')
         (target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
-        # Recreate the actual base INF, retaining its OS/family wiring. The
-        # early helper must still reject duplicate cold-source binding.
-        (app/'ProductCore.inf').write_text(product.core_inf())
         record=prepare_early(root,target)
         staged=root/'upstream/Mu-Silicium/Platforms/Xiaomi/pianoProductPkg'
         shutil.rmtree(staged/'Sec');shutil.copytree(target/'Sec',staged/'Sec')
@@ -118,7 +102,8 @@ class ProductOsBootWiringTests(unittest.TestCase):
             self.assertFalse(record['platform_bound']);self.assertFalse(record['full_ddr_verified']);self.assertFalse(record['start_enabled'])
             inf=(staged/'ProductCore.inf').read_text();section=inf.split('[Sources]\n',1)[1].split('[Packages]',1)[0]
             bound=[line.strip()for line in section.splitlines()if line.strip().startswith('Components/os-boot/')]
-            self.assertEqual(bound,list(product.OS_BOOT_INF_SOURCES))
+            self.assertEqual((root / PRODUCT_CORE_INF).read_bytes(), (staged / 'ProductCore.inf').read_bytes())
+            self.assertCountEqual(bound, record['sources'])
             for name,path in product.os_boot_files(root).items():self.assertEqual((staged/'Components/os-boot'/name).read_bytes(),path.read_bytes())
             for guid in ('gFdtTableGuid','gEfiEventBeforeExitBootServicesGuid','gLinuxEfiInitrdMediaGuid','gEfiLoadFile2ProtocolGuid'):
                 self.assertIn(guid,inf)
@@ -131,11 +116,19 @@ class ProductOsBootWiringTests(unittest.TestCase):
                     self.assertGreater(output.stat().st_size,0)
 
     def test_freshness_rejects_canonical_staged_header_and_inf_mutations(self):
-        mutations=('canonical_c','canonical_h','canonical_missing','staged_c','staged_h','relative_header','module_header','inf_source','inf_library')
+        mutations=('canonical_inf','manifest','canonical_c','canonical_h','canonical_missing','staged_c','staged_h','relative_header','module_header','inf_source','inf_library')
         for mutation in mutations:
             with self.subTest(mutation=mutation),tempfile.TemporaryDirectory(prefix='product-os-fresh-')as tmp:
                 root=Path(tmp);app,record,staged=self.fixture(root);before=self.fingerprint(root)
-                if mutation.startswith('canonical_'):
+                if mutation == 'canonical_inf':
+                    path = root / PRODUCT_CORE_INF
+                    path.write_text(path.read_text().replace('  PianoProductCore.c\n', ''))
+                elif mutation == 'manifest':
+                    path = root / 'build/product/prepared-manifest.json'
+                    manifest = json.loads(path.read_text())
+                    manifest['sources'].pop()
+                    path.write_text(json.dumps(manifest))
+                elif mutation.startswith('canonical_'):
                     name='PianoBootFileSource.h'if mutation=='canonical_h'else 'PianoBootFileSource.c';path=root/'uefi/components/os-boot'/name
                     if mutation=='canonical_missing':path.unlink()
                     else:path.write_text(path.read_text()+'\n// changed\n')
