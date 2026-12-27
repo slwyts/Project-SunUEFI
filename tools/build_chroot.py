@@ -4,11 +4,21 @@ import os
 from pathlib import Path
 import re
 import select
+import shutil
 import signal
 import stat
 import sys
 import time
 from urllib.parse import urlsplit
+
+
+def install_policy_rc_d(path):
+    """Prevent package scripts from starting services inside a build root."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        path.unlink()
+    shutil.copyfile(Path(__file__).with_name('build') / 'policy-rc.d', path)
+    path.chmod(0o755)
 
 
 def guest_command(root, args):

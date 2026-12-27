@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+shopt -s nullglob
+action="${1:?}"; rebuild=0
+declare -A versions=()
+while IFS= read -r target; do
+ case "$target" in
+  usr/lib/modules/*/vmlinuz|usr/lib/modules/*/dtb/*|usr/lib/modules/*/extramodules/*)
+   version="${target#usr/lib/modules/}"
+   version="${version%%/*}"
+   if [[ -f "/usr/lib/modules/$version/vmlinuz" ]]; then versions["$version"]=1; fi ;;
+  *) rebuild=1 ;;
+ esac
+done
+if (( rebuild )); then
+ for image in /usr/lib/modules/*/vmlinuz; do
+  version="${image#/usr/lib/modules/}"; version="${version%/vmlinuz}"; versions["$version"]=1
+ done
+fi
+if [[ "${SUNUEFI_OFFLINE_ROOTFS:-0}" == 1 ]]; then
+ [[ "$action" == add ]] || exit 1
+ for version in "${!versions[@]}"; do depmod -a "$version"; done
+ exit 0
+fi
+(( ${#versions[@]} )) || exit 0
+if ! boot_root=$(bootctl --print-boot-path) || ! mountpoint -q "$boot_root"; then
+ echo "Mount the EFI boot partition before updating or removing a kernel." >&2
+ exit 1
+fi
+for version in "${!versions[@]}"; do
+ if [[ "$action" == add ]]; then
+  kernel-install add "$version" "/usr/lib/modules/$version/vmlinuz"
+ else
+  kernel-install remove "$version"
+ fi
+done

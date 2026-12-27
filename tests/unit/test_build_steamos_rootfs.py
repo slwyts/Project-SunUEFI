@@ -32,6 +32,8 @@ class SteamOSKDETests(unittest.TestCase):
                 patch.object(builder.subprocess, 'check_output', return_value='qt6-base 6.11.1-1\n'):
             output = Path(folder)
             names = builder.kde_recipes(output, Path('/valve'))
+            for name in names:
+                subprocess.run(['bash', '-n', output / name / 'PKGBUILD'], check=True)
             kwin = (output / 'kwin/PKGBUILD').read_text()
             self.assertIn('setcap CAP_SYS_NICE=+ep "$pkgdir/usr/bin/kwin_wayland"', kwin)
             self.assertRegex(kwin, r'makedepends=\([^\n]*\blibcap\b')

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+[ "$1" = remove ] || exit 0
+command -v depmod >/dev/null || exit 0
+[ ! -d /lib/modules/@KERNEL_RELEASE@ ] || depmod -a @KERNEL_RELEASE@

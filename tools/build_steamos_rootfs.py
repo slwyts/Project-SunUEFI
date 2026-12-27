@@ -25,8 +25,10 @@ import build_steamos_manager
 import build_piano_runtime_helpers as runtime_helpers
 import build_release_helpers
 from build import overlay_cache, overlay_packages, sensors
+from package.hooks import render_text
 
 ROOT = Path(__file__).resolve().parents[1]
+KDE = ROOT / 'linux/bsp/steamos/kde'
 
 
 def configure_repositories(root):
@@ -86,6 +88,7 @@ def kde_recipes(output, root):
     packages = json.loads((ROOT / 'config/steamos.json').read_text())['kde_packages']
     qt_version = subprocess.check_output(
         ['chroot', root, 'pacman', '-Q', 'qt6-base'], text=True).split()[1]
+    header, prepare, build = (KDE / 'PKGBUILD.in').read_text().split('@PREPARE@\n')
     for item in packages:
         folder = output / item['name']
         folder.mkdir(parents=True, exist_ok=True)
@@ -97,49 +100,28 @@ def kde_recipes(output, root):
             shutil.copy2(patch, folder / patch.name)
         sources = [item['url'], *[p.name for p in patches]]
         checksums = [item['sha256'], *[digest(p) for p in patches]]
-        prepare_commands = ''.join(
-            f'  patch --batch --fuzz=0 -p1 -i "$srcdir/{p.name}"\n'
-            for p in patches)
-        # Match Valve's native Wayland compositor package.
-        package_commands = ('  setcap CAP_SYS_NICE=+ep "$pkgdir/usr/bin/kwin_wayland"\n'
-                            if item['name'] == 'kwin' else '')
-        license = ' '.join(q(p) for p in item.get(
-            'license', ['GPL-2.0-or-later', 'LGPL-2.1-or-later']))
-        (folder / 'PKGBUILD').write_text(
-            f"# Qt ABI used for this build: {qt_version}\n"
-            f"pkgname={q(item['name'])}\npkgver={q(item['version'])}"
-            f"\npkgrel={q(item.get('pkgrel', '1.2'))}\n"
-            "pkgdesc='KDE desktop component for SteamOS ARM64'\narch=(aarch64)\n"
-            f"url='https://kde.org/'\nlicense=({license})\n"
-            f"depends=({' '.join(q(p) for p in item['depends'])})\n"
-            f"makedepends=(base-devel cmake ninja extra-cmake-modules kdoctools libglvnd"
-            f"{''.join(' ' + q(p) for p in item.get('makedepends', []))})\n"
-            "options=(!lto !debug)\n"
-            f"source=({' '.join(q(p) for p in sources)})\n"
-            f"sha256sums=({' '.join(q(p) for p in checksums)})\n"
-            + ('prepare() {\n  cd "$pkgname-$pkgver"\n'
-               + prepare_commands + '}\n' if patches else '') +
-            'build() {\n'
-            '  local opengl_libdir glx_libdir qt_libdir\n'
-            '  opengl_libdir=$(pkg-config --variable=libdir opengl)\n'
-            '  glx_libdir=$(pkg-config --variable=libdir glx)\n'
-            '  test -r "$opengl_libdir/libOpenGL.so"\n'
-            '  test -r "$glx_libdir/libGLX.so"\n'
-            '  qt_libdir=$(pkg-config --variable=libdir Qt6Core)\n'
-            '  test -r "$qt_libdir/cmake/Qt6/qt.toolchain.cmake"\n'
-            '  cmake -S "$pkgname-$pkgver" -B build -G Ninja '
-            '-DCMAKE_TOOLCHAIN_FILE="$qt_libdir/cmake/Qt6/qt.toolchain.cmake" '
-            '-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr '
-            '-DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_LIBEXECDIR=lib '
-            '-DCMAKE_LIBRARY_PATH="$opengl_libdir;$glx_libdir;$qt_libdir" '
-            '-DOPENGL_opengl_LIBRARY="$opengl_libdir/libOpenGL.so" '
-            '-DOPENGL_glx_LIBRARY="$glx_libdir/libGLX.so" '
-            '-DBUILD_TESTING=OFF -DBUILD_QCH=OFF\n'
-            '  cmake --build build -j4\n}\n'
-            'package() {\n  DESTDIR="$pkgdir" cmake --install build\n'
-            + package_commands +
-            '  install -d "$pkgdir/usr/share/licenses/$pkgname"\n'
-            '  cp -a "$pkgname-$pkgver/LICENSES/." "$pkgdir/usr/share/licenses/$pkgname/"\n}\n')
+        # Repeat the patch command in series order, omitting prepare() for unpatched sources.
+        commands = []
+        if patches:
+            for line in prepare.splitlines(keepends=True):
+                if '@PATCH@' in line:
+                    commands.extend(render_text(line, patch=p.name) for p in patches)
+                else:
+                    commands.append(line)
+        fields = {
+            'PREPARE': ''.join(commands) or None,
+            'KWIN': '' if item['name'] == 'kwin' else None,
+            'QT_VERSION': qt_version,
+            'NAME': q(item['name']),
+            'VERSION': q(item['version']),
+            'RELEASE': q(item.get('pkgrel', '1.2')),
+            'LICENSE': shlex.join(item.get('license', ['GPL-2.0-or-later', 'LGPL-2.1-or-later'])),
+            'DEPENDENCIES': shlex.join(item['depends']),
+            'BUILD_DEPENDENCIES': ''.join(' ' + q(dep) for dep in item.get('makedepends', [])),
+            'SOURCES': shlex.join(sources),
+            'CHECKSUMS': shlex.join(checksums),
+        }
+        (folder / 'PKGBUILD').write_text(render_text(header + '@PREPARE@\n' + build, **fields))
     return [item['name'] for item in packages]
 
 
@@ -352,13 +334,7 @@ def build(args):
             guest(['pacman', '-Qk', package])
         # Resolve inside the target root, including absolute symlink targets.
         # KDE recipes pass these pkg-config paths to Qt's CMake dependency scan.
-        opengl_check = ['bash', '-euc', '''
-for module in opengl glx; do
-    directory=$(pkg-config --variable=libdir "$module")
-    case "$module" in opengl) library=libOpenGL.so ;; glx) library=libGLX.so ;; esac
-    test -r "$directory/$library"
-done
-''']
+        opengl_check = ['bash', '-euc', (KDE / 'check-opengl.sh').read_text()]
         if subprocess.run(['chroot', root, *opengl_check]).returncode:
             pacman_retry(guest, ['pacman', '-S', '--noconfirm', 'libglvnd'])
         guest(opengl_check)

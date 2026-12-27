@@ -1,6 +1,5 @@
 """Retire the image-generated GNOME power helper on native package updates."""
 from pathlib import Path
-from shlex import quote
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,57 +38,3 @@ IMAGE_FILES = {
     ),
 }
 RETIRED_OVERLAY = {*IMAGE_FILES, SERVICE_LINK}
-
-
-def commands(package_format):
-    configs = ''.join(f'        /{path}) accepted="{ " ".join(digests)}";;\n'
-                      for path, digests in IMAGE_FILES.items())
-    owner_query = ('dpkg-query --search' if package_format == 'deb' else 'pacman -Qoq')
-    body = f'''\
-unowned() {{
-    ! {owner_query} -- "$1" >/dev/null 2>&1
-}}
-
-image_default() {{
-    [ ! -L "$1" ] && [ -f "$1" ] && unowned "$1" || return 1
-    case "$1" in
-{configs}        *) return 1;;
-    esac
-    checksum=$(sha256sum -- "$1") || return 1
-    case " $accepted " in
-        *" ${{checksum%% *}} "*) return 0;;
-        *) return 1;;
-    esac
-}}
-
-image_default_or_absent() {{
-    if [ -e "$1" ] || [ -L "$1" ]; then
-        image_default "$1"
-    fi
-}}
-
-if image_default_or_absent /{HELPER} && image_default_or_absent /{SERVICE}; then
-    link=/{SERVICE_LINK}
-    if [ -L "$link" ] && [ "$(readlink -- "$link")" = '/{SERVICE}' ] && unowned "$link"; then
-        rm -- "$link"
-    fi
-'''
-    obsolete = ''.join(f' /{path}' for path in IMAGE_FILES if path != POWER_DEFAULTS)
-    defaults = (GNOME_OVERLAY / POWER_DEFAULTS).read_text()
-    body += f'''\
-    for path in{obsolete}; do
-        if image_default "$path"; then rm -- "$path"; fi
-    done
-    defaults=/{POWER_DEFAULTS}
-    if image_default "$defaults"; then
-        tmp=$(mktemp "$defaults.XXXXXX")
-        trap 'rm -f -- "$tmp"' EXIT
-        printf '%s' {quote(defaults)} > "$tmp"
-        chmod 0644 "$tmp"
-        mv -- "$tmp" "$defaults"
-        trap - EXIT
-        if command -v dconf >/dev/null; then dconf update; fi
-    fi
-fi
-'''
-    return body

@@ -1,0 +1,11 @@
+pkgname=@NAME@
+pkgver=@VERSION@
+pkgrel=@REVISION@
+arch=(any)
+pkgdesc="@DESCRIPTION@"
+license=(GPL-2.0-only)
+depends=(@DEPENDS@)
+source=(payload.tar)
+backup=(@BACKUP@)
+sha256sums=(@PAYLOAD_SHA256@)
+package() { bsdtar --no-same-owner -xf "$srcdir/payload.tar" -C "$pkgdir"; }

@@ -22,6 +22,7 @@ if str(ROOT / 'tools') not in sys.path:
 from build.cache import atomic_json, sha
 from desktop.package_build import default_jobs
 from package.archive import debian_identity, pacman_info
+from package.hooks import makepkg_config
 
 
 RECIPE = ROOT / 'linux/packaging/droidloom'
@@ -448,15 +449,8 @@ def build_debian(work, sysroot, package_version, epoch, env):
         sandbox = ['unshare', '--mount', '--propagation', 'private']
         if os.geteuid() != 0:
             sandbox += ['--map-root-user']
-        # The bind mount only exists in the child namespace; the target root is unchanged.
-        subprocess.run([*sandbox, 'sh', '-ec',
-                        'work=$1 sysroot=$2 epoch=$3; shift 3\n'
-                        'mount --bind "$work" "$sysroot/tmp"\n'
-                        'exec chroot "$sysroot" /usr/bin/env LC_ALL=C TZ=UTC '
-                        'SOURCE_DATE_EPOCH="$epoch" DROIDLOOM_PAYLOAD=/tmp/payload '
-                        'sh -ec \'test "$(dpkg --print-architecture)" = arm64; '
-                        'cd /tmp/source-package; exec "$@"\' sh "$@"',
-                        'droidloom-debian', work, sysroot, str(epoch), *command],
+        subprocess.run([*sandbox, 'sh', RECIPE / 'build-debian.sh',
+                        work, sysroot, str(epoch), *command],
                        env=env, check=True)
     return work
 
@@ -468,7 +462,7 @@ def build_pacman(work, policy, env):
     recipe.mkdir()
     shutil.copy2(RECIPE / 'PKGBUILD', recipe)
     config = recipe / 'makepkg.conf'
-    config.write_text('. /etc/makepkg.conf\nCARCH=aarch64\n')
+    config.write_text(makepkg_config())
     subprocess.run(['makepkg', '--noconfirm', '--nodeps', '--config', config], cwd=recipe,
                    env={**env, 'DROIDLOOM_PAYLOAD': str(work / 'payload'),
                         'DROIDLOOM_VERSION': policy['version'],

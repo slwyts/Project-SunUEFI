@@ -105,13 +105,14 @@ KERNEL_FILES = {
     'upstream/v4l2loopback',
 }
 KERNEL_PREFIXES = (
-    'patches/linux/', 'patches/v4l2loopback/', 'linux/configs/',
+    'patches/linux/', 'patches/v4l2loopback/', 'linux/configs/', 'tools/package/kernel-hooks/',
 )
 
 # Official Denial OS specific files (installs signed Denial OS packages on Arch ARM).
 DENIAL_OS_FILES = {
     'config/denial-os.json', 'config/droidloom.json', 'config/keys/denial-repo-key.asc',
     'tools/build/denial.py', 'tools/package/droidloom.py',
+    'linux/packaging/droidloom/build-debian.sh',
 }
 
 # Per-distro / per-desktop narrow routing rules (checked in order after full/non-product).
@@ -205,6 +206,7 @@ SCOPED_RULES = (
         ('linux/bsp/fedora/',),
         FEDORA_TARGETS,
     ),
+    ({'tools/build/policy-rc.d'}, (), (*DEBIAN_TARGETS, *UBUNTU_TARGETS)),
     # Debian-family shared build scripts
     (
         {
@@ -219,7 +221,6 @@ SCOPED_RULES = (
     (
         {
             'tools/build_nyarch_rootfs.py', 'tools/stage_arch_piano.py',
-            'tools/build_arch_package.py', 'tools/build_arch_ffmpeg.py',
             'tools/build/arch_mesa.py', 'tools/desktop/libcamera_arch.py',
             'tools/desktop/pipewire_arch.py',
         },
@@ -316,6 +317,14 @@ def select(files, manual=None):
             continue
         if name == 'config/keys/fedora-45-primary.asc' or name.startswith('linux/bsp/fedora/'):
             selected.update(FEDORA_TARGETS)
+            continue
+        if name.startswith('linux/bsp/steamos/'):
+            selected.add('steamos')
+            continue
+        if (name.startswith('linux/bsp/arch/ffmpeg/') or
+                name in ('tools/build_arch_package.py', 'tools/package/pkgbuild-sources.sh',
+                         'tools/build_arch_ffmpeg.py')):
+            selected.update((*ARCH_TARGETS, 'steamos'))
             continue
         if name in FULL_FILES or _matches_prefix(name, FULL_PREFIXES):
             return DISTROS.copy()

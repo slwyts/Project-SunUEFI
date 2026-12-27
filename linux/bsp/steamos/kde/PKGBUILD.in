@@ -1,0 +1,36 @@
+# Qt ABI used for this build: @QT_VERSION@
+pkgname=@NAME@
+pkgver=@VERSION@
+pkgrel=@RELEASE@
+pkgdesc='KDE desktop component for SteamOS ARM64'
+arch=(aarch64)
+url='https://kde.org/'
+license=(@LICENSE@)
+depends=(@DEPENDENCIES@)
+makedepends=(base-devel cmake ninja extra-cmake-modules kdoctools libglvnd@BUILD_DEPENDENCIES@)
+options=(!lto !debug)
+source=(@SOURCES@)
+sha256sums=(@CHECKSUMS@)
+@PREPARE@
+prepare() {
+  cd "$pkgname-$pkgver"
+  patch --batch --fuzz=0 -p1 -i "$srcdir/@PATCH@"
+}
+@PREPARE@
+build() {
+  local opengl_libdir glx_libdir qt_libdir
+  opengl_libdir=$(pkg-config --variable=libdir opengl)
+  glx_libdir=$(pkg-config --variable=libdir glx)
+  test -r "$opengl_libdir/libOpenGL.so"
+  test -r "$glx_libdir/libGLX.so"
+  qt_libdir=$(pkg-config --variable=libdir Qt6Core)
+  test -r "$qt_libdir/cmake/Qt6/qt.toolchain.cmake"
+  cmake -S "$pkgname-$pkgver" -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$qt_libdir/cmake/Qt6/qt.toolchain.cmake" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_LIBEXECDIR=lib -DCMAKE_LIBRARY_PATH="$opengl_libdir;$glx_libdir;$qt_libdir" -DOPENGL_opengl_LIBRARY="$opengl_libdir/libOpenGL.so" -DOPENGL_glx_LIBRARY="$glx_libdir/libGLX.so" -DBUILD_TESTING=OFF -DBUILD_QCH=OFF
+  cmake --build build -j4
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+@KWIN@  setcap CAP_SYS_NICE=+ep "$pkgdir/usr/bin/kwin_wayland"
+  install -d "$pkgdir/usr/share/licenses/$pkgname"
+  cp -a "$pkgname-$pkgver/LICENSES/." "$pkgdir/usr/share/licenses/$pkgname/"
+}

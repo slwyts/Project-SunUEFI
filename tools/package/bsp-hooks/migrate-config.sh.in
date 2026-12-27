@@ -1,0 +1,54 @@
+unowned() {
+    ! @OWNER_QUERY@ -- "$1" >/dev/null 2>&1
+}
+
+image_default() {
+    [ ! -L "$1" ] && [ -f "$1" ] && unowned "$1" || return 1
+    case "$1" in
+@POWER_CHECKSUMS@
+        *) return 1;;
+    esac
+    checksum=$(sha256sum -- "$1") || return 1
+    case " $accepted " in
+        *" ${checksum%% *} "*) return 0;;
+        *) return 1;;
+    esac
+}
+
+image_default_or_absent() {
+    if [ -e "$1" ] || [ -L "$1" ]; then
+        image_default "$1"
+    fi
+}
+
+if image_default_or_absent /@HELPER@ && image_default_or_absent /@SERVICE@; then
+    link=/@SERVICE_LINK@
+    if [ -L "$link" ] && [ "$(readlink -- "$link")" = '/@SERVICE@' ] && unowned "$link"; then
+        rm -- "$link"
+    fi
+    for path in @OBSOLETE@; do
+        if image_default "$path"; then rm -- "$path"; fi
+    done
+    defaults=/@POWER_PATH@
+    if image_default "$defaults"; then
+        tmp=$(mktemp "$defaults.XXXXXX")
+        trap 'rm -f -- "$tmp"' EXIT
+        printf '%s' @POWER_DEFAULTS@ > "$tmp"
+        chmod 0644 "$tmp"
+        mv -- "$tmp" "$defaults"
+        trap - EXIT
+        if command -v dconf >/dev/null; then dconf update; fi
+    fi
+fi
+legacy=/@OLD_FPRINTD@
+if [ ! -L "$legacy" ] && [ -f "$legacy" ] &&
+   ! @OWNER_QUERY@ -- "$legacy" >/dev/null 2>&1 &&
+   [ "$(stat -c '%a:%u:%g' -- "$legacy")" = 644:0:0 ] &&
+   printf '%s  %s\n' be5b439b5040f08ac2ed132dcf7179e2a2423b2357a11f8ffa3d04ad1190404b "$legacy" | sha256sum --status -c -; then
+    rm -- "$legacy"
+fi
+python3 -I -S - <<'SUNUEFI_FINGERPRINT_CLEANUP'
+@FINGERPRINT_CLEANUP@
+
+remove_on_upgrade(@FORMAT@)
+SUNUEFI_FINGERPRINT_CLEANUP

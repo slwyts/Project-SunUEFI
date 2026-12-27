@@ -11,7 +11,15 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
-from build_chroot import pacman_build_config
+from build_chroot import install_policy_rc_d, pacman_build_config
+
+
+class ServicePolicyTests(unittest.TestCase):
+    def test_installing_packages_does_not_start_services_in_the_guest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            policy = Path(folder) / 'usr/sbin/policy-rc.d'
+            install_policy_rc_d(policy)
+            self.assertEqual(subprocess.run([policy, 'dbus', 'start']).returncode, 101)
 
 
 class PacmanBuildConfigTests(unittest.TestCase):

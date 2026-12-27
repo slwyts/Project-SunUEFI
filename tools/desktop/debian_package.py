@@ -16,6 +16,7 @@ from urllib.parse import unquote
 import urllib.request
 
 from build import debian_snapshot, overlay_release
+from build_chroot import install_policy_rc_d
 from desktop import package_build
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -806,9 +807,7 @@ def build(output, sysroot, jobs, package, patches, runtime, inputs, revision=1,
         if dns.is_symlink():
             dns.unlink()
         dns.write_bytes(Path('/etc/resolv.conf').read_bytes())
-        policy = rootfs / 'usr/sbin/policy-rc.d'
-        policy.write_text('#!/bin/sh\nexit 101\n')
-        policy.chmod(0o755)
+        install_policy_rc_d(rootfs / 'usr/sbin/policy-rc.d')
         # Reuse the target's deb-src configuration rather than adding duplicates.
         prepare_build_indexes(rootfs, guest, refresh=install_dependencies)
         if install_dependencies:

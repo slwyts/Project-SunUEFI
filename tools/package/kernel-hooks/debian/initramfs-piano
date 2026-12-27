@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in prereqs) exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+for module in arm_smmu ufs_qcom phy_qcom_qmp_ufs pinctrl_sm8750; do
+ manual_add_modules "$module"
+done
+# PAS takes the firmware names from the board device tree.
+# Module metadata does not describe these split images.
+for stem in adsp adsp_dtb cdsp cdsp_dtb; do
+ [ -f "/usr/lib/firmware/$stem.mdt" ] || continue
+ for image in /usr/lib/firmware/"$stem".mdt /usr/lib/firmware/"$stem".b[0-9][0-9]; do
+  [ -f "$image" ] || continue
+  rc=0
+  copy_file firmware "$image" || rc=$?
+  [ "$rc" -le 1 ] || exit "$rc"
+ done
+done

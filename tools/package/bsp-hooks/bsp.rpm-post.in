@@ -1,0 +1,4 @@
+if [ -d /etc/selinux/targeted/policy ] && command -v semodule >/dev/null 2>&1; then
+    semodule -i /usr/share/selinux/packages/piano-hardware.pp >/dev/null 2>&1 || true
+fi
+@RELOAD@

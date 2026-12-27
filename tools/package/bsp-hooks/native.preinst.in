@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+for path in @PATHS@; do
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    owner=$(dpkg-query --search "$path" 2>/dev/null || true)
+    case "$owner" in "@PACKAGE@: $path"|"@PACKAGE@:arm64: $path") ;;
+      *) printf "%s\n" "@LABEL@ file already exists: $path ($owner)" >&2
+         printf "%s\n" "@HINT@" >&2
+         exit 1 ;;
+    esac
+  fi
+done

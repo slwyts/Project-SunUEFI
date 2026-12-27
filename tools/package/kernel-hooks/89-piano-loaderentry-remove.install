@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+case "$1:$2" in remove:*-piano-*) ;; *) exit 0 ;; esac
+[ "${KERNEL_INSTALL_LAYOUT:-}" != bls ] || exit 0
+[ "${KERNEL_INSTALL_BOOT_ENTRY_TYPE:-}" != type2 ] || exit 0
+# systemd skips Type 1 removal when another layout is selected.
+for plugin in /etc/kernel/install.d/90-loaderentry.install \
+              /run/kernel/install.d/90-loaderentry.install \
+              /usr/local/lib/kernel/install.d/90-loaderentry.install \
+              /usr/lib/kernel/install.d/90-loaderentry.install; do
+ if [ -e "$plugin" ] || [ -L "$plugin" ]; then
+  [ -f "$plugin" ] && [ -x "$plugin" ] || exit 0
+  KERNEL_INSTALL_LAYOUT=bls "$plugin" "$@"
+  # Let kernel-install remove the matching BLS resource directory.
+  BOOT_ROOT="${KERNEL_INSTALL_BOOT_ROOT:?}" KERNEL_INSTALL_PLUGINS=/usr/bin/true \
+   exec kernel-install --make-entry-directory=yes \
+    --entry-token="literal:${KERNEL_INSTALL_ENTRY_TOKEN:?}" remove "$2"
+ fi
+done

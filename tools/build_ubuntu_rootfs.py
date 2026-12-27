@@ -20,6 +20,7 @@ import stage_piano_full_userspace as userspace
 import stage_piano_kernel_modules as modules
 import stage_piano_ram_hardware as hardware
 from assemble_rootfs import product_fstab
+from build_chroot import install_policy_rc_d
 from build import mesa, overlay_packages, overlay_release, sensors
 from package import camera, keyboard_auth
 from package.archive import debian_identity
@@ -198,10 +199,7 @@ def bootstrap_ubuntu(rootfs, cfg, log):
     for stale in (rootfs / 'etc/apt/sources.list.d').glob('*.sources'):
         stale.unlink()
     release.put(rootfs, 'etc/apt/sources.list.d/ubuntu.sources', ubuntu_sources_deb822(cfg))
-    policy_rc = rootfs / 'usr/sbin/policy-rc.d'
-    policy_rc.parent.mkdir(parents=True, exist_ok=True)
-    policy_rc.write_text('#!/bin/sh\nexit 101\n')
-    policy_rc.chmod(0o755)
+    install_policy_rc_d(release.target(rootfs, 'usr/sbin/policy-rc.d'))
     with release.build_devices(rootfs), release.build_resolver(rootfs):
         _guest_apt(rootfs, ['-o', 'APT::Update::Error-Mode=any', 'update'], log)
         _guest_apt(rootfs, ['upgrade', '-y'], log)

@@ -1,0 +1,13 @@
+for path in @FIRMWARE@; do
+  alternate=${path#/usr}
+  if ! [ "$root${path%/*}" -ef "$root${alternate%/*}" ]; then
+    if [ -e "$root$alternate" ] || [ -L "$root$alternate" ]; then
+      printf "%s\n" "BSP file conflict: $alternate" >&2; exit 1
+    fi
+  fi
+  for alias in "$path.xz" "$path.zst" "$alternate.xz" "$alternate.zst"; do
+    if [ -e "$root$alias" ] || [ -L "$root$alias" ]; then
+      printf "%s\n" "BSP file conflict: $alias" >&2; exit 1
+    fi
+  done
+done

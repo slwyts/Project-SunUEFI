@@ -73,6 +73,9 @@ class SharedProductsTests(unittest.TestCase):
                       'tools/repo/products.py', 'tools/repo/publish.py',
                       'tools/package/85-piano-boot-space.install', 'tools/package/boot.py',
                       'tools/package/95-piano-boot-history.install',
+                      'tools/package/kernel-hooks/rpm/kernel.post.in', 'tools/package/hooks.py',
+                      'tools/package/bsp-hooks/bsp.preinst.in',
+                      'tools/package/makepkg.conf.in', 'tools/package/command-wrapper.sh.in',
                       'tools/package/camera.py', 'tools/build_release_rootfs.py',
                       'tools/build_nyarch_rootfs.py', 'tools/build_steamos_rootfs.py')
         inputs = ('tools/build_product.sh', 'tools/build_android_product_module.py',
@@ -101,6 +104,8 @@ class SharedProductsTests(unittest.TestCase):
         helpers = ('linux/configs/piano_defconfig', 'tools/fdt.py',
                    'tools/package/85-piano-boot-space.install', 'tools/package/boot.py',
                    'tools/package/95-piano-boot-history.install',
+                   'tools/package/kernel-hooks/rpm/kernel.post.in', 'tools/package/hooks.py',
+                   'tools/package/makepkg.conf.in', 'tools/package/command-wrapper.sh.in',
                    'tools/package/kernel.py', 'tools/package/v4l2loopback.py',
                    'tools/package/archive.py', 'tools/package/download.py',
                    'tools/build/cache.py')

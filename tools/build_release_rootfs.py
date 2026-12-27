@@ -26,6 +26,7 @@ import stage_piano_full_userspace as userspace
 import stage_piano_kernel_modules as modules
 import stage_piano_ram_hardware as hardware
 from assemble_rootfs import product_fstab
+from build_chroot import install_policy_rc_d
 from build import debian_snapshot, overlay_packages, overlay_release
 from package_bsp import POWER_PROFILES_PACKAGE
 from make_kernel_initramfs import make_newc, validate_static_arm64_elf
@@ -362,8 +363,7 @@ def prepare_package_build_root(output, desktop, run, *, debian_config=None):
          '--foreign', 'sid', rootfs, archive.mirror])
     run(['chroot', rootfs, '/debootstrap/debootstrap', '--second-stage'])
     debian_snapshot.configure_build_apt(rootfs, archive, signed_by=True)
-    put(rootfs, 'usr/sbin/policy-rc.d', '#!/bin/sh\nexit 101\n')
-    target(rootfs, 'usr/sbin/policy-rc.d').chmod(0o755)
+    install_policy_rc_d(target(rootfs, 'usr/sbin/policy-rc.d'))
     with build_devices(rootfs), build_resolver(rootfs):
         def guest(args):
             return run(['chroot', rootfs, 'env', 'DEBIAN_FRONTEND=noninteractive', *args])
@@ -1188,7 +1188,7 @@ def execute(record):
         if not (out / 'COMPLETE').is_file() or rootfs.stat().st_uid:
             raise ValueError('Debian base build did not complete with native guest ownership')
         archive = debian_archive(rootfs, desktop)
-        put(rootfs, 'usr/sbin/policy-rc.d', '#!/bin/sh\nexit 101\n'); (rootfs / 'usr/sbin/policy-rc.d').chmod(0o755)
+        install_policy_rc_d(target(rootfs, 'usr/sbin/policy-rc.d'))
         if record.get('resume') and not record.get('published_packages'):
             debian_snapshot.configure_build_apt(rootfs, debian_archive_cfg, signed_by=False)
             with build_devices(rootfs), build_resolver(rootfs):

@@ -1,0 +1,3 @@
+if [ "$1" = 0 ] && [ "${SUNUEFI_OFFLINE_ROOTFS:-0}" != 1 ] && command -v bootctl >/dev/null 2>&1 && bootctl is-installed --quiet 2>/dev/null; then
+  kernel-install remove @KERNEL_RELEASE@ || true
+fi

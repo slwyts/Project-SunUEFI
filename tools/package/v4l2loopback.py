@@ -11,6 +11,8 @@ import tarfile
 
 from prepare_linux_modules import modinfo
 from package.archive import debian_identity, pacman_identity, rpm_extract_tar_bytes, rpm_identity
+from package.boot import KERNEL_HOOKS
+from package.hooks import makepkg_config, render
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'upstream/v4l2loopback'
@@ -91,15 +93,9 @@ def package_debian(work, output, module, payload, name, version, release, kernel
         'Maintainer: Project SunUEFI <slwyts@tuta.io>\nSection: kernel\nPriority: optional\n'
         f'Installed-Size: {installed_size}\nDepends: {kernel[0]} (= {kernel[1]}), kmod\n'
         f'Description: {DESCRIPTION}\n')
-    refresh = f'[ ! -d /lib/modules/{release} ] || depmod -a {release}\n'
-    for script, test in (
-            ('postinst', 'case "$1" in\n'
-             '  configure|abort-upgrade|abort-remove|abort-deconfigure)\n'
-             f'    {refresh}    ;;\nesac\n'),
-            ('postrm', '[ "$1" = remove ] || exit 0\n'
-             'command -v depmod >/dev/null || exit 0\n' + refresh)):
+    for script in ('postinst', 'postrm'):
         path = control / script
-        path.write_text('#!/bin/sh\nset -e\n' + test)
+        path.write_text(render(KERNEL_HOOKS / f'debian/v4l2loopback.{script}.in', kernel_release=release))
         path.chmod(0o755)
         subprocess.run(['sh', '-n', path], check=True)
     archive = output / f'{name}_{version}_arm64.deb'
@@ -122,19 +118,14 @@ def package_pacman(work, output, module, payload, name, version, kernel, env):
     license_file = module.parent / 'COPYING'
     shutil.copyfile(module, recipe / module.name)
     shutil.copyfile(license_file, recipe / license_file.name)
-    (recipe / 'PKGBUILD').write_text(
-        f'pkgname={name}\npkgver={upstream_version}\npkgrel={revision}\narch=(aarch64)\n'
-        f'pkgdesc={shlex.quote(DESCRIPTION)}\nurl={shlex.quote(source_pin()["url"])}\n'
-        'license=(GPL-2.0-or-later)\noptions=(!strip !debug)\n'
-        f"depends=('{kernel[0]}={kernel[1]}' kmod)\n"
-        'source=(v4l2loopback.ko COPYING)\n'
-        f'sha256sums=({sha(module)} {sha(license_file)})\n'
-        'package() {\n'
-        f'  install -Dm644 "$srcdir/v4l2loopback.ko" "$pkgdir"/{shlex.quote(payload.as_posix())}\n'
-        '  install -Dm644 "$srcdir/COPYING" "$pkgdir/usr/share/licenses/$pkgname/COPYING"\n'
-        '}\n')
+    (recipe / 'PKGBUILD').write_text(render(
+        KERNEL_HOOKS / 'pacman/v4l2loopback.PKGBUILD.in',
+        name=name, version=upstream_version, revision=revision,
+        description=shlex.quote(DESCRIPTION), url=shlex.quote(source_pin()['url']),
+        kernel=f'{kernel[0]}={kernel[1]}', module_sha256=sha(module),
+        license_sha256=sha(license_file), payload=shlex.quote(payload.as_posix())))
     config = recipe / 'makepkg.conf'
-    config.write_text('. /etc/makepkg.conf\nCARCH=aarch64\n')
+    config.write_text(makepkg_config())
     command = ['makepkg', '--noconfirm', '--nodeps', '--config', config]
     if os.geteuid() == 0:
         # The kernel packager already creates this account and owns the output.
@@ -164,7 +155,7 @@ def package_rpm(work, output, module, payload, name, version, release, kernel, e
     shutil.copyfile(module.parent / 'COPYING', license_dst)
     license_dst.chmod(0o644)
     upstream_version, revision = version.rsplit('-', 1)
-    refresh = f'[ ! -d /usr/lib/modules/{release} ] || depmod -a {release}\n'
+    refresh = render(KERNEL_HOOKS / 'rpm/v4l2loopback.depmod.in', kernel_release=release)
     archive = build_rpm(
         output, tree,
         name=name,

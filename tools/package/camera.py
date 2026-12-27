@@ -26,6 +26,7 @@ from build.cache import atomic_json, sha, source_identity
 from package.archive import debian_identity, pacman_identity, rpm_extract_tar_bytes, rpm_identity
 from build_piano_ram_bootstrap import guest_resolve
 from build_piano_runtime_helpers import CAMERA_RUNTIME_PATHS, build_camera, verify_elf
+from package.hooks import render
 import package_bsp
 
 
@@ -51,6 +52,7 @@ def cache_digest():
     inputs = source_identity(ROOT, (
         'tools/package/camera.py', 'tools/build_piano_runtime_helpers.py',
         'tools/build/cache.py', 'tools/package/archive.py', 'tools/package_bsp.py',
+        *package_bsp.NATIVE_HOOK_INPUTS,
         'linux/userspace/camera', 'linux/bsp/optional/camera', 'patches/demosaic',
     ))
     manifest = json.loads((ROOT / 'linux/bsp/manifest.json').read_text())
@@ -117,23 +119,6 @@ def stage(tree, contents):
         directory.chmod(0o755)
 
 
-def debian_preinst(paths):
-    quoted = ' '.join(shlex.quote('/' + name) for name in sorted(paths))
-    return (
-        '#!/bin/sh\nset -eu\n'
-        f'for path in {quoted}; do\n'
-        '  if [ -e "$path" ] || [ -L "$path" ]; then\n'
-        '    owner=$(dpkg-query --search "$path" 2>/dev/null || true)\n'
-        f'    case "$owner" in "{NAME}: $path"|"{NAME}:arm64: $path") ;;\n'
-        '      *) printf "%s\\n" "Camera file already exists: $path ($owner)" >&2\n'
-        '         printf "%s\\n" "Check ownership before moving it aside." >&2\n'
-        '         exit 1 ;;\n'
-        '    esac\n'
-        '  fi\n'
-        'done\n'
-    )
-
-
 def debian(work, contents, version, kernel_version, epoch, env):
     source = work / 'debian'
     tree = source / NAME
@@ -152,7 +137,10 @@ def debian(work, contents, version, kernel_version, epoch, env):
         '  * Package the Piano camera service and control tool.\n\n'
         f' -- {MAINTAINER}  {format_datetime(datetime.fromtimestamp(epoch, timezone.utc))}\n')
     preinst = source / (NAME + '.preinst')
-    preinst.write_text(debian_preinst(contents))
+    preinst.write_text(render(
+        package_bsp.HOOKS / 'native.preinst.in', package=NAME,
+        paths=shlex.join('/' + name for name in sorted(contents)),
+        label='Camera', hint='Check ownership before moving it aside.'))
     preinst.chmod(0o755)
     env = {**env, 'DEB_HOST_ARCH': 'arm64', 'DEB_RULES_REQUIRES_ROOT': 'no'}
     for command in (['dh_installsystemd', '-p' + NAME, UNIT],
@@ -166,36 +154,11 @@ def debian(work, contents, version, kernel_version, epoch, env):
 
 
 def pacman(work, contents, version, revision, kernel_version, epoch, env):
-    payload = work / 'payload.tar'
-    with tarfile.open(payload, 'w') as archive:
-        for name, (data, mode) in sorted(contents.items()):
-            member = tarfile.TarInfo(name)
-            member.size, member.mode, member.mtime = len(data), mode, epoch
-            member.uname = member.gname = 'root'
-            archive.addfile(member, io.BytesIO(data))
-    configuration_paths = ' '.join(shlex.quote(name) for name in sorted(contents)
-                                   if name.startswith('etc/'))
-    recipe = work / 'PKGBUILD'
-    recipe.write_text(
-        f'pkgname={NAME}\npkgver={version}\npkgrel={revision}\n'
-        f'pkgdesc={shlex.quote(DESCRIPTION)}\nurl={shlex.quote(URL)}\n'
-        'arch=(aarch64)\nlicense=(MIT)\n'
-        f"depends=(systemd kmod piano-device-config 'wireplumber>=0.5' 'linux-piano>={kernel_version}')\n"
-        f'backup=({configuration_paths})\n'
-        'options=(!strip !debug)\nsource=(payload.tar)\nnoextract=(payload.tar)\n'
-        f'sha256sums=({sha(payload)})\n'
-        'package() { bsdtar --no-same-owner -xf "$srcdir/payload.tar" -C "$pkgdir"; }\n')
-    config = work / 'makepkg.conf'
-    config.write_text('. /etc/makepkg.conf\nCARCH=aarch64\n')
-    command = ['makepkg', '--noconfirm', '--nodeps', '--config', config]
-    if account := package_bsp.pacman_builder_account():
-        for path in (work, payload, recipe, config):
-            shutil.chown(path, account.pw_uid, account.pw_gid)
-        command = ['runuser', '-u', account.pw_name, '--', *command]
-    env = {**env, 'PACKAGER': MAINTAINER, 'PKGEXT': '.pkg.tar.zst',
-           **{name: str(work) for name in ('BUILDDIR', 'SRCDEST', 'PKGDEST', 'LOGDEST')}}
-    subprocess.run(command, cwd=work, env=env, check=True)
-    return work / f'{NAME}-{version}-{revision}-aarch64.pkg.tar.zst'
+    return package_bsp.native_pacman_package(
+        work, contents, version, revision, epoch, env,
+        package=NAME, description=DESCRIPTION, url=URL, license_id='MIT',
+        depends=('systemd', 'kmod', 'piano-device-config', 'wireplumber>=0.5',
+                 f'linux-piano>={kernel_version}'))
 
 
 def rpm_archive(work, contents, version, revision, kernel_version, epoch, env):
@@ -215,11 +178,7 @@ def rpm_archive(work, contents, version, revision, kernel_version, epoch, env):
         requires=('systemd', 'kmod', 'piano-device-config', 'wireplumber >= 0.5',
                   f'linux-piano >= {kernel_version}'),
         config_paths=[name for name in contents if name.startswith('etc/')],
-        post=(
-            'if [ -d /run/systemd/system ]; then\n'
-            '  systemctl --system daemon-reload >/dev/null 2>&1 || true\n'
-            'fi\n'
-        ),
+        post=render(package_bsp.HOOKS / 'native.rpm-post'),
         source_date_epoch=epoch,
         env=env,
     )

@@ -5,6 +5,7 @@ Preserve the target's codec configuration and library ABI. SteamOS FFmpeg 8
 and Debian/Nyarch FFmpeg 9 share the same stateful decoder and encoder fixes.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -20,12 +21,14 @@ from build_release_rootfs import build_resolver
 from build import overlay_release
 from desktop import package_build
 from package.archive import pacman_identity
+from package.hooks import render
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 LEGACY_8 = ROOT / 'linux/bsp/patches/ffmpeg/series-8.json'
 SERIES = ROOT / 'patches/ffmpeg'
+RECIPE = ROOT / 'linux/bsp/arch/ffmpeg/PKGBUILD.in'
 UPSTREAM = re.compile(r'[0-9]+(?:\.[0-9]+)+')
 
 
@@ -95,6 +98,7 @@ def installed_options(root):
 def is_current(output, root):
     try:
         record = json.loads((output / 'SOURCE.json').read_text())
+        manifest = json.loads((output / 'manifest.json').read_text())
         target = installed_package(root)
         recorded_target = record['target_package']
         if target != recorded_target and target != {**recorded_target, 'version': record['package_version']}:
@@ -105,15 +109,16 @@ def is_current(output, root):
                    if 'archives' in origin else origin)
         patches = [{'path': str((series_path.parent / row['path']).resolve().relative_to(ROOT)),
                     'sha256': row['sha256']} for row in series['series']]
+        recipe = target_recipe(recorded_target, series, record['original_configuration'])
         return (record['upstream_version'] == series['upstream_version'] and
                 record['local_revision'] == series['local_revision'] and
+                manifest['recipe_sha256'] == hashlib.sha256(recipe.encode()).hexdigest() and
                 record.get('overlay_release') == overlay_release.generation() and
                 record['archive_sha256'] == archive['sha256'] and
                 record['patches'] == patches and
                 all(source.sha(ROOT / row['path']) == row['sha256'] for row in patches) and
                 Path(record['package']).name == record['package'] and
                 source.sha(output / record['package']) == record['package_sha256'] and
-                (output / 'manifest.json').is_file() and
                 installed_options(root) == record['original_configuration'])
     except (OSError, IndexError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
         return False
@@ -141,23 +146,28 @@ def rebuilt_release(major, rebuild, series):
 
 
 def package_recipe(version, epoch, pkgrel, options, deps, provides, *, qt_faststart):
-    quote_array = lambda values: '(' + ' '.join(shlex.quote(v) for v in values) + ')'
-    build_tools = "  make tools/qt-faststart\n" if qt_faststart else ""
-    install_tools = ('  install -Dm755 tools/qt-faststart "$pkgdir/usr/bin/qt-faststart"\n'
-                     if qt_faststart else '')
-    return (
-        f"pkgname=ffmpeg\npkgver={version}\npkgrel={pkgrel}\n"
-        f"epoch={epoch}\npkgdesc='FFmpeg with Piano stateful V4L2 fixes'\n"
-        "arch=(aarch64)\nurl=https://ffmpeg.org\nlicense=(GPL-3.0-or-later)\n"
-        "options=(!debug !lto)\n"
-        f"depends={quote_array(deps)}\nprovides={quote_array(provides)}\n"
-        "build() {\n  cd \"$startdir/ffmpeg-source\"\n"
-        f"  ./configure {shlex.join(options)}\n  make\n{build_tools}"
-        "}\n"
-        "package() {\n  cd \"$startdir/ffmpeg-source\"\n"
-        "  make DESTDIR=\"$pkgdir\" install\n"
-        f"{install_tools}"
-        "  install -Dm644 COPYING.GPLv3 \"$pkgdir/usr/share/licenses/ffmpeg/COPYING.GPLv3\"\n}\n")
+    fields = {
+        'VERSION': shlex.quote(version),
+        'RELEASE': shlex.quote(pkgrel),
+        'EPOCH': shlex.quote(epoch),
+        'DEPENDENCIES': shlex.join(deps),
+        'PROVIDES': shlex.join(provides),
+        'CONFIGURE': shlex.join(options),
+    }
+    return render(RECIPE, QT_FASTSTART='' if qt_faststart else None, **fields)
+
+
+def target_recipe(target, series, options):
+    # Retain Arch's package release ordering while identifying our rebuild.
+    package_version = target['version']
+    release = package_version.rsplit('-', 1)[1]
+    if not re.fullmatch(r'\d+(?:\.\d+)?', release):
+        raise ValueError('Unsupported pacman package release: ' + release)
+    major, _, rebuild = release.partition('.')
+    pkgrel = overlay_release.pacman_release(rebuilt_release(major, rebuild, series))
+    epoch = package_version.split(':')[0] if ':' in package_version else '0'
+    return package_recipe(series['upstream_version'], epoch, pkgrel, options,
+                          target['depends'], target['provides'], qt_faststart=target['qt_faststart'])
 
 
 def build(root, output, resume=False):
@@ -168,18 +178,8 @@ def build(root, output, resume=False):
         raise ValueError('Use a new output below build/')
     target_package = installed_package(root)
     options = installed_options(root)
-    deps, provides = target_package['depends'], target_package['provides']
-    package_version = target_package['version']
-    upstream_version = package_version.split(':')[-1]
-    series_path, series = source_series(package_version)
-    version = series['upstream_version']
-    # Retain Arch's package release ordering while identifying our rebuild.
-    release = upstream_version.rsplit('-', 1)[1]
-    if not re.fullmatch(r'\d+(?:\.\d+)?', release):
-        raise ValueError('Unsupported pacman package release: ' + release)
-    major, _, rebuild = release.partition('.')
-    pkgrel = overlay_release.pacman_release(rebuilt_release(major, rebuild, series))
-    epoch = package_version.split(':')[0] if ':' in package_version else '0'
+    series_path, series = source_series(target_package['version'])
+    recipe = target_recipe(target_package, series, options)
     output.mkdir(parents=True, exist_ok=resume)
     provenance = (json.loads((output / 'source/SOURCE.json').read_text())
                   if resume else source.prepare(output / 'source', series=series_path))
@@ -196,15 +196,13 @@ def build(root, output, resume=False):
     guest_work.mkdir(parents=True, exist_ok=resume)
     if not (guest_work / 'ffmpeg-source').exists():
         shutil.copytree(output / 'source', guest_work / 'ffmpeg-source')
-    recipe = package_recipe(version, epoch, pkgrel, options, deps, provides,
-                            qt_faststart=target_package['qt_faststart'])
     (guest_work / 'PKGBUILD').write_text(recipe)
     with build_resolver(root), guest_environment(root) as guest:
         dependencies = ['base-devel', 'clang', 'ccache',
                'nasm', 'amf-headers', 'avisynthplus', 'ffnvcodec-headers',
                'frei0r-plugins', 'ladspa', 'opencl-headers', 'vulkan-headers',
                *series.get('pacman_makedepends', ()),
-               *deps]
+               *target_package['depends']]
         # SteamOS retains some base-only packages and virtual soname
         # dependencies. Do not ask the repository to reinstall satisfied ones.
         missing = subprocess.run(['chroot', root, 'pacman', '-T', *dependencies],

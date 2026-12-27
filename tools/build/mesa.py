@@ -524,21 +524,7 @@ def arch_recipe(output, steamos=False):
     prepare += '  mkdir -p "mesa-$_pkgver/subprojects/packagecache"\n'
     prepare += '  cp "' + wrap['source_filename'] + '" "mesa-$_pkgver/subprojects/packagecache/"\n}\n'
     recipe += '\n' + prepare
-    recipe += '\npkgname=(deckard-mesa-linux-aarch64)\n'
-    recipe += 'pkgbase=deckard-mesa-linux-aarch64\n'
-    recipe += 'pkgdesc="Official Mesa development drivers for the SteamOS native runtime"\n'
-    recipe += 'provides=("mesa=$epoch:$pkgver-$pkgrel" "mesa-libgl=$epoch:$pkgver-$pkgrel" '
-    recipe += 'opengl-driver vulkan-driver opencl-driver)\n'
-    recipe += 'conflicts=(mesa mesa-libgl deckard-mesa-linux-aarch64-assert)\n'
-    recipe += 'depends=(expat glibc libdrm libelf gcc-libs libglvnd libx11 libxcb libxext '
-    recipe += 'libxshmfence libxxf86vm llvm-libs lm_sensors spirv-tools wayland zlib zstd '
-    recipe += 'libdisplay-info systemd-libs vulkan-icd-loader xcb-util-keysyms libclc clang)\n'
-    recipe += 'makedepends=(${makedepends[@]/libgcc/gcc-libs})\n'
-    recipe += 'makedepends=(${makedepends[@]/libstdc++/gcc-libs})\n'
-    recipe += 'options+=(!debug)\n'
-    recipe += '\n# Replace Vulkan/GL together, retaining Valve\'s native package identity.\n'
-    recipe += '\npackage() {\n  meson install -C build --destdir "$pkgdir" --no-rebuild --skip-subprojects\n'
-    recipe += '  install -Dm644 "mesa-$_pkgver/docs/license.rst" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"\n}\n'
+    recipe += '\n' + (ROOT / 'linux/bsp/steamos/mesa/PKGBUILD.append').read_text()
     (output / 'PKGBUILD').write_text(recipe)
     arch_provenance(output, patches)
     return output

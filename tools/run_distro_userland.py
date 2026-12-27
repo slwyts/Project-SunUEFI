@@ -16,15 +16,7 @@ import subprocess
 from prepare_distro_host_tools import inspect
 
 ROOT=Path(__file__).resolve().parents[1]
-PROBE='''set -eu
-cat /etc/os-release
-dpkg --print-architecture
-getconf LONG_BIT
-getconf GNU_LIBC_VERSION
-bash --version | head -n 1
-printf piano-arm64 | sha256sum
-/bin/bash -c 'printf "%s\\n" child-exec-ok'
-'''
+PROBE = ROOT / 'tools/dev/probe_distro_userland.sh'
 PRIVATE_BINFMT_SETUP=r'''
 import os,sys,subprocess
 # This process already has a private user/mount namespace and subordinate IDs.
@@ -115,7 +107,8 @@ if __name__=='__main__':
     args=parser.parse_args()
     command=args.command
     if command[:1]==['--']:command=command[1:]
-    if not command:command=['/usr/bin/bash','-c',PROBE]
+    if not command:
+        command = ['/usr/bin/bash', '-c', PROBE.read_text()]
     result=run(args.rootfs,args.tools,command,args.log,args.writable,backend=args.backend)
     print(json.dumps(result,indent=2))
     raise SystemExit(result['exit_code'])

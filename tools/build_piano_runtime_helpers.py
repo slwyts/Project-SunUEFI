@@ -16,7 +16,7 @@ import struct
 import subprocess
 
 from desktop import prepare_kernel_llvm
-from package import audio_dap, v4l2loopback
+from package import audio_dap, hooks, v4l2loopback
 
 ROOT=Path(__file__).resolve().parents[1]
 PUBLIC_COMMIT='a75f8c5d5fa099d65c171ac839c2e3bb6c63ec45'
@@ -553,9 +553,15 @@ def build(args):
         public, output, flags, uapi, pen_record, qemu, env, ('-fuse-ld=lld',))
     files.update(helper_files)
     inputs.update(helper_sources)
-    wrapper=output/'host-bin';wrapper.mkdir();exe=wrapper/'alsatplg';launch=[alsa['loader'],'--library-path',str(alsa_root/'usr/lib/x86_64-linux-gnu'),str(alsa_root/'usr/bin/alsatplg')]
-    import shlex
-    exe.write_text('#!/bin/sh\nexec '+shlex.join(launch)+' "$@"\n');exe.chmod(0o755);top_env=env.copy();top_env['PATH']=str(wrapper)+os.pathsep+top_env['PATH']
+    wrapper = output / 'host-bin'
+    wrapper.mkdir()
+    launch = [alsa['loader'], '--library-path', str(alsa_root / 'usr/lib/x86_64-linux-gnu'),
+              str(alsa_root / 'usr/bin/alsatplg')]
+    hooks.write_wrapper(wrapper / 'alsatplg', launch)
+    inputs[str(hooks.COMMAND_WRAPPER)] = sha(hooks.COMMAND_WRAPPER)
+    inputs[hooks.__file__] = sha(Path(hooks.__file__))
+    top_env = env.copy()
+    top_env['PATH'] = str(wrapper) + os.pathsep + top_env['PATH']
     tplg=build_topology(public,args.macros.resolve(),output/'firmware',top_env)
     if sha(tplg)!=TOPOLOGY_PIN:raise ValueError('Public topology differs from validated repeat build')
     run([*launch,'-d',tplg,'-o',output/'topology-decoded.conf'],env,log)

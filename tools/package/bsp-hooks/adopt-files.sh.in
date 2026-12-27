@@ -1,0 +1,11 @@
+      "")
+        checksum=
+        case "$path" in
+@CHECKSUMS@
+        esac
+        if [ -n "$checksum" ] && [ ! -L "$root$path" ] && [ -f "$root$path" ] &&
+           [ "$(stat -c %a -- "$root$path")" = 644 ] &&
+           printf "%s  %s\n" "$checksum" "$root$path" | sha256sum --quiet -c -; then
+          continue
+        fi
+        printf "%s\n" "BSP file conflict: $path" >&2; exit 1 ;;

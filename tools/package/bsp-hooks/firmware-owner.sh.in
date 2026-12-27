@@ -1,0 +1,13 @@
+    case "$path" in
+      /@FIRMWARE_ROOT@*)
+        alternate=${path#/usr}
+        if [ "$root${path%/*}" -ef "$root${alternate%/*}" ]; then
+          alias_owner=$(dpkg-query --search "$alternate" 2>/dev/null || true)
+          case "$alias_owner" in
+            "") ;;
+            "@PACKAGE@: $alternate"|"@PACKAGE@:@ARCH@: $alternate")
+              [ -n "$owned" ] || owned="@PACKAGE@: $path" ;;
+            *) printf "%s\n" "BSP file conflict: $alternate ($alias_owner)" >&2; exit 1 ;;
+          esac
+        fi ;;
+    esac

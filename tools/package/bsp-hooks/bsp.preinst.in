@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+root=${DPKG_ROOT:-}
+@FIRMWARE_CONFLICTS@
+# Refuse other packages and modified files from a generated image.
+for path in @PATHS@; do
+  if [ -e "$root$path" ] || [ -L "$root$path" ]; then
+    owned=$(dpkg-query --search "$path" 2>/dev/null || true)
+@ALIAS_OWNER@
+    case "$owned" in "@PACKAGE@: $path"|"@PACKAGE@:@ARCH@: $path") ;;
+@ADOPTION@
+      *) printf "%s\n" "BSP file conflict: $path ($owned)" >&2; exit 1 ;;
+    esac
+  fi
+done

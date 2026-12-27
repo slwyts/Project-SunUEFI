@@ -13,32 +13,20 @@ import zipfile
 from prepare_steamos_rootfs import download
 
 ROOT = Path(__file__).resolve().parents[1]
+FIRST_LAUNCH = ROOT / 'linux/bsp/steamos/steam-first-launch.sh'
 
 
 def source_record():
     return {**json.loads((ROOT / 'config/steam-client.json').read_text()),
-            'builder_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
+            'builder_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            'first_launch_sha256': hashlib.sha256(FIRST_LAUNCH.read_bytes()).hexdigest()}
 
 
 def enable_first_launch(root):
     launcher = root / 'usr/lib/steam/bin_steam.sh'
     text = launcher.read_text()
     old = 'exec "$LAUNCHSTEAMDIR/$LAUNCHSTEAMPLATFORM/steam" "$@"'
-    new = '''# SunUEFI: Frame assumes its client has already been installed by SteamVR.
-# Use the launcher's own bootstrap functions for an ordinary first login.
-if ! check_bootstrap "$LAUNCHSTEAMDIR" "$*"; then
-    install_bootstrap "$DEFAULTSTEAMDIR"
-fi
-ln -fns "$LAUNCHSTEAMDIR" "$STEAMCONFIG/root"
-ln -fns "$LAUNCHSTEAMDIR/linuxarm64" "$STEAMCONFIG/sdkarm64"
-export LD_LIBRARY_PATH="$LAUNCHSTEAMDIR/$LAUNCHSTEAMPLATFORM${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-cd "$LAUNCHSTEAMDIR"
-mkdir -p logs
-while :; do
-    status=0
-    "$LAUNCHSTEAMDIR/$LAUNCHSTEAMPLATFORM/steam" "$@" >>logs/console-linux.txt 2>&1 || status=$?
-    [ "$status" = 42 ] || exit "$status"
-done'''
+    new = FIRST_LAUNCH.read_text().removesuffix('\n')
     if new in text:
         return
     previous = new.replace(

@@ -13,21 +13,16 @@ import build_arch_package as builder
 
 
 class SourceStagingTests(unittest.TestCase):
-    def guest(self, output):
-        def guest(args, **kwargs):
-            return type('Result', (), {'stdout': output})()
-
-        return guest
-
     def test_remote_sources_use_recipe_names_and_checksums(self):
         digest = 'a' * 64
-        output = '\n'.join([
-            'https://download.kde.org/stable/plasma/6.6.5/kwin-6.6.5.tar.xz\t' + digest,
-            'https://download.kde.org/stable/plasma/6.6.5/kwin-6.6.5.tar.xz.sig\tSKIP',
-            '0001-local.patch\tSKIP',
-            'renamed.tar.xz::https://example.org/files/archive.tar.xz\t' + digest,
-        ]) + '\n'
-        self.assertEqual(builder.source_entries(self.guest(output), '/work'), [
+        with tempfile.TemporaryDirectory(prefix='Arch package ') as folder:
+            (Path(folder) / 'PKGBUILD').write_text(
+                'url=https://download.kde.org/stable/plasma/6.6.5/kwin-6.6.5.tar.xz\n'
+                'source=("$url" "$url.sig" 0001-local.patch '
+                '"renamed.tar.xz::https://example.org/files/archive.tar.xz")\n'
+                f'sha256sums=({digest} SKIP SKIP {digest})\n')
+            entries = builder.source_entries(builder.run, folder)
+        self.assertEqual(entries, [
             ('kwin-6.6.5.tar.xz',
              'https://download.kde.org/stable/plasma/6.6.5/kwin-6.6.5.tar.xz', digest),
             ('kwin-6.6.5.tar.xz.sig',
@@ -36,12 +31,11 @@ class SourceStagingTests(unittest.TestCase):
         ])
 
     def test_staging_skips_cached_files_and_downloads_the_rest(self):
-        output = '\n'.join([
-            'https://example.org/a.tar.xz\t' + 'b' * 64,
-            'https://example.org/b.tar.xz\tSKIP',
-        ]) + '\n'
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
+            (work / 'PKGBUILD').write_text(
+                'source=(https://example.org/a.tar.xz https://example.org/b.tar.xz)\n'
+                f'sha256sums=({"b" * 64} SKIP)\n')
             (work / 'a.tar.xz').write_bytes(b'cached')
             downloads = []
 
@@ -50,7 +44,7 @@ class SourceStagingTests(unittest.TestCase):
                 target.write_bytes(b'fetched')
 
             with patch.object(builder, 'download_source', side_effect=download):
-                builder.stage_sources(self.guest(output), '/work', work)
+                builder.stage_sources(builder.run, folder, work)
             self.assertEqual(downloads, [('https://example.org/b.tar.xz', 'b.tar.xz', None)])
 
     def test_download_verifies_the_expected_checksum(self):

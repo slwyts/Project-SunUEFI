@@ -20,6 +20,8 @@ from build_piano_full_kernel import (kernel_build_environment, kernel_release_ma
                                      release_kernel_policy, toolchain)
 from package import download
 from package.archive import debian_identity, pacman_identity, rpm_extract_tar_bytes, rpm_identity
+from package.boot import KERNEL_HOOKS, add_packages, dtb_package_name
+from package.hooks import render
 from stage_piano_kernel_modules import inspect
 
 DEBIAN_REVISION = 2
@@ -60,8 +62,6 @@ def package_versions(kernel_version, release, package_format, epoch):
 
 
 def debian_image_dependencies(kernel_version, release, release_epoch):
-    from package.boot import dtb_package_name
-
     # Do not change the image package when only package_epoch advances.
     _, boot_version = package_versions(kernel_version, release, 'debian', release_epoch)
     return (f'{dtb_package_name(release)}, '
@@ -416,19 +416,8 @@ def build_packages(plan):
                 arch='aarch64',
                 summary='Project SunUEFI Linux kernel image and modules for Piano',
                 license_id='GPL-2.0-only',
-                post=(
-                    f'depmod -a {release} || true\n'
-                    'if [ "${SUNUEFI_OFFLINE_ROOTFS:-0}" != 1 ] && command -v bootctl >/dev/null 2>&1 && '
-                    'bootctl is-installed --quiet 2>/dev/null; then\n'
-                    f'  kernel-install add {release} /usr/lib/modules/{release}/vmlinuz || true\n'
-                    'fi\n'
-                ),
-                preun=(
-                    'if [ "$1" = 0 ] && [ "${SUNUEFI_OFFLINE_ROOTFS:-0}" != 1 ] && '
-                    'command -v bootctl >/dev/null 2>&1 && bootctl is-installed --quiet 2>/dev/null; then\n'
-                    f'  kernel-install remove {release} || true\n'
-                    'fi\n'
-                ),
+                post=render(KERNEL_HOOKS / 'rpm/kernel.post.in', kernel_release=release),
+                preun=render(KERNEL_HOOKS / 'rpm/kernel.preun.in', kernel_release=release),
                 source_date_epoch=int(plan['package_epoch']),
                 env=env,
             )
@@ -503,7 +492,6 @@ def build_packages(plan):
         else:
             verify_image(path, plan['format'], plan['kernel_release'], image_digest,
                          manifest['modules'])
-    from package.boot import add_packages
     from package.v4l2loopback import build_package as build_camera_module
     archive, name, version = build_camera_module(plan, image_archive, env)
     selected.append(archive)

@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tarfile
 from urllib.parse import urlsplit
-from build_chroot import guest_command, pacman_build_config, stop_helpers
+from build_chroot import guest_command, install_policy_rc_d, pacman_build_config, stop_helpers
 from build_piano_ram_bootstrap import guest_resolve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -303,7 +303,8 @@ def execute(result, *, defer_denial=False):
                              ('stdout', '/proc/self/fd/1'), ('stderr', '/proc/self/fd/2')):
             (root / 'dev' / name).symlink_to(target)
         inside(root, root / 'etc/resolv.conf').unlink(missing_ok=True); shutil.copyfile('/etc/resolv.conf', root / 'etc/resolv.conf')
-        policy = inside(root, root / 'usr/sbin/policy-rc.d'); policy.parent.mkdir(parents=True, exist_ok=True); policy.write_text('#!/bin/sh\nexit 101\n'); policy.chmod(0o755)
+        policy = inside(root, root / 'usr/sbin/policy-rc.d')
+        install_policy_rc_d(policy)
         manager = 'arch' if profile['id'] == 'arch' else 'apt'
         if manager == 'apt':
             rows = profile.get('sources') if profile['id'] != 'deepin' else deepin_sources(Path(result['sources_list']).read_text(), result['target']['suite'])

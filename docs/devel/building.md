@@ -354,6 +354,12 @@ SteamOS 的 `linux-firmware-qcom` 提供。原厂 AQE、SQE 与这些公开版�
 SunUEFI 固件和 Android 引导助手使用另一条更新链；安装 Linux 内核或硬件包
 不应顺带覆盖 Android BOOT。
 
+### 维护打包脚本
+
+内核、设备树和 v4l2loopback 的安装脚本在 [kernel-hooks](../../tools/package/kernel-hooks/)，设备配置、固件、相机和键盘认证的安装脚本在 [bsp-hooks](../../tools/package/bsp-hooks/)。Arch 和 SteamOS 的发行版配方分别放在 [arch](../../linux/bsp/arch/) 和 [steamos](../../linux/bsp/steamos/) 下。
+
+固定脚本直接使用原文件。需要填入版本、架构或文件列表时，用 `.in` 模板和 [package.hooks](../../tools/package/hooks.py) 中的 `render`。它只替换一遍 `@NAME@`，值为 `None` 时省略整行。`$变量` 和 `${变量}` 由 Shell 在运行时展开。把数据填入 Shell 命令前，在调用处用 `shlex.quote` 或 `shlex.join` 处理参数。
+
 ### 内核软件包
 
 Debian 优先复用选定内核的 `make bindeb-pkg`，提供按 ABI 版本命名的

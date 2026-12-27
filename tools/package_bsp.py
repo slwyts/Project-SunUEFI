@@ -2,6 +2,7 @@
 """Inspect, stage and package Piano device support offline."""
 import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -12,15 +13,23 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 from build_piano_ram_bootstrap import guest_resolve
-from build import overlay_release
+from build import cache, overlay_release
 from desktop import power_migration
 from package import fingerprint_migration
+from package.hooks import makepkg_config, render
 
 ROOT = Path(__file__).resolve().parents[1]
 BSP = ROOT / 'linux/bsp'
+HOOKS = ROOT / 'tools/package/bsp-hooks'
+NATIVE_HOOK_INPUTS = (
+    'tools/package/hooks.py', 'tools/package/bsp-hooks/native.preinst.in',
+    'tools/package/bsp-hooks/native.PKGBUILD.in', 'tools/package/bsp-hooks/native.rpm-post',
+    'tools/package/makepkg.conf.in',
+)
 NAME = 'piano-device-config'
 TOUCH_PACKAGE = 'piano-firmware-touch'
 TOUCH_MANIFEST = ROOT / 'vendor/firmware/piano-touch/manifest.json'
@@ -50,7 +59,6 @@ FIRMWARE_PACKAGES = (*STOCK_FIRMWARE, TOPOLOGY_PACKAGE)
 FIRMWARE_ROOT = 'usr/lib/firmware/'
 FIRMWARE_COMPRESSION_SUFFIXES = ('.xz', '.zst')
 OLD_FPRINTD_DROP_IN = 'usr/lib/systemd/system/fprintd.service.d/20-piano.conf'
-OLD_FPRINTD_SHA256 = 'be5b439b5040f08ac2ed132dcf7179e2a2423b2357a11f8ffa3d04ad1190404b'
 
 
 def package_description(package):
@@ -438,96 +446,42 @@ def stage(args, inspected=None):
 
 
 def preinst(paths, package=NAME, *, architecture='all', adopt=None):
-    guard = '#!/bin/sh\nset -eu\nroot=${DPKG_ROOT:-}\n'
-    check_alias_owner = ''
+    conflicts = alias_owner = adoption = None
     if package in FIRMWARE_PACKAGES:
-        firmware = ' '.join(shlex.quote('/' + name) for name in paths if name.startswith(FIRMWARE_ROOT))
-        guard += (f'for path in {firmware}; do\n'
-                  '  alternate=${path#/usr}\n'
-                  '  if ! [ "$root${path%/*}" -ef "$root${alternate%/*}" ]; then\n'
-                  '    if [ -e "$root$alternate" ] || [ -L "$root$alternate" ]; then\n'
-                  '      printf "%s\\n" "BSP file conflict: $alternate" >&2; exit 1\n'
-                  '    fi\n'
-                  '  fi\n'
-                  '  for alias in "$path.xz" "$path.zst" "$alternate.xz" "$alternate.zst"; do\n'
-                  '    if [ -e "$root$alias" ] || [ -L "$root$alias" ]; then\n'
-                  '      printf "%s\\n" "BSP file conflict: $alias" >&2; exit 1\n'
-                  '    fi\n'
-                  '  done\n'
-                  'done\n')
-        # dpkg-query matches the path recorded in the package database.
-        # A merged /lib may refer to the same file with a different owner entry.
-        check_alias_owner = (
-            '    case "$path" in\n'
-            f'      /{FIRMWARE_ROOT}*)\n'
-            '        alternate=${path#/usr}\n'
-            '        if [ "$root${path%/*}" -ef "$root${alternate%/*}" ]; then\n'
-            '          alias_owner=$(dpkg-query --search "$alternate" 2>/dev/null || true)\n'
-            '          case "$alias_owner" in\n'
-            '            "") ;;\n'
-            f'            "{package}: $alternate"|"{package}:{architecture}: $alternate")\n'
-            f'              [ -n "$owned" ] || owned="{package}: $path" ;;\n'
-            '            *) printf "%s\\n" "BSP file conflict: $alternate ($alias_owner)" >&2; exit 1 ;;\n'
-            '          esac\n'
-            '        fi ;;\n'
-            '    esac\n')
-    quoted = ' '.join(shlex.quote('/' + name) for name in paths)
-    adoption = ''
+        firmware = shlex.join('/' + name for name in paths if name.startswith(FIRMWARE_ROOT))
+        conflicts = render(HOOKS / 'firmware-conflicts.sh.in', firmware=firmware)
+        # On merged /usr, dpkg may record ownership under the /lib alias.
+        alias_owner = render(HOOKS / 'firmware-owner.sh.in', package=package,
+                             arch=architecture, firmware_root=FIRMWARE_ROOT)
     if adopt:
-        cases = ''.join(
-            f'          {shlex.quote("/" + name)}) checksum={row["sha256"]} ;;\n'
+        checksums = '\n'.join(
+            f'          {shlex.quote("/" + name)}) checksum={shlex.quote(row["sha256"])} ;;'
             for name, row in adopt.items())
-        adoption = (
-            '      "")\n'
-            '        checksum=\n'
-            '        case "$path" in\n' + cases +
-            '        esac\n'
-            '        if [ -n "$checksum" ] && [ ! -L "$root$path" ] && [ -f "$root$path" ] &&\n'
-            '           [ "$(stat -c %a -- "$root$path")" = 644 ] &&\n'
-            '           printf "%s  %s\\n" "$checksum" "$root$path" | sha256sum --quiet -c -; then\n'
-            '          continue\n'
-            '        fi\n'
-            '        printf "%s\\n" "BSP file conflict: $path" >&2; exit 1 ;;\n')
-    return (guard +
-            '# Refuse other packages and modified files from a generated image.\n'
-            f'for path in {quoted}; do\n'
-            '  if [ -e "$root$path" ] || [ -L "$root$path" ]; then\n'
-            '    owned=$(dpkg-query --search "$path" 2>/dev/null || true)\n' +
-            check_alias_owner +
-            f'    case "$owned" in "{package}: $path"|"{package}:{architecture}: $path") ;;\n' +
-            adoption +
-            '      *) printf "%s\\n" "BSP file conflict: $path ($owned)" >&2; exit 1 ;;\n'
-            '    esac\n'
-            '  fi\n'
-            'done\n')
-
-
-def reload_systemd():
-    return ('if [ -d /run/systemd/system ]; then\n'
-            '    systemctl --system daemon-reload >/dev/null || true\n'
-            'fi\n')
+        adoption = render(HOOKS / 'adopt-files.sh.in', checksums=checksums)
+    return render(HOOKS / 'bsp.preinst.in', package=package, arch=architecture,
+                  paths=shlex.join('/' + name for name in paths),
+                  firmware_conflicts=conflicts, alias_owner=alias_owner, adoption=adoption)
 
 
 def config_install_script(package_format):
-    owner = 'dpkg-query --search' if package_format == 'deb' else 'pacman -Qoq'
-    body = power_migration.commands(package_format) + f'''\
-legacy=/{OLD_FPRINTD_DROP_IN}
-if [ ! -L "$legacy" ] && [ -f "$legacy" ] &&
-   ! {owner} -- "$legacy" >/dev/null 2>&1 &&
-   [ "$(stat -c '%a:%u:%g' -- "$legacy")" = 644:0:0 ] &&
-   printf '%s  %s\\n' {OLD_FPRINTD_SHA256} "$legacy" | sha256sum --status -c -; then
-    rm -- "$legacy"
-fi
-'''
-    body += ("python3 -I -S - <<'SUNUEFI_FINGERPRINT_CLEANUP'\n"
-             + Path(fingerprint_migration.__file__).read_text()
-             + f"\nremove_on_upgrade({package_format!r})\n"
-             + 'SUNUEFI_FINGERPRINT_CLEANUP\n')
+    owner = {'deb': 'dpkg-query --search', 'pacman': 'pacman -Qoq'}[package_format]
+    checksums = '\n'.join(
+        f'        {shlex.quote("/" + path)}) accepted="{" ".join(digests)}";;'
+        for path, digests in power_migration.IMAGE_FILES.items())
+    obsolete = shlex.join('/' + path for path in power_migration.IMAGE_FILES
+                          if path != power_migration.POWER_DEFAULTS)
+    defaults = power_migration.GNOME_OVERLAY / power_migration.POWER_DEFAULTS
+    body = render(HOOKS / 'migrate-config.sh.in', owner_query=owner,
+                  power_checksums=checksums, obsolete=obsolete,
+                  helper=power_migration.HELPER, service=power_migration.SERVICE,
+                  service_link=power_migration.SERVICE_LINK, power_path=power_migration.POWER_DEFAULTS,
+                  power_defaults=shlex.quote(defaults.read_text()), old_fprintd=OLD_FPRINTD_DROP_IN,
+                  fingerprint_cleanup=Path(fingerprint_migration.__file__).read_text(),
+                  format=repr(package_format))
     if package_format == 'deb':
-        return ('#!/bin/sh\nset -eu\n[ "$1" = configure ] || exit 0\n' + body +
-                reload_systemd())
-    return ('post_install() (\n    set -eu\n' + body +
-            ')\n\npost_upgrade() { post_install; }\n')
+        return render(HOOKS / 'bsp.maintscript.in', action='configure', migration=body,
+                      reload=render(HOOKS / 'reload-systemd.sh'))
+    return render(HOOKS / 'bsp.install.in', migration=body)
 
 
 def debian_package(output, tree, report, configuration):
@@ -578,8 +532,8 @@ def debian_package(output, tree, report, configuration):
         migration.chmod(0o755)
         subprocess.run(['/bin/sh', '-n', migration], check=True)
         remove = control / 'postrm'
-        remove.write_text('#!/bin/sh\nset -eu\n[ "$1" = remove ] || exit 0\n' +
-                          reload_systemd())
+        remove.write_text(render(HOOKS / 'bsp.maintscript.in', action='remove', migration=None,
+                                 reload=render(HOOKS / 'reload-systemd.sh')))
         remove.chmod(0o755)
         subprocess.run(['/bin/sh', '-n', remove], check=True)
     artifact = output / f"{package}_{report['version']}_{architecture}.deb"
@@ -599,46 +553,26 @@ def pacman_sources(directory, tree, report, configuration):
     subprocess.run(['tar', '--sort=name', '--numeric-owner', '--owner=0', '--group=0',
                     '--mtime=@0', '--format=pax', '--pax-option=delete=atime,delete=ctime',
                     '-C', tree, '-cf', archive, '.'], check=True)
-    depends = ' '.join(map(shlex.quote, report['depends']))
-    backup = ' '.join(map(shlex.quote, configuration))
     license_ids = {name: 'LicenseRef-Proprietary' for name in STOCK_FIRMWARE}
     license_ids[TOPOLOGY_PACKAGE] = 'BSD-3-Clause'
     license_ids[POWER_PROFILES_PACKAGE] = 'MIT'
     license_ids[FINGERPRINT_TOOLS] = "BSD-3-Clause BSD-3-Clause-Clear 'GPL-2.0-only WITH Linux-syscall-note'"
-    install = ''
+    install = None
     if package == NAME:
         migration = directory / (NAME + '.install')
         migration.write_text(config_install_script('pacman'))
         subprocess.run(['/bin/sh', '-n', migration], check=True)
-        install = f'install={migration.name}\n'
-    compress = ''
+        install = migration.name
+    compress = None
     if package in PUBLISHED_STOCK_FIRMWARE:
-        firmware = ' '.join(map(shlex.quote, report['payload_files']))
-        # The raw file takes precedence over either compression format.
-        # Including both variants lets ALPM detect those conflicts before extraction.
-        compress = (
-            '  local firmware raw\n'
-            f'  for firmware in {firmware}; do\n'
-            '    raw="$pkgdir/$firmware"\n'
-            '    xz --check=crc32 -c -- "$raw" > "$raw.xz" || return\n'
-            '    zstd -q -c -- "$raw" > "$raw.zst" || return\n'
-            '  done\n')
-    (directory / 'PKGBUILD').write_text(
-        f"pkgname={package}\npkgver={report['version']}\npkgrel={pacman_bsp_release(package)}\n"
-        f'pkgdesc={shlex.quote(package_description(package))}\n'
-        "url='https://github.com/slwyts/Project-SunUEFI'\n"
-        f'arch=({report["package_architecture"]})\n'
-        f'license=({license_ids.get(package, "MIT BSD-2-Clause-Patent")})\noptions=(!strip !debug)\n'
-        f'{install}'
-        f'depends=({depends})\nbackup=({backup})\n'
-        'source=(payload.tar)\nnoextract=(payload.tar)\n'
-        f"sha256sums=('{sha(archive.read_bytes())}')\n"
-        'package() {\n'
-        '  bsdtar --no-same-owner -xf "$srcdir/payload.tar" -C "$pkgdir"\n'
-        f'{compress}'
-        '  install -d "$pkgdir/usr/share/licenses/$pkgname"\n'
-        '  ln -s "../../doc/$pkgname/copyright" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"\n'
-        '}\n')
+        # Include both variants so ALPM detects conflicts before extraction.
+        compress = render(HOOKS / 'compress-firmware.sh.in', firmware=shlex.join(report['payload_files']))
+    (directory / 'PKGBUILD').write_text(render(
+        HOOKS / 'bsp.PKGBUILD.in', pkgname=package, pkgver=report['version'],
+        pkgrel=pacman_bsp_release(package), pkgdesc=shlex.quote(package_description(package)),
+        arch=report['package_architecture'], license=license_ids.get(package, 'MIT BSD-2-Clause-Patent'),
+        install=install, depends=shlex.join(report['depends']), backup=shlex.join(configuration),
+        sha256sums=sha(archive.read_bytes()), compress=compress))
 
 
 def pacman_builder_account():
@@ -656,16 +590,18 @@ def pacman_builder_account():
         raise ValueError('Run makepkg as a regular user or in the project builder')
 
 
-def makepkg(work, architecture='any'):
+def makepkg(work, architecture='any', *, env=None):
     """Build a package of checked files without installing runtime dependencies."""
-    env = {**os.environ, 'SOURCE_DATE_EPOCH': '0', 'LC_ALL': 'C',
+    if env is None:
+        env = {**os.environ, 'SOURCE_DATE_EPOCH': '0', 'LC_ALL': 'C'}
+    env = {**env,
            'BUILDDIR': str(work), 'SRCDEST': str(work), 'PKGDEST': str(work),
            'LOGDEST': str(work), 'PKGEXT': '.pkg.tar.zst',
            'PACKAGER': 'Project SunUEFI <slwyts@tuta.io>'}
     command = ['makepkg', '--noconfirm', '--nodeps']
     if architecture != 'any':
         config = work / 'makepkg.conf'
-        config.write_text(f'. /etc/makepkg.conf\nCARCH={architecture}\n')
+        config.write_text(makepkg_config(architecture))
         command += ['--config', config]
     account = pacman_builder_account()
     if account is not None:
@@ -673,6 +609,26 @@ def makepkg(work, architecture='any'):
             os.chown(path, account.pw_uid, account.pw_gid, follow_symlinks=False)
         command = ['runuser', '-u', account.pw_name, '--', *command]
     subprocess.run(command, cwd=work, env=env, stdout=sys.stderr, check=True)
+
+
+def native_pacman_package(work, contents, version, revision, epoch, env, *,
+                          package, description, url, license_id, depends):
+    """Package verified ARM64 service binaries without stripping them again."""
+    payload = work / 'payload.tar'
+    with tarfile.open(payload, 'w') as archive:
+        for name, (data, mode) in sorted(contents.items()):
+            member = tarfile.TarInfo(name)
+            member.size, member.mode, member.mtime = len(data), mode, epoch
+            member.uname = member.gname = 'root'
+            archive.addfile(member, io.BytesIO(data))
+    configuration = [name for name in sorted(contents) if name.startswith('etc/')]
+    (work / 'PKGBUILD').write_text(render(
+        HOOKS / 'native.PKGBUILD.in', pkgname=package, pkgver=version, pkgrel=revision,
+        pkgdesc=shlex.quote(description), url=shlex.quote(url), license=license_id,
+        depends=shlex.join(depends), backup=shlex.join(configuration) if configuration else None,
+        sha256sums=cache.sha(payload)))
+    makepkg(work, 'aarch64', env=env)
+    return work / f'{package}-{version}-{revision}-aarch64.pkg.tar.zst'
 
 
 def pacman_package(output, tree, report, configuration):
@@ -707,12 +663,7 @@ def rpm_package(output, tree, report, configuration):
         pp_path = tree / 'usr/share/selinux/packages/piano-hardware.pp'
         compile_selinux_module(te_path, pp_path)
         pp_path.chmod(0o644)
-        post = (
-            'if [ -d /etc/selinux/targeted/policy ] && command -v semodule >/dev/null 2>&1; then\n'
-            '    semodule -i /usr/share/selinux/packages/piano-hardware.pp >/dev/null 2>&1 || true\n'
-            'fi\n'
-            + reload_systemd()
-        )
+        post = render(HOOKS / 'bsp.rpm-post.in', reload=render(HOOKS / 'reload-systemd.sh'))
     artifact = build_rpm(
         output, tree,
         name=package,

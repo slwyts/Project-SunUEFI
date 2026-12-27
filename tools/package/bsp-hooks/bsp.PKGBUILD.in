@@ -1,0 +1,20 @@
+pkgname=@PKGNAME@
+pkgver=@PKGVER@
+pkgrel=@PKGREL@
+pkgdesc=@PKGDESC@
+url='https://github.com/slwyts/Project-SunUEFI'
+arch=(@ARCH@)
+license=(@LICENSE@)
+options=(!strip !debug)
+install=@INSTALL@
+depends=(@DEPENDS@)
+backup=(@BACKUP@)
+source=(payload.tar)
+noextract=(payload.tar)
+sha256sums=('@SHA256SUMS@')
+package() {
+  bsdtar --no-same-owner -xf "$srcdir/payload.tar" -C "$pkgdir"
+@COMPRESS@
+  install -d "$pkgdir/usr/share/licenses/$pkgname"
+  ln -s "../../doc/$pkgname/copyright" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

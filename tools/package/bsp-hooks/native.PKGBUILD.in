@@ -1,0 +1,14 @@
+pkgname=@PKGNAME@
+pkgver=@PKGVER@
+pkgrel=@PKGREL@
+pkgdesc=@PKGDESC@
+url=@URL@
+arch=(aarch64)
+license=(@LICENSE@)
+depends=(@DEPENDS@)
+backup=(@BACKUP@)
+options=(!strip !debug)
+source=(payload.tar)
+noextract=(payload.tar)
+sha256sums=(@SHA256SUMS@)
+package() { bsdtar --no-same-owner -xf "$srcdir/payload.tar" -C "$pkgdir"; }

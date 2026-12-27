@@ -8,7 +8,10 @@ import shutil
 import subprocess
 import tarfile
 
+from package.hooks import render
+
 ROOT = Path(__file__).resolve().parents[2]
+KERNEL_HOOKS = Path(__file__).with_name('kernel-hooks')
 BOOT_SPACE_HOOK = Path(__file__).with_name('85-piano-boot-space.install')
 BOOT_HISTORY_HOOK = Path(__file__).with_name('95-piano-boot-history.install')
 PACMAN_BOOT_CONFIG_PKGREL = '3'
@@ -56,29 +59,12 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
             ['root=LABEL=PIANOROOT', 'rw', *arguments])) + '\n',
         # A nofail mount can finish after local-fs.target. Order the updater
         # after any scheduled ESP mount without pulling in a missing mount.
-        'usr/lib/systemd/system/systemd-boot-update.service.d/20-piano-esp.conf': (
-            '[Unit]\nAfter=efi.mount boot.mount boot-efi.mount\n'),
-        f'usr/lib/kernel/install.d/{BOOT_SPACE_HOOK.name}': BOOT_SPACE_HOOK.read_text(),
-        f'usr/lib/kernel/install.d/{BOOT_HISTORY_HOOK.name}': BOOT_HISTORY_HOOK.read_text(),
-        'usr/lib/kernel/install.d/89-piano-loaderentry-remove.install': (
-            '#!/bin/sh\nset -eu\n'
-            'case "$1:$2" in remove:*-piano-*) ;; *) exit 0 ;; esac\n'
-            '[ "${KERNEL_INSTALL_LAYOUT:-}" != bls ] || exit 0\n'
-            '[ "${KERNEL_INSTALL_BOOT_ENTRY_TYPE:-}" != type2 ] || exit 0\n'
-            '# systemd skips Type 1 removal when another layout is selected.\n'
-            'for plugin in /etc/kernel/install.d/90-loaderentry.install \\\n'
-            '              /run/kernel/install.d/90-loaderentry.install \\\n'
-            '              /usr/local/lib/kernel/install.d/90-loaderentry.install \\\n'
-            '              /usr/lib/kernel/install.d/90-loaderentry.install; do\n'
-            ' if [ -e "$plugin" ] || [ -L "$plugin" ]; then\n'
-            '  [ -f "$plugin" ] && [ -x "$plugin" ] || exit 0\n'
-            '  KERNEL_INSTALL_LAYOUT=bls "$plugin" "$@"\n'
-            '  # Let kernel-install remove the matching BLS resource directory.\n'
-            '  BOOT_ROOT="${KERNEL_INSTALL_BOOT_ROOT:?}" KERNEL_INSTALL_PLUGINS=/usr/bin/true \\\n'
-            '   exec kernel-install --make-entry-directory=yes \\\n'
-            '    --entry-token="literal:${KERNEL_INSTALL_ENTRY_TOKEN:?}" remove "$2"\n'
-            ' fi\n'
-            'done\n'),
+        'usr/lib/systemd/system/systemd-boot-update.service.d/20-piano-esp.conf':
+            KERNEL_HOOKS / '20-piano-esp.conf',
+        f'usr/lib/kernel/install.d/{BOOT_SPACE_HOOK.name}': BOOT_SPACE_HOOK,
+        f'usr/lib/kernel/install.d/{BOOT_HISTORY_HOOK.name}': BOOT_HISTORY_HOOK,
+        'usr/lib/kernel/install.d/89-piano-loaderentry-remove.install':
+            KERNEL_HOOKS / '89-piano-loaderentry-remove.install',
     }
     # Debian's systemd-boot already supplies kernel and initramfs hooks.
     # Arch's kernel-install setup replaces the preset-based ALPM hooks while
@@ -86,24 +72,7 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
     if plan['format'] == 'debian':
         dependencies = ('systemd (>= 258), systemd-boot, systemd-boot-efi, '
                         'systemd-ukify, initramfs-tools, python3')
-        install['usr/share/initramfs-tools/hooks/piano'] = (
-            '#!/bin/sh\nset -eu\n'
-            'case "${1:-}" in prereqs) exit 0 ;; esac\n'
-            '. /usr/share/initramfs-tools/hook-functions\n'
-            'for module in arm_smmu ufs_qcom phy_qcom_qmp_ufs '
-            'pinctrl_sm8750; do\n'
-            ' manual_add_modules "$module"\ndone\n'
-            '# PAS takes the firmware names from the board device tree.\n'
-            '# Module metadata does not describe these split images.\n'
-            'for stem in adsp adsp_dtb cdsp cdsp_dtb; do\n'
-            ' [ -f "/usr/lib/firmware/$stem.mdt" ] || continue\n'
-            ' for image in /usr/lib/firmware/"$stem".mdt /usr/lib/firmware/"$stem".b[0-9][0-9]; do\n'
-            '  [ -f "$image" ] || continue\n'
-            '  rc=0\n'
-            '  copy_file firmware "$image" || rc=$?\n'
-            '  [ "$rc" -le 1 ] || exit "$rc"\n'
-            ' done\n'
-            'done\n')
+        install['usr/share/initramfs-tools/hooks/piano'] = KERNEL_HOOKS / 'debian/initramfs-piano'
         install['etc/apt/sources.list.d/sunuefi.sources'] = (
             f'Types: deb\nURIs: {PUBLIC_REPOSITORY_URL}/apt\n'
             'Suites: sid\nComponents: main\nArchitectures: arm64\n'
@@ -111,13 +80,7 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
     elif plan['format'] == 'rpm':
         dependencies = ('systemd >= 258', 'dracut', 'python3')
         install['etc/kernel/install.conf'] += 'initrd_generator=dracut\n'
-        install['etc/dracut.conf.d/zz-piano.conf'] = (
-            'add_drivers+=" arm_smmu ufs_qcom phy_qcom_qmp_ufs pinctrl_sm8750 hid_nanosic_wn8030 "\n'
-            'install_optional_items+=" '
-            '/usr/lib/firmware/adsp.mdt /usr/lib/firmware/adsp.b* '
-            '/usr/lib/firmware/adsp_dtb.mdt /usr/lib/firmware/adsp_dtb.b* '
-            '/usr/lib/firmware/cdsp.mdt /usr/lib/firmware/cdsp.b* '
-            '/usr/lib/firmware/cdsp_dtb.mdt /usr/lib/firmware/cdsp_dtb.b* "\n')
+        install['etc/dracut.conf.d/zz-piano.conf'] = KERNEL_HOOKS / 'rpm/zz-piano.conf'
         install['etc/yum.repos.d/sunuefi.repo'] = (
             '[sunuefi]\n'
             'name=Project SunUEFI Piano Fedora $releasever ($basearch)\n'
@@ -130,74 +93,11 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
     else:
         dependencies = "'systemd>=258' systemd-ukify mkinitcpio python"
         install['etc/kernel/install.conf'] += 'initrd_generator=mkinitcpio\n'
-        install['etc/mkinitcpio.conf.d/zz-piano.conf'] = (
-            'MODULES+=(arm_smmu ufs_qcom phy_qcom_qmp_ufs pinctrl_sm8750 \'hid_nanosic_wn8030?\')\n'
-            '# Valve recovery hooks expect Frame storage, firmware, and ADB.\n'
-            'piano_hooks=()\n'
-            'for piano_hook in "${HOOKS[@]}"; do\n'
-            ' case "$piano_hook" in\n'
-            '  blockdev_ro|partsets|initrd_shell|factory_reset|etc_overlay|deckard_fw) ;;\n'
-            '  *) piano_hooks+=("$piano_hook") ;;\n'
-            ' esac\n'
-            'done\n'
-            'HOOKS=("${piano_hooks[@]}")\n'
-            'unset piano_hooks piano_hook\n')
-        install['usr/share/libalpm/hooks/95-piano-kernel-install.hook'] = (
-            '[Trigger]\nType = Path\nOperation = Install\nOperation = Upgrade\n'
-            'Target = usr/lib/modules/*/vmlinuz\n\n'
-            '[Trigger]\nType = Path\nOperation = Install\nOperation = Upgrade\nOperation = Remove\n'
-            'Target = usr/lib/initcpio/*\nTarget = usr/lib/firmware/*\n'
-            'Target = usr/lib/modules/*/extramodules/*\nTarget = usr/lib/modules/*/dtb/*\n'
-            'Target = usr/lib/kernel/*\n'
-            'Target = usr/src/*/dkms.conf\nTarget = usr/lib/modprobe.d/*\n'
-            'Target = usr/lib/systemd/systemd\nTarget = usr/lib/systemd/systemd-udevd\n'
-            'Target = usr/bin/cryptsetup\nTarget = usr/bin/lvm\nTarget = usr/bin/mdadm\n'
-            'Target = usr/bin/pdata_tools\nTarget = usr/lib/libcryptsetup.so*\n'
-            'Target = usr/lib/libp11-kit.so*\nTarget = usr/lib/libpcsclite.so*\n\n'
-            '[Trigger]\nType = Package\nOperation = Install\nOperation = Upgrade\n'
-            'Target = mkinitcpio\nTarget = mkinitcpio-git\n\n'
-            '[Action]\nDescription = Installing kernel and initramfs...\n'
-            'When = PostTransaction\nNeedsTargets\nExec = /usr/libexec/piano-kernel-transaction add\n')
-        install['usr/share/libalpm/hooks/40-piano-kernel-remove.hook'] = (
-            '[Trigger]\nType = Path\nOperation = Remove\n'
-            'Target = usr/lib/modules/*/vmlinuz\n\n'
-            '[Action]\nDescription = Removing kernel boot entries...\n'
-            'When = PreTransaction\nAbortOnFail\nNeedsTargets\n'
-            'Exec = /usr/libexec/piano-kernel-transaction remove\n')
-        install['usr/libexec/piano-kernel-transaction'] = (
-            '#!/bin/bash\nset -euo pipefail\nshopt -s nullglob\n'
-            'action="${1:?}"; rebuild=0\ndeclare -A versions=()\n'
-            'while IFS= read -r target; do\n'
-            ' case "$target" in\n'
-            '  usr/lib/modules/*/vmlinuz|usr/lib/modules/*/dtb/*|usr/lib/modules/*/extramodules/*)\n'
-            '   version="${target#usr/lib/modules/}"\n'
-            '   version="${version%%/*}"\n'
-            '   if [[ -f "/usr/lib/modules/$version/vmlinuz" ]]; then versions["$version"]=1; fi ;;\n'
-            '  *) rebuild=1 ;;\n'
-            ' esac\n'
-            'done\n'
-            'if (( rebuild )); then\n'
-            ' for image in /usr/lib/modules/*/vmlinuz; do\n'
-            '  version="${image#/usr/lib/modules/}"; version="${version%/vmlinuz}"; versions["$version"]=1\n'
-            ' done\n'
-            'fi\n'
-            'if [[ "${SUNUEFI_OFFLINE_ROOTFS:-0}" == 1 ]]; then\n'
-            ' [[ "$action" == add ]] || exit 1\n'
-            ' for version in "${!versions[@]}"; do depmod -a "$version"; done\n'
-            ' exit 0\n'
-            'fi\n'
-            '(( ${#versions[@]} )) || exit 0\n'
-            'if ! boot_root=$(bootctl --print-boot-path) || ! mountpoint -q "$boot_root"; then\n'
-            ' echo "Mount the EFI boot partition before updating or removing a kernel." >&2\n'
-            ' exit 1\n'
-            'fi\n'
-            'for version in "${!versions[@]}"; do\n'
-            ' if [[ "$action" == add ]]; then\n'
-            '  kernel-install add "$version" "/usr/lib/modules/$version/vmlinuz"\n'
-            ' else\n'
-            '  kernel-install remove "$version"\n'
-            ' fi\n'
-            'done\n')
+        pacman = KERNEL_HOOKS / 'pacman'
+        install['etc/mkinitcpio.conf.d/zz-piano.conf'] = pacman / 'zz-piano.conf'
+        for hook in ('95-piano-kernel-install.hook', '40-piano-kernel-remove.hook'):
+            install[f'usr/share/libalpm/hooks/{hook}'] = pacman / hook
+        install['usr/libexec/piano-kernel-transaction'] = pacman / 'piano-kernel-transaction'
         for repository in PACMAN_REPOSITORIES:
             install[f'etc/pacman.d/{repository}.conf'] = pacman_repository(repository)
     result = []
@@ -214,11 +114,15 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
             raise ValueError('Kernel DTB hash mismatch')
         trees = [(name, tree, 'Matched Piano device tree', '')]
         config = work / 'boot'
-        for relative, text in install.items():
+        for relative, content in install.items():
             path = config / relative
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
-            path.chmod(0o755 if text.startswith('#!') else 0o644)
+            if isinstance(content, Path):
+                shutil.copyfile(content, path)
+                path.chmod(0o755 if content.stat().st_mode & 0o111 else 0o644)
+            else:
+                path.write_text(content)
+                path.chmod(0o644)
         if plan['format'] == 'pacman':
             for hook in ('60-mkinitcpio-remove.hook', '90-mkinitcpio-install.hook'):
                 target = config / 'etc/pacman.d/hooks' / hook
@@ -305,14 +209,8 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
                     (control / 'triggers').write_text('activate-noawait update-initramfs\n')
                 if package_name == name:
                     postinst = control / 'postinst'
-                    postinst.write_text(
-                        '#!/bin/sh\nset -eu\n'
-                        '[ "$1" = configure ] && [ -n "${2:-}" ] || exit 0\n'
-                        f'kernel=/boot/vmlinuz-{release}\n'
-                        f'initrd=/boot/initrd.img-{release}\n'
-                        '[ -f "$kernel" ] && [ -f "$initrd" ] || exit 0\n'
-                        'command -v bootctl >/dev/null && bootctl is-installed --quiet || exit 0\n'
-                        f'exec kernel-install add {release} "$kernel" "$initrd"\n')
+                    postinst.write_text(render(
+                        KERNEL_HOOKS / 'debian/dtb.postinst.in', kernel_release=release))
                     postinst.chmod(0o755)
                 archive = output / f'{package_name}_{version}-{revision}_all.deb'
                 subprocess.run(['dpkg-deb', '--root-owner-group', '--build', payload, archive],
@@ -323,13 +221,7 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
                 reqs = list(depends) if isinstance(depends, (tuple, list)) else ([depends] if depends else [])
                 post = None
                 if package_name == name:
-                    post = (
-                        f'kernel=/usr/lib/modules/{release}/vmlinuz\n'
-                        'if [ -f "$kernel" ] && command -v bootctl >/dev/null 2>&1 && '
-                        'bootctl is-installed --quiet 2>/dev/null; then\n'
-                        f'  kernel-install add {release} "$kernel" || true\n'
-                        'fi\n'
-                    )
+                    post = render(KERNEL_HOOKS / 'rpm/dtb.post.in', kernel_release=release)
                 archive = build_rpm(
                     output, payload,
                     name=package_name,
@@ -361,17 +253,18 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
                 recipe.mkdir()
                 shutil.copy2(archive_source, recipe / 'payload.tar')
                 pkgrel = PACMAN_BOOT_CONFIG_PKGREL if package_name == 'piano-boot-config' else '1'
-                (recipe / 'PKGBUILD').write_text(
-                    f'pkgname={package_name}\npkgver={version}\npkgrel={pkgrel}\narch=(any)\n'
-                    f'pkgdesc="{description}"\nlicense=(GPL-2.0-only)\n'
-                    f'depends=({depends})\nsource=(payload.tar)\n'
-                    + ('backup=(' + ' '.join(path.relative_to(payload).as_posix()
-                       for path in sorted(payload.rglob('*'))
-                       if path.is_file() and not path.is_symlink() and
-                       path.relative_to(payload).parts[0] == 'etc') + ')\n'
-                       if package_name == 'piano-boot-config' else '') +
-                    f'sha256sums=({digest(recipe / "payload.tar")})\n'
-                    'package() { bsdtar --no-same-owner -xf "$srcdir/payload.tar" -C "$pkgdir"; }\n')
+                backup = None
+                if package_name == 'piano-boot-config':
+                    files = [path.relative_to(payload).as_posix()
+                             for path in sorted(payload.rglob('*'))
+                             if path.is_file() and not path.is_symlink() and
+                             path.relative_to(payload).parts[0] == 'etc']
+                    backup = ' '.join(files)
+                (recipe / 'PKGBUILD').write_text(render(
+                    KERNEL_HOOKS / 'pacman/boot.PKGBUILD.in',
+                    name=package_name, version=version, revision=pkgrel,
+                    description=description, depends=depends, backup=backup,
+                    payload_sha256=digest(recipe / 'payload.tar')))
                 env.update(PKGDEST=str(output), PKGEXT='.pkg.tar.zst', PACKAGER='Project SunUEFI <slwyts@tuta.io>')
                 command = ['makepkg', '--noconfirm', '--nodeps']
                 if os.geteuid() == 0:

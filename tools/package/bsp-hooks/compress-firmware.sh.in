@@ -1,0 +1,6 @@
+  local firmware raw
+  for firmware in @FIRMWARE@; do
+    raw="$pkgdir/$firmware"
+    xz --check=crc32 -c -- "$raw" > "$raw.xz" || return
+    zstd -q -c -- "$raw" > "$raw.zst" || return
+  done

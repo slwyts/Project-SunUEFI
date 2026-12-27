@@ -1,4 +1,5 @@
 """Check the native FFmpeg source and package cache selection."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -48,6 +49,7 @@ class ArchFFmpegTests(unittest.TestCase):
             with self.subTest(shipped=shipped):
                 recipe = ffmpeg.package_recipe('9.1', '2', '1.1', ['--enable-shared'], [],
                                                ['libavformat.so=63-64'], qt_faststart=shipped)
+                subprocess.run(['bash', '-n'], input=recipe, text=True, check=True)
                 self.assertEqual('make tools/qt-faststart\n' in recipe, shipped)
                 self.assertEqual('$pkgdir/usr/bin/qt-faststart' in recipe, shipped)
 
@@ -67,7 +69,9 @@ class ArchFFmpegTests(unittest.TestCase):
             output = Path(temporary)
             archive = output / 'ffmpeg-2:8.1.2-7.1-aarch64.pkg.tar.zst'
             archive.write_bytes(b'unchanged package')
-            (output / 'manifest.json').write_text('{}')
+            recipe = ffmpeg.target_recipe(package, series, configuration)
+            manifest = {'recipe_sha256': hashlib.sha256(recipe.encode()).hexdigest()}
+            (output / 'manifest.json').write_text(json.dumps(manifest))
             record = {
                 'upstream_version': series['upstream_version'],
                 'local_revision': series['local_revision'],
@@ -84,6 +88,10 @@ class ArchFFmpegTests(unittest.TestCase):
             }
             (output / 'SOURCE.json').write_text(json.dumps(record))
             self.assertTrue(ffmpeg.is_current(output, output))
+            changed = output / 'PKGBUILD.in'
+            changed.write_text(ffmpeg.RECIPE.read_text().replace('  make\n', '  make check\n'))
+            with patch.object(ffmpeg, 'RECIPE', changed):
+                self.assertFalse(ffmpeg.is_current(output, output))
             installed.return_value = {**package, 'version': record['package_version']}
             self.assertTrue(ffmpeg.is_current(output, output))
             installed.return_value = {**package, 'depends': ['libx265.so=215-64']}

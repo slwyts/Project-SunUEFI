@@ -6,9 +6,10 @@ import os
 from pathlib import Path
 import platform
 import re
-import shlex
 import shutil
 import subprocess
+
+from package import hooks
 
 ROOT = Path(__file__).resolve().parents[2]
 GUEST_TOOLS = '/opt/sunuefi-package-tools'
@@ -101,6 +102,8 @@ def native_tools():
     identity['headers'] = {p.relative_to(resource).as_posix(): sha(p)
                            for p in resource.rglob('*') if p.is_file()}
     identity['builder'] = sha(__file__)
+    identity['wrapper'] = sha(hooks.COMMAND_WRAPPER)
+    identity['hooks'] = sha(hooks.__file__)
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:16]
     destination = ROOT / 'build/host-package-tools' / key
     if (destination / 'identity.json').is_file():
@@ -125,9 +128,7 @@ def native_tools():
                         str(destination / 'tools' / name)], check=True)
 
     def wrapper(name, args):
-        path = destination / 'bin' / name
-        path.write_text('#!/bin/sh\nexec ' + shlex.join(args) + ' "$@"\n')
-        path.chmod(0o755)
+        hooks.write_wrapper(destination / 'bin' / name, args)
 
     flags = ['--target=aarch64-linux-gnu', '--sysroot=/', '--gcc-toolchain=/usr',
              '-resource-dir=' + str(prefix), '--start-no-unused-arguments',

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+[ "$1" = configure ] && [ -n "${2:-}" ] || exit 0
+kernel=/boot/vmlinuz-@KERNEL_RELEASE@
+initrd=/boot/initrd.img-@KERNEL_RELEASE@
+[ -f "$kernel" ] && [ -f "$initrd" ] || exit 0
+command -v bootctl >/dev/null && bootctl is-installed --quiet || exit 0
+exec kernel-install add @KERNEL_RELEASE@ "$kernel" "$initrd"

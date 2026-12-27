@@ -15,6 +15,7 @@ import tarfile
 import tempfile
 
 from build import overlay_release
+from build_chroot import install_policy_rc_d
 from desktop import package_build
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -344,16 +345,18 @@ def builder(output, sysroot=None, *, overlay=False):
             run(['mount', '--bind', ROOT, workspace])
             stack.callback(run, ['umount', workspace])
         policy = root / 'usr/sbin/policy-rc.d'
-        saved_policy = policy.read_bytes() if policy.exists() else None
-        saved_mode = policy.stat().st_mode if policy.exists() else None
-        policy.write_text('#!/bin/sh\nexit 101\n')
-        policy.chmod(0o755)
+        link = policy.readlink() if policy.is_symlink() else None
+        saved_policy = policy.read_bytes() if link is None and policy.exists() else None
+        saved_mode = policy.stat().st_mode if saved_policy is not None else None
+        install_policy_rc_d(policy)
         try:
             yield root, env
             verify_build_archive(root)
         finally:
             if saved_policy is None:
                 policy.unlink()
+                if link is not None:
+                    policy.symlink_to(link)
             else:
                 policy.write_bytes(saved_policy)
                 policy.chmod(saved_mode)

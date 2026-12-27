@@ -1,0 +1,4 @@
+depmod -a @KERNEL_RELEASE@ || true
+if [ "${SUNUEFI_OFFLINE_ROOTFS:-0}" != 1 ] && command -v bootctl >/dev/null 2>&1 && bootctl is-installed --quiet 2>/dev/null; then
+  kernel-install add @KERNEL_RELEASE@ /usr/lib/modules/@KERNEL_RELEASE@/vmlinuz || true
+fi

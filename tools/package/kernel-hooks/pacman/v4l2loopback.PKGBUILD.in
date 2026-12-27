@@ -1,0 +1,15 @@
+pkgname=@NAME@
+pkgver=@VERSION@
+pkgrel=@REVISION@
+arch=(aarch64)
+pkgdesc=@DESCRIPTION@
+url=@URL@
+license=(GPL-2.0-or-later)
+options=(!strip !debug)
+depends=('@KERNEL@' kmod)
+source=(v4l2loopback.ko COPYING)
+sha256sums=(@MODULE_SHA256@ @LICENSE_SHA256@)
+package() {
+  install -Dm644 "$srcdir/v4l2loopback.ko" "$pkgdir"/@PAYLOAD@
+  install -Dm644 "$srcdir/COPYING" "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+}

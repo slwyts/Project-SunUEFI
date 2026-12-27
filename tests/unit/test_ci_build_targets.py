@@ -40,6 +40,9 @@ class CiBuildTargetsTests(unittest.TestCase):
             ['linux'],
         )
         self.assertEqual(targets.select(['config/kernel-llvm.json']), ['linux'])
+        self.assertEqual(targets.select(['tools/package/kernel-hooks/rpm/kernel.post.in']), ['linux'])
+        self.assertEqual(targets.select(['tools/package/hooks.py']), PRODUCTS)
+        self.assertEqual(targets.select(['tools/package/bsp-hooks/bsp.preinst.in']), PRODUCTS)
         self.assertEqual(targets.shared_kinds(['linux']), ['kernel'])
 
         # Combined UEFI + kernel change builds both shared layers without rebuilding distros.
@@ -64,6 +67,11 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.select(['linux/desktops/kde/config/kwinoutputconfig.json']),
                          ['debian-kde', 'fedora-kde', 'arch-kde'])
         self.assertEqual(targets.select(['config/steamos.json']), ['steamos'])
+        self.assertEqual(targets.select(['linux/bsp/steamos/kde/PKGBUILD.in']), ['steamos'])
+        self.assertEqual(targets.select(['linux/bsp/arch/ffmpeg/PKGBUILD.in']),
+                         ['nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'])
+        self.assertEqual(targets.select(['tools/build/policy-rc.d']),
+                         ['debian-gnome', 'debian-kde', 'ubuntu-26.10'])
         self.assertEqual(targets.select(['patches/gamescope/series.json']), ['steamos'])
         self.assertEqual(targets.select(['tools/build_release_rootfs.py']),
                          ['debian-gnome', 'debian-kde'])
@@ -74,6 +82,7 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.overlay_targets(['denial-os']), ['nyarch-gnome', 'steamos'])
         self.assertEqual(targets.select(['config/denial-os.json']), ['denial-os'])
         self.assertEqual(targets.select(['tools/build/denial.py']), ['denial-os'])
+        self.assertEqual(targets.select(['linux/packaging/droidloom/build-debian.sh']), ['denial-os'])
         # Combining UEFI + a single distro stays incremental because kernel ABI is unchanged.
         self.assertEqual(targets.select(['config/denial-os.json', 'uefi/core/product/PianoProductCore.c']),
                          ['denial-os'])

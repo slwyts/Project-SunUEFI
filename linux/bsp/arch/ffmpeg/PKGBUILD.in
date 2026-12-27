@@ -1,0 +1,23 @@
+pkgname=ffmpeg
+pkgver=@VERSION@
+pkgrel=@RELEASE@
+epoch=@EPOCH@
+pkgdesc='FFmpeg with Piano stateful V4L2 fixes'
+arch=(aarch64)
+url=https://ffmpeg.org
+license=(GPL-3.0-or-later)
+options=(!debug !lto)
+depends=(@DEPENDENCIES@)
+provides=(@PROVIDES@)
+build() {
+  cd "$startdir/ffmpeg-source"
+  ./configure @CONFIGURE@
+  make
+@QT_FASTSTART@  make tools/qt-faststart
+}
+package() {
+  cd "$startdir/ffmpeg-source"
+  make DESTDIR="$pkgdir" install
+@QT_FASTSTART@  install -Dm755 tools/qt-faststart "$pkgdir/usr/bin/qt-faststart"
+  install -Dm644 COPYING.GPLv3 "$pkgdir/usr/share/licenses/ffmpeg/COPYING.GPLv3"
+}

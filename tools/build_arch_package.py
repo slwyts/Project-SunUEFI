@@ -83,9 +83,7 @@ def verify_sources(guest, folder):
 
 def source_entries(guest, folder):
     """List the recipe's remote sources with the checksums it expects."""
-    script = ('source "$1/PKGBUILD"; '
-              'for index in "${!source[@]}"; do '
-              'printf "%s\\t%s\\n" "${source[index]}" "${sha256sums[index]}"; done')
+    script = (ROOT / 'tools/package/pkgbuild-sources.sh').read_text()
     output = guest(['bash', '-c', script, 'sources', folder],
                    capture_output=True, text=True).stdout
     entries = []
