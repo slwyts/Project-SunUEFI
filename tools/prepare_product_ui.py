@@ -52,9 +52,17 @@ def prepare(root=ROOT, apply=False, check_pins=True):
     console = prepare_console(root, apply=apply)
     for relative in console['translated_files']:
         hashes[relative] = hashlib.sha256((root / relative).read_bytes()).hexdigest()
-    for name in ('piano_bootmenu.c', 'piano_bootmenu.h'):
-        data = (root / 'uefi/components/simple-init' / name).read_bytes()
-        relative = SI + 'src/gui/interface/core/' + name
+    staged = (
+        ('uefi/components/simple-init/piano_bootmenu.c', SI + 'src/gui/interface/core/piano_bootmenu.c'),
+        ('uefi/components/simple-init/piano_bootmenu.h', SI + 'src/gui/interface/core/piano_bootmenu.h'),
+        ('uefi/components/simple-init/piano_boot_probe.c', SI + 'src/boot/piano_boot_probe.c'),
+        ('uefi/components/simple-init/piano_boot_probe.h', SI + 'src/boot/piano_boot_probe.h'),
+        ('uefi/components/simple-init/piano_efi_handoff.c', SI + 'src/boot/piano_efi_handoff.c'),
+        ('uefi/components/simple-init/piano_efi_handoff.h', SI + 'src/boot/piano_efi_handoff.h'),
+        ('uefi/components/android-boot/Include/PianoAndroidHandoff.h', SI + 'src/boot/PianoAndroidHandoff.h'),
+    )
+    for source_rel, relative in staged:
+        data = (root / source_rel).read_bytes()
         path = root / relative
         if not path.is_file() or path.read_bytes() != data:
             if not apply:

@@ -34,7 +34,7 @@ Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（
 | Piano 触屏、键盘、USB Host | UEFI 触屏与官方磁吸键盘在菜单和固件设置页中可用；触控板及 USB 主机还需设备操作确认，菜单保留音量键与电源键 |
 | [启动 Android](devel/boot/unixnu-and-android-boot.md#从-uefi-菜单启动原厂-android) | 从 UEFI 菜单启动 Android 可能在显示内核日志后自动重启。请在开机最早的选择页按音量上键进入 Android，默认启动路线保留。 |
 | 关机充电 | 小米平板 8 Pro 在 USB 供电时从菜单选择关机，会进入原厂充电界面。 |
-| UniXNU 载荷启动链（`UNIXNU=1`） | 已提供条件构建接入（`PianoPayloadDxe`、`BootShim` 与 DSC/FDF `UNIXNU` 开关），默认构建不受影响；需外部 UniXNU 包与实机验证 |
+| [标准化多系统探测](devel/boot/unixnu-and-android-boot.md#标准化多系统运行期探测) | SimpleInit 运行期自动遍历全部可读 ESP 分区，按路径契约识别 Windows（`bootmgfw.efi`）与 macOS（`DarwinBoot.efi`），按 PARTUUID 去重并在链式加载前执行输入/触屏 SMMU/GOP 交接清理；未安装时隐藏，不影响既有 Linux/Android 启动 |
 | UEFI Fastboot | 在菜单、固件设置和 Shell 中运行，提供日志、截图、读取、暂存、刷写和重启。已在启动分区验证 raw／sparse 写入与读回。命令见 [UEFI Fastboot](user/fastboot.md) |
 | EFI 变量 | 普通非易失变量保存在 `persist/sunuefi/` 的双副本文件中；退出 Boot Services 后不再写 UFS，见[变量保存](devel/boot/uefi-console.md#persist-中的-uefi-变量) |
 | 标准 EFI 启动 | 按 UEFI 启动顺序选择系统。已通过 systemd-boot 启动 SteamOS 的独立内核、initramfs 和设备树，也能启动旧 UKI |

@@ -1,25 +1,22 @@
-# UniXNU 载荷启动链与 AndroidBoot
+# 标准化多系统 UEFI 启动探测与 AndroidBoot
 
-本页介绍可选的 UniXNU 载荷启动链（`UNIXNU=1`）和从 UEFI 菜单直接调用原厂 Android 内核的 `AndroidBoot.efi`。
+本页介绍 SimpleInit 的标准化运行期多系统 UEFI 启动探测（Windows / macOS UniXNU）以及从 UEFI 菜单直接调用原厂 Android 内核的 `AndroidBoot.efi`。
 
-## UniXNU 载荷启动链（`UNIXNU=1`）
+> 旧的编译期硬集成 `UNIXNU=1`（`uefi/components/unixnu/` 与 `PianoPayloadDxe` 内嵌载荷）已移除；macOS（UniXNU）与 Windows（WOA）统一通过单一通用固件在运行期探测并链式加载。
 
-组件位于 `uefi/components/unixnu/`，参考 `android_device_xiaomi_piano-uefi`（提交 `780ef6b`、`e6c156f`、`5b0ddb7`）并适配 SunUEFI 的构建与 `BootHandoff` 架构：
+## 标准化多系统运行期探测
 
-* **`BootShim/BootShim.S`**：ARM64 镜像头长度覆盖 `FD_SIZE + (_Payload - _Head) + EMBEDDED_PAYLOAD_SIZE`；复制 FD 后执行 `dc cvac` 数据缓存清理与 `ic iallu` 指令缓存失效；将附加在 FD 后的 UniXNU 载荷地址和大小通过 `x2`/`x3` 传递，同时写入 SunUEFI 已映射的 `BootHandoff` 页（`0xA7FFF200`，魔数 `SUNUEFI-UNIXNU1`）。
-* **`Drivers/PianoPayloadDxe/`**：优先从 `gSiliciumEntryArgHobGuid`（`x0`/`x2`/`x3`）读取载荷范围，若使用未打补丁的固定产品 `Sec` 则自动回退到 `0xA7FFF200`；按页保留载荷内存后，原地更新设备树 `/chosen/linux,initrd-start` 与 `linux,initrd-end`（保持原 32/64 位属性宽度），供 `UniXNURamDiskDxe` 挂载。
-* **条件构建开关**：所有 UniXNU 模块（`PianoPayloadDxe`、`UniXNUPkg`、`DarwinBootPkg`）均包裹在 `!ifdef UNIXNU` 中。默认 `./build.sh uefi` 行为完全不变，不影响现有 Linux EFI、UEFI 触屏、官方键盘、Persist NV 与 UEFI Fastboot。
+组件位于 `uefi/components/simple-init/piano_boot_probe.c` 与 `piano_efi_handoff.c`，保持对现有 Linux 与 Android 安装的 100% 向后兼容（仅升级 UEFI 固件、不改现有 ESP 或配置时，Linux 默认启动顺序、菜单项与设备树路径均保持不变）：
 
-构建示例（需额外提供 UniXNU 源码包路径）：
-
-```sh
-UNIXNU=1 \
-UNIXNU_PACKAGES_PATH=/path/to/UniXNU \
-EMBEDDED_PAYLOAD_SIZE=<payload_bytes> \
-bash tools/build_stage0.sh product
-```
-
-若上游构建希望由 `SiliciumPkg/Sec` 直接生成 `gSiliciumEntryArgHobGuid`，可参考 `uefi/components/unixnu/Patches/sec-entry-arg.patch`。
+* **遍历全部可读 EFI 文件系统分区**：通过 UEFI `SimpleFileSystem` 枚举所有可读 FAT/ESP 分区，不写死分区号，同时兼容单 ESP 以及独立的 `WOA_ESP` / `MACOS_ESP` 分区布局。
+* **固定路径契约（严格增量，未安装则隐藏）**：
+  * **Linux**：沿用内置 `boot.configs.linux`（`order = 10`，默认启动项）与既有 EFI/DT 启动路径。
+  * **Windows（WOA）**：检测到 `\EFI\Microsoft\Boot\bootmgfw.efi` 时显示「启动 Windows」（`order = 20`）。
+  * **macOS（UniXNU）**：检测到 `\EFI\UniXNU\DarwinBoot.efi`，或同一分区同时存在 `unixnu.toml` 与 `\DarwinBoot.efi`（或 `\EFI\BOOT\DarwinBoot.efi`，兼容社区 `MACOS_ESP` 布局）时显示「启动 macOS」（`order = 25`）。
+  * **Android**：沿用内置 `boot.configs.android`（`order = 45`）与 `AndroidBoot.efi`。
+* **按分区 PARTUUID + EFI 路径去重**：规范化分区标识（优先 GPT `UniquePartitionGUID`，依次回退文件系统 UUID 与卷 ID）和大小写无关路径，确保同一分区的同一目标或多种 macOS 路径布局不会产生重复菜单项。
+* **统一外置 OS 交接清理**：仅在实际链式加载 Windows（`bootmgfw.efi`）或 macOS（`DarwinBoot.efi`）等标记了 `handoff_cleanup = true` 的目标前执行 `piano_efi_handoff_prepare()`——重置输入设备协议、按 ABL 基线快照清理 UEFI 触屏 SMMU 流（SID `0xB6` / `0xA3`，不动 Hypervisor 槽位）并刷写 GOP 帧缓冲缓存到 PoC。Linux、Android 与普通 UEFI 工具不走此路径。
+* **配置开关**：支持在 SimpleInit 配置中通过 `boot.uefi_probe`（总开关）、`boot.probe.windows` 与 `boot.probe.macos`（分系统开关，均默认 `true`）关闭或覆盖自动探测，并通过 `boot.default` 指定默认项。
 
 ## 从 UEFI 菜单启动原厂 Android
 

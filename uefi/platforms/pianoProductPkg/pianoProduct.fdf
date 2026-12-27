@@ -104,11 +104,4 @@ READ_STATUS = TRUE
   INF RuleOverride = ACPITABLE pianoProductPkg/AcpiTables/AcpiTables.inf
 !include pianoProductPkg/NativeDrivers.fdf.inc
 
-!ifdef UNIXNU
-  INF pianoProductPkg/Drivers/PianoPayloadDxe/PianoPayloadDxe.inf
-  INF UniXNUPkg/Application/UniXNU/UniXNU.inf
-  INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
-  INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
-  INF DarwinBootPkg/Driver/DarwinBoot.inf
-!endif
 !include SiliciumPkg/Common.fdf.inc

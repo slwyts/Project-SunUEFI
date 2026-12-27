@@ -32,15 +32,6 @@ sun_extra_build_flags=()
 if [[ "$sun_profile" == product ]]; then
   sun_extra_build_flags+=(-D "SUNUEFI_DISPLAY_DIAGNOSTIC=${SUNUEFI_DISPLAY_DIAGNOSTIC:-0}")
 fi
-sun_bootshim_make_args=()
-if [[ "${UNIXNU:-0}" == "1" ]]; then
-  if [[ -n "${UNIXNU_PACKAGES_PATH:-}" ]]; then
-    export PACKAGES_PATH="$UNIXNU_PACKAGES_PATH:$PACKAGES_PATH"
-  fi
-  sun_extra_build_flags+=(-D UNIXNU=1)
-  sun_bootshim="$sun_root/uefi/components/unixnu/BootShim"
-  sun_bootshim_make_args+=(EMBEDDED_PAYLOAD_SIZE="${EMBEDDED_PAYLOAD_SIZE:-0}")
-fi
 test -f "$sun_ws/Platforms/Xiaomi/${sun_name}Pkg/${sun_name}.dsc"
 test -x "$sun_tools/bin/lld-link"
 cd "$sun_ws"
@@ -81,7 +72,6 @@ export PYTHONPATH="$EDK_TOOLS_PATH/Source/Python${PYTHONPATH:+:$PYTHONPATH}"
   -D BUILDID_STRING="$sun_buildid" ${sun_extra_build_flags[@]+"${sun_extra_build_flags[@]}"} \
   -y "$sun_root/build/logs/${sun_name}-build-report.txt"
 make -C "$sun_bootshim" REQUIRES_KERNEL_HEADER=1 FD_BASE=0xA7100000 FD_SIZE=0x300000 \
-  ${sun_bootshim_make_args[@]+"${sun_bootshim_make_args[@]}"} \
   OBJCOPY="$sun_tools/bin/aarch64-linux-gnu-objcopy"
 mkdir -p "$sun_root/artifacts/$sun_profile"
 cp "Build/${sun_name}Pkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd" "$sun_root/artifacts/$sun_profile/$sun_fd_name"

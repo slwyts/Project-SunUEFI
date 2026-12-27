@@ -1,15 +1,37 @@
 diff --git a/src/boot/SimpleInitBoot.inf b/src/boot/SimpleInitBoot.inf
-index 94068503f10d3d739c83c55f82d5bd18290e98c3..5e34d7bb2c995ce35504f5df2fca665df620c5b3 100644
+index 94068503f10d3d739c83c55f82d5bd18290e98c3..7a5d28ded6a97b291e79a6809f9454684af8f00d 100644
 --- a/src/boot/SimpleInitBoot.inf
 +++ b/src/boot/SimpleInitBoot.inf
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,9 @@
    SimpleInit.dec
  
  [LibraryClasses]
 +  PianoProductPumpLib
++  CacheMaintenanceLib
++  IoLib
    UefiLib
    BaseLib
    BaseMemoryLib
+@@ -38,6 +41,10 @@
+ [Protocols]
+   gEfiLoadedImageProtocolGuid
+   gEfiSimpleFileSystemProtocolGuid
++  gEfiGraphicsOutputProtocolGuid
++  gEfiSimpleTextInputExProtocolGuid
++  gEfiAbsolutePointerProtocolGuid
++  gEfiSimplePointerProtocolGuid
+ 
+ [Sources]
+   lua.c
+@@ -47,6 +54,8 @@
+   boot.c
+   linux.c
+   prober.c
++  piano_boot_probe.c
++  piano_efi_handoff.c
+   splash.c
+   bootdef.c
+   drivers.c
 diff --git a/src/boot/bootdef.c b/src/boot/bootdef.c
 index 49ac6e6dfd71327634a536854a3ebd7e982e4899..7ed8d05fb0cf06fb925761630c416cc39461cb06 100644
 --- a/src/boot/bootdef.c
@@ -54,6 +76,27 @@ index 49ac6e6dfd71327634a536854a3ebd7e982e4899..7ed8d05fb0cf06fb925761630c416cc3
  	done:
  	if(opt)FreePool(opt);
  	if(def)FreePool(def);
+diff --git a/src/boot/efi.c b/src/boot/efi.c
+index 3b39dbe34f4e5ccdc2f12871331e9a16ab751616..476c99d13c94412ed10d1ff65aa021ba81f55782 100644
+--- a/src/boot/efi.c
++++ b/src/boot/efi.c
+@@ -20,6 +20,7 @@
+ #include"confd.h"
+ #include"logger.h"
+ #include"filesystem.h"
++#include"piano_efi_handoff.h"
+ #define TAG "efi"
+ 
+ typedef EFI_DEVICE_PATH_PROTOCOL*image_locator(boot_config*boot);
+@@ -148,6 +149,8 @@ int run_boot_efi(boot_config*boot){
+ 	confd_save_file(NULL);
+ 	if(!boot->splash[0])BootLogoEnableLogo();
+ 	tlog_info("start image '%s' ...",img);
++	if(confd_get_boolean_base(boot->key,"handoff_cleanup",false))
++		piano_efi_handoff_prepare();
+ 	st=gBS->StartImage(ih,&size,NULL);
+ 	if(EFI_ERROR(st)){
+ 		tlog_error(
 diff --git a/src/boot/efi_path.c b/src/boot/efi_path.c
 index aae3450643a4317ff77f44be8273e0699e1aae91..0be40ba023e0496442178f2cd096c36cca9718ac 100644
 --- a/src/boot/efi_path.c
@@ -68,40 +111,190 @@ index aae3450643a4317ff77f44be8273e0699e1aae91..0be40ba023e0496442178f2cd096c36c
  	OPT_ANY(LOGO("mac"), "Mac OS",                    mac_dir, mac_boot),
  	OPT_X64(LOGO("mac"), "Mac OS with i386 kernel",   mac_dir, mac_boot, UTF16_OPT("arch=i386")),
 diff --git a/src/boot/prober.c b/src/boot/prober.c
-index 1821a96bec4580c7c84b50c7e721084615cef846..ed0859bb96b3e3d3525d9c733752b40b237325b9 100644
+index 1821a96bec4580c7c84b50c7e721084615cef846..f867ce34ef19848fffb398ba56306268d3818657 100644
 --- a/src/boot/prober.c
 +++ b/src/boot/prober.c
-@@ -71,12 +71,13 @@ static bool add_item(fsh*f,struct efi_path*ep,char*path,int id,int part){
- 	if(!f||!ep||!path)return false;
+@@ -15,6 +15,7 @@
+ #include"locate.h"
+ #include"logger.h"
+ #include"filesystem.h"
++#include"piano_boot_probe.h"
+ #define TAG "prober"
+ 
+ static struct boot_config def={
+@@ -65,55 +66,116 @@ static int free_cache(void*d){
+ 	return 0;
+ }
+ 
+-static bool add_item(fsh*f,struct efi_path*ep,char*path,int id,int part){
++static fsh*lookup_cached_file(prober_cache*cr,const char*path){
++	list*l1,*px;
++	prober_cache*c=cr;
++	if(!cr||!path||!*path)return NULL;
++	if(!(px=path2list(path,false)))return NULL;
++	if((l1=list_first(px)))do{
++		LIST_DATA_DECLARE(comp,l1,char*);
++		c=get_component(c,comp,l1->next!=NULL);
++	}while((l1=l1->next)&&c&&c->hand);
++	list_free_all_def(px);
++	return (c&&c->hand)?c->hand:NULL;
++}
++
++static bool emit_entry(
++	fsh*f,
++	const char*title,
++	const char*icon,
++	const char*path,
++	const char*load_opt,
++	bool unicode,
++	int order,
++	bool handoff_cleanup,
++	int id,
++	int part
++){
+ 	char*url=NULL;
+ 	struct boot_config*use;
+-	if(!f||!ep||!path)return false;
++	if(!f||!title||!path)return false;
  	if(fs_get_path_alloc(f,&url)!=0||!url)return false;
- 	telog_debug("found %s at %s from part %d",ep->title,path,part);
+-	telog_debug("found %s at %s from part %d",ep->title,path,part);
 -	if(!(use=malloc(sizeof(struct boot_config))))return false;
++	telog_debug("found %s at %s from part %d",title,path,part);
 +	if(!(use=malloc(sizeof(struct boot_config)))){free(url);return false;}
  	memcpy(use,&def,sizeof(struct boot_config));
 -	snprintf(use->desc,sizeof(use->desc)-1,"%s on #%d",ep->title,part);
-+	snprintf(use->desc,sizeof(use->desc),"%s",ep->title);
++	snprintf(use->desc,sizeof(use->desc),"%s",title);
  	snprintf(use->ident,sizeof(use->ident)-1,"prober-%d",id);
- 	strncpy(use->icon,ep->icon,sizeof(use->icon));
+-	strncpy(use->icon,ep->icon,sizeof(use->icon));
++	if(icon)strncpy(use->icon,icon,sizeof(use->icon)-1);
  	boot_create_config(use,NULL);
-+	confd_set_integer_base(use->base,"order",strcmp(ep->title,"Boot Windows")==0?20:30);
++	confd_set_integer_base(use->base,"order",order);
  	confd_set_string_base(use->key,"efi_file",url);
- 	if(ep->load_opt){
- 		confd_set_string_base(use->key,"options",ep->load_opt);
-@@ -97,12 +98,12 @@ static bool boot_scan_part(int part,int*id,fsh*root){
+-	if(ep->load_opt){
+-		confd_set_string_base(use->key,"options",ep->load_opt);
+-		confd_set_boolean_base(use->key,"options_widechar",ep->unicode);
++	if(handoff_cleanup)confd_set_boolean_base(use->key,"handoff_cleanup",true);
++	if(load_opt){
++		confd_set_string_base(use->key,"options",load_opt);
++		confd_set_boolean_base(use->key,"options_widechar",unicode);
+ 	}
+ 	free(use);
+ 	free(url);
+ 	return true;
+ }
+ 
+-static bool boot_scan_part(int part,int*id,fsh*root){
+-	list*l1,*px;
++typedef struct standard_scan_ctx{
++	prober_cache*cr;
++	int part;
++}standard_scan_ctx;
++
++static bool standard_exists(void*ctx,const char*path){
++	standard_scan_ctx*s=ctx;
++	return lookup_cached_file(s->cr,path)!=NULL;
++}
++
++static bool standard_emit(void*ctx,const piano_probe_target*target,int id){
++	standard_scan_ctx*s=ctx;
++	fsh*nf=lookup_cached_file(s->cr,target->efi_path);
++	if(!nf)return false;
++	return emit_entry(
++		nf,target->title,target->icon,target->efi_path,
++		NULL,false,target->order,target->handoff_cleanup,id,s->part
++	);
++}
++
++static bool boot_scan_part(
++	const char*part_id,
++	int part,
++	piano_probe_state*state,
++	fsh*root,
++	bool probe_windows,
++	bool probe_macos
++){
+ 	fsh*nf=NULL;
+ 	bool found=false;
+ 	struct efi_path*ep;
+ 	char path[PATH_MAX];
+-	prober_cache*c,cr={.node="",.hand=root,.sub=NULL,};
++	prober_cache cr={.node="",.hand=root,.sub=NULL,};
++	standard_scan_ctx sctx={.cr=&cr,.part=part};
++
++	if(piano_probe_scan_standard_volume(
++		state,part_id,probe_windows,probe_macos,
++		standard_exists,standard_emit,&sctx
++	))found=true;
++
  	for(size_t p=0;(ep=&boot_efi_paths[p])&&ep->title;p++){
  		if(!ep->enable||!ep->name||!ep->title)continue;
  		if(ep->cpu!=CPU_ANY&&ep->cpu!=current_cpu)continue;
 -		for(size_t d=0;ep->dir[d];d++)for(size_t d=0;ep->name[d];d++){
+-			nf=NULL,c=&cr;
++		if(!probe_windows&&strcmp(ep->title,"Boot Windows")==0)continue;
 +		for(size_t d=0;ep->dir[d];d++)for(size_t n=0;ep->name[n];n++){
- 			nf=NULL,c=&cr;
  			memset(path,0,sizeof(path));
  			snprintf(
  				path,sizeof(path)-1,"%s%s",
 -				ep->dir[d],ep->name[d]
 +				ep->dir[d],ep->name[n]
  			);
- 			if(!(px=path2list(path,false)))continue;
- 			if((l1=list_first(px)))do{
+-			if(!(px=path2list(path,false)))continue;
+-			if((l1=list_first(px)))do{
+-				LIST_DATA_DECLARE(comp,l1,char*);
+-				c=get_component(c,comp,l1->next!=NULL);
+-			}while((l1=l1->next)&&c&&c->hand);
+-			if(c&&c->hand)nf=c->hand;
+-			list_free_all_def(px);
+-			if(!add_item(nf,ep,path,*id,part))continue;
+-			fs_close(&nf);
+-			(*id)++,found=true;
++			if(piano_probe_is_seen(state,part_id,path))continue;
++			nf=lookup_cached_file(&cr,path);
++			if(!nf)continue;
++			if(!emit_entry(
++				nf,ep->title,ep->icon,path,
++				ep->load_opt,ep->unicode,
++				strcmp(ep->title,"Boot Windows")==0?PIANO_PROBE_ORDER_WINDOWS:PIANO_PROBE_ORDER_OTHER,
++				strcmp(ep->title,"Boot Windows")==0,
++				state->next_id,part
++			))continue;
++			piano_probe_mark_seen(state,part_id,path);
++			state->next_id++,found=true;
+ 		}
+ 	}
+ 	list_free_all(cr.sub,free_cache);
+@@ -122,18 +184,27 @@ static bool boot_scan_part(int part,int*id,fsh*root){
+ 
+ void boot_scan_efi(){
+ 	fsh*nf;
+-	int id=0;
+ 	fsvol_info**vols,*v;
++	piano_probe_state state;
++	char part_id[PIANO_PROBE_PART_LEN];
+ 	if(!confd_get_boolean("boot.uefi_probe",true))return;
++	bool probe_windows=confd_get_boolean("boot.probe.windows",true);
++	bool probe_macos=confd_get_boolean("boot.probe.macos",true);
++	piano_probe_state_init(&state);
+ 	if(!(vols=fsvol_get_volumes()))return;
+ 	for(size_t i=0;(v=vols[i]);i++){
+ 		nf=NULL;
+ 		if(!fs_has_vol_feature(v->features,FSVOL_FILES))continue;
+ 		if(fsvol_open_volume(vols[i],&nf)!=0)continue;
+-		boot_scan_part((int)i,&id,nf);
++		piano_probe_canonical_part_id(
++			v->part.uuid,v->fs.uuid,v->id,
++			part_id,sizeof(part_id)
++		);
++		if(!part_id[0])snprintf(part_id,sizeof(part_id),"part-%zu",i);
++		boot_scan_part(part_id,(int)i,&state,nf,probe_windows,probe_macos);
+ 		fs_close(&nf);
+ 	}
+ 	free(vols);
+-	tlog_debug("%d items found",id);
++	tlog_debug("%d items found",state.next_id);
+ }
+ #endif
 diff --git a/src/boot/reboot_uefi.c b/src/boot/reboot_uefi.c
 index 188089179dca85bf6a3761d511dcd26fdbccc39b..0ae0c63b22a3aee5b30435c346019937f6a055e0 100644
 --- a/src/boot/reboot_uefi.c

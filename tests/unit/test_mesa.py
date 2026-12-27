@@ -232,5 +232,60 @@ class MesaTests(unittest.TestCase):
         self.assertEqual(series['patches'][0]['sha256'], digest)
 
 
+    def test_subprojects_extracts_wayland_protocols_and_flatcc_wraps(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            work = root / 'mesa'
+            sub = work / 'subprojects'
+            pkgfiles = sub / 'packagefiles' / 'flatcc'
+            pkgfiles.mkdir(parents=True)
+            (pkgfiles / 'meson.build').write_text("project('flatcc', 'c')\n")
+
+            def make_tar(top_dir, filename, mode):
+                src_dir = root / ('src_' + top_dir)
+                (src_dir / top_dir).mkdir(parents=True)
+                (src_dir / top_dir / 'README').write_text(top_dir + '\n')
+                tar_path = root / filename
+                with tarfile.open(tar_path, mode) as stream:
+                    stream.add(src_dir / top_dir, arcname=top_dir)
+                return tar_path, hashlib.sha256(tar_path.read_bytes()).hexdigest()
+
+            wp_tar, wp_sha = make_tar('wayland-protocols-1.50', 'wayland-protocols-1.50.tar.xz', 'w:xz')
+            fc_tar, fc_sha = make_tar('flatcc-0.6.4', 'flatcc-0.6.4.tar.gz', 'w:gz')
+            (sub / 'wayland-protocols.wrap').write_text(
+                '[wrap-file]\n'
+                'directory = wayland-protocols-1.50\n'
+                'source_url = https://example.invalid/wayland-protocols-1.50.tar.xz\n'
+                'source_filename = wayland-protocols-1.50.tar.xz\n'
+                f'source_hash = {wp_sha}\n'
+            )
+            (sub / 'flatcc.wrap').write_text(
+                '[wrap-file]\n'
+                'directory = flatcc-0.6.4\n'
+                'source_url = https://example.invalid/flatcc-0.6.4.tar.gz\n'
+                'source_filename = flatcc-0.6.4.tar.gz\n'
+                f'source_hash = {fc_sha}\n'
+                'patch_directory = flatcc\n'
+            )
+
+            archives = {
+                'wayland-protocols-1.50.tar.xz': wp_tar,
+                'flatcc-0.6.4.tar.gz': fc_tar,
+            }
+
+            def fake_download(url, destination, sha256, *args, **kwargs):
+                return archives[Path(destination).name]
+
+            with (patch.object(mesa, 'policy', return_value={'subprojects': {}}),
+                  patch.object(mesa, 'download', side_effect=fake_download)):
+                mesa.subprojects(work)
+
+            self.assertTrue((sub / 'wayland-protocols-1.50' / 'README').is_file())
+            self.assertTrue((sub / 'flatcc-0.6.4' / 'README').is_file())
+            self.assertTrue((sub / 'flatcc-0.6.4' / 'meson.build').is_file())
+
+        arch_src = (mesa.ROOT / 'tools/build/arch_mesa.py').read_text()
+        self.assertIn("name == 'flatcc'", arch_src)
+
 if __name__ == '__main__':
     unittest.main()
