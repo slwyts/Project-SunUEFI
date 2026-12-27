@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tools'))
@@ -18,9 +19,10 @@ class PianoFullUserspaceTests(unittest.TestCase):
     def test_complete_real_overlay_keeps_hardware_services_and_replaces_only_root_policy(self):
         source=ROOT/'upstream/debian-piano-current'
         if not source.is_dir():self.skipTest('Pinned source not fetched')
-        (ROOT/'build/distros').mkdir(parents=True,exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=ROOT/'build/distros',prefix='full-user-test-')as temporary:
-            target=Path(temporary)/'rootfs';target.mkdir()
+        with tempfile.TemporaryDirectory() as temporary, patch.object(stage, 'ROOT', Path(temporary)):
+            (stage.ROOT / 'linux').symlink_to(ROOT / 'linux', target_is_directory=True)
+            target = stage.ROOT / 'build/distros/rootfs'
+            target.mkdir(parents=True)
             result=stage.stage(target,source)
             for name in ('display-start','touch-start','keyboard-start','radio-start','adsp-start','audio-start','video-start','camera-start'):
                 relative=Path('usr/lib/piano')/name
@@ -31,7 +33,10 @@ class PianoFullUserspaceTests(unittest.TestCase):
             self.assertNotIn('userdata',(target/'etc/fstab').read_text())
             self.assertEqual(os.readlink(target/'etc/systemd/system/piano-swapfile.service'),'/dev/null')
             self.assertEqual(os.readlink(target/'etc/systemd/system/qbootctl.service'),'/dev/null')
-            self.assertIn('UDISKS_IGNORE',(target/'etc/udev/rules.d/01-piano-protect-android.rules').read_text())
+            rules = (target / 'etc/udev/rules.d/01-piano-protect-android.rules').read_text()
+            self.assertIn('UDISKS_IGNORE', rules)
+            self.assertIn('blockdev --setro', rules)
+            self.assertNotIn('GOTO=', rules)
             self.assertFalse(result['piano_boot_verified'])
             for relative in RETIRED_OVERLAY - {POWER_DEFAULTS}:
                 path = target / relative

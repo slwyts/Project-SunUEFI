@@ -258,7 +258,12 @@ class ReleaseRootTests(unittest.TestCase):
             self.assertEqual(os.readlink(self.rootfs / 'etc/systemd/system' / name), '/dev/null')
         rules = (self.rootfs / 'etc/udev/rules.d/01-piano-protect-android.rules').read_text()
         root_rule = next(line for line in rules.splitlines() if 'PIANOROOT' in line)
-        self.assertIn('ID_PART_ENTRY_NAME}=="sunuefi_root"', root_rule); self.assertIn('ID_FS_TYPE}=="ext4"', root_rule)
+        self.assertIn('ID_PART_ENTRY_NAME}=="sunuefi_root"', root_rule)
+        self.assertIn('ID_FS_TYPE}=="ext4"', root_rule)
+        esp_rule = next(line for line in rules.splitlines() if 'SUNUEFI_ESP' in line)
+        self.assertIn('ID_PART_ENTRY_NAME}=="sunuefi_esp"', esp_rule)
+        self.assertIn('ID_FS_TYPE}=="vfat"', esp_rule)
+        self.assertNotIn('ID_PART_ENTRY_UUID', rules)
         self.assertIn('blockdev --setro', rules); self.assertNotIn('userdata', (self.rootfs / 'etc/fstab').read_text())
 
     def test_unknown_storage_or_hardware_mask_cannot_change_root(self):

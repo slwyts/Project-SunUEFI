@@ -1,0 +1,1 @@
+SUBSYSTEM=="block", KERNELS=="1d84000.*", ENV{UDISKS_IGNORE}="1", RUN+="/usr/sbin/blockdev --setro /dev/%k"

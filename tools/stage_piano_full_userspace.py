@@ -110,7 +110,7 @@ def stage(rootfs, source, desktop='gnome'):
     (rootfs/'etc/fstab').write_text('# Piano RAM root. No Android mounts or growfs.\n')
     rules=rootfs/'etc/udev/rules.d/01-piano-protect-android.rules'
     rules.parent.mkdir(parents=True,exist_ok=True)
-    rules.write_text('SUBSYSTEM=="block", KERNELS=="1d84000.*", ENV{UDISKS_IGNORE}="1", RUN+="/usr/sbin/blockdev --setro /dev/%k"\n')
+    shutil.copyfile(ROOT / 'linux/rootfs/udev/ram.rules', rules)
     units=rootfs/'etc/systemd/system'
     for unit in ('piano-swapfile.service','systemd-growfs-root.service','qbootctl.service'):
         target=units/unit

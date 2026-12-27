@@ -85,6 +85,8 @@ docker run --rm -v "$PWD:/workspace" -w /workspace sunuefi-builder bash -euc '
 各发行版共用 [`piano_defconfig`](../../linux/configs/piano_defconfig)，
 调整选项见[修改内核配置](linux/kernel.md#修改内核配置)。
 
+[分区保护规则](../../linux/rootfs/udev/) 按启动方式选择。RAM 系统将内部存储设为只读。发行镜像同时核对分区名、文件系统标签和类型，按磁盘方案安装时则核对两个分区的 PARTUUID。两种方式都只对 SunUEFI 的 ESP 和根分区开放写入。
+
 重建内核时，旧的产物清单先作废，编译完成后才原子发布新的，避免旧 Image 配新模块。
 
 ### Debian
