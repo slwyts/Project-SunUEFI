@@ -93,6 +93,8 @@ docker run --rm -v "$PWD:/workspace" -w /workspace sunuefi-builder bash -euc '
 
 ### Debian
 
+GNOME 和 KDE 共用上游的 `build-rootfs.sh`。切换到 sid 所需的改动在[根系统补丁](../../patches/debian-piano/series.json)中维护。构建时传入桌面和镜像地址，引导系统和安装桌面软件使用同一个 Debian 源。
+
 ```sh
 ./build.sh linux
 ./build.sh release-rootfs                    # 也可选 --desktop kde 或 --desktop denial

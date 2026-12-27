@@ -30,7 +30,7 @@ jobs:
       - name: Install Debian archive keyring and gpgv
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends debian-archive-keyring gpgv
+          sudo apt-get install -y --no-install-recommends debian-archive-keyring gpgv patch
       - id: refresh
         name: Verify and select signed Debian sid snapshot
         env:
@@ -43,6 +43,7 @@ jobs:
       - name: Verify Debian snapshot policy tests
         if: steps.refresh.outputs.changed == 'true'
         run: |
+          git submodule update --init --depth 1 -- upstream/debian-piano-current
           ./build.sh check --group python-all --no-skips \
             --pattern test_debian_snapshot.py \
             --pattern test_release_rootfs.py \

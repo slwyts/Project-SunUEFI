@@ -1,5 +1,6 @@
 """Check signed-archive sid recipe selection without installing packages."""
 from pathlib import Path
+import shutil
 import sys
 import subprocess
 import tempfile
@@ -38,44 +39,14 @@ class PrepareDebianDesktopTests(unittest.TestCase):
             self.assertTrue((root / 'home/piano/.config/kwinoutputconfig.json').is_file())
 
     def public_recipe(self, folder):
+        source = ROOT / 'upstream/debian-piano-current'
+        script = source / 'scripts/build-rootfs.sh'
+        if not script.is_file():
+            self.skipTest('Pinned Debian source not fetched')
         public = folder / 'public'
         (public / 'scripts').mkdir(parents=True)
-        (public / 'rootfs').mkdir()
-        (public / 'rootfs/packages-backports.txt').write_text('gnome-snapshot\npipewire-audio\n')
-        (public / 'scripts/build-rootfs.sh').write_text('''#!/bin/bash
-set -euo pipefail
-SUITE=trixie OUTDIR='' KEYS='' USERSPACE_DIR='' MESA_DIR=''
-die() { exit 1; }
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --suite) SUITE=${2:?}; shift 2 ;;
-        --mesa-dir) MESA_DIR=$(realpath "${2:?}"); shift 2 ;;
-        -h|--help) echo 'Usage: build-rootfs.sh --suite trixie [--mesa-dir DIR]'; exit 0 ;;
-        *) die ;;
-    esac
-done
-[ "$SUITE" = trixie ] || die 'this desktop profile supports trixie only'
-cat <<EOF
-deb https://deb.debian.org/debian trixie main
-deb https://deb.debian.org/debian trixie-updates main
-deb https://security.debian.org/debian-security trixie-security main
-EOF
-printf 'deb http://deb.debian.org/debian trixie main\\n'
-chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${PKGS[@]}"
-# Newer userspace from trixie-backports, with its dependencies.
-echo trixie-backports
-if [ -n "$USERSPACE_DIR" ]; then
-    echo local-userspace
-fi
-if [ -n "$MESA_DIR" ]; then
-    echo obsolete-mesa-pin
-fi
-# The checkout belongs to the building user; the rootfs must stay root-owned.
-chroot "$ROOTFS" systemctl enable NetworkManager ssh bluetooth piano-usb piano-touch piano-radio
-ln -sf /usr/lib/systemd/system/gdm3.service "$ROOTFS/etc/systemd/system/display-manager.service"
-# Preserve the bootloader display: neither suspend nor blanking is recoverable yet.
-chroot "$ROOTFS" systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
-''')
+        shutil.copy2(script, public / 'scripts/build-rootfs.sh')
+        shutil.copytree(source / 'rootfs', public / 'rootfs', symlinks=True)
         return public
 
     def test_kde_uses_its_native_input_method_with_xwayland_fallback(self):
@@ -106,10 +77,11 @@ chroot "$ROOTFS" systemctl mask sleep.target suspend.target hibernate.target hyb
             (public / 'rootfs/packages.txt').write_text('\n'.join(packages) + '\n')
             relative = 'usr/lib/tuned/profiles/piano-balanced/tuned.conf'
             profile = public / 'rootfs/overlay' / relative
-            profile.parent.mkdir(parents=True)
+            profile.parent.mkdir(parents=True, exist_ok=True)
             profile.write_text('upstream configuration\n')
 
-            recipe = desktop.prepare(public, folder / 'derived', 'kde')
+            archive = debian_snapshot.load_debian_config()
+            recipe = desktop.prepare(public, folder / 'derived', 'kde', archive)
             selected = (recipe / 'rootfs/packages.txt').read_text().splitlines()
             self.assertNotIn('gnome-shell', selected)
             self.assertTrue({'tuned', 'tuned-ppd'}.issubset(selected))
@@ -120,7 +92,7 @@ chroot "$ROOTFS" systemctl mask sleep.target suspend.target hibernate.target hyb
             self.assertIn('fcitx5-frontend-gtk4', selected)
             self.assertIn('xdg-desktop-portal-gtk', selected)
             self.assertFalse((recipe / 'rootfs/overlay' / relative).exists())
-            gnome = desktop.prepare(public, folder / 'gnome-derived', 'gnome')
+            gnome = desktop.prepare(public, folder / 'gnome-derived', 'gnome', archive)
             self.assertFalse((gnome / 'rootfs/overlay' / relative).exists())
             self.assertEqual((public / 'rootfs/packages.txt').read_text().splitlines(), packages)
             self.assertEqual(profile.read_text(), 'upstream configuration\n')
@@ -135,22 +107,21 @@ chroot "$ROOTFS" systemctl mask sleep.target suspend.target hibernate.target hyb
                 'pipewire-audio\nlibavcodec61\nfirefox-esr\nqbootctl\n')
             archive = debian_snapshot.load_debian_config()
             for name in desktop.DESKTOPS:
-                recipe = desktop.prepare(public, folder / name, name)
+                recipe = desktop.prepare(public, folder / name, name, archive)
                 script = recipe / 'scripts/build-rootfs.sh'
                 text = script.read_text()
                 self.assertNotIn('trixie', text)
                 self.assertNotIn('MESA_DIR', text)
-                self.assertNotIn('obsolete-mesa-pin', text)
-                self.assertIn(f'deb {archive.mirror} sid main contrib', text)
-                self.assertIn(f'deb-src {archive.mirror} sid main contrib', text)
-                if archive.is_snapshot:
-                    self.assertIn('Acquire::Check-Valid-Until "false";', text)
-                policy = '--no-install-recommends' if name == 'denial' else '--install-recommends'
-                self.assertIn(f'apt-get install -y {policy} "${{PKGS[@]}}"', text)
+                self.assertIn('apt-get install -y --install-recommends "${PKGS[@]}"', text)
                 subprocess.run(['bash', '-n', script], check=True)
-                self.assertNotEqual(subprocess.run(
-                    ['bash', script, '--suite', 'trixie'],
-                    capture_output=True).returncode, 0)
+                invalid = subprocess.run(['bash', script, '--suite', 'trixie'], capture_output=True, text=True)
+                self.assertNotEqual(invalid.returncode, 0)
+                self.assertIn('supports sid only', invalid.stderr)
+                # Stop before any privileged operations while exercising the actual desktop selection.
+                trace = subprocess.run(['bash', '-x', script, '--suite', 'sid', '--desktop', name,
+                                        '--mirror', archive.mirror], capture_output=True, text=True)
+                self.assertIn('--output is required', trace.stderr)
+                self.assertIn('DISPLAY_MANAGER=' + ('gdm3' if name == 'gnome' else 'sddm'), trace.stderr)
                 selected = (recipe / 'rootfs/packages.txt').read_text().splitlines()
                 self.assertTrue({'chromium', 'ffmpeg', 'mesa-vulkan-drivers'}.issubset(selected))
                 self.assertEqual('gnome-snapshot' in selected, name != 'kde')
@@ -174,7 +145,7 @@ chroot "$ROOTFS" systemctl mask sleep.target suspend.target hibernate.target hyb
         self.assertTrue(any((upstream / path).is_symlink() for path in upstream_paths))
         with tempfile.TemporaryDirectory() as folder:
             for name in ('gnome', 'kde'):
-                recipe = desktop.prepare(public, Path(folder) / name, name)
+                recipe = desktop.prepare(public, Path(folder) / name, name, debian_snapshot.load_debian_config())
                 for relative in excluded:
                     path = recipe / 'rootfs/overlay' / relative
                     self.assertFalse(path.exists() or path.is_symlink(), relative)
@@ -192,9 +163,38 @@ chroot "$ROOTFS" systemctl mask sleep.target suspend.target hibernate.target hyb
         self.assertTrue(all((upstream / path).is_file() or (upstream / path).is_symlink()
                             for path in upstream_paths))
 
+    def test_bootstrap_and_desktop_use_the_same_signed_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            public = self.public_recipe(folder)
+            scripts = set()
+            for policy in ({'suite': 'sid', 'apt_policy': 'mutable-recorded'},
+                           {'suite': 'sid', 'apt_policy': 'signed-snapshot', 'snapshot': '20260101T000000Z'}):
+                archive = debian_snapshot.validate_debian_config(policy)
+                for name in desktop.DESKTOPS:
+                    recipe = desktop.prepare(public, folder / archive.apt_policy / name, name, archive)
+                    scripts.add((recipe / 'scripts/build-rootfs.sh').read_bytes())
+                    bootstrap = recipe / 'bootstrap'
+                    apt = bootstrap / 'etc/apt'
+                    self.assertEqual((apt / 'sources.list.d/bootstrap.list').read_text(),
+                                     f'deb {archive.http_mirror} sid main\n')
+                    self.assertEqual((apt / 'sources.list').read_text().splitlines(),
+                                     [f'deb {archive.mirror} sid main contrib',
+                                      f'deb-src {archive.mirror} sid main contrib'])
+                    conf = (bootstrap / debian_snapshot.BUILD_APT_CONF).read_text()
+                    self.assertEqual('Acquire::Check-Valid-Until "false";' in conf, archive.is_snapshot)
+                    self.assertEqual(subprocess.run([bootstrap / 'policy-rc.d']).returncode, 101)
+            self.assertEqual(len(scripts), 1)
+
     def test_source_drift_rejects_mixed_suite_output(self):
-        with self.assertRaisesRegex(ValueError, 'APT setup changed'):
-            desktop.sid_recipe('#!/bin/sh\nexit 0\n')
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            public = self.public_recipe(folder)
+            script = public / 'scripts/build-rootfs.sh'
+            with script.open('a') as stream:
+                stream.write("echo 'deb https://deb.debian.org/debian trixie main'\n")
+            with self.assertRaisesRegex(ValueError, 'Stable-only'):
+                desktop.prepare(public, folder / 'derived', 'gnome', debian_snapshot.load_debian_config())
 
 
 if __name__ == '__main__':

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "targets": ["debian-gnome", "debian-kde"],
+  "patches": [
+    {
+      "file": "0001-build-sid-desktops.patch",
+      "sha256": "5736417a3273d6823881c7cef4660a24af7b74194b53b7d2f8780ec5dc9b53ca",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/debian-piano",
+        "drop_when": "The pinned rootfs builder supports both sid desktops with a configurable signed archive, package-managed device services and suspend to RAM."
+      }
+    }
+  ]
+}

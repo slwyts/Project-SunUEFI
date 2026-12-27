@@ -2,15 +2,17 @@
 """Derive the Debian sid desktop recipe without altering the upstream tree."""
 from pathlib import Path
 import shutil
+import subprocess
 
-from build.debian_snapshot import (
-    BUILD_APT_CONF, LIVE_HTTP_MIRROR, LIVE_MIRROR, load_debian_config, validate_debian_config,
-)
+from build.debian_snapshot import configure_build_apt
+from build_chroot import install_policy_rc_d
+from build_piano_runtime_helpers import source_patches
 from package.hooks import render
 from package_bsp import payload, power_profiles_payload
 from desktop.defaults import COMMON, KDE, qt_scale, sddm_login, sid_packages
 from desktop.power_migration import RETIRED_OVERLAY
 
+SID_SERIES = Path(__file__).resolve().parents[1] / 'patches/debian-piano/series.json'
 DESKTOPS = ('gnome', 'kde')
 SID_PACKAGES = sid_packages()
 GNOME_PATHS = (
@@ -39,101 +41,27 @@ def packaged_overlay_paths():
     return {row['path'] for row, _ in (*rows, *power_profiles_payload())}
 
 
-def sid_recipe(text, archive=None):
-    """Replace the fixed source recipe's stable-only APT setup as one operation."""
-    mirror = archive.mirror if archive is not None else LIVE_MIRROR
-    http_mirror = archive.http_mirror if archive is not None else LIVE_HTTP_MIRROR
-    apt_conf_block = ''
-    if archive is not None:
-        apt_conf_block = (
-            '\nmkdir -p "$ROOTFS/etc/apt/apt.conf.d"\n'
-            'cat > "$ROOTFS/' + BUILD_APT_CONF + '" <<\'APTCONF\'\n'
-            + archive.apt_conf_text
-            + 'APTCONF\n'
-        )
-    replacements = (
-        ('[ "$SUITE" = trixie ] || die \'this desktop profile supports trixie only\'',
-         '[ "$SUITE" = sid ] || die \'this desktop profile supports sid only\''),
-        ('deb https://deb.debian.org/debian trixie main\n'
-         'deb https://deb.debian.org/debian trixie-updates main\n'
-         'deb https://security.debian.org/debian-security trixie-security main',
-         f'deb {mirror} sid main contrib\n'
-         f'deb-src {mirror} sid main contrib'),
-        ("printf 'deb http://deb.debian.org/debian trixie main\\n'",
-         f"printf 'deb {http_mirror} sid main\\n'"),
-    )
-    for old, replacement in replacements:
-        if text.count(old) != 1:
-            raise ValueError('Upstream Debian APT setup changed')
-        text = text.replace(old, replacement)
-    text = text.replace(
-        'curl -fsI --max-time 30 https://deb.debian.org/debian/ >/dev/null',
-        f'curl -fsIL --retry 3 --max-time 30 {mirror}/dists/sid/InRelease >/dev/null',
-    )
-    text = text.replace(
-        '"$SUITE" "$ROOTFS" https://deb.debian.org/debian',
-        f'"$SUITE" "$ROOTFS" {mirror}',
-    )
-    if apt_conf_block:
-        anchor = 'cat > "$ROOTFS/etc/apt/sources.list" <<EOF\n'
-        if anchor in text:
-            sources_end = text.index('\nEOF\n', text.index(anchor)) + len('\nEOF\n')
-            text = text[:sources_end] + apt_conf_block + text[sources_end:]
-        else:
-            text = text.replace(
-                f'deb-src {mirror} sid main contrib\nEOF',
-                f'deb-src {mirror} sid main contrib\nEOF' + apt_conf_block.rstrip('\n'),
-                1,
-            )
-    start = text.index('# Newer userspace from trixie-backports,')
-    end = text.index('if [ -n "$USERSPACE_DIR" ]; then', start)
-    text = text[:start] + text[end:]
-    start = text.index('if [ -n "$MESA_DIR" ]; then')
-    end = text.index('# The checkout belongs to the building user;', start)
-    text = text[:start] + text[end:]
-    apt_net = (' '.join(archive.apt_options) if archive is not None else
-               '-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 -o Acquire::http::Pipeline-Depth=0')
-    text = text.replace('chroot "$ROOTFS" apt-get update',
-                        f'chroot "$ROOTFS" apt-get -o APT::Update::Error-Mode=any {apt_net} update')
-    text = text.replace(' -o Dir::Etc::sourceparts=- update',
-                        f' -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any {apt_net} update')
-    text = text.replace(' -o Dir::Etc::sourceparts=- install -y ca-certificates',
-                        f' -o Dir::Etc::sourceparts=- {apt_net} install -y ca-certificates')
-    text = text.replace('SUITE=trixie ', 'SUITE=sid ')
-    text = text.replace('--suite trixie', '--suite sid')
-    text = text.replace(" USERSPACE_DIR='' MESA_DIR=''", " USERSPACE_DIR=''")
-    text = text.replace(' [--mesa-dir DIR]', '')
-    text = text.replace('        --mesa-dir) MESA_DIR=$(realpath "${2:?}"); shift 2 ;;\n', '')
-    # The device package uses udev to activate USB and touch on matching hardware.
-    enable = 'chroot "$ROOTFS" systemctl enable NetworkManager ssh bluetooth'
-    upstream_enable = enable + ' piano-usb piano-touch '
-    if text.count(upstream_enable) != 1:
-        raise ValueError('Upstream Debian service activation changed')
-    text = ''.join(line.replace(upstream_enable, enable + ' ')
-                   .replace(' piano-camera piano-camerad ', ' ')
-                   if line.startswith(upstream_enable) else line
-                   for line in text.splitlines(keepends=True))
-    # Allow memory suspend; keep the disk hibernation modes masked.
-    mask = 'chroot "$ROOTFS" systemctl mask '
-    hibernation = 'hibernate.target hybrid-sleep.target suspend-then-hibernate.target'
-    upstream_mask = ('# Preserve the bootloader display: neither suspend nor blanking is recoverable yet.\n'
-                     + mask + 'sleep.target suspend.target ' + hibernation)
-    if text.count(upstream_mask) != 1:
-        raise ValueError('Upstream Debian sleep policy changed')
-    text = text.replace(upstream_mask, mask + hibernation)
-    if 'trixie' in text or 'MESA_DIR' in text:
-        raise ValueError('Stable-only Debian source remains in the derived sid recipe')
-    return text
-
-
-def prepare(public, output, desktop, *, debian_config=None):
+def prepare(public, output, desktop, archive):
     if desktop not in DESKTOPS:
         raise ValueError('Unsupported Debian desktop')
-    archive = (validate_debian_config(debian_config) if debian_config is not None
-               else load_debian_config())
     destination = output / 'base-recipe'
     (destination / 'scripts').mkdir(parents=True)
-    shutil.copy2(public / 'scripts/build-rootfs.sh', destination / 'scripts/build-rootfs.sh')
+    script = destination / 'scripts/build-rootfs.sh'
+    shutil.copy2(public / 'scripts/build-rootfs.sh', script)
+    for patch in source_patches(SID_SERIES):
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
+                        '-p1', '-i', patch], cwd=destination, check=True)
+    text = script.read_text()
+    if 'trixie' in text or 'MESA_DIR' in text:
+        raise ValueError('Stable-only Debian source remains in the derived sid recipe')
+
+    bootstrap = destination / 'bootstrap'
+    install_policy_rc_d(bootstrap / 'policy-rc.d')
+    configure_build_apt(bootstrap, archive, signed_by=False)
+    http_source = bootstrap / 'etc/apt/sources.list.d/bootstrap.list'
+    http_source.parent.mkdir()
+    http_source.write_text(f'deb {archive.http_mirror} sid main\n')
+
     source_rootfs = public / 'rootfs'
     excluded_paths = {Path('overlay') / path for path in packaged_overlay_paths() | RETIRED_OVERLAY}
 
@@ -159,21 +87,6 @@ def prepare(public, output, desktop, *, debian_config=None):
     # Codec SONAME dependencies come from FFmpeg, not the old stable ABI list.
     packages = select_packages(desktop_packages(packages, desktop), SID_PACKAGES['base'])
     package_file.write_text('\n'.join(packages) + '\n')
-    script = destination / 'scripts/build-rootfs.sh'
-    text = sid_recipe(script.read_text(), archive=archive)
-    apt_net = ' '.join(archive.apt_options)
-    install_desktop = 'apt-get install -y --no-install-recommends "${PKGS[@]}"'
-    if text.count(install_desktop) != 1:
-        raise ValueError('Upstream Debian desktop package installation changed')
-    policy = '--install-recommends'
-    text = text.replace(install_desktop, f'apt-get install -y {policy} "${{PKGS[@]}}" {apt_net}')
-    if desktop != 'gnome':
-        old = 'ln -sf /usr/lib/systemd/system/gdm3.service "$ROOTFS/etc/systemd/system/display-manager.service"'
-        if text.count(old) != 1:
-            raise ValueError('Upstream display-manager selection changed')
-        text = text.replace(old, 'ln -sf /usr/lib/systemd/system/sddm.service "$ROOTFS/etc/systemd/system/display-manager.service"')
-        text = text.replace('desktop=gnome', f'desktop={desktop}').replace('GNOME autologin', 'Plasma autologin')
-    script.write_text(text)
     return destination
 
 

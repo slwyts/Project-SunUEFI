@@ -209,7 +209,8 @@ def require_host():
     caps = next(line.split()[1] for line in Path('/proc/self/status').read_text().splitlines() if line.startswith('CapEff:'))
     if int(caps, 16) & ((1 << 21) | (1 << 18)) != ((1 << 21) | (1 << 18)):
         raise ValueError('Root runner also needs CAP_SYS_ADMIN and CAP_SYS_CHROOT')
-    required = ['debootstrap', 'chroot', 'curl', 'ssh-keygen', 'openssl', 'mount', 'umount', 'unshare', 'sha256sum', 'dpkg-deb', 'gpgv']
+    required = ['debootstrap', 'chroot', 'curl', 'ssh-keygen', 'openssl', 'mount', 'umount',
+                'unshare', 'sha256sum', 'dpkg-deb', 'gpgv', 'patch']
     if platform.machine() not in ('aarch64', 'arm64'):
         required.append('qemu-aarch64-static')
         entry = Path('/proc/sys/fs/binfmt_misc/qemu-aarch64')
@@ -1167,10 +1168,10 @@ def execute(record):
                 prepare_package_build_root(out, desktop, run, debian_config=cfg['debian'])
             else:
                 from prepare_debian_desktop import prepare
-                recipe = prepare(public, out.with_name(out.name + '-recipe'), desktop,
-                                 debian_config=cfg['debian'])
+                recipe = prepare(public, out.with_name(out.name + '-recipe'), desktop, debian_archive_cfg)
                 run(['unshare', '--mount', '--propagation', 'private', 'bash', recipe / 'scripts/build-rootfs.sh',
-                     '--suite', cfg['debian']['suite'], '--output', out])
+                     '--suite', cfg['debian']['suite'], '--desktop', desktop,
+                     '--mirror', debian_archive_cfg.mirror, '--output', out])
         if not (out / 'COMPLETE').is_file() or rootfs.stat().st_uid:
             raise ValueError('Debian base build did not complete with native guest ownership')
         archive = debian_archive(rootfs, desktop)
