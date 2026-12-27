@@ -26,6 +26,7 @@ class RpmBuilderTests(unittest.TestCase):
             archive = build_rpm(work, tree, name='kernel-meta', version='1.2', epoch=2,
                                 requires=('kernel-image = 1.2-1', 'kernel-boot >= 1.0'))
             self.assertEqual(query(archive, '%{EPOCH}:%{VERSION}-%{RELEASE}'), '2:1.2-1')
+            self.assertEqual(query(archive, '%{ARCH}'), 'noarch')
             self.assertEqual(query(archive, '[%{FILENAMES}]'), '')
             dependencies = query(archive, '[%{REQUIRENAME} %{REQUIREFLAGS:depflags} %{REQUIREVERSION}\\n]')
             self.assertIn('kernel-image = 1.2-1', dependencies.splitlines())
@@ -37,8 +38,9 @@ class RpmBuilderTests(unittest.TestCase):
             tree = work / 'staged files'
             (tree / 'etc').mkdir(parents=True)
             (tree / 'etc/example.conf').write_text('setting=1\n')
-            archive = build_rpm(work, tree, name='example', version='1',
+            archive = build_rpm(work, tree, name='example', version='1', arch='aarch64',
                                 post='echo installed\n', preun='echo removing\n')
+            self.assertEqual(query(archive, '%{ARCH}'), 'aarch64')
             self.assertEqual(query(archive, '[%{FILENAMES}]'), '/etc/example.conf')
             self.assertEqual(set(query(archive, '[%{FILEFLAGS:fflags}]')), {'c', 'n'})
             self.assertEqual(query(archive, '%{POSTIN}'), 'echo installed')

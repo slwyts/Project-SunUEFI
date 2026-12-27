@@ -93,7 +93,7 @@ def build_rpm(output_dir, tree, *, name, version, release='1', arch='noarch',
 
     macros = {
         'name': name, 'version': sanitize_rpm_version(str(version)),
-        'epoch': epoch, 'release': release, 'arch': arch, 'license': license_id,
+        'epoch': epoch, 'release': release, 'license': license_id,
         'summary': summary, 'description': description or summary, 'url': url,
         'requires': ', '.join(requires), 'provides': ', '.join(provides),
         'conflicts': ', '.join(conflicts), 'obsoletes': ', '.join(obsoletes),

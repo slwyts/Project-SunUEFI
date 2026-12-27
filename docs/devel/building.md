@@ -393,9 +393,14 @@ Arch 系使用内核源码自带的 `pacman-pkg`、`PKGBUILD`／`makepkg`，
 接口头文件不能替代它，也不需要因安装设备内核就替换发行版 `linux-libc-dev`。
 交叉构建时还需检查 headers 内附工具能在目标机运行。
 
+Fedora 的内核 RPM 直接打包已核对摘要的 Image 和模块。headers 包由内核的
+`scripts/package/install-extmod-build` 生成，可从 `/usr/lib/modules/<release>/build`
+编译外部模块。包内没有 `vmlinux`，Kbuild 会跳过外部模块的 BTF 生成。
+
 ```sh
 ./build.sh linux-package --format debian --output artifacts/packages/kernel/debian
 ./build.sh linux-package --format pacman --output artifacts/packages/kernel/pacman
+./build.sh linux-package --format rpm --output artifacts/packages/kernel/rpm
 ```
 
 CI 在 ARM64 构建器打包。交叉构建需要 ARM64 GNU 工具链及 libc；

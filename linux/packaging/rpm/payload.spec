@@ -14,7 +14,6 @@ Release: %{sunuefi_release}
 Summary: %{sunuefi_summary}
 License: %{sunuefi_license}
 URL: %{sunuefi_url}
-BuildArch: %{sunuefi_arch}
 %{?sunuefi_requires:Requires: %{sunuefi_requires}}
 %{?sunuefi_provides:Provides: %{sunuefi_provides}}
 %{?sunuefi_conflicts:Conflicts: %{sunuefi_conflicts}}

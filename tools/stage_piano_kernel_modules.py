@@ -67,6 +67,26 @@ def inspect(kernel):
     return m,hashlib.sha256(raw).hexdigest()
 
 
+def copy_modules(kernel, manifest, target):
+    """Copy the sealed release tree without links to the build host."""
+    release = manifest['kernel_release']
+    shutil.copytree(kernel / 'modules/lib/modules' / release, target, symlinks=True)
+    for name in ('build', 'source'):
+        link = target / name
+        if link.is_symlink():
+            link.unlink()
+        elif link.exists():
+            raise ValueError('Unexpected real development directory in module artifact')
+    for row in manifest['modules']:
+        relative = Path(row['path']).relative_to('lib/modules/' + release)
+        if sha(target / relative) != row['sha256']:
+            raise ValueError('Staged module hash differs: ' + str(relative))
+    for name, digest in manifest['module_summary']['index_sha256'].items():
+        relative = Path(name).relative_to('lib/modules/' + release)
+        if sha(target / relative) != digest:
+            raise ValueError('Staged module index differs')
+
+
 def stage(root,kernel,remove=()):
     root,kernel=Path(root).resolve(),Path(kernel).resolve()
     if not root.is_relative_to(ROOT/'build/distros') or not root.is_dir():
@@ -83,19 +103,7 @@ def stage(root,kernel,remove=()):
         removed.append(path)
     destination=safe_target(root,Path('usr/share/piano-provenance/kernel-modules.json'))
     per_release=safe_target(root,Path('usr/share/piano-provenance/kernel-modules')/(release+'.json'))
-    modules.mkdir(parents=True,exist_ok=True)
-    shutil.copytree(kernel/'modules/lib/modules'/release,target,symlinks=True)
-    # Development links point to host source/build trees, never runtime data.
-    for name in ('build','source'):
-        link=target/name
-        if link.is_symlink():link.unlink()
-        elif link.exists():raise ValueError('Unexpected real development directory in module artifact')
-    for row in m['modules']:
-        relative=Path(row['path']).relative_to('lib/modules/'+release)
-        if sha(target/relative)!=row['sha256']:raise ValueError('Staged module hash differs: '+str(relative))
-    for name,digest in m['module_summary']['index_sha256'].items():
-        relative=Path(name).relative_to('lib/modules/'+release)
-        if sha(target/relative)!=digest:raise ValueError('Staged module index differs')
+    copy_modules(kernel, m, target)
     if sha(kernel/'manifest.json')!=manifest_sha:raise ValueError('Kernel input changed during staging')
     for path in removed:shutil.rmtree(path)
     result={'status':'EXACT_FULL_KERNEL_MODULES_STAGED_NOT_BOOT_VERIFIED','kernel_commit':m['source_commit'],

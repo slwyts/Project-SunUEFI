@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the configured kernel with upstream bindeb-pkg or pacman-pkg."""
+"""Build native Debian, pacman and RPM packages from the sealed kernel."""
 import argparse
 import fcntl
 import hashlib
@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -22,7 +23,7 @@ from package import download
 from package.archive import debian_identity, pacman_identity, rpm_extract_tar_bytes, rpm_identity
 from package.boot import KERNEL_HOOKS, add_packages, dtb_package_name
 from package.hooks import render
-from stage_piano_kernel_modules import inspect
+from stage_piano_kernel_modules import copy_modules, inspect
 
 DEBIAN_REVISION = 2
 
@@ -118,10 +119,8 @@ def package_plan(kernel, build, output, package_format, jobs):
             [*profiles, 'pkg.linux-piano.nokerneldbg']))
     elif package_format == 'rpm':
         environment['RPM_PKGBASE'] = 'linux-piano-' + release.lower().replace('_', '-')
-        # The sealed modules are already stripped (INSTALL_MOD_STRIP=1). Leave
-        # INSTALL_MOD_STRIP unset: Kbuild treats any value other than 1 as
-        # extra flags for strip, so INSTALL_MOD_STRIP=0 runs `strip 0 <module>`.
-        command += ['modules_install']
+        command += ['KBUILD_RUN_COMMAND="$(srctree)/scripts/package/install-extmod-build" "$(SUNUEFI_HEADERS)"',
+                    'run-command']
     else:
         environment.update(PACMAN_PKGBASE='linux-piano-' + release.lower().replace('_', '-'),
                            PACMAN_EXTRAPACKAGES='headers',
@@ -147,9 +146,9 @@ def _open_package_tar(archive, package_format):
     return process, tarfile.open(fileobj=process.stdout, mode='r|')
 
 
-def verify_headers(archive, package_format, *, release=None, symbols=None):
+def verify_headers(archive, package_format, *, release=None, symbols=None, makefile=None):
     process, stream = _open_package_tar(archive, package_format)
-    release_header, packaged_symbols = None, None
+    release_header, packaged_symbols, packaged_makefile = None, None, None
     try:
         with stream:
             members = {}
@@ -160,6 +159,8 @@ def verify_headers(archive, package_format, *, release=None, symbols=None):
                 members[row.name] = payload.read(20)
                 if row.name.endswith('/Module.symvers'):
                     packaged_symbols = hashlib.sha256(members[row.name] + payload.read()).hexdigest()
+                elif row.name.removeprefix('./') == f'usr/src/kernels/{release}/Makefile':
+                    packaged_makefile = hashlib.sha256(members[row.name] + payload.read()).hexdigest()
                 elif row.name.endswith('/include/generated/utsrelease.h'):
                     release_header = members[row.name] + payload.read()
     finally:
@@ -177,6 +178,8 @@ def verify_headers(archive, package_format, *, release=None, symbols=None):
             raise ValueError('Headers contain a host executable rather than ARM64: ' + name)
     if symbols and packaged_symbols != symbols:
         raise ValueError('Headers Module.symvers differs from the sealed build')
+    if makefile and packaged_makefile != makefile:
+        raise ValueError('Headers must contain the source Makefile for external modules')
     if release and release_header != f'#define UTS_RELEASE "{release}"\n'.encode():
         raise ValueError('Headers release differs from the sealed build')
 
@@ -249,7 +252,6 @@ def download_pacman(root, work, packages, guest):
 
 def install(root, package_format, kernel, *, published=False):
     """Install into a disposable product root using its native package manager."""
-    import tempfile
     from build_release_rootfs import build_devices, build_resolver
     from build_chroot import guest_command
     from build_nyarch_apps import guest_environment
@@ -326,6 +328,47 @@ def install(root, package_format, kernel, *, published=False):
                     guest(['pacman', '-U', '--noconfirm', *paths], env=env)
 
 
+def build_rpms(plan, manifest, command, env):
+    from package.rpm_builder import build_rpm
+
+    kernel, build, output = (Path(plan[name]) for name in ('kernel', 'build', 'output'))
+    release = plan['kernel_release']
+    base = plan['environment']['RPM_PKGBASE']
+    common = dict(version=plan['abi_version'], release=str(plan['revision']), arch='aarch64',
+                  license_id='GPL-2.0-only', source_date_epoch=int(plan['package_epoch']), env=env)
+    # Kbuild rebuilds the external-module helpers relative to its object tree.
+    with tempfile.TemporaryDirectory(prefix='sunuefi-kernel-rpm-', dir=build) as tmp:
+        headers = Path(tmp) / 'headers'
+        hdr_root = headers / 'usr/src/kernels' / release
+        subprocess.run(command, env={**env, 'SUNUEFI_HEADERS': str(hdr_root)}, check=True)
+        shutil.copy2(kernel / 'config', hdr_root / '.config')
+        if platform.machine() not in ('aarch64', 'arm64'):
+            # Kbuild leaves this host tool unchanged. External modules skip BTF
+            # generation without vmlinux, which is not in the headers package.
+            (hdr_root / 'tools/bpf/resolve_btfids/resolve_btfids').unlink(missing_ok=True)
+        link = headers / 'usr/lib/modules' / release / 'build'
+        link.parent.mkdir(parents=True)
+        link.symlink_to(os.path.relpath(hdr_root, link.parent))
+
+        image = Path(tmp) / 'image'
+        modules = image / 'usr/lib/modules' / release
+        copy_modules(kernel, manifest, modules)
+        shutil.copyfile(kernel / 'Image', modules / 'vmlinuz')
+        (modules / 'vmlinuz').chmod(0o644)
+        image_rpm = build_rpm(
+            output, image, name=base, **common,
+            summary='Project SunUEFI Linux kernel image and modules for Piano',
+            post=render(KERNEL_HOOKS / 'rpm/kernel.post.in', kernel_release=release),
+            preun=render(KERNEL_HOOKS / 'rpm/kernel.preun.in', kernel_release=release),
+        )
+        headers_rpm = build_rpm(
+            output, headers, name=base + '-headers', **common,
+            summary='Project SunUEFI Linux kernel headers for Piano external modules',
+            requires=(f'{base} = {plan["abi_version"]}-{plan["revision"]}',),
+        )
+        return [image_rpm, headers_rpm]
+
+
 def build_packages(plan):
     source, build, output = (Path(plan[name]) for name in ('source', 'build', 'output'))
     if output.exists():
@@ -391,65 +434,7 @@ def build_packages(plan):
         # as in the shared kernel rather than recompiling it as build #2.
         (build / '.version').write_text('0\n')
     if plan['format'] == 'rpm':
-        import tempfile
-        from package.rpm_builder import build_rpm
-
-        release = plan['kernel_release']
-        base = plan['environment']['RPM_PKGBASE']
-        with tempfile.TemporaryDirectory(prefix='sunuefi-kernel-rpm-', dir=build) as tmp:
-            stage_root = Path(tmp)
-            image_tree = stage_root / 'image'
-            mod_prefix = image_tree / 'usr'
-            mod_prefix.mkdir(parents=True)
-            mod_cmd = [*command[:-1], 'INSTALL_MOD_PATH=' + str(mod_prefix), command[-1]]
-            subprocess.run(mod_cmd, env=env, check=True)
-            mod_dir = mod_prefix / 'lib/modules' / release
-            for link in ('build', 'source'):
-                (mod_dir / link).unlink(missing_ok=True)
-            shutil.copyfile(build / 'arch/arm64/boot/Image', mod_dir / 'vmlinuz')
-            (mod_dir / 'vmlinuz').chmod(0o644)
-            image_rpm = build_rpm(
-                output, image_tree,
-                name=base,
-                version=plan['abi_version'],
-                release=str(plan['revision']),
-                arch='aarch64',
-                summary='Project SunUEFI Linux kernel image and modules for Piano',
-                license_id='GPL-2.0-only',
-                post=render(KERNEL_HOOKS / 'rpm/kernel.post.in', kernel_release=release),
-                preun=render(KERNEL_HOOKS / 'rpm/kernel.preun.in', kernel_release=release),
-                source_date_epoch=int(plan['package_epoch']),
-                env=env,
-            )
-            headers_tree = stage_root / 'headers'
-            hdr_root = headers_tree / 'usr/src/kernels' / release
-            hdr_root.mkdir(parents=True)
-            for item in ('Makefile', 'Module.symvers', '.config'):
-                shutil.copy2(build / item, hdr_root / item)
-            for sub in ('include', 'scripts', 'arch/arm64/include'):
-                for base_dir in (source, build):
-                    src_sub = base_dir / sub
-                    if src_sub.is_dir():
-                        shutil.copytree(src_sub, hdr_root / sub, dirs_exist_ok=True, symlinks=True)
-            (hdr_root / 'arch/arm64/Makefile').parent.mkdir(parents=True, exist_ok=True)
-            if (source / 'arch/arm64/Makefile').is_file():
-                shutil.copy2(source / 'arch/arm64/Makefile', hdr_root / 'arch/arm64/Makefile')
-            mod_build_link = headers_tree / 'usr/lib/modules' / release / 'build'
-            mod_build_link.parent.mkdir(parents=True, exist_ok=True)
-            mod_build_link.symlink_to('/usr/src/kernels/' + release)
-            headers_rpm = build_rpm(
-                output, headers_tree,
-                name=base + '-headers',
-                version=plan['abi_version'],
-                release=str(plan['revision']),
-                arch='aarch64',
-                summary='Project SunUEFI Linux kernel headers for Piano external modules',
-                license_id='GPL-2.0-only',
-                requires=(f'{base} = {plan["abi_version"]}-{plan["revision"]}',),
-                source_date_epoch=int(plan['package_epoch']),
-                env=env,
-            )
-            selected = [image_rpm, headers_rpm]
+        selected = build_rpms(plan, manifest, command, env)
     else:
         subprocess.run(command, env=env, check=True)
     if sha(build / 'arch/arm64/boot/Image') != image_digest:
@@ -488,7 +473,8 @@ def build_packages(plan):
     for path in selected:
         if 'headers' in path.name:
             verify_headers(path, plan['format'], release=plan['kernel_release'],
-                           symbols=plan['module_symvers_sha256'])
+                           symbols=plan['module_symvers_sha256'],
+                           makefile=sha(source / 'Makefile') if plan['format'] == 'rpm' else None)
         else:
             verify_image(path, plan['format'], plan['kernel_release'], image_digest,
                          manifest['modules'])

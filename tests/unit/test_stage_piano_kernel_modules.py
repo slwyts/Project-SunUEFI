@@ -9,6 +9,33 @@ import stage_piano_kernel_modules as stage
 
 
 class KernelModuleStageTests(unittest.TestCase):
+    def test_copied_modules_keep_release_bytes_and_drop_host_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            kernel = Path(directory)
+            source = kernel / 'modules/lib/modules/test'
+            source.mkdir(parents=True)
+            module = source / 'driver.ko'
+            module.write_bytes(b'stripped module')
+            index = source / 'modules.dep'
+            index.write_text('driver.ko:\n')
+            for name in ('build', 'source'):
+                (source / name).symlink_to(kernel)
+            manifest = {
+                'kernel_release': 'test',
+                'modules': [{'path': 'lib/modules/test/driver.ko', 'sha256': stage.sha(module)}],
+                'module_summary': {'index_sha256': {'lib/modules/test/modules.dep': stage.sha(index)}},
+            }
+            target = kernel / 'image/usr/lib/modules/test'
+            stage.copy_modules(kernel, manifest, target)
+            self.assertEqual(set(target.iterdir()), {target / 'driver.ko', target / 'modules.dep'})
+            self.assertEqual((target / 'driver.ko').read_bytes(), module.read_bytes())
+            index.write_text('')
+            with self.assertRaisesRegex(ValueError, 'module index differs'):
+                stage.copy_modules(kernel, manifest, kernel / 'bad-index')
+            module.write_bytes(b'different module')
+            with self.assertRaisesRegex(ValueError, 'module hash differs'):
+                stage.copy_modules(kernel, manifest, kernel / 'bad-module')
+
     def test_release_image_dtb_and_modules_match_the_manifest(self):
         artifact = ROOT / 'artifacts/kernels/release'
         if not (artifact / 'board.dtb').is_file():
