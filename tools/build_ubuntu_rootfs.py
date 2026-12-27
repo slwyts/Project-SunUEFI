@@ -370,6 +370,115 @@ def build_ubuntu_libwacom(rootfs, work, log):
     return _collect_debs(out, 'libwacom')
 
 
+
+def _control_stanzas(text):
+    """Split a debian/control file into paragraphs, keeping the trailing layout."""
+    return re.split(r'\n[ \t]*\n', text.rstrip('\n') + '\n')
+
+
+def _stanza_package(stanza):
+    match = re.search(r'^Package:\s*(\S+)\s*$', stanza, re.M)
+    return match.group(1) if match else None
+
+
+def _is_tod_package(name):
+    return bool(name) and re.search(r'-tod(?:\d+)?(?:-|$)', name) is not None
+
+
+def _camel_to_snake(name):
+    first = re.sub(r'(.)([A-Z][a-z]+)', r'\1_\2', name)
+    return re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', first).lower()
+
+
+def upstream_public_symbols(src):
+    """Return the public fp_* symbols that an upstream libfprint tree can export."""
+    names = set()
+    text = []
+    for path in sorted(Path(src).rglob('*')):
+        if path.is_file() and path.suffix in ('.c', '.h') and 'debian' not in path.relative_to(src).parts:
+            text.append(path.read_text(errors='ignore'))
+    joined = '\n'.join(text)
+    names.update(re.findall(r'\b(fp_[a-z0-9_]+)\b', joined))
+    for prefix in re.findall(r'G_DECLARE_(?:FINAL|DERIVABLE|INTERFACE)_TYPE\s*\(\s*\w+\s*,\s*(\w+)', joined):
+        names.add(prefix + '_get_type')
+    for typename in re.findall(r'\}\s*([A-Z]\w*)\s*;', joined):
+        names.add(_camel_to_snake(typename) + '_get_type')
+    return names
+
+
+def adapt_ubuntu_libfprint_recipe(src):
+    """Drop Ubuntu's downstream TOD driver packaging from an upstream libfprint build.
+
+    Ubuntu ships the libfprint-tod fork, whose debian/ recipe adds the
+    libfprint-2-tod1 / libfprint-2-tod-dev binary packages and TOD-only symbols
+    such as fp_sdcp_device_get_type. SunUEFI builds upstream libfprint with the
+    Piano Goodix backend, which never installs those TOD files, so dh_install
+    and dpkg-gensymbols would fail. Keep the rest of Ubuntu's recipe (including
+    its udev triggers) and follow it as Ubuntu updates libfprint.
+    """
+    src = Path(src)
+    debian = src / 'debian'
+    control = debian / 'control'
+    stanzas = _control_stanzas(control.read_text())
+    removed = {name for name in (_stanza_package(s) for s in stanzas) if _is_tod_package(name)}
+    if removed:
+        kept = []
+        for stanza in stanzas:
+            if _stanza_package(stanza) in removed:
+                continue
+            if _stanza_package(stanza):
+                stanza = _drop_relations(stanza, removed)
+            kept.append(stanza.strip('\n'))
+        control.write_text('\n\n'.join(kept) + '\n')
+        for path in sorted(debian.rglob('*')):
+            if path.is_file() and any(path.name.startswith(pkg + '.') for pkg in removed):
+                path.unlink()
+    exported = upstream_public_symbols(src)
+    dropped_symbols = []
+    for symbols in sorted(debian.glob('*.symbols')):
+        lines = symbols.read_text().splitlines()
+        kept_lines = []
+        for line in lines:
+            match = re.match(r'\s+(?:\([^)]*\)\s*)*([A-Za-z_][\w]*)@', line)
+            if match and match.group(1).startswith('fp_') and match.group(1) not in exported:
+                dropped_symbols.append(match.group(1))
+                continue
+            kept_lines.append(line)
+        if len(kept_lines) != len(lines):
+            symbols.write_text('\n'.join(kept_lines) + '\n')
+    remaining = [name for name in (_stanza_package(s) for s in _control_stanzas(control.read_text()))
+                 if _is_tod_package(name)]
+    if remaining:
+        raise ValueError('Ubuntu libfprint recipe still packages TOD binaries: ' + ', '.join(remaining))
+    return {'removed_packages': sorted(removed), 'dropped_symbols': sorted(dropped_symbols)}
+
+
+def _drop_relations(stanza, removed):
+    """Remove dependencies on dropped binary packages from a kept stanza."""
+    fields = ('Depends', 'Pre-Depends', 'Recommends', 'Suggests', 'Breaks', 'Replaces',
+              'Conflicts', 'Provides', 'Enhances')
+    out = []
+    dropping = False
+    for line in stanza.split('\n'):
+        field = re.match(r'^([A-Za-z-]+):', line)
+        if field:
+            dropping = field.group(1) in fields
+        elif not line.startswith((' ', '\t')):
+            dropping = False
+        if dropping and any(re.search(r'(?<![\w.+-])' + re.escape(pkg) + r'(?![\w.+-])', line)
+                            for pkg in removed):
+            # Drop the whole relation entry; handle simple one-entry lines and continuations.
+            if field:
+                entries = [e.strip() for e in line.split(':', 1)[1].split(',')]
+                entries = [e for e in entries if not any(
+                    re.search(r'(?<![\w.+-])' + re.escape(pkg) + r'(?![\w.+-])', e) for pkg in removed)]
+                if entries:
+                    out.append(field.group(1) + ': ' + ', '.join(entries))
+            continue
+        out.append(line)
+    return '\n'.join(out)
+
+
 def build_ubuntu_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, commit, log):
     """Build Goodix UIO libfprint against Ubuntu 26.10 stonking ABI."""
     from build_piano_fingerprint import prepare_desktop_backend, source as fp_source
@@ -408,6 +517,7 @@ def build_ubuntu_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, com
     shutil.copytree(stage / 'recipe/debian', src / 'debian')
     if (src / 'debian/patches').exists():
         shutil.rmtree(src / 'debian/patches')
+    adapt_ubuntu_libfprint_recipe(src)
     patches = runtime.source_patches(ROOT / lib_cfg['patch_series'])
     version = overlay_release.debian_version(cfg['fingerprint_package_version'])
     from build import debian as deb_helper

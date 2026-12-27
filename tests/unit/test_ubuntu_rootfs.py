@@ -117,5 +117,120 @@ class UbuntuRootfsTests(unittest.TestCase):
         self.assertIn("rootfs / 'debootstrap/debootstrap.log'", source)
 
 
+UBUNTU_TOD_CONTROL = """Source: libfprint
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Build-Depends: debhelper-compat (= 13), meson
+
+Package: libfprint-2-2
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: shared libraries
+
+Package: libfprint-2-dev
+Architecture: any
+Depends: libfprint-2-2 (= ${binary:Version}),
+         ${misc:Depends}
+Description: development headers
+
+Package: libfprint-2-tod1
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: TOD drivers shared libraries
+
+Package: libfprint-2-tod-dev
+Architecture: any
+Depends: libfprint-2-tod1 (= ${binary:Version}),
+         libfprint-2-dev (= ${binary:Version})
+Description: TOD development headers
+
+Package: libfprint-2-tests
+Architecture: any
+Depends: libfprint-2-2 (= ${binary:Version})
+Description: installed tests
+"""
+
+
+class UbuntuLibfprintTodTests(unittest.TestCase):
+    """Ubuntu's libfprint is the downstream TOD fork; SunUEFI builds upstream libfprint."""
+
+    def _recipe(self, folder, control=UBUNTU_TOD_CONTROL):
+        src = Path(folder) / 'libfprint-src'
+        (src / 'debian').mkdir(parents=True)
+        (src / 'libfprint').mkdir()
+        (src / 'debian/control').write_text(control)
+        (src / 'debian/libfprint-2-2.install').write_text(
+            'usr/lib/${DEB_HOST_MULTIARCH}/libfprint-[0-9].so.*\n')
+        (src / 'debian/libfprint-2-2.symbols').write_text(
+            'libfprint-2.so.2 libfprint-2-2 #MINVER#\n'
+            ' fp_context_new@LIBFPRINT_2.0.0 1:1.90.1\n'
+            ' fp_device_get_type@LIBFPRINT_2.0.0 1:1.90.1\n'
+            ' fp_device_type_get_type@LIBFPRINT_2.0.0 1:1.90.1\n'
+            ' fp_sdcp_device_get_type@LIBFPRINT_2.0.0 1:1.95.0+tod1\n')
+        (src / 'debian/libfprint-2-tod1.install').write_text(
+            'usr/lib/${DEB_HOST_MULTIARCH}/libfprint-[0-9]-tod.so.*\n')
+        (src / 'debian/libfprint-2-tod1.symbols').write_text(
+            'libfprint-2-tod.so.1 libfprint-2-tod1 #MINVER#\n')
+        (src / 'debian/libfprint-2-tod-dev.install').write_text(
+            'usr/include/libfprint-[0-9]/tod-[0-9]/*\n')
+        (src / 'debian/rules').write_text(
+            '#!/usr/bin/make -f\nexport DPKG_GENSYMBOLS_CHECK_LEVEL = 2\n%:\n\tdh $@\n')
+        (src / 'libfprint/fp-context.c').write_text('FpContext *fp_context_new (void);\n')
+        (src / 'libfprint/fp-device.h').write_text(
+            'G_DECLARE_DERIVABLE_TYPE (FpDevice, fp_device, FP, DEVICE, GObject)\n'
+            'typedef enum {\n  FP_DEVICE_TYPE_USB,\n} FpDeviceType;\n')
+        return src
+
+    def test_ubuntu_libfprint_recipe_drops_tod_packages_and_tod_only_symbols(self):
+        with tempfile.TemporaryDirectory() as folder:
+            src = self._recipe(folder)
+            result = ubuntu.adapt_ubuntu_libfprint_recipe(src)
+            self.assertEqual(result['removed_packages'], ['libfprint-2-tod-dev', 'libfprint-2-tod1'])
+            self.assertEqual(result['dropped_symbols'], ['fp_sdcp_device_get_type'])
+            debian = src / 'debian'
+            control = (debian / 'control').read_text()
+            packages = [line.split(':', 1)[1].strip() for line in control.splitlines()
+                        if line.startswith('Package:')]
+            self.assertEqual(packages, ['libfprint-2-2', 'libfprint-2-dev', 'libfprint-2-tests'])
+            self.assertNotIn('tod', control)
+            self.assertIn('Maintainer: Ubuntu Developers', control)
+            self.assertEqual(sorted(p.name for p in debian.glob('*tod*')), [])
+            symbols = (debian / 'libfprint-2-2.symbols').read_text()
+            for kept in ('fp_context_new@', 'fp_device_get_type@', 'fp_device_type_get_type@'):
+                self.assertIn(kept, symbols)
+            self.assertNotIn('fp_sdcp_device_get_type', symbols)
+            self.assertTrue((debian / 'libfprint-2-2.install').is_file())
+            # Idempotent: a second pass changes nothing.
+            before = {p.name: p.read_bytes() for p in debian.iterdir() if p.is_file()}
+            self.assertEqual(ubuntu.adapt_ubuntu_libfprint_recipe(src),
+                             {'removed_packages': [], 'dropped_symbols': []})
+            self.assertEqual(before, {p.name: p.read_bytes() for p in debian.iterdir() if p.is_file()})
+
+    def test_ubuntu_libfprint_recipe_without_tod_is_left_alone(self):
+        plain = UBUNTU_TOD_CONTROL.split('\n\nPackage: libfprint-2-tod1')[0] + (
+            '\n\nPackage: libfprint-2-tests\nArchitecture: any\nDescription: installed tests\n')
+        with tempfile.TemporaryDirectory() as folder:
+            src = self._recipe(folder, plain)
+            for name in ('libfprint-2-tod1.install', 'libfprint-2-tod1.symbols',
+                         'libfprint-2-tod-dev.install'):
+                (src / 'debian' / name).unlink()
+            (src / 'debian/libfprint-2-2.symbols').write_text(
+                'libfprint-2.so.2 libfprint-2-2 #MINVER#\n fp_context_new@LIBFPRINT_2.0.0 1:1.90.1\n')
+            before = (src / 'debian/control').read_text()
+            self.assertEqual(ubuntu.adapt_ubuntu_libfprint_recipe(src)['removed_packages'], [])
+            self.assertEqual((src / 'debian/control').read_text(), before)
+
+    def test_ubuntu_fingerprint_build_adapts_recipe_before_packaging(self):
+        import inspect
+        source = inspect.getsource(ubuntu.build_ubuntu_fingerprint)
+        self.assertIn('adapt_ubuntu_libfprint_recipe(src)', source)
+        self.assertLess(source.index("shutil.copytree(stage / 'recipe/debian', src / 'debian')"),
+                        source.index('adapt_ubuntu_libfprint_recipe(src)'))
+        self.assertLess(source.index('adapt_ubuntu_libfprint_recipe(src)'),
+                        source.index('dpkg-buildpackage'))
+        # Never pin or downgrade the distro libfprint to dodge the TOD packaging.
+        self.assertIn('apt-get source --download-only libfprint', source)
+        self.assertNotIn('snapshot.debian.org', source)
+
+
 if __name__ == '__main__':
     unittest.main()
