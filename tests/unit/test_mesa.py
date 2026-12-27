@@ -67,7 +67,9 @@ class MesaTests(unittest.TestCase):
             (original / 'rules').write_text(
                 'EGL_PLATFORMS = x11\nGALLIUM_DEFAULTS = softpipe\nGALLIUM_DRIVERS = softpipe\n'
                 'GALLIUM_DRIVERS += freedreno llvmpipe\n'
-                '\tVULKAN_LAYERS += anti-lag device-select intel-nullhw overlay screenshot\n')
+                '\tVULKAN_LAYERS += anti-lag device-select intel-nullhw overlay screenshot\n'
+                'override_dh_auto_install:\n'
+                '\tdh_auto_install\n')
             (original / 'changelog').write_text('mesa (26.2.7-1) unstable; urgency=medium\n')
             (original / 'control').write_text('Source: mesa\n')
             (original / 'mesa-vulkan-drivers.install').write_text(
@@ -86,6 +88,7 @@ class MesaTests(unittest.TestCase):
             self.assertIn('GALLIUM_DRIVERS += freedreno llvmpipe', changed)
             self.assertNotIn('GALLIUM_DEFAULTS = softpipe', changed)
             self.assertIn('vram-report-limit', changed)
+            self.assertIn('dh_auto_install -- --skip-subprojects', changed)
             self.assertNotIn('anti-lag', changed)
             mesa.patch_debian_recipe(root, 'ubuntu')
             self.assertEqual((original / 'rules').read_text(), changed)

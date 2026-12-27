@@ -23,7 +23,7 @@
    glibc
    libdisplay-info
    libdrm
-@@ -100,158 +101,32 @@
+@@ -100,162 +101,36 @@
    # In general, upstream considers LTO to be broken until explicit notice.
    !lto
  )
@@ -199,6 +199,11 @@
      -D android-libbacktrace=disabled
      -D b_ndebug=true
      -D freedreno-kmds=msm,virtio
+-    -D gallium-drivers=all
++    -D gallium-drivers=r300,r600,radeonsi,crocus,v3d,vc4,freedreno,etnaviv,i915,nouveau,svga,tegra,virgl,lima,panfrost,llvmpipe,softpipe,iris,zink,d3d12,asahi,rocket,ethosu
+     -D gallium-extra-hud=true
+     -D gallium-mediafoundation=disabled
+     -D gallium-rusticl-enable-drivers=asahi,freedreno,panfrost,radeonsi
 @@ -270,16 +145,18 @@
      -D valgrind=enabled
      -D video-codecs=all

@@ -217,7 +217,11 @@ def validate(root, work, output):
     options = json.loads((work / 'src/build/meson-info/intro-buildoptions.json').read_text())
     options = {row['name']: row['value'] for row in options}
     expected = {
-        'gallium-drivers': 'all', 'gallium-rusticl': True, 'teflon': True,
+        'gallium-drivers': ['r300', 'r600', 'radeonsi', 'crocus', 'v3d', 'vc4', 'freedreno',
+                            'etnaviv', 'i915', 'nouveau', 'svga', 'tegra', 'virgl', 'lima',
+                            'panfrost', 'llvmpipe', 'softpipe', 'iris', 'zink', 'd3d12',
+                            'asahi', 'rocket', 'ethosu'],
+        'gallium-rusticl': True, 'teflon': True,
         'video-codecs': ['all'], 'html-docs': 'enabled',
         'vulkan-drivers': ['amd', 'intel', 'intel_hasvk', 'swrast', 'freedreno', 'panfrost',
                            'virtio', 'broadcom', 'imagination', 'microsoft-experimental',
@@ -225,7 +229,7 @@ def validate(root, work, output):
         'vulkan-layers': ['device-select', 'intel-nullhw', 'overlay', 'screenshot', 'vram-report-limit'],
     }
     for name, value in expected.items():
-        if options.get(name) != value and not (name == 'gallium-drivers' and options.get(name) == ['all']):
+        if options.get(name) != value:
             raise ValueError('Native Mesa package lost a configured feature: ' + name)
     bindings = work / 'src/build/src/panfrost/compiler/kraid/kraid_bindings.rs'
     declaration = re.search(r'pub fn fwrite\([\s\S]*?\) -> [^;]+;', bindings.read_text())

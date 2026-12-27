@@ -8,3 +8,6 @@
 @@ -151 +151 @@
 -	VULKAN_LAYERS += anti-lag device-select intel-nullhw overlay screenshot
 +	VULKAN_LAYERS += device-select intel-nullhw overlay screenshot vram-report-limit
+@@ -233 +233 @@
+-	dh_auto_install
++	dh_auto_install -- --skip-subprojects
