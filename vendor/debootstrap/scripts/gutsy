@@ -164,6 +164,12 @@ first_stage_install () {
 }
 
 second_stage_install () {
+	# Ubuntu 26.10 (stonking) ships rust-coreutils, whose multi-call /bin/true
+	# reads /proc/self/exe at startup. Mount procfs (replacing any Docker
+	# /proc -> /proc symlink loop) before invoking in_target /bin/true.
+	if ! doing_variant fakechroot; then
+		setup_proc
+	fi
 	in_target /bin/true
 
 	setup_dynamic_devices
@@ -196,7 +202,6 @@ Status: install ok installed" >> "$TARGET/var/lib/dpkg/status"
 	}
 
 	if ! doing_variant fakechroot; then
-		setup_proc
 		in_target /sbin/ldconfig
 	fi
 

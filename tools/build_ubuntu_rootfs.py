@@ -176,15 +176,18 @@ def bootstrap_ubuntu(rootfs, cfg, log):
     keyring = Path(cfg['keyring'])
     if not keyring.is_file():
         raise ValueError('Missing Ubuntu archive keyring: ' + str(keyring))
-    script = Path(cfg['debootstrap_script'])
-    if not script.is_file():
-        raise ValueError('Missing debootstrap script for Ubuntu: ' + str(script))
-    # Ubuntu 26.10 publishes SHA512 only. Debian's debootstrap 1.0.141 looks for
-    # SHA256 and rejects the Release file, so use the vendored 1.0.145.
+    # Ubuntu 26.10 publishes SHA512 only and rust-coreutils /bin/true needs a
+    # mounted /proc before in_target /bin/true, so use the vendored 1.0.145
+    # debootstrap binary and its matching script.
     vendored = ROOT / 'vendor/debootstrap'
     debootstrap = vendored / 'debootstrap'
     if not debootstrap.is_file() or not (vendored / 'functions').is_file():
         raise ValueError('Missing vendored debootstrap 1.0.145: ' + str(vendored))
+    configured_script = Path(cfg['debootstrap_script'])
+    vendored_script = vendored / 'scripts' / configured_script.name
+    script = vendored_script if vendored_script.is_file() else configured_script
+    if not script.is_file():
+        raise ValueError('Missing debootstrap script for Ubuntu: ' + str(script))
     cross = platform.machine() not in ('aarch64', 'arm64')
     mirrors = list(cfg.get('mirrors', [cfg['mirror']]))
     errors = []
@@ -201,7 +204,10 @@ def bootstrap_ubuntu(rootfs, cfg, log):
             break
         except subprocess.CalledProcessError as error:
             errors.append(f'{mirror}: exit {error.returncode}')
+            debootstrap_log = rootfs / 'debootstrap/debootstrap.log'
             with log.open('a') as stream:
+                if debootstrap_log.is_file():
+                    stream.write(debootstrap_log.read_text(errors='replace'))
                 stream.write(f'Ubuntu bootstrap from {mirror} failed; trying the next mirror\n')
     else:
         raise OSError('Ubuntu bootstrap failed on every mirror: ' + '; '.join(errors))

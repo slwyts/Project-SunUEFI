@@ -221,5 +221,16 @@ class MesaTests(unittest.TestCase):
             wait.assert_not_called()
 
 
+    def test_arch_mesa_recipe_includes_flatbuffers_and_directx_headers_subproject(self):
+        policy = mesa.policy()
+        self.assertIn('DirectX-Headers', policy['subprojects'])
+        self.assertIn('v1.620.2', policy['subprojects']['DirectX-Headers']['url'])
+        patch_text = (mesa.ROOT / 'linux/bsp/patches/mesa/PKGBUILD.patch').read_text()
+        self.assertIn('+  flatbuffers\n', patch_text)
+        series = json.loads((mesa.ROOT / 'linux/bsp/patches/mesa/series-arch.json').read_text())
+        digest = hashlib.sha256((mesa.ROOT / 'linux/bsp/patches/mesa/PKGBUILD.patch').read_bytes()).hexdigest()
+        self.assertEqual(series['patches'][0]['sha256'], digest)
+
+
 if __name__ == '__main__':
     unittest.main()

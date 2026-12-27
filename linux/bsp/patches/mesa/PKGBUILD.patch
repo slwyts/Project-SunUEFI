@@ -1,6 +1,6 @@
 --- a/PKGBUILD
 +++ b/PKGBUILD
-@@ -28,13 +28,13 @@
+@@ -28,18 +28,19 @@
    vulkan-mesa-layers
    mesa-docs
  )
@@ -17,7 +17,13 @@
  license=("MIT AND BSD-3-Clause AND SGI-B-2.0")
  makedepends=(
    clang
-@@ -100,158 +100,32 @@
+   directx-headers
+   expat
++  flatbuffers
+   glibc
+   libdisplay-info
+   libdrm
+@@ -100,158 +101,32 @@
    # In general, upstream considers LTO to be broken until explicit notice.
    !lto
  )
@@ -152,7 +158,7 @@
 +sha256sums=(@SHA256SUMS@)
 +b2sums=(@B2SUMS@)
 +noextract=(@NOEXTRACT@)
-
+ 
  prepare() {
 -  cd mesa-$_pkgver
 -
@@ -183,7 +189,7 @@
 +  mkdir -p "mesa-$_pkgver/subprojects/packagecache"
 +  cp @WAYLAND_PROTOCOLS@ "mesa-$_pkgver/subprojects/packagecache/"
  }
-
+ 
  build() {
    # shellcheck disable=SC2054
    local meson_options=(
@@ -193,7 +199,7 @@
      -D android-libbacktrace=disabled
      -D b_ndebug=true
      -D freedreno-kmds=msm,virtio
-@@ -270,16 +144,18 @@
+@@ -270,16 +145,18 @@
      -D valgrind=enabled
      -D video-codecs=all
      -D vulkan-drivers=amd,intel,intel_hasvk,swrast,freedreno,panfrost,virtio,broadcom,imagination,microsoft-experimental,nouveau,asahi,gfxstream
@@ -202,29 +208,31 @@
      -D vulkan-loader-rpath=
      -D vulkan-manifest-per-architecture=false
    )
-
+ 
    # Inject subproject packages
    export MESON_PACKAGE_CACHE_DIR="$srcdir"
 +  # Clang's builtin fwrite prototype can hide size_t from bindgen.
 +  export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:-} -fno-builtin-fwrite"
-
+ 
    arch-meson mesa-$_pkgver build "${meson_options[@]}"
 -  meson compile -C build
 +  meson compile -C build ${MAKEFLAGS:-}
  }
-
+ 
  _pick() {
-@@ -370,6 +246,7 @@
-
+@@ -370,6 +247,7 @@
+ 
      _pick vkradeon $libdir/libvulkan_radeon.so
      _pick vkradeon usr/share/drirc.d/00-radv-defaults.conf
 +    _pick vkradeon usr/share/drirc.d/01-radv-performance.conf
      _pick vkradeon usr/share/vulkan/icd.d/radeon_icd.json
-
+ 
      _pick vkswrast $libdir/libvulkan_lvp.so
-@@ -379,5 +256,4 @@
+@@ -378,7 +256,6 @@
+     _pick vkvirtio $libdir/libvulkan_virtio.so
      _pick vkvirtio usr/share/vulkan/icd.d/virtio_icd.json
-
+ 
 -    _pick vkdevice $libdir/libVkLayer_MESA_anti_lag.so
      _pick vkdevice $libdir/libVkLayer_MESA_device_select.so
      _pick vkdevice usr/share/vulkan/implicit_layer.d
+ 

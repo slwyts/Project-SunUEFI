@@ -108,5 +108,14 @@ class UbuntuRootfsTests(unittest.TestCase):
         for mirror in cfg['mirrors']:
             self.assertIn(mirror, sources)
 
+    def test_vendored_gutsy_mounts_proc_before_rust_coreutils_true(self):
+        gutsy = (ROOT / 'vendor/debootstrap/scripts/gutsy').read_text()
+        second_stage = gutsy.split('second_stage_install () {', 1)[1]
+        self.assertLess(second_stage.index('\tsetup_proc\n'), second_stage.index('\tin_target /bin/true\n'))
+        source = (ROOT / 'tools/build_ubuntu_rootfs.py').read_text()
+        self.assertIn("vendored / 'scripts' / configured_script.name", source)
+        self.assertIn("rootfs / 'debootstrap/debootstrap.log'", source)
+
+
 if __name__ == '__main__':
     unittest.main()
