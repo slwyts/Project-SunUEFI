@@ -2,6 +2,7 @@
 """Build full-featured Ubuntu 26.10 (stonking) ARM64 overlays and product images for Piano."""
 import argparse
 from contextlib import contextmanager
+from functools import partial
 import hashlib
 import json
 import os
@@ -20,7 +21,7 @@ import stage_piano_full_userspace as userspace
 import stage_piano_kernel_modules as modules
 import stage_piano_ram_hardware as hardware
 from assemble_rootfs import product_fstab
-from build_chroot import install_policy_rc_d
+from build_chroot import install_policy_rc_d, run_logged as _run
 from build import mesa, overlay_packages, overlay_release, sensors
 from desktop.defaults import COMMON, gdm_login
 from package import camera, keyboard_auth
@@ -157,14 +158,6 @@ def plan(kernel, source, output, *, kernel_build=None, root=ROOT, resume=False,
         'missing_inputs': missing,
         'steps': steps,
     }
-
-
-def _run(argv, log, *, env=None, input_text=None):
-    with log.open('a') as stream:
-        stream.write('+ ' + ' '.join(map(str, argv)) + '\n')
-        stream.flush()
-        subprocess.run(list(map(str, argv)), stdout=stream, stderr=subprocess.STDOUT,
-                       env=env, input=input_text, text=input_text is not None, check=True)
 
 
 def _guest_apt(rootfs, args, log):
@@ -434,6 +427,7 @@ def execute(record):
     packages_only = Path(record['packages_only']) if record.get('packages_only') else None
     published = Path(record['published_packages']) if record.get('published_packages') else None
     log = out / 'build.log'
+    run = partial(_run, log=log)
     out.mkdir(parents=True, exist_ok=True)
 
     kernel_manifest, kernel_hash = modules.inspect(kernel)
@@ -489,8 +483,7 @@ def execute(record):
             with tempfile.TemporaryDirectory(prefix='sunuefi-ubuntu-ov-', dir=tmp) as folder:
                 work = Path(folder)
                 work.chmod(0o755)
-                paths = download_debian(rootfs, work, pub_manifest['packages'],
-                                        lambda cmd, **kw: _run(cmd, log))
+                paths = download_debian(rootfs, work, pub_manifest['packages'], run)
                 _guest_apt(rootfs, ['install', '-y', '--allow-downgrades', *paths], log)
         else:
             work = out / 'overlay-work'
@@ -529,23 +522,15 @@ def execute(record):
         for p in local_debs:
             (rootfs / p.lstrip('/')).unlink(missing_ok=True)
 
-    # Stage shared Piano userspace overlay, adapters, runtime helpers, firmware.
+    # Stage shared Piano userspace overlay, adapters and firmware.
     userspace.stage(rootfs, ROOT / rel_cfg['debian']['source'], desktop='gnome')
     adapters = out / 'adapters'
     if adapters.exists():
         shutil.rmtree(adapters)
     hardware.build(adapters, ROOT / rel_cfg['debian']['source'], rootfs)
-    bundle = out / 'runtime'
-    if not (bundle / 'manifest.json').is_file():
-        with release.runtime_build_sysroot(rootfs, out, lambda cmd, **kw: _run(cmd, log)) as sysroot:
-            _run([sys.executable, ROOT / 'tools/build_release_helpers.py',
-                  '--kernel', kernel, '--source', source,
-                  '--kernel-build', kernel_build, '--output', bundle,
-                  '--sysroot', sysroot], log)
-    runtime.stage(bundle, rootfs)
     from stage_piano_firmware import stage as stage_firmware, verify_firmware_packages
     firmware = stage_firmware(ROOT / rel_cfg['firmware']['components'], rootfs, 'debian',
-                              shared=bool(published), run=lambda cmd, **kw: _run(cmd, log))
+                              shared=bool(published), run=run)
     release.apply_policy(rootfs, out, rel_cfg)
 
     # Create piano user with standard password + GDM3 Wayland autologin + services.
@@ -566,7 +551,7 @@ def execute(record):
               'adsprpcd-sensorspd', 'systemd-boot-update.service'], log)
         _run(['chroot', rootfs, 'systemctl', 'set-default', 'graphical.target'], log)
 
-    boot_request = release.native_boot_request(rootfs, out)
+    boot_request = release.stage_static_helpers(rootfs, out, kernel, source, kernel_build, run)
     release.sanitize(rootfs, out)
     (rootfs / 'usr/sbin/policy-rc.d').unlink(missing_ok=True)
     from package.v4l2loopback import verify_installed

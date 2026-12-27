@@ -48,6 +48,28 @@ class ReleaseRootTests(unittest.TestCase):
         with patch.object(builder.modules, 'inspect', return_value=(self.m, 'b' * 64)), patch.object(builder, 'repository', return_value='a' * 40):
             return builder.plan(self.kernel, self.source, self.output, root=self.root, desktop=desktop)
 
+    def test_static_helpers_use_the_build_toolchain_and_the_target_pen_calibration(self):
+        cross = self.root / 'cross-sysroot'
+        cross.mkdir()
+        for machine, sysroot in [('aarch64', Path('/')), ('x86_64', cross)]:
+            with self.subTest(machine=machine), patch.object(builder.platform, 'machine', return_value=machine), \
+                    patch.object(builder, 'capture', return_value=str(cross)) as query, \
+                    patch.object(builder.runtime, 'stage') as stage, \
+                    patch.object(builder, 'native_boot_request') as boot_request:
+                commands = []
+                builder.stage_static_helpers(self.rootfs, self.output, self.kernel, self.source,
+                                             self.root / 'kernel-build', commands.append)
+                command, = commands
+                self.assertEqual(command[1], PROJECT / 'tools/build_release_helpers.py')
+                self.assertEqual(command[command.index('--sysroot') + 1], sysroot)
+                self.assertEqual(command[command.index('--firmware-root') + 1], self.rootfs)
+                if machine == 'x86_64':
+                    query.assert_called_once_with(['aarch64-linux-gnu-gcc', '-print-sysroot'])
+                else:
+                    query.assert_not_called()
+                stage.assert_called_once_with(self.output / 'runtime', self.rootfs)
+                boot_request.assert_called_once_with(self.rootfs, self.output, sysroot=sysroot)
+
     def test_kde_selects_its_desktop_packages(self):
         config = copy.deepcopy(CONFIG)
         (self.root / 'config/release.json').write_text(json.dumps(config))

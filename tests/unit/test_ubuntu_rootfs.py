@@ -1,5 +1,7 @@
 """Verify Ubuntu 26.10 (stonking) policy, APT sources, planning, and repo isolation."""
+from functools import partial
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -13,6 +15,16 @@ import publish as repo_publish
 
 
 class UbuntuRootfsTests(unittest.TestCase):
+    def test_package_download_can_read_the_guest_account_and_log_other_commands(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'build.log'
+            run = partial(ubuntu._run, log=log)
+            result = run(['getent', 'passwd', str(os.getuid())], capture_output=True, text=True)
+            self.assertEqual(int(result.stdout.split(':')[2]), os.getuid())
+            self.assertNotIn(result.stdout, log.read_text())
+            run(['cat'], input_text='package output\n')
+            self.assertIn('package output\n', log.read_text())
+
     def test_policy_selects_full_ubuntu_26_10_desktop_and_signed_sources(self):
         cfg = ubuntu.policy(ROOT)
         self.assertEqual(cfg['suite'], 'stonking')

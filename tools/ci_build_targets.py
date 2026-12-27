@@ -46,6 +46,7 @@ FULL_FILES = {
     'config/fingerprint.json', 'config/plasma-camera.json',
     'containers/Dockerfile',
     'tools/desktop/defaults.py', 'linux/desktops/catalog.json',
+    'tools/build_release_rootfs.py',
     'tools/host/initramfs.c', 'tools/make_kernel_initramfs.py',
     'linux/packaging/debian/initramfs.triggers',
     'android/native/piano-boot-request.c',
@@ -235,7 +236,6 @@ SCOPED_RULES = (
     # Debian-family shared build scripts
     (
         {
-            'tools/build_release_rootfs.py',
             'tools/desktop/debian_package.py', 'tools/build/debian.py',
             'tools/build/debian_snapshot.py', 'upstream/debian-piano-current',
             'linux/bsp/patches/mesa/series-debian.json', 'linux/bsp/patches/mesa/debian-install.patch',

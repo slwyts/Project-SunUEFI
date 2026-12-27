@@ -7,9 +7,21 @@ import select
 import shutil
 import signal
 import stat
+import subprocess
 import sys
 import time
 from urllib.parse import urlsplit
+
+
+def run_logged(argv, log, *, env=None, input_text=None, capture_output=False, text=False):
+    """Log commands to a path and return captured output to package readers."""
+    command = list(map(str, argv))
+    with log.open('a') as stream:
+        stream.write('+ ' + ' '.join(command) + '\n')
+        stream.flush()
+        return subprocess.run(command, env=env, input=input_text, text=text or input_text is not None,
+                              stdout=subprocess.PIPE if capture_output else stream,
+                              stderr=stream if capture_output else subprocess.STDOUT, check=True)
 
 
 def install_policy_rc_d(path):

@@ -91,8 +91,7 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.select(['tools/build/policy-rc.d']),
                          ['debian-gnome', 'debian-kde', 'ubuntu-26.10'])
         self.assertEqual(targets.select(['patches/gamescope/series.json']), ['steamos'])
-        self.assertEqual(targets.select(['tools/build_release_rootfs.py']),
-                         ['debian-gnome', 'debian-kde'])
+        self.assertEqual(targets.select(['tools/build_release_rootfs.py']), PRODUCTS)
         self.assertEqual(targets.select(['tools/build_nyarch_rootfs.py']),
                          ['nyarch-gnome', 'arch-kde', 'denial-os'])
 

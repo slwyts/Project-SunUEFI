@@ -1,6 +1,7 @@
 """Check the shared RPM and pacman payload against the pinned sensor source."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,9 +10,26 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from build import sensors
+import build_fedora_rootfs as fedora
 
 
 class SensorsTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('rpm') and shutil.which('rpmbuild'), 'Requires RPM build tools')
+    def test_fedora_sensor_build_logs_to_a_path_and_packages_the_shared_runtime(self):
+        release = json.loads((ROOT / 'config/release.json').read_text())
+        if not (ROOT / release['sensors']['source'] / 'piano-sensors').is_dir():
+            self.skipTest('Pinned sensor source not fetched')
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = root / 'build.log'
+            packages = fedora.build_fedora_sensors(root / 'rootfs', root / 'work', fedora.policy(), release, log)
+            (archive, metadata), = packages.values()
+            self.assertEqual(metadata['name'], 'piano-sensors')
+            self.assertIn('piano-sensors-import', log.read_text())
+            files = subprocess.check_output(['rpm', '-qp', '--nosignature', '--qf',
+                                             '[%{FILENAMES}\\n]', archive], text=True)
+            self.assertEqual(set(files.splitlines()), {'/' + name for name in sensors.ARCH_RUNTIME})
+
     def test_rpm_and_pacman_adapt_services_without_changing_debian(self):
         config = json.loads((ROOT / 'config/release.json').read_text())['sensors']
         if not (ROOT / config['source'] / 'piano-sensors').is_dir():

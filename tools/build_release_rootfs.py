@@ -391,6 +391,25 @@ def runtime_build_sysroot(rootfs, output, run):
         shutil.rmtree(staging)
 
 
+def stage_static_helpers(rootfs, output, kernel, source, kernel_build, run):
+    """Use the host toolchain for static binaries and the image for pen calibration."""
+    if platform.machine() in ('aarch64', 'arm64'):
+        sysroot = Path('/')
+    else:
+        # The cross compiler may use a relocated sysroot outside /usr.
+        path = capture(['aarch64-linux-gnu-gcc', '-print-sysroot'])
+        if not path or not Path(path).is_dir():
+            raise ValueError('Install the ARM64 GNU cross compiler and its libc sysroot')
+        sysroot = Path(path).resolve()
+    bundle = output / 'runtime'
+    if not (bundle / 'manifest.json').is_file():
+        run([sys.executable, ROOT / 'tools/build_release_helpers.py',
+             '--kernel', kernel, '--source', source, '--kernel-build', kernel_build,
+             '--output', bundle, '--sysroot', sysroot, '--firmware-root', rootfs])
+    runtime.stage(bundle, rootfs)
+    return native_boot_request(rootfs, output, sysroot=sysroot)
+
+
 def apply_policy(rootfs, output, config, *, pacman=False):
     rootfs, _ = own_root(rootfs, output)
     storage = config['storage']
@@ -454,14 +473,13 @@ def sanitize(rootfs, output):
         if backup.exists() or backup.is_symlink(): backup.unlink()
 
 
-def native_boot_request(rootfs, output):
-    # Compile inside the same ARM64 builder/root ABI used for the release.
+def native_boot_request(rootfs, output, *, sysroot=None):
     import build_boot_request
     folder = output / 'native-boot-request'
     compiler = os.environ.get('SUNUEFI_BOOT_REQUEST_CC') or (
         'aarch64-linux-gnu-gcc' if platform.machine() not in ('aarch64', 'arm64')
         and shutil.which('aarch64-linux-gnu-gcc') else 'clang')
-    record = build_boot_request.build(folder, 'aarch64', compiler, rootfs)
+    record = build_boot_request.build(folder, 'aarch64', compiler, sysroot or rootfs)
     binary = target(rootfs, 'usr/local/sbin/piano-boot-request')
     shutil.copy2(folder / 'piano-boot-request', binary)
     binary.chmod(0o755)

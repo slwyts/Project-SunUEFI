@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build full-featured Fedora 45 ARM64 (GNOME Workstation & KDE Plasma) overlays and product images."""
 import argparse
+from functools import partial
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ import stage_piano_full_userspace as userspace
 import stage_piano_kernel_modules as modules
 import stage_piano_ram_hardware as hardware
 from assemble_rootfs import product_fstab
+from build_chroot import run_logged as _run
 from build import mesa, overlay_packages, overlay_release, sensors
 from desktop.defaults import COMMON, gdm_login, sddm_login
 from package import camera, keyboard_auth
@@ -200,14 +202,6 @@ def plan(desktop, kernel, source, output, *, kernel_build=None, root=ROOT, resum
         'missing_inputs': missing,
         'steps': steps,
     }
-
-
-def _run(argv, log, *, env=None, input_text=None):
-    with log.open('a') as stream:
-        stream.write('+ ' + ' '.join(map(str, argv)) + '\n')
-        stream.flush()
-        subprocess.run(list(map(str, argv)), stdout=stream, stderr=subprocess.STDOUT,
-                       env=env, input=input_text, text=input_text is not None, check=True)
 
 
 def _dnf_host(rootfs, dnf_conf, cfg, args, log):
@@ -464,9 +458,8 @@ def build_fedora_sensors(rootfs, work, cfg, rel_cfg, log):
     pkg_dir = work / 'sensors-pkg'
     if pkg_dir.exists():
         shutil.rmtree(pkg_dir)
-    subprocess.run(['make', '-C', sensors.RPM_PACMAN_RECIPE, 'install',
-                    f'SRCDIR={sensor_src.resolve()}', f'DESTDIR={pkg_dir.resolve()}'],
-                   stdout=log, stderr=subprocess.STDOUT, check=True)
+    _run(['make', '-C', sensors.RPM_PACMAN_RECIPE, 'install',
+          f'SRCDIR={sensor_src.resolve()}', f'DESTDIR={pkg_dir.resolve()}'], log)
 
     out = work / 'sensors'
     out.mkdir(parents=True, exist_ok=True)
@@ -518,6 +511,7 @@ def execute(record):
     packages_only = Path(record['packages_only']) if record.get('packages_only') else None
     published = Path(record['published_packages']) if record.get('published_packages') else None
     log = out / 'build.log'
+    run = partial(_run, log=log)
     out.mkdir(parents=True, exist_ok=True)
 
     kernel_manifest, kernel_hash = modules.inspect(kernel)
@@ -591,23 +585,15 @@ def execute(record):
         for p in local_rpms:
             (rootfs / p.lstrip('/')).unlink(missing_ok=True)
 
-    # Stage shared Piano userspace defaults, adapters, runtime helpers, firmware.
+    # Stage shared Piano userspace defaults, adapters and firmware.
     userspace.stage(rootfs, ROOT / rel_cfg['debian']['source'], desktop=desktop)
     adapters = out / 'adapters'
     if adapters.exists():
         shutil.rmtree(adapters)
     hardware.build(adapters, ROOT / rel_cfg['debian']['source'], rootfs)
-    bundle = out / 'runtime'
-    if not (bundle / 'manifest.json').is_file():
-        with release.runtime_build_sysroot(rootfs, out, lambda cmd, **kw: _run(cmd, log)) as sysroot:
-            _run([sys.executable, ROOT / 'tools/build_release_helpers.py',
-                  '--kernel', kernel, '--source', source,
-                  '--kernel-build', kernel_build, '--output', bundle,
-                  '--sysroot', sysroot], log)
-    runtime.stage(bundle, rootfs)
     from stage_piano_firmware import stage as stage_firmware, verify_firmware_packages
     firmware = stage_firmware(ROOT / rel_cfg['firmware']['components'], rootfs, 'rpm',
-                              shared=bool(published), run=lambda cmd, **kw: _run(cmd, log))
+                              shared=bool(published), run=run)
     release.apply_policy(rootfs, out, rel_cfg)
 
     # Configure locale, timezone, user, Wayland autologin, SELinux Enforcing + relabel.
@@ -640,7 +626,7 @@ def execute(record):
               'adsprpcd-sensorspd', 'systemd-boot-update.service'], log)
         _run(['chroot', rootfs, 'systemctl', 'set-default', 'graphical.target'], log)
 
-    boot_request = release.native_boot_request(rootfs, out)
+    boot_request = release.stage_static_helpers(rootfs, out, kernel, source, kernel_build, run)
     release.sanitize(rootfs, out)
     from package.v4l2loopback import verify_installed
     verify_installed(rootfs, 'rpm', kernel_manifest['kernel_release'])
