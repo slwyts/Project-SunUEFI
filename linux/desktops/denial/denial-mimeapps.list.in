@@ -1,0 +1,11 @@
+[Default Applications]
+inode/directory=thunar.desktop;
+text/html=@BROWSER@;
+x-scheme-handler/http=@BROWSER@;
+x-scheme-handler/https=@BROWSER@;
+image/jpeg=imv.desktop;
+image/png=imv.desktop;
+image/webp=imv.desktop;
+video/mp4=mpv.desktop;
+video/webm=mpv.desktop;
+video/x-matroska=mpv.desktop;

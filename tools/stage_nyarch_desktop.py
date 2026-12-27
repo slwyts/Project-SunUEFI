@@ -9,9 +9,14 @@ from pathlib import Path
 
 from build_nyarch_apps import guest_environment
 from build_piano_runtime_helpers import source_patches
+from build_release_rootfs import put
+from desktop.defaults import COMMON, DESKTOP_DIR, gdm_login, install_overlay
+from package.hooks import render
 from stage_piano_full_userspace import stage_gnome_desktop
 
 ROOT = Path(__file__).resolve().parents[1]
+NYARCH = DESKTOP_DIR / 'gnome/nyarch'
+MATERIAL_YOU = 'material-you-colors@francescocaracciolo.github.io'
 
 
 def stage(root, source, extensions=None):
@@ -38,28 +43,10 @@ def stage(root, source, extensions=None):
     # extensions are imported from the upstream desktop skeleton.
     stage_gnome_desktop(root)
     dconf = root / 'etc/dconf/db/local.d/10-nyarch'
-    dconf.write_text(
-        "[org/gnome/desktop/interface]\n"
-        "gtk-theme='adw-gtk3'\nicon-theme='Tela-circle-MaterialYou'\n"
-        "color-scheme='prefer-dark'\nenable-animations=true\n\n"
-        "[org/gnome/desktop/input-sources]\n"
-        "sources=[('xkb', 'us'), ('ibus', 'libpinyin')]\n\n"
-        "[org/gnome/desktop/background]\npicture-options='zoom'\n"
-        "picture-uri='file:///usr/share/backgrounds/Nyarch_Wallpaper.png'\n"
-        "picture-uri-dark='file:///usr/share/backgrounds/Nyarch_Wallpaper.png'\n\n"
-        "[org/gnome/shell]\nfavorite-apps=['org.gnome.Nautilus.desktop', "
-        "'chromium.desktop', 'org.gnome.Console.desktop', 'moe.nyarchlinux.customize.desktop']\n")
-    # kimpanel draws Fcitx 5 candidates and stays hidden while IBus runs.
-    dconf.write_text(dconf.read_text() +
-                     "\n[org/gnome/shell]\nenabled-extensions=['kimpanel@kde.org']\n")
+    enabled = []
     if extensions:
-        enabled = []
-        defaults = {
-            'user-theme@gnome-shell-extensions.gcampax.github.com',
-            'material-you-colors@francescocaracciolo.github.io',
-            'blur-my-shell@aunetx', 'dash-to-dock@micxgx.gmail.com',
-            'gsconnect@andyholmes.github.io', 'arch-update@RaphaelRochet',
-        }
+        manifest = json.loads((ROOT / 'config/nyarch.json').read_text())
+        defaults = {item['uuid'] for item in manifest['extensions']} | {MATERIAL_YOU}
         for folder in sorted(extensions.iterdir()):
             if not folder.is_dir() or not (folder / 'metadata.json').is_file():
                 continue
@@ -87,25 +74,14 @@ def stage(root, source, extensions=None):
                 config.write_text(text)
             if metadata['uuid'] in defaults:
                 enabled.append(metadata['uuid'])
-        # kimpanel draws Fcitx 5 candidates and stays hidden while IBus runs.
-        enabled.append('kimpanel@kde.org')
         if 'blur-my-shell@aunetx' not in enabled:
             raise ValueError('Nyarch desktop requires Blur my Shell')
-        with dconf.open('a') as stream:
-            stream.write('\nenabled-extensions=' + repr(enabled) +
-                         '\ndisable-user-extensions=false\n'
-                         '\n[org/gnome/shell/extensions/user-theme]\nname=\'MaterialYou\'\n'
-                         '\n[org/gnome/shell/extensions/blur-my-shell/panel]\nforce-light-text=true\n'
-                         '\n[org/gnome/shell/extensions/blur-my-shell/popup]\nstatic-blur=true\n'
-                         '\n[org/gnome/shell/extensions/blur-my-shell/overview]\nstyle-components=0\n'
-                         '\n[org/gnome/shell/extensions/dash-to-dock]\n'
-                         'dock-position=\'BOTTOM\'\ndash-max-icon-size=48\n'
-                         'height-fraction=0.9\n')
-            if 'material-you-colors@francescocaracciolo.github.io' in enabled:
-                stream.write(
-                    '\n[org/gnome/shell/extensions/material-you-colors]\n'
-                    'python-backend=false\nenable-pywal-theming=false\n'
-                    'arcmenu-theming=false\nshow-notifications=false\n')
+    enabled.append('kimpanel@kde.org')
+    dconf.write_text(render(
+        NYARCH / '10-nyarch.in', enabled=repr(enabled),
+        extensions=(NYARCH / 'extensions.ini').read_text() if extensions else None,
+        material_you=(NYARCH / 'material-you.ini').read_text() if MATERIAL_YOU in enabled else None,
+    ))
     # Keep ID=arch so pacman-based desktop tools choose the right backend.
     release = root / 'usr/lib/os-release'
     text = release.read_text()
@@ -114,24 +90,11 @@ def stage(root, source, extensions=None):
     release.write_text('\n'.join(rows) + '\nNAME="Nyarch Linux"\n'
                        'PRETTY_NAME="Nyarch Linux (SunUEFI ARM64)"\n'
                        'VARIANT="Piano GNOME"\nVARIANT_ID=sunuefi\n')
-    (root / 'etc/locale.gen').write_text('en_US.UTF-8 UTF-8\nzh_CN.UTF-8 UTF-8\n')
-    (root / 'etc/locale.conf').write_text(
-        'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
-    locale_environment = root / 'etc/environment.d/60-piano-locale.conf'
-    locale_environment.parent.mkdir(parents=True, exist_ok=True)
-    locale_environment.write_text('LANGUAGE=zh_CN:zh\n')
-    input_environment = root / 'etc/environment.d/60-sunuefi-input-method.conf'
-    input_environment.parent.mkdir(parents=True, exist_ok=True)
-    input_environment.write_text(
-        'GTK_IM_MODULE=ibus\nQT_IM_MODULE=ibus\n'
-        'XMODIFIERS=@im=ibus\nSDL_IM_MODULE=ibus\n')
-    (root / 'etc/xdg/autostart/piano-ibus.desktop').write_text(
-        '[Desktop Entry]\nType=Application\nName=IBus\n'
-        'Exec=/usr/libexec/sunuefi-ibus-autostart\nOnlyShowIn=GNOME;\n'
-        'NoDisplay=true\n')
+    for name in ('locale.gen', 'locale.conf'):
+        shutil.copyfile(COMMON / name, root / 'etc' / name)
+    install_overlay(root, NYARCH / 'overlay', put)
     (root / 'etc/hostname').write_text('piano\n')
-    (root / 'etc/gdm/custom.conf').write_text(
-        '[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=piano\n')
+    (root / 'etc/gdm/custom.conf').write_text(gdm_login())
     source_theme = root / 'usr/share/themes/MaterialYou'
     user_theme = root / 'home/piano/.local/share/themes/MaterialYou'
     user_theme.mkdir(parents=True, exist_ok=True)

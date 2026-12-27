@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=IBus
+Exec=/usr/libexec/sunuefi-ibus-autostart
+OnlyShowIn=GNOME;
+NoDisplay=true

@@ -6,6 +6,8 @@ import re
 import subprocess
 
 from build_piano_ram_bootstrap import guest_resolve
+from desktop.defaults import COMMON, DESKTOP_DIR, KDE, install_overlay
+from package.hooks import render
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / 'config/denial-os.json'
@@ -116,44 +118,12 @@ def configure_applications(rootfs, put):
     browser = ('vector5.desktop'
                if guest_resolve(rootfs, '/usr/share/applications/vector5.desktop').is_file()
                else 'chromium.desktop')
+    desktop = DESKTOP_DIR / 'denial'
+    install_overlay(rootfs, desktop / 'overlay', put)
     put(rootfs, 'etc/xdg/denial-mimeapps.list',
-        '[Default Applications]\n'
-        'inode/directory=thunar.desktop;\n'
-        f'text/html={browser};\n'
-        f'x-scheme-handler/http={browser};\n'
-        f'x-scheme-handler/https={browser};\n'
-        'image/jpeg=imv.desktop;\n'
-        'image/png=imv.desktop;\n'
-        'image/webp=imv.desktop;\n'
-        'video/mp4=mpv.desktop;\n'
-        'video/webm=mpv.desktop;\n'
-        'video/x-matroska=mpv.desktop;\n')
-    put(rootfs, 'etc/xdg/denial-xdg-terminals.list', 'kitty.desktop\nfoot.desktop\n')
-    for entry, command in (('foot-server.desktop', 'foot --server'),
-                           ('footclient.desktop', 'footclient')):
-        put(rootfs, 'usr/local/share/applications/' + entry,
-            f'[Desktop Entry]\nType=Application\nName=Foot\nExec={command}\nHidden=true\n')
+        render(desktop / 'denial-mimeapps.list.in', browser=browser))
+    put(rootfs, 'etc/xdg/fcitx5/profile', (COMMON / 'fcitx5/profile').read_text())
     configure_thunar_terminal(rootfs, put)
-    put(rootfs, 'etc/xdg/fcitx5/profile',
-        '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=pinyin\n\n'
-        '[Groups/0/Items/0]\nName=keyboard-us\nLayout=\n\n'
-        '[Groups/0/Items/1]\nName=pinyin\nLayout=\n\n'
-        '[GroupOrder]\n0=Default\n')
-    put(rootfs, 'etc/xdg/fcitx5/conf/wayland.conf',
-        'Allow Overriding System XKB Settings=False\n')
-    put(rootfs, 'etc/xdg/xfce4/xfconf/xfce-perchannel-xml/thunar-volman.xml',
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<channel name="thunar-volman" version="1.0">\n'
-        '  <property name="automount-drives" type="empty">\n'
-        '    <property name="enabled" type="bool" value="true"/>\n'
-        '  </property>\n'
-        '</channel>\n')
-    for entry, name, command in (
-            ('org.fcitx.Fcitx5.desktop', 'Fcitx 5', '/usr/bin/fcitx5'),
-            ('thunar.desktop', 'Thunar', '/usr/bin/thunar --daemon')):
-        put(rootfs, 'etc/xdg/autostart/' + entry,
-            f'[Desktop Entry]\nName={name}\nType=Application\n'
-            f'Exec={command}\nOnlyShowIn=Denial;\nNoDisplay=true\n')
 
 
 def configure_session(rootfs, put, data=None):
@@ -168,13 +138,10 @@ def configure_session(rootfs, put, data=None):
     missing = [setting for setting in defaults if setting not in settings]
     if missing:
         put(rootfs, config, '\n'.join([*settings, '', *missing]).lstrip('\n') + '\n')
-    put(rootfs, 'etc/sddm.conf.d/10-sunuefi.conf',
-        '[General]\nDisplayServer=wayland\n\n'
-        '[Autologin]\nUser=piano\nSession=denial.desktop\n')
+    put(rootfs, 'etc/sddm.conf.d/10-sunuefi.conf', (DESKTOP_DIR / 'denial/10-sunuefi.conf').read_text())
     configure_applications(rootfs, put)
     name = 'sddm.service.d/20-native-kms.conf'
-    put(rootfs, 'etc/systemd/system/' + name,
-        (ROOT / 'linux/desktops/kde' / name).read_text())
+    put(rootfs, 'etc/systemd/system/' + name, (KDE / name).read_text())
 
 
 def install_denial_os(rootfs):
@@ -208,8 +175,8 @@ def install_denial_os(rootfs):
         fonts = target(rootfs, 'etc/fonts/conf.d/10-nerd-font-symbols.conf')
         if not fonts.exists() and not fonts.is_symlink():
             fonts.symlink_to('/usr/share/fontconfig/conf.avail/10-nerd-font-symbols.conf')
-        put(rootfs, 'etc/locale.gen', 'en_US.UTF-8 UTF-8\nzh_CN.UTF-8 UTF-8\n')
-        put(rootfs, 'etc/locale.conf', 'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
+        put(rootfs, 'etc/locale.gen', (COMMON / 'locale.gen').read_text())
+        put(rootfs, 'etc/locale.conf', (COMMON / 'locale.conf').read_text())
         guest(['locale-gen'])
         localtime = target(rootfs, 'etc/localtime')
         localtime.unlink(missing_ok=True)

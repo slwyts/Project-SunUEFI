@@ -17,13 +17,10 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from build.debian_snapshot import (
     SNAPSHOT_BASE, SNAPSHOT_PATTERN, fetch_bytes, parse_snapshot_timestamp,
 )
+from desktop.defaults import sid_packages
 
 DEBIAN_KEYRING = Path('/usr/share/keyrings/debian-archive-keyring.gpg')
-REQUIRED_DESKTOP_PACKAGES = (
-    'gnome', 'gnome-shell', 'gdm3', 'kde-standard', 'plasma-workspace', 'sddm',
-    'chromium', 'ffmpeg', 'mesa-vulkan-drivers', 'pipewire', 'tuned-ppd',
-    'gstreamer1.0-plugins-bad',
-)
+REQUIRED_DESKTOP_PACKAGES = sid_packages()['snapshot_required']
 
 
 def candidate_months(now=None):

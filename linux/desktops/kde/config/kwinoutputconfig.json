@@ -5,7 +5,29 @@
       {
         "connectorName": "DSI-1",
         "edidIdentifier": "",
-        "mode": {"width": 3200, "height": 2136, "refreshRate": 120000},
+        "mode": {
+          "width": 3200,
+          "height": 2136,
+          "refreshRate": 120000
+        },
+        "scale": 2,
+        "transform": "Normal",
+        "autoRotation": "InTabletMode",
+        "rgbRange": "Automatic",
+        "vrrPolicy": "Automatic",
+        "highDynamicRange": false,
+        "wideColorGamut": false,
+        "colorProfileSource": "sRGB",
+        "brightness": 0.8
+      },
+      {
+        "connectorName": "DSI-1",
+        "edidIdentifier": "XMI 129 0 0 2025 0",
+        "mode": {
+          "width": 3200,
+          "height": 2136,
+          "refreshRate": 120000
+        },
         "scale": 2,
         "transform": "Normal",
         "autoRotation": "InTabletMode",
@@ -27,7 +49,24 @@
           {
             "enabled": true,
             "outputIndex": 0,
-            "position": {"x": 0, "y": 0},
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "priority": 0
+          }
+        ]
+      },
+      {
+        "lidClosed": false,
+        "outputs": [
+          {
+            "enabled": true,
+            "outputIndex": 1,
+            "position": {
+              "x": 0,
+              "y": 0
+            },
             "priority": 0
           }
         ]

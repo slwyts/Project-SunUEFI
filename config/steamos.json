@@ -59,6 +59,18 @@
     "sha256": "80931fa472a77b9a164f6740e3c0b444fac6770054632d35a7ff9d679e5e7b9f",
     "patch_series": "patches/gtk/3.24.52/series.json"
   },
+  "desktop_packages": [
+    "base-devel", "sddm", "openssh", "bluez", "bluez-utils", "networkmanager",
+    "wpa_supplicant", "alsa-utils", "pipewire", "pipewire-pulse", "wireplumber", "python",
+    "python-gobject", "polkit", "erofs-utils", "rsync", "chromium", "protobuf-c", "libglvnd",
+    "bluez-qt", "networkmanager-qt", "modemmanager-qt", "bluedevil", "plasma-nm",
+    "kinfocenter", "powerdevil", "discover", "packagekit", "packagekit-qt6", "pacman-contrib",
+    "dconf", "noto-fonts-cjk"
+  ],
+  "local_ignore_packages": [
+    "deckard-mesa-linux-aarch64", "gamescope", "steamos-manager", "ffmpeg", "fastrpc",
+    "libssc", "iio-sensor-proxy", "ibus", "libibus", "gtk3", "kwin"
+  ],
   "kde_packages": [
     {
       "name": "kwin",

@@ -1,0 +1,5 @@
+[desktop/ibus/general]
+preload-engines=['pinyin', 'xkb:us::eng']
+engines-order=['pinyin', 'xkb:us::eng']
+[desktop/ibus/general/hotkey]
+triggers=['<Control>space']

@@ -23,6 +23,7 @@ import stage_piano_kernel_modules as modules
 import stage_piano_ram_hardware as hardware
 import stage_nyarch_desktop as nyarch
 from build import overlay_packages, sensors
+from desktop.defaults import COMMON
 from package import camera, keyboard_auth
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -237,8 +238,8 @@ def stage(args):
         desktop = configure(root, published_packages=published_packages is not None)
     elif product == 'kde':
         from prepare_debian_desktop import configure as configure_kde
-        put(root, 'etc/locale.gen', 'en_US.UTF-8 UTF-8\nzh_CN.UTF-8 UTF-8\n')
-        put(root, 'etc/locale.conf', 'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
+        put(root, 'etc/locale.gen', (COMMON / 'locale.gen').read_text())
+        put(root, 'etc/locale.conf', (COMMON / 'locale.conf').read_text())
         localtime = root / 'etc/localtime'
         localtime.unlink(missing_ok=True)
         localtime.symlink_to('/usr/share/zoneinfo/Asia/Shanghai')

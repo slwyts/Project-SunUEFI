@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Steam Gaming Mode
+Exec=/usr/local/bin/piano-gamescope-session
+Type=Application
+DesktopNames=gamescope

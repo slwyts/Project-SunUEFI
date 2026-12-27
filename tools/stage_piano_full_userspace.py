@@ -12,6 +12,7 @@ import shutil
 import subprocess
 
 from build_piano_ram_bootstrap import guest_resolve
+from desktop.defaults import COMMON, gnome_defaults
 from desktop.power_migration import GNOME_OVERLAY, RETIRED_OVERLAY
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -27,7 +28,7 @@ def unmask_suspend_targets(rootfs):
             mask.unlink()
 
 
-def stage_gnome_desktop(rootfs):
+def stage_gnome_desktop(rootfs, *, scale_percent=None):
     """Install product defaults using GNOME and systemd configuration."""
     rootfs = Path(rootfs).resolve()
     if not rootfs.is_relative_to(ROOT / 'build/distros') or not rootfs.is_dir():
@@ -46,16 +47,15 @@ def stage_gnome_desktop(rootfs):
         copied[destination.relative_to(rootfs).as_posix()] = hashlib.sha256(source.read_bytes()).hexdigest()
     # Use the same GNOME defaults as the multi-distro assembler. In particular,
     # the public schema override disables animation; local dconf takes priority.
-    defaults = ROOT / 'linux/desktops/gnome/defaults.ini'
     relative = Path('etc/dconf/db/local.d/00-sunuefi')
     destination = rootfs / relative
     if destination.is_symlink() or any(parent.is_symlink() for parent in destination.parents
             if parent != rootfs and parent.is_relative_to(rootfs)):
         raise ValueError('Guest symlink in GNOME defaults destination')
     destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(defaults, destination)
+    destination.write_text(gnome_defaults(scale_percent))
     destination.chmod(0o644)
-    copied[relative.as_posix()] = hashlib.sha256(defaults.read_bytes()).hexdigest()
+    copied[relative.as_posix()] = hashlib.sha256(destination.read_bytes()).hexdigest()
     unmask_suspend_targets(rootfs)
     return copied
 
@@ -95,12 +95,10 @@ def stage(rootfs, source, desktop='gnome'):
             copied[relative]=hashlib.sha256(path.read_bytes()).hexdigest()
     # Apply the language after the public overlay so its upstream en_US
     # default cannot overwrite the product's Simplified Chinese default.
-    for name, contents in (
-            ('etc/locale.conf', 'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n'),
-            ('etc/default/locale', 'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')):
+    for name in ('etc/locale.conf', 'etc/default/locale'):
         target = guest_resolve(rootfs, name)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(contents)
+        shutil.copyfile(COMMON / 'locale.conf', target)
     if desktop == 'gnome':
         copied.update(stage_gnome_desktop(rootfs))
     else:

@@ -15,6 +15,8 @@ import tarfile
 from urllib.parse import urlsplit
 from build_chroot import guest_command, install_policy_rc_d, pacman_build_config, stop_helpers
 from build_piano_ram_bootstrap import guest_resolve
+from desktop.defaults import COMMON, DESKTOP_DIR, KDE, gdm_login, qt_scale, sddm_login
+from package.hooks import render
 
 ROOT = Path(__file__).resolve().parents[1]
 LAYERS = {'mesa', 'runtime', 'modules', 'firmware'}
@@ -91,19 +93,20 @@ def plan(args, root=ROOT):
         raise ValueError('Unknown distro or desktop')
     profile = json.loads(profile_path.read_text()); desktop = catalog['desktops'][args.desktop]
     state = catalog['matrix'][args.distro][args.desktop]
+    scale = desktop.get('scale_percent', 200) if args.scale_percent is None else args.scale_percent
     output = Path(args.output or root / 'build/distros' / (args.distro + '-' + args.desktop)).resolve()
     if output.exists() or not output.is_relative_to(root / 'build/distros'):
         raise ValueError('Choose a new output under project build/distros')
     result = {'status': 'HOST_RECIPE_CANDIDATE', 'distro': args.distro, 'desktop': args.desktop, 'output': str(output),
               'target': {'distro': args.distro, 'suite': args.suite or profile['suite'], 'arch': 'aarch64'},
               'profile': profile, 'desktop_profile': desktop, 'missing_inputs': [], 'device_tested': False,
-              'scale_percent': args.scale_percent, 'bsp': None, 'layers': []}
+              'scale_percent': scale, 'bsp': None, 'layers': []}
     result['storage'] = json.loads((profiles / 'storage.json').read_text())
     if state == 'unavailable':
         return {**result, 'status': 'UNAVAILABLE', 'reason': 'No reviewed package recipe for this distro/desktop pair'}
     if args.distro != 'deepin' and result['target']['suite'] != profile['suite']:
         raise ValueError('Suite differs from the selected reviewed distro profile')
-    if not 100 <= args.scale_percent <= 300 or (args.desktop == 'gnome' and args.scale_percent % 100):
+    if not 100 <= scale <= 300 or (args.desktop == 'gnome' and scale % 100):
         raise ValueError('Scale is 100..300%; GNOME lightweight integer defaults accept 100/200/300')
     for key in ('base_url', 'base_sha256', 'base_signature_url', 'base_keyring', 'base_keyring_sha256', 'keyring', 'sources_list'):
         result[key] = getattr(args, key, None) or profile.get(key)
@@ -210,32 +213,35 @@ def configure_desktop(root, result, guest, optional):
     skeleton.mkdir(parents=True, exist_ok=True)
     if desktop == 'gnome':
         from stage_piano_full_userspace import stage_gnome_desktop
-        result['gnome_defaults'] = stage_gnome_desktop(root)
-        path = inside(root, root / 'etc/dconf/db/local.d/00-sunuefi'); path.parent.mkdir(parents=True, exist_ok=True)
-        text = (ROOT / 'linux/desktops/gnome/defaults.ini').read_text().replace('uint32 2', 'uint32 ' + str(scale // 100))
-        path.write_text(text); profile = inside(root, root / 'etc/dconf/profile/user'); profile.parent.mkdir(parents=True, exist_ok=True)
-        profile.write_text('user-db:user\nsystem-db:local\n'); guest(['dconf', 'update'])
+        result['gnome_defaults'] = stage_gnome_desktop(root, scale_percent=scale)
+        profile = inside(root, root / 'etc/dconf/profile/user')
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(COMMON / 'dconf/profile/user', profile)
+        guest(['dconf', 'update'])
     elif desktop == 'kde':
         path = skeleton / '.config/plasma-workspace/env/sunuefi-scale.sh'; path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f'export QT_SCALE_FACTOR="${{QT_SCALE_FACTOR:-{scale / 100:g}}}"\n')
-        osk = {
-            'plasma-keyboard': 'org.kde.plasma.keyboard.desktop',
-            'maliit-keyboard': 'com.github.maliit.keyboard.desktop',
-        }
-        for package, name in osk.items():
+        path.write_text(qt_scale(scale))
+        for package, name in result['desktop_profile']['optional_keyboards'].items():
             entry = root / 'usr/share/applications' / name
             if package in optional and entry.is_file():
                 path = skeleton / '.config/kwinrc'
-                path.write_text('[Wayland]\nInputMethod=/usr/share/applications/' + name + '\n')
+                path.write_text(render(KDE / 'kwinrc.in', entry=name, enabled=None))
                 break
     else:
         (skeleton / 'SUNUEFI-FIRST-SETUP.txt').write_text('Set display scaling in DDE Settings. OSK and sensor rotation have not been verified.\n')
-    manager = 'arch' if result['distro'] == 'arch' else 'apt'; dm = result['desktop_profile']['display_manager'][manager]
+    manager = 'arch' if result['distro'] == 'arch' else 'apt'
+    dm = result['desktop_profile']['display_manager'][manager]
     if dm in ('gdm', 'gdm3'):
-        path = root / ('etc/gdm/custom.conf' if dm == 'gdm' else 'etc/gdm3/daemon.conf'); text = '[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=piano\n'
-    elif dm == 'sddm': path = root / 'etc/sddm.conf.d/10-sunuefi.conf'; text = '[Autologin]\nUser=piano\nSession=plasmawayland\n'
-    else: path = root / 'etc/lightdm/lightdm.conf.d/10-sunuefi.conf'; text = '[Seat:*]\nautologin-user=piano\n'
-    inside(root, path).parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
+        path = root / ('etc/gdm/custom.conf' if dm == 'gdm' else 'etc/gdm3/daemon.conf')
+        text = gdm_login()
+    elif dm == 'sddm':
+        path = root / 'etc/sddm.conf.d/10-sunuefi.conf'
+        text = sddm_login('plasmawayland')
+    else:
+        path = root / 'etc/lightdm/lightdm.conf.d/10-sunuefi.conf'
+        text = (DESKTOP_DIR / 'dde/lightdm.conf').read_text()
+    inside(root, path).parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
 
 
 def execute(result, *, defer_denial=False):
@@ -323,7 +329,7 @@ def execute(result, *, defer_denial=False):
             guest(['pacman-key', '--init']); guest(['pacman-key', '--populate', 'archlinuxarm'])
             pacman_upgrade(guest)
         packages = profile['base_packages'] + result['desktop_profile'][manager + '_packages']; optional = []
-        for package in packages + result['desktop_profile'].get('optional_packages', []):
+        for package in [*packages, *result['desktop_profile'].get('optional_keyboards', {})]:
             found = apt_available(guest(['apt-cache', 'policy', package], text=True)) if manager == 'apt' else guest(['pacman', '-Si', package], check=False).returncode == 0
             if not found and package in packages: raise ValueError('UNAVAILABLE target desktop package: ' + package)
             if found and package not in packages: optional.append(package)
@@ -405,7 +411,7 @@ def parser():
     value.add_argument('--desktop', choices=['gnome', 'kde', 'dde', 'denial'], required=True)
     for name in ('output', 'base-file', 'base-keyring', 'keyring', 'sources-list', 'bsp'): value.add_argument('--' + name, type=Path)
     for name in ('suite', 'base-url', 'base-sha256', 'base-signature-url', 'base-keyring-sha256'): value.add_argument('--' + name)
-    value.add_argument('--layer', action='append', type=Path, default=[]); value.add_argument('--scale-percent', type=int, default=200)
+    value.add_argument('--layer', action='append', type=Path, default=[]); value.add_argument('--scale-percent', type=int)
     mode = value.add_mutually_exclusive_group(required=True); mode.add_argument('--plan', action='store_true'); mode.add_argument('--execute', action='store_true')
     value.add_argument('--worker', action='store_true', help=argparse.SUPPRESS); return value
 

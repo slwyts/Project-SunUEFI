@@ -19,6 +19,7 @@ import stage_piano_kernel_modules as modules
 import stage_piano_ram_hardware as hardware
 from assemble_rootfs import product_fstab
 from build import mesa, overlay_packages, overlay_release, sensors
+from desktop.defaults import COMMON, gdm_login, sddm_login
 from package import camera, keyboard_auth
 from package.archive import rpm_identity
 from package.rpm_builder import build_rpm
@@ -650,7 +651,7 @@ def execute(record):
 
     # Configure locale, timezone, user, Wayland autologin, SELinux Enforcing + relabel.
     with release.build_devices(rootfs):
-        release.put(rootfs, 'etc/locale.conf', 'LANG=zh_CN.UTF-8\n')
+        release.put(rootfs, 'etc/locale.conf', (COMMON / 'locale-fedora.conf').read_text())
         release.put(rootfs, 'etc/hostname', 'piano\n')
         release.put(rootfs, 'etc/fstab', product_fstab(pacman=False))
         release.put(rootfs, 'etc/selinux/config',
@@ -666,12 +667,11 @@ def execute(record):
         _run(['chroot', rootfs, 'chpasswd'], log, input_text='piano:' + rel_cfg['login']['password'] + '\n')
 
         if desktop == 'gnome':
-            release.put(rootfs, 'etc/gdm/custom.conf',
-                        '[daemon]\nWaylandEnable=true\nAutomaticLoginEnable=true\nAutomaticLogin=piano\n')
+            release.put(rootfs, 'etc/gdm/custom.conf', gdm_login(wayland=True))
             _run(['chroot', rootfs, 'dconf', 'update'], log)
         else:
             release.put(rootfs, 'etc/sddm.conf.d/10-piano-autologin.conf',
-                        '[Autologin]\nUser=piano\nSession=plasma\nRelogin=false\n')
+                        sddm_login('plasma', relogin='false'))
 
         dm = cfg['desktops'][desktop]['display_manager']
         _run(['chroot', rootfs, 'systemctl', 'enable', 'NetworkManager', 'sshd', 'bluetooth',

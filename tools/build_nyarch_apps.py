@@ -20,22 +20,9 @@ from build import overlay_release
 from build_chroot import guest_command, pacman_build_config, remove_pacman_sockets, stop_helpers
 
 ROOT = Path(__file__).resolve().parents[1]
-APPS = ('NyarchCustomize', 'NyarchTour', 'NyarchWizard', 'NyarchScript')
-PACKAGES = (
-    'base-devel', 'git', 'meson', 'python', 'python-gobject', 'gtk3', 'gtk4',
-    'libadwaita', 'dconf', 'gdk-pixbuf2', 'pango', 'hicolor-icon-theme',
-    'chromium', 'noto-fonts-cjk', 'ibus', 'ibus-libpinyin', 'bluez-utils',
-    'alsa-utils', 'alsa-ucm-conf', 'pipewire-audio', 'pipewire-pulse',
-    'gst-plugin-pipewire', 'gst-plugins-good', 'gst-plugins-bad', 'ffmpeg',
-    'v4l-utils', 'python-pillow', 'python-numpy', 'zram-generator',
-    'gnome-console', 'gnome-text-editor', 'gnome-tweaks', 'gnome-keyring', 'snapshot',
-    'vulkan-freedreno', 'mesa-utils', 'vulkan-tools', 'polkit', 'busybox',
-    'gnome-calculator', 'gnome-calendar', 'gnome-clocks', 'gnome-weather',
-    'gnome-maps', 'gnome-software', 'gnome-system-monitor', 'loupe', 'papers',
-    'file-roller', 'mpv', 'fragments', 'lollypop', 'geary', 'kitty', 'flatpak',
-    'flatseal', 'extension-manager', 'shortwave', 'komikku', 'fastfetch',
-    'nyancat', 'webapp-manager', 'pacman-contrib',
-)
+CONFIG = json.loads((ROOT / 'config/nyarch.json').read_text())
+APPS = CONFIG['applications']
+PACKAGES = CONFIG['desktop_packages']
 
 
 def run(args, **kwargs):

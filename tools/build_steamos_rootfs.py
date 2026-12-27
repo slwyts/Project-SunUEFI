@@ -307,15 +307,7 @@ def build(args):
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             guest(['pacman', '-R', '--noconfirm', 'holo-glibc-locales'])
         upgrade_valve_packages(guest)
-        packages = ['base-devel',
-               'sddm', 'openssh', 'bluez', 'bluez-utils', 'networkmanager', 'wpa_supplicant',
-               'alsa-utils', 'pipewire', 'pipewire-pulse', 'wireplumber',
-               'python', 'python-gobject', 'polkit', 'erofs-utils', 'rsync', 'chromium',
-               'protobuf-c', 'libglvnd',
-               'bluez-qt', 'networkmanager-qt', 'modemmanager-qt',
-               'bluedevil', 'plasma-nm', 'kinfocenter', 'powerdevil',
-               'discover', 'packagekit', 'packagekit-qt6', 'pacman-contrib',
-               'dconf', 'noto-fonts-cjk']
+        packages = steamos_config['desktop_packages']
         # Some Frame packages, including SDDM, are shipped in the base but
         # absent from the public repositories. Syu already refreshes packages
         # available there; request only unmet dependencies in this step.
@@ -503,8 +495,8 @@ def finish_product(args, root, output, kernel, kernel_source, base_record, recor
     if not (game_runtime / 'SOURCE.json').is_file():
         prepare_steam_runtime.prepare(root, game_runtime)
     runtime_record = json.loads((game_runtime / 'SOURCE.json').read_text())
-    if runtime_record['config_sha256'] != digest(ROOT / 'config/steam-runtime.json'):
-        raise ValueError('Cached Proton/runtime differs from config/steam-runtime.json')
+    if runtime_record != prepare_steam_runtime.source_record():
+        raise ValueError('Steam runtime inputs changed. Build a fresh image to install the new defaults.')
 
     runtime = output / 'runtime'
     kernel_record = json.loads((kernel / 'manifest.json').read_text())

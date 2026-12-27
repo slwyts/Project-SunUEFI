@@ -1,0 +1,4 @@
+[daemon]
+WaylandEnable=@WAYLAND@
+AutomaticLoginEnable=true
+AutomaticLogin=piano

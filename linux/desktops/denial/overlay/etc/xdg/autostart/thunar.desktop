@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Thunar
+Type=Application
+Exec=/usr/bin/thunar --daemon
+OnlyShowIn=Denial;
+NoDisplay=true

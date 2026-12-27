@@ -1,0 +1,3 @@
+[Wayland]
+InputMethod=/usr/share/applications/@ENTRY@
+VirtualKeyboardEnabled=@ENABLED@

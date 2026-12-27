@@ -9,9 +9,14 @@ import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 
+from package.hooks import render
+from desktop.defaults import COMMON, DESKTOP_DIR, KDE, install_overlay, sddm_login
 from stage_arch_piano import put
 from build_nyarch_apps import guest_environment
 from prepare_debian_desktop import configure as configure_kde
+
+PROJECT = Path(__file__).resolve().parents[1]
+STEAMOS = DESKTOP_DIR / 'steamos'
 
 # These units control Frame hardware or its A/B partition layout. Piano uses
 # the shared BSP and SunUEFI disk bootstrap instead.
@@ -46,7 +51,7 @@ FRAME_UNITS = (
 
 
 def configure_package_updates(root, published_packages=False):
-    bsp = Path(__file__).resolve().parents[1] / 'linux/bsp/steamos'
+    bsp = PROJECT / 'linux/bsp/steamos'
     put(root, 'usr/local/libexec/piano-steamos-update',
         (bsp / 'piano-steamos-update').read_text(), 0o755)
     put(root, 'etc/pacman.d/hooks/95-piano-update-adapter.hook',
@@ -60,41 +65,28 @@ def configure_package_updates(root, published_packages=False):
     text = policy.read_text()
     marker = '# Piano hardware packages are updated with the BSP image.\n'
     text = re.sub(r'(?m)^' + re.escape(marker) + r'IgnorePkg = [^\n]*\n', '', text)
-    ignore = ('deckard-mesa-linux-aarch64 gamescope steamos-manager '
-              'ffmpeg fastrpc libssc iio-sensor-proxy ibus libibus gtk3 kwin')
     if not published_packages:
+        ignore = ' '.join(json.loads((PROJECT / 'config/steamos.json').read_text())['local_ignore_packages'])
         text = text.replace('[options]\n', '[options]\n' + marker +
                             'IgnorePkg = ' + ignore + '\n', 1)
     policy.write_text(text)
 
 
 def configure_input_method(root):
-    # Qt 6 prefers the compositor protocol; Qt 5 and Xwayland use IBus directly.
-    put(root, 'etc/environment.d/60-sunuefi-input-method.conf',
-        'QT_IM_MODULES=wayland;ibus\nQT_IM_MODULE=ibus\n'
-        'XMODIFIERS=@im=ibus\nSDL_IM_MODULE=ibus\n'
-        'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
+    install_overlay(root, STEAMOS / 'input', put)
     (root / 'etc/xdg/autostart/piano-ibus.desktop').unlink(missing_ok=True)
     (root / 'etc/xdg/Xwayland-session.d/10-ibus-x11').unlink(missing_ok=True)
-    put(root, 'etc/xdg/autostart/ibus.desktop',
-        '[Desktop Entry]\nType=Application\nName=IBus\nHidden=true\n')
     profile = root / 'etc/dconf/profile/user'
-    text = profile.read_text() if profile.exists() else 'user-db:user\n'
-    if 'system-db:local' not in text.splitlines():
-        put(root, 'etc/dconf/profile/user', text.rstrip() + '\nsystem-db:local\n')
-    defaults = (
-        "[general]\npreload-engines=['pinyin', 'xkb:us::eng']\n"
-        "engines-order=['pinyin', 'xkb:us::eng']\n"
-        "[general/hotkey]\ntriggers=['<Control>space']\n")
-    put(root, 'etc/dconf/db/local.d/60-sunuefi-input-method',
-        "[desktop/ibus/general]\npreload-engines=['pinyin', 'xkb:us::eng']\n"
-        "engines-order=['pinyin', 'xkb:us::eng']\n"
-        "[desktop/ibus/general/hotkey]\ntriggers=['<Control>space']\n")
+    if not profile.exists():
+        put(root, 'etc/dconf/profile/user', (COMMON / 'dconf/profile/user').read_text())
+    elif 'system-db:local' not in profile.read_text().splitlines():
+        put(root, 'etc/dconf/profile/user', profile.read_text().rstrip() + '\nsystem-db:local\n')
     subprocess.run(['chroot', root, 'dconf', 'update'], check=True)
     # The Frame image has an English-only user value which overrides defaults.
+    defaults = (root / 'etc/dconf/db/local.d/60-sunuefi-input-method').read_text()
     with guest_environment(root) as guest:
         guest(['runuser', '-u', 'piano', '--', 'dbus-run-session', '--',
-               'dconf', 'load', '/desktop/ibus/'], input=defaults, text=True)
+               'dconf', 'load', '/desktop/ibus/'], input=defaults.replace('[desktop/ibus/', '['), text=True)
     config = root / 'home/piano/.config'
     config.mkdir(parents=True, exist_ok=True)
     kwin = config / 'kwinrc'
@@ -102,22 +94,10 @@ def configure_input_method(root):
     text = re.sub(r'(?m)^InputMethod=.*\n?', '', text)
     if '[Wayland]' not in text:
         text = text.rstrip() + '\n\n[Wayland]\n'
-    text = text.replace('[Wayland]\n', '[Wayland]\nInputMethod='
-                        '/usr/share/applications/org.freedesktop.IBus.Panel.Wayland.Gtk3.desktop\n', 1)
-    kwin.write_text(text)
-    (config / 'plasma-localerc').write_text(
-        '[Formats]\nLANG=zh_CN.UTF-8\n\n'
-        '[Translations]\nLANGUAGE=zh_CN:zh\n')
-    globals_file = config / 'kdeglobals'
-    text = globals_file.read_text() if globals_file.exists() else ''
-    if '[Locale]' in text:
-        text = re.sub(r'(?ms)^\[Locale\]\n.*?(?=^\[|\Z)',
-                      '[Locale]\nLanguage=zh_CN:zh\n', text)
-    else:
-        text = text.rstrip() + '\n\n[Locale]\nLanguage=zh_CN:zh\n'
-    globals_file.write_text(text)
-    for path in (config / 'plasma-localerc', globals_file, kwin):
-        os.chown(path, 1000, 1000)
+    wayland = render(KDE / 'kwinrc.in', enabled=None,
+                     entry='org.freedesktop.IBus.Panel.Wayland.Gtk3.desktop')
+    kwin.write_text(text.replace('[Wayland]\n', wayland, 1))
+    os.chown(kwin, 1000, 1000)
 
 
 def configure_bluetooth_default(root):
@@ -130,9 +110,7 @@ def configure_bluetooth_default(root):
     end = text.rfind('}')
     if end < 0:
         raise ValueError('Steam installation configuration has no root object')
-    path.write_text(text[:end] +
-                    '\t"System"\n\t{\n\t\t"Bluetooth"\n\t\t{\n'
-                    '\t\t\t"Enabled" "1"\n\t\t}\n\t}\n' + text[end:])
+    path.write_text(text[:end] + (STEAMOS / 'bluetooth.vdf').read_text() + text[end:])
 
 
 def configure_identity(root, base, build_id):
@@ -179,7 +157,7 @@ def configure_cpu_and_recovery(root):
     # services and applications across all CPUs; an empty list resets affinity.
     for manager in ('system', 'user'):
         put(root, f'etc/systemd/{manager}.conf.d/90-piano-cpu.conf',
-            '[Manager]\nCPUAffinity=\n')
+            (STEAMOS / '90-piano-cpu.conf').read_text())
     # This helper reports Valve's active A/B slot, not the root filesystem
     # partition. Piano has no Valve A/B installation to report here.
     about = root / 'etc/xdg/kcm-about-distrorc'
@@ -227,25 +205,10 @@ def configure_platform(root):
         (wants / name).unlink(missing_ok=True)
     link = wants / 'piano-usb.service'
     link.unlink(missing_ok=True)
-    # The Frame module parameter is absent from mainline ath12k. A same-name
-    # local config shadows the headset-only reorder policy across upgrades.
-    put(root, 'etc/modprobe.d/ath12k.conf',
-        '# Use mainline ath12k firmware defaults; no Frame RX reorder override.\n')
+    # Shadow the Frame hardware and SteamVR session defaults with local overrides.
     (root / 'etc/sddm.conf.d/20-piano-wayland.conf').unlink(missing_ok=True)
-    # Use the native DRM session even when the user manager still holds the
-    # previous compositor's DISPLAY/WAYLAND_DISPLAY. GLES keeps KWin's Qt
-    # Quick windows on the same hardware API as its shared EGL context.
-    put(root, 'etc/systemd/user/plasma-kwin_wayland.service.d/60-piano-drm.conf',
-        '[Service]\nExecStart=\n'
-        'ExecStart=/usr/bin/kwin_wayland_wrapper --drm --xwayland\n'
-        'Environment=KWIN_COMPOSE=O2ES\n')
-    # Valve's plasma.desktop starts its VR Gamescope target, which then asks
-    # SteamVR to present Plasma inside the headset. Select native Plasma via
-    # SDDM's standard local-session override instead.
-    put(root, 'usr/local/share/wayland-sessions/plasma.desktop',
-        '[Desktop Entry]\nName=Plasma (Wayland)\n'
-        'Exec=/usr/bin/startplasma-wayland\nTryExec=/usr/bin/startplasma-wayland\n'
-        'Type=Application\nDesktopNames=KDE\n')
+    (root / 'etc/NetworkManager/conf.d/90-piano-wifi.conf').unlink(missing_ok=True)
+    install_overlay(root, STEAMOS / 'overlay', put)
     for unit in ('steamvr.service', 'steamvr-logs.service', 'steamvr-plasma.service',
                  'steamvr-proxmicmute.service', 'steamvr-v4l2cam.service',
                  'steamvr-nested-desktop.service'):
@@ -264,17 +227,7 @@ def configure_platform(root):
     if (not launcher.is_symlink() and launcher.is_file() and
             launcher.read_bytes() == b'[Desktop Entry]\nType=Application\nName=Chromium\nHidden=true\n'):
         launcher.unlink()
-    # CPU policy is already configured by Piano. Do not load Valve's LAVD
-    # sched_ext scheduler over the selected BORE/EEVDF kernel scheduler.
-    put(root, 'etc/default/steamos-scheduler', 'GOVERNOR=schedutil\nSCHEDULER=none\n')
-    (root / 'etc/NetworkManager/conf.d/90-piano-wifi.conf').unlink(missing_ok=True)
-    put(root, 'etc/NetworkManager/conf.d/99-valve-wifi-backend.conf',
-        '[device]\nwifi.backend=wpa_supplicant\n')
-    # Steam otherwise asks Manager to switch back to iwd at every launch.
-    # Use the client's own backend preference, for Gaming Mode and KDE alike.
-    put(root, 'etc/environment.d/60-piano-steam-wifi.conf',
-        'STEAM_USE_WPASUPPLICANT=1\n')
-    bsp = Path(__file__).resolve().parents[1] / 'linux/bsp/steamos'
+    bsp = PROJECT / 'linux/bsp/steamos'
     put(root, 'usr/share/steamos-manager/devices/xiaomi-piano.toml',
         (bsp / 'xiaomi-piano.toml').read_text())
     return units
@@ -328,7 +281,7 @@ def configure(root, *, published_packages=False):
     keyutils.symlink_to('libkeyutils.so.1')
     # Keep the native client and translation runtime. Do not reuse Frame's
     # VR session, including its low-space game deletion policy.
-    bsp = Path(__file__).resolve().parents[1] / 'linux/bsp/steamos'
+    bsp = PROJECT / 'linux/bsp/steamos'
     for name in ('piano-gamescope-session', 'piano-gamescope-run',
                  'piano-gamescope-steam'):
         put(root, 'usr/local/bin/' + name, (bsp / name).read_text(), 0o755)
@@ -336,18 +289,15 @@ def configure(root, *, published_packages=False):
                  'gamescope-ibus.service'):
         put(root, 'etc/systemd/user/' + name, (bsp / name).read_text())
     put(root, 'usr/share/wayland-sessions/gamescope-wayland.desktop',
-        '[Desktop Entry]\nName=Steam Gaming Mode\n'
-        'Exec=/usr/local/bin/piano-gamescope-session\n'
-        'Type=Application\nDesktopNames=gamescope\n')
+        (STEAMOS / 'gamescope-wayland.desktop').read_text())
     configure_kde(root, subprocess.run, input_method='ibus')
     configure_input_method(root)
     configure_bluetooth_default(root)
-    project = Path(__file__).resolve().parents[1]
-    base = json.loads((project / 'config/steamos.json').read_text())['base']
+    base = json.loads((PROJECT / 'config/steamos.json').read_text())['base']
     commit = subprocess.check_output(
-        ['git', '-C', project, 'rev-parse', '--short=12', 'HEAD'], text=True).strip()
+        ['git', '-C', PROJECT, 'rev-parse', '--short=12', 'HEAD'], text=True).strip()
     dirty = subprocess.check_output(
-        ['git', '-C', project, 'status', '--porcelain', '--untracked-files=no'], text=True)
+        ['git', '-C', PROJECT, 'status', '--porcelain', '--untracked-files=no'], text=True)
     build_id = 'sunuefi-' + datetime.now(timezone.utc).strftime('%Y%m%d') + '-' + commit
     if dirty:
         build_id += '-dirty'
@@ -355,18 +305,13 @@ def configure(root, *, published_packages=False):
     # SteamOS Manager writes a later temporary SDDM session override when
     # switching modes. Relogin lets SDDM follow it after the old session exits.
     put(root, 'etc/sddm.conf.d/10-sunuefi.conf',
-        '[Autologin]\nUser=piano\nSession=gamescope-wayland.desktop\nRelogin=true\n')
-    put(root, 'etc/locale.conf', 'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
+        sddm_login('gamescope-wayland.desktop', relogin='true'))
+    put(root, 'etc/locale.conf', (COMMON / 'locale.conf').read_text())
     # Steam keeps its own language preference, separate from LANG. Seed the
     # ordinary client registry in the fresh image; later user choices persist.
     registry = root / 'home/piano/.steam/registry.vdf'
     registry.parent.mkdir(parents=True, exist_ok=True)
-    registry.write_text(
-        '"Registry"\n{\n\t"HKCU"\n\t{\n\t\t"Software"\n\t\t{\n'
-        '\t\t\t"Valve"\n\t\t\t{\n'
-        '\t\t\t\t"Steam"\n\t\t\t\t{\n\t\t\t\t\t"language" "schinese"\n\t\t\t\t}\n'
-        '\t\t\t\t"Steamsteamglobal"\n\t\t\t\t{\n\t\t\t\t\t"language" "schinese"\n\t\t\t\t}\n'
-        '\t\t\t}\n\t\t}\n\t}\n}\n')
+    shutil.copyfile(STEAMOS / 'registry.vdf', registry)
     registry.chmod(0o644)
     os.chown(registry, 1000, 1000)
     os.chown(registry.parent, 1000, 1000)
@@ -385,7 +330,7 @@ def configure(root, *, published_packages=False):
     # press; Plasma's standard handle-power-key inhibitor takes over in KDE.
     (root / 'etc/systemd/logind.conf.d/10-logind-no-powerbutton.conf').unlink(missing_ok=True)
     put(root, 'etc/systemd/logind.conf.d/20-piano.conf',
-        '[Login]\nHandlePowerKey=suspend\nHandleLidSwitch=suspend\n')
+        (STEAMOS / '20-piano.conf').read_text())
     # The standard distribution desktop owns power-button policy.
     for directory in ('etc/environment.d', 'etc/profile.d'):
         for file in (root / directory).glob('*'):

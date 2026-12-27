@@ -1,0 +1,19 @@
+[org/gnome/desktop/interface]
+gtk-theme='adw-gtk3'
+icon-theme='Tela-circle-MaterialYou'
+color-scheme='prefer-dark'
+enable-animations=true
+
+[org/gnome/desktop/input-sources]
+sources=[('xkb', 'us'), ('ibus', 'libpinyin')]
+
+[org/gnome/desktop/background]
+picture-options='zoom'
+picture-uri='file:///usr/share/backgrounds/Nyarch_Wallpaper.png'
+picture-uri-dark='file:///usr/share/backgrounds/Nyarch_Wallpaper.png'
+
+[org/gnome/shell]
+favorite-apps=['org.gnome.Nautilus.desktop', 'chromium.desktop', 'org.gnome.Console.desktop', 'moe.nyarchlinux.customize.desktop']
+enabled-extensions=@ENABLED@
+@EXTENSIONS@
+@MATERIAL_YOU@

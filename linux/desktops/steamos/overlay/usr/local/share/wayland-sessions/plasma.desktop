@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Plasma (Wayland)
+Exec=/usr/bin/startplasma-wayland
+TryExec=/usr/bin/startplasma-wayland
+Type=Application
+DesktopNames=KDE

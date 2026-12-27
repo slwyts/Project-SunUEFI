@@ -1,5 +1,5 @@
 [org/gnome/desktop/interface]
-scaling-factor=uint32 2
+scaling-factor=uint32 @SCALE@
 enable-animations=true
 
 [org/gnome/desktop/a11y/applications]

@@ -6,6 +6,40 @@
     "arch": {"gnome": "candidate", "kde": "candidate", "dde": "unavailable", "denial": "candidate"},
     "deepin": {"gnome": "unavailable", "kde": "unavailable", "dde": "explicit-base-and-package-check", "denial": "unavailable"}
   },
+  "debian_sid": {
+    "snapshot_required": [
+      "gnome", "gnome-shell", "gdm3", "kde-standard", "plasma-workspace", "sddm",
+      "chromium", "ffmpeg", "mesa-vulkan-drivers", "pipewire", "tuned-ppd", "gstreamer1.0-plugins-bad"
+    ],
+    "base": {
+      "required": ["systemd-sysv", "pipewire", "network-manager", "wireless-regdb", "tuned", "tuned-ppd"],
+      "remove": ["firefox-esr", "libavcodec61", "qbootctl"],
+      "add": ["chromium", "ffmpeg", "mesa-vulkan-drivers"]
+    },
+    "gnome": {
+      "required": ["gnome-shell", "gdm3"],
+      "remove": ["gnome-terminal", "gnome-system-monitor"],
+      "add": ["gnome", "tuned-ppd"]
+    },
+    "kde": {
+      "required": ["plasma-workspace", "sddm", "powerdevil"],
+      "remove": [
+        "gdm3", "gnome", "task-gnome-desktop", "gnome-control-center", "gnome-session",
+        "gnome-settings-daemon", "gnome-shell", "gnome-system-monitor", "gnome-terminal",
+        "gnome-text-editor", "nautilus", "evolution-data-server", "ibus", "ibus-libpinyin",
+        "ibus-gtk", "ibus-gtk3", "ibus-gtk4", "task-chinese-s-gnome-desktop", "gnome-snapshot"
+      ],
+      "add": [
+        "kde-standard", "sddm", "sddm-theme-breeze", "konsole", "systemsettings", "powerdevil",
+        "upower", "plasma-nm", "plasma-pa", "bluedevil", "kscreen", "kinfocenter",
+        "kde-config-screenlocker", "tuned-ppd", "task-chinese-s-kde-desktop", "fonts-noto",
+        "poppler-data", "xdg-desktop-portal-kde", "xdg-desktop-portal-gtk", "fcitx5",
+        "fcitx5-chinese-addons", "fcitx5-frontend-gtk3", "fcitx5-frontend-gtk4",
+        "fcitx5-frontend-qt5", "fcitx5-frontend-qt6", "kde-config-fcitx5", "plasma-keyboard",
+        "libpam-kwallet5", "systemd-coredump"
+      ]
+    }
+  },
   "desktops": {
     "gnome": {
       "apt_packages": ["gnome-shell", "gnome-session", "gdm3", "nautilus", "gnome-control-center", "dconf-cli", "pipewire", "wireplumber", "iio-sensor-proxy", "python3"],
@@ -26,7 +60,11 @@
         "alsa-utils", "alsa-ucm-conf", "bluez-utils", "mesa-utils", "vulkan-tools",
         "vulkan-freedreno", "upower", "polkit", "rtkit", "iio-sensor-proxy"
       ],
-      "optional_packages": ["plasma-keyboard", "maliit-keyboard"], "display_manager": {"apt": "sddm", "arch": "sddm"},
+      "optional_keyboards": {
+        "plasma-keyboard": "org.kde.plasma.keyboard.desktop",
+        "maliit-keyboard": "com.github.maliit.keyboard.desktop"
+      },
+      "display_manager": {"apt": "sddm", "arch": "sddm"},
       "scale_percent": 200, "scale_scope": "Qt default; per-output compositor scaling remains user configurable",
       "osk": "Plasma Keyboard or Maliit only when the target package and desktop entry are present, Wayland session required",
       "rotation": "sensor-dependent, not hardware verified"

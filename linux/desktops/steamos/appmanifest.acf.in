@@ -1,0 +1,18 @@
+"AppState"
+{
+	"appid" "@APPID@"
+	"Universe" "1"
+	"name" "Steam Linux Runtime 4.0 - Arm64"
+	"StateFlags" "4"
+	"installdir" "@DIRECTORY@"
+	"buildid" "@BUILDID@"
+	"SizeOnDisk" "@INSTALLED_BYTES@"
+	"InstalledDepots"
+	{
+		"@DEPOT_ID@"
+		{
+			"manifest" "@MANIFEST@"
+			"size" "@INSTALLED_BYTES@"
+		}
+	}
+}

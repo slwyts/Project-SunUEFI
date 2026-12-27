@@ -1,49 +1,32 @@
 #!/usr/bin/env python3
 """Derive the Debian sid desktop recipe without altering the upstream tree."""
 from pathlib import Path
-import copy
-import json
 import shutil
 
 from build.debian_snapshot import (
     BUILD_APT_CONF, LIVE_HTTP_MIRROR, LIVE_MIRROR, load_debian_config, validate_debian_config,
 )
+from package.hooks import render
 from package_bsp import payload, power_profiles_payload
+from desktop.defaults import COMMON, KDE, qt_scale, sddm_login, sid_packages
 from desktop.power_migration import RETIRED_OVERLAY
 
 DESKTOPS = ('gnome', 'kde')
-GNOME_PACKAGES = {
-    'gdm3', 'gnome', 'task-gnome-desktop', 'gnome-control-center',
-    'gnome-session', 'gnome-settings-daemon',
-    'gnome-shell', 'gnome-system-monitor', 'gnome-terminal', 'gnome-text-editor',
-    'nautilus', 'evolution-data-server', 'ibus', 'ibus-libpinyin',
-    'ibus-gtk', 'ibus-gtk3', 'ibus-gtk4',
-    'task-chinese-s-gnome-desktop',
-}
-KDE_PACKAGES = [
-    'kde-standard', 'sddm', 'sddm-theme-breeze',
-    'konsole', 'systemsettings', 'powerdevil', 'upower', 'plasma-nm', 'plasma-pa',
-    'bluedevil', 'kscreen', 'kinfocenter', 'kde-config-screenlocker', 'tuned-ppd',
-    'task-chinese-s-kde-desktop',
-    'fonts-noto', 'poppler-data', 'xdg-desktop-portal-kde', 'xdg-desktop-portal-gtk',
-    'fcitx5', 'fcitx5-chinese-addons',
-    'fcitx5-frontend-gtk3', 'fcitx5-frontend-gtk4', 'fcitx5-frontend-qt5',
-    'fcitx5-frontend-qt6', 'kde-config-fcitx5', 'plasma-keyboard',
-    'libpam-kwallet5', 'systemd-coredump',
-]
+SID_PACKAGES = sid_packages()
 GNOME_PATHS = (
     'etc/gdm3', 'etc/dconf', 'usr/share/glib-2.0/schemas/90_piano.gschema.override',
 )
 
 
+def select_packages(packages, changes):
+    keep = [name for name in packages if name not in changes['remove']]
+    return list(dict.fromkeys(keep + changes['add']))
+
+
 def desktop_packages(packages, desktop):
-    if desktop == 'gnome':
-        # The GNOME metapackage installs the current terminal and monitor.
-        packages = [p for p in packages if p not in {'gnome-terminal', 'gnome-system-monitor'}]
-        return list(dict.fromkeys([*packages, 'gnome', 'tuned-ppd']))
-    extras = KDE_PACKAGES
-    excluded = GNOME_PACKAGES | {'gnome-snapshot'}
-    return list(dict.fromkeys([p for p in packages if p not in excluded] + extras))
+    if desktop not in DESKTOPS:
+        raise ValueError('Unsupported Debian desktop')
+    return select_packages(packages, SID_PACKAGES[desktop])
 
 
 def gnome_path(name):
@@ -174,10 +157,7 @@ def prepare(public, output, desktop, *, debian_config=None):
                     if line.strip() and not line.lstrip().startswith('#'))
     backports.unlink()
     # Codec SONAME dependencies come from FFmpeg, not the old stable ABI list.
-    obsolete = {'firefox-esr', 'libavcodec61', 'qbootctl'}
-    packages = desktop_packages(packages, desktop)
-    packages = list(dict.fromkeys([p for p in packages if p not in obsolete] +
-                                  ['chromium', 'ffmpeg', 'mesa-vulkan-drivers']))
+    packages = select_packages(desktop_packages(packages, desktop), SID_PACKAGES['base'])
     package_file.write_text('\n'.join(packages) + '\n')
     script = destination / 'scripts/build-rootfs.sh'
     text = sid_recipe(script.read_text(), archive=archive)
@@ -198,79 +178,43 @@ def prepare(public, output, desktop, *, debian_config=None):
 
 
 def configure(rootfs, run, input_method='fcitx'):
+    if input_method not in ('fcitx', 'ibus'):
+        raise ValueError('Unsupported input method: ' + input_method)
     sessions = sorted((rootfs / 'usr/share/wayland-sessions').glob('*plasma*.desktop'))
     if len(sessions) != 1:
         raise ValueError('Expected one installed Plasma Wayland session')
     path = rootfs / 'etc/sddm.conf.d/10-sunuefi.conf'
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('[Autologin]\nUser=piano\nSession=' + sessions[0].name + '\n')
-    desktop = Path(__file__).resolve().parents[1] / 'linux/desktops/kde'
-    shutil.copyfile(desktop / 'sddm.conf.d/20-native-wayland.conf',
+    path.write_text(sddm_login(sessions[0].name))
+    shutil.copyfile(KDE / 'sddm.conf.d/20-native-wayland.conf',
                     path.with_name('20-native-wayland.conf'))
     dropin = Path('sddm.service.d/20-native-kms.conf')
     destination = rootfs / 'etc/systemd/system' / dropin
     destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(desktop / dropin, destination)
+    shutil.copyfile(KDE / dropin, destination)
     # The generic stock KDE base uses per-application Qt scaling. The release
     # uses compositor output scaling, so remove only that generated default.
     for home in ('etc/skel', 'home/piano'):
         scale = rootfs / home / '.config/plasma-workspace/env/sunuefi-scale.sh'
-        if scale.is_file() and scale.read_text() == 'export QT_SCALE_FACTOR="${QT_SCALE_FACTOR:-2}"\n':
+        if scale.is_file() and scale.read_text() == qt_scale(200):
             scale.unlink()
     config = rootfs / 'home/piano/.config'
     config.mkdir(parents=True, exist_ok=True)
-    (config / 'kdeglobals').write_text('[KDE]\nAnimationDurationFactor=1\n'
-                                     '[Locale]\nLanguage=zh_CN:zh\n')
-    (config / 'plasma-localerc').write_text(
-        '[Formats]\nLANG=zh_CN.UTF-8\n\n'
-        '[Translations]\nLANGUAGE=zh_CN:zh\n')
+    for source in sorted((KDE / 'config').iterdir()):
+        shutil.copyfile(source, config / source.name)
     if input_method == 'fcitx':
-        (config / 'fcitx5/profile').parent.mkdir(parents=True, exist_ok=True)
-        (config / 'fcitx5/profile').write_text(
-            '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=pinyin\n\n'
-            '[Groups/0/Items/0]\nName=keyboard-us\nLayout=\n\n'
-            '[Groups/0/Items/1]\nName=pinyin\nLayout=\n\n'
-            '[GroupOrder]\n0=Default\n')
-        # KWin launches the input method with its privileged Wayland socket.
-        # An ordinary autostart client cannot bind input-method-v1.
-        (config / 'kwinrc').write_text(
-            '[Wayland]\nInputMethod=/usr/share/applications/org.fcitx.Fcitx5.desktop\n'
-            'VirtualKeyboardEnabled=true\n')
-    elif input_method != 'ibus':
-        raise ValueError('Unsupported input method: ' + input_method)
-    input_environment = rootfs / 'etc/environment.d/60-sunuefi-input-method.conf'
-    input_environment.parent.mkdir(parents=True, exist_ok=True)
-    settings = f'XMODIFIERS=@im={input_method}\n'
-    if input_method == 'fcitx':
-        # Plasma's GTK settings portal fallback lets GTK pick its own module.
-        # Qt prefers Wayland and retains the Fcitx plugin for X11 and Qt 5.
-        settings += 'QT_IM_MODULES=wayland;fcitx\nQT_IM_MODULE=fcitx\n'
-    else:
-        settings += 'SDL_IM_MODULE=ibus\n'
-    input_environment.write_text(settings)
-    # Panel source modes require fitting even when listed as driver modes.
-    # KWin otherwise explicitly requests None for every non-generated mode.
-    (input_environment.parent / '60-piano-display.conf').write_text(
-        'KWIN_DRM_FORCE_SCALING_MODE=FULL\n')
-    if input_method == 'fcitx':
-        autostart = rootfs / 'etc/xdg/autostart/sunuefi-fcitx5.desktop'
-        autostart.unlink(missing_ok=True)
-    for source in sorted((desktop / 'config').iterdir()):
-        if source.name != 'kwinoutputconfig.json':
-            shutil.copyfile(source, config / source.name)
-            continue
-        output_config = json.loads(source.read_text())
-        outputs = next(row['data'] for row in output_config if row['name'] == 'outputs')
-        setups = next(row['data'] for row in output_config if row['name'] == 'setups')
-        # Match the synthesized fixed-panel identity as well as old EDID-less
-        # kernels. Only the selected display exists, so setup indices differ.
-        output = copy.deepcopy(outputs[0])
-        output['edidIdentifier'] = 'XMI 129 0 0 2025 0'
-        outputs.append(output)
-        setup = copy.deepcopy(setups[0])
-        setup['outputs'][0]['outputIndex'] = len(outputs) - 1
-        setups.append(setup)
-        (config / source.name).write_text(json.dumps(output_config, indent=2) + '\n')
+        (config / 'fcitx5').mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(COMMON / 'fcitx5/profile', config / 'fcitx5/profile')
+        # Only KWin can grant Fcitx the privileged input-method-v1 socket.
+        (config / 'kwinrc').write_text(render(KDE / 'kwinrc.in',
+                                             entry='org.fcitx.Fcitx5.desktop', enabled='true'))
+        (rootfs / 'etc/xdg/autostart/sunuefi-fcitx5.desktop').unlink(missing_ok=True)
+    environment = rootfs / 'etc/environment.d'
+    environment.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(KDE / input_method / '60-sunuefi-input-method.conf',
+                    environment / '60-sunuefi-input-method.conf')
+    # Panel source modes need fitting even when listed as native driver modes.
+    shutil.copyfile(KDE / '60-piano-display.conf', environment / '60-piano-display.conf')
     # KWin chooses screen scaling from the panel dimensions. An application
     # QT_SCALE_FACTOR would double-scale Qt and leave GTK applications behind.
     run(['chroot', rootfs, 'chown', '-R', 'piano:piano', '/home/piano/.config'], check=True)

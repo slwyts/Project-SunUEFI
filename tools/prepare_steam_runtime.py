@@ -7,17 +7,29 @@ from pathlib import Path
 import shutil
 import tarfile
 
+from desktop.defaults import DESKTOP_DIR
+from package.hooks import render
 from prepare_steamos_rootfs import download
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / 'config/steam-runtime.json'
+APP_MANIFEST = DESKTOP_DIR / 'steamos/appmanifest.acf.in'
+STEAM_CONFIG = DESKTOP_DIR / 'steamos/config.vdf.in'
+
+
+def source_record():
+    return {**json.loads(CONFIG.read_text()),
+            'config_sha256': hashlib.sha256(CONFIG.read_bytes()).hexdigest(),
+            'templates_sha256': {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                                 for path in (APP_MANIFEST, STEAM_CONFIG)},
+            'account_data_used': False, 'fully_extracted': True}
 
 
 def prepare(root, output):
     root, output = Path(root).resolve(), Path(output).resolve()
     if os.geteuid() or not root.is_relative_to(ROOT / 'build/distros'):
         raise ValueError('Use root and a project rootfs')
-    cfg = json.loads(CONFIG.read_text())
+    cfg = source_record()
     cache = ROOT / 'build/source-cache/steam-runtime'
     cache.mkdir(parents=True, exist_ok=True)
     output.mkdir(parents=True, exist_ok=True)
@@ -50,35 +62,16 @@ def prepare(root, output):
     # Keep Proton's require_tool_appid: the matching runtime is fully installed
     # and registered, so Steam can select its ordinary container launch path.
     item = cfg['runtime']
-    (steam / 'steamapps' / ('appmanifest_' + item['appid'] + '.acf')).write_text(
-        '"AppState"\n{\n'
-        f'\t"appid" "{item["appid"]}"\n'
-        '\t"Universe" "1"\n\t"name" "Steam Linux Runtime 4.0 - Arm64"\n'
-        '\t"StateFlags" "4"\n'
-        f'\t"installdir" "{item["directory"]}"\n'
-        f'\t"buildid" "{item["buildid"]}"\n'
-        f'\t"SizeOnDisk" "{item["installed_bytes"]}"\n'
-        '\t"InstalledDepots"\n\t{\n'
-        f'\t\t"{item["depot_id"]}"\n\t\t{{\n'
-        f'\t\t\t"manifest" "{item["manifest"]}"\n'
-        f'\t\t\t"size" "{item["installed_bytes"]}"\n'
-        '\t\t}\n\t}\n}\n')
+    manifest = steam / 'steamapps' / ('appmanifest_' + item['appid'] + '.acf')
+    manifest.write_text(render(APP_MANIFEST, **item))
     # A default has priority 75. Priority 250 is an explicit per-application
     # override and would force even native Linux runtime tools through Proton,
     # causing Steam to deselect and remove their Linux depots on first launch.
     config = steam / 'config/config.vdf'
     config.parent.mkdir(parents=True, exist_ok=True)
-    default = (
-        '"InstallConfigStore"\n{\n\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n'
-        '\t\t\t"Steam"\n\t\t\t{\n\t\t\t\t"CompatToolMapping"\n\t\t\t\t{\n'
-        '\t\t\t\t\t"0"\n\t\t\t\t\t{\n'
-        f'\t\t\t\t\t\t"name" "{cfg["proton"]["directory"]}"\n'
-        '\t\t\t\t\t\t"config" ""\n\t\t\t\t\t\t"priority" "75"\n'
-        '\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n')
+    default = render(STEAM_CONFIG, proton=cfg['proton']['directory'])
     if config.exists() and config.read_text() != default:
         raise ValueError('Set the runtime default before any Steam account configuration')
     config.write_text(default)
-    record = {**cfg, 'config_sha256': hashlib.sha256(CONFIG.read_bytes()).hexdigest(),
-              'account_data_used': False, 'fully_extracted': True}
-    (output / 'SOURCE.json').write_text(json.dumps(record, indent=2) + '\n')
-    return record
+    (output / 'SOURCE.json').write_text(json.dumps(cfg, indent=2) + '\n')
+    return cfg

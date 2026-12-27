@@ -85,6 +85,8 @@ docker run --rm -v "$PWD:/workspace" -w /workspace sunuefi-builder bash -euc '
 各发行版共用 [`piano_defconfig`](../../linux/configs/piano_defconfig)，
 调整选项见[修改内核配置](linux/kernel.md#修改内核配置)。
 
+[桌面配置](../../linux/desktops/) 按桌面环境和发行版分目录维护。`common/` 存放共用配置，Debian sid 的软件包列表在 [catalog.json](../../linux/desktops/catalog.json) 中，Nyarch 和 SteamOS 各用 `config/` 下对应的 JSON 文件。修改 Steam 运行时模板后，需要重新生成运行时目录。
+
 [分区保护规则](../../linux/rootfs/udev/) 按启动方式选择。RAM 系统将内部存储设为只读。发行镜像同时核对分区名、文件系统标签和类型，按磁盘方案安装时则核对两个分区的 PARTUUID。两种方式都只对 SunUEFI 的 ESP 和根分区开放写入。
 
 重建内核时，旧的产物清单先作废，编译完成后才原子发布新的，避免旧 Image 配新模块。

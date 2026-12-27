@@ -26,13 +26,14 @@ import stage_piano_full_userspace as userspace
 import stage_piano_kernel_modules as modules
 import stage_piano_ram_hardware as hardware
 from assemble_rootfs import product_fstab
+from desktop.defaults import gnome_defaults
 from build_chroot import install_policy_rc_d
 from build import debian_snapshot, overlay_packages, overlay_release
 from package_bsp import POWER_PROFILES_PACKAGE
 from make_kernel_initramfs import make_newc, validate_static_arm64_elf
 from package import camera, keyboard_auth
 from package.download import download_debian
-from prepare_debian_desktop import DESKTOPS, desktop_packages
+from prepare_debian_desktop import DESKTOPS, SID_PACKAGES, desktop_packages
 from prepare_release_kernel import release_series
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -259,12 +260,7 @@ def wireless_regdb_record(rootfs):
 
 def default_system_record(rootfs, installed, config, desktop='gnome'):
     """Require the shipped desktop and BSP, including runtime-bundle resumes."""
-    required = {'systemd-sysv', 'pipewire', 'network-manager', 'wireless-regdb', POWER_PROFILES_PACKAGE,
-                'tuned', 'tuned-ppd'}
-    required.update({
-        'gnome': ('gnome-shell', 'gdm3'),
-        'kde': ('plasma-workspace', 'sddm', 'powerdevil'),
-    }[desktop])
+    required = {POWER_PROFILES_PACKAGE, *SID_PACKAGES['base']['required'], *SID_PACKAGES[desktop]['required']}
     required.update(config['debian']['extra_packages'])
     missing = sorted(required - installed.keys())
     if missing:
@@ -287,8 +283,7 @@ def default_system_record(rootfs, installed, config, desktop='gnome'):
         if not path.is_file() or not path.stat().st_size:
             raise ValueError('Required desktop/BSP file is missing: ' + name)
         files[name] = digest(path)
-    defaults = ROOT / 'linux/desktops/gnome/defaults.ini'
-    if desktop == 'gnome' and files['etc/dconf/db/local.d/00-sunuefi'] != digest(defaults):
+    if desktop == 'gnome' and files['etc/dconf/db/local.d/00-sunuefi'] != hashlib.sha256(gnome_defaults().encode()).hexdigest():
         raise ValueError('Packaged GNOME defaults differ from the desktop source')
     if desktop == 'gnome' and 'system-db:local' not in (rootfs / 'etc/dconf/profile/user').read_text().splitlines():
         raise ValueError('GNOME dconf profile does not load the packaged defaults')

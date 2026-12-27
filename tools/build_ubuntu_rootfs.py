@@ -22,6 +22,7 @@ import stage_piano_ram_hardware as hardware
 from assemble_rootfs import product_fstab
 from build_chroot import install_policy_rc_d
 from build import mesa, overlay_packages, overlay_release, sensors
+from desktop.defaults import COMMON, gdm_login
 from package import camera, keyboard_auth
 from package.archive import debian_identity
 from package.boot import PUBLIC_REPOSITORY_URL
@@ -463,10 +464,10 @@ def execute(record):
     with release.build_devices(rootfs), release.build_resolver(rootfs):
         _guest_apt(rootfs, desktop_install_args(cfg), log)
         # Ensure Chinese locale is generated and default.
-        release.put(rootfs, 'etc/locale.gen', 'en_US.UTF-8 UTF-8\nzh_CN.UTF-8 UTF-8\n')
+        release.put(rootfs, 'etc/locale.gen', (COMMON / 'locale.gen').read_text())
         _run(['chroot', rootfs, 'locale-gen'], log)
-        release.put(rootfs, 'etc/default/locale', 'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
-        release.put(rootfs, 'etc/locale.conf', 'LANG=zh_CN.UTF-8\nLANGUAGE=zh_CN:zh\n')
+        for name in ('etc/default/locale', 'etc/locale.conf'):
+            release.put(rootfs, name, (COMMON / 'locale.conf').read_text())
 
         # Configure SunUEFI signed apt-ubuntu keyring & repository.
         keyring_dst = release.target(rootfs, 'usr/share/keyrings/sunuefi-archive-keyring.gpg')
@@ -554,8 +555,7 @@ def execute(record):
             _run(['chroot', rootfs, 'useradd', '-m', '-u', '1000', '-s', '/bin/bash', 'piano'], log)
         _run(['chroot', rootfs, 'usermod', '-aG', 'sudo,audio,video,input,render,plugdev', 'piano'], log)
         _run(['chroot', rootfs, 'chpasswd'], log, input_text='piano:' + rel_cfg['login']['password'] + '\n')
-        release.put(rootfs, 'etc/gdm3/custom.conf',
-                    '[daemon]\nWaylandEnable=true\nAutomaticLoginEnable=true\nAutomaticLogin=piano\n')
+        release.put(rootfs, 'etc/gdm3/custom.conf', gdm_login(wayland=True))
         release.put(rootfs, 'etc/hostname', 'piano\n')
         release.put(rootfs, 'etc/fstab', product_fstab(pacman=False))
         localtime = release.target(rootfs, 'etc/localtime')
