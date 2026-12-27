@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -458,54 +457,16 @@ def build_fedora_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, com
 
 def build_fedora_sensors(rootfs, work, cfg, rel_cfg, log):
     """Build piano-sensors integration RPM for Fedora 45 from the verified upstream source."""
-    sensor_src, _ = sensors.source_workspace(work / 'sensors-src', rel_cfg['sensors'])
+    sensor_src, _ = sensors.source_workspace(work / 'sensors-src', rel_cfg['sensors'], rpm_pacman=True)
     policy_data = json.loads(sensors.POLICY.read_text())
     ov = cfg['overlay_versions']
     rel = overlay_release.pacman_release('1') + '.fc45'
-    upstream = sensor_src / 'piano-sensors'
     pkg_dir = work / 'sensors-pkg'
     if pkg_dir.exists():
         shutil.rmtree(pkg_dir)
-    helpers = pkg_dir / 'usr/lib/piano-sensors'
-    units = pkg_dir / 'usr/lib/systemd/system'
-    helpers.mkdir(parents=True)
-    units.mkdir(parents=True)
-
-    for name in ('piano-sensors-import', 'piano-sensors-lp-table', 'piano-sensors-wait'):
-        dst = helpers / name
-        text = (upstream / name).read_text().replace('/usr/libexec/piano-sensors/', '/usr/lib/piano-sensors/')
-        dst.write_text(text)
-        dst.chmod(0o755)
-    for name in ('piano-sensors-import', 'adsprpcd-sensorspd'):
-        text = (upstream / f'debian/piano-sensors.{name}.service').read_text()
-        text = text.replace('/usr/libexec/piano-sensors/', '/usr/lib/piano-sensors/')
-        text = text.replace('/usr/sbin/', '/usr/bin/')
-        text = re.sub(r'(?m)^(After=.*) piano-adsp\.service$', r'\1', text)
-        text = text.replace('[Unit]\n', '[Unit]\nConditionFirmware=device-tree-compatible(xiaomi,piano)\n', 1)
-        dst = units / f'{name}.service'
-        dst.write_text(text)
-        dst.chmod(0o644)
-    for name in ('adsprpcd', 'adsprpcd_audiopd'):
-        dropin = units / f'{name}.service.d/60-piano.conf'
-        dropin.parent.mkdir(parents=True, exist_ok=True)
-        dropin.write_text('[Unit]\nConditionFirmware=!device-tree-compatible(xiaomi,piano)\n')
-        dropin.chmod(0o644)
-    iio_dropin = units / 'iio-sensor-proxy.service.d/piano.conf'
-    iio_dropin.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(upstream / 'iio-sensor-proxy-piano.conf', iio_dropin)
-    iio_dropin.chmod(0o644)
-    udev_dst = pkg_dir / 'usr/lib/udev/rules.d/81-piano-sensors.rules'
-    udev_dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(upstream / 'debian/piano-sensors.udev', udev_dst)
-    udev_dst.chmod(0o644)
-    lic_dst = pkg_dir / 'usr/share/licenses/piano-sensors/LICENSE'
-    lic_dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(sensor_src / 'LICENSE', lic_dst)
-    lic_dst.chmod(0o644)
-    doc_dst = pkg_dir / 'usr/share/doc/piano-sensors/source.json'
-    doc_dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(sensor_src / 'SOURCE', doc_dst)
-    doc_dst.chmod(0o644)
+    subprocess.run(['make', '-C', sensors.RPM_PACMAN_RECIPE, 'install',
+                    f'SRCDIR={sensor_src.resolve()}', f'DESTDIR={pkg_dir.resolve()}'],
+                   stdout=log, stderr=subprocess.STDOUT, check=True)
 
     out = work / 'sensors'
     out.mkdir(parents=True, exist_ok=True)

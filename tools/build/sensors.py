@@ -12,12 +12,16 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from build import debian, overlay_release
+from build_piano_runtime_helpers import source_patches
 from desktop import package_build
+from package.hooks import render
 
 RUNTIME = {'fastrpc-support', 'libfastrpc1', 'libssc2', 'libssc-bin',
            'iio-sensor-proxy', 'piano-sensors'}
 POLICY = ROOT / 'patches/piano-sensors/5/build.json'
 PATCH_SERIES = POLICY.with_name('series.json')
+RPM_PACMAN_SERIES = POLICY.with_name('series-rpm-pacman.json')
+RPM_PACMAN_RECIPE = ROOT / 'linux/packaging/piano-sensors'
 ARCH_PACKAGE = 'piano-sensors'
 SSC_DEPENDENCY = 'iio-sensor-proxy-ssc>=3.9'
 ARCH_RUNTIME = {
@@ -55,7 +59,7 @@ def package_versions(policy, fastrpc=None):
             'libfastrpc1': fastrpc or selected['fastrpc']}
 
 
-def source_workspace(workspace, config):
+def source_workspace(workspace, config, *, rpm_pacman=False):
     source = ROOT / config['source']
     head = debian.capture(['git', '-C', source, 'rev-parse', 'HEAD'])
     dirty = debian.capture(['git', '-C', source, 'status', '--porcelain'])
@@ -76,6 +80,9 @@ def source_workspace(workspace, config):
             source_packages[name] = package
     if [patch['path'] for patch in patches] != config['patches']:
         raise ValueError('Sensors configuration differs from the selected patch series')
+    if rpm_pacman:
+        for patch in source_patches(RPM_PACMAN_SERIES):
+            patches.append({'path': patch.relative_to(ROOT).as_posix(), 'sha256': package_build.sha(patch)})
     record = {'source_url': config['source_url'], 'source_commit': head, 'patches': patches}
     if workspace.exists():
         if json.loads((workspace / 'SOURCE').read_text()) != record:
@@ -107,16 +114,15 @@ def build_pacman(output):
         raise ValueError('The shared sensor package has an invalid version')
     with tempfile.TemporaryDirectory(prefix='sunuefi-sensors-') as folder:
         stage = Path(folder)
-        source, provenance = source_workspace(stage / 'source', config)
+        source, provenance = source_workspace(stage / 'source', config, rpm_pacman=True)
         work = stage / 'recipe'
         work.mkdir()
         archive = work / 'piano-sensors.tar'
         debian.run(['tar', '--sort=name', '--numeric-owner', '--owner=0', '--group=0',
                     '--mtime=@0', '--format=ustar', '-C', source, '-cf', archive,
-                    'LICENSE', 'SOURCE', 'piano-sensors'])
-        recipe = (ROOT / 'linux/bsp/arch/piano-sensors/PKGBUILD').read_text()
-        recipe = recipe.replace('@VERSION@', version).replace('@SSC_DEPENDENCY@', SSC_DEPENDENCY)
-        recipe = recipe.replace('@SOURCE_SHA256@', package_build.sha(archive))
+                    'LICENSE', 'SOURCE', 'piano-sensors', '-C', RPM_PACMAN_RECIPE, 'Makefile', '60-piano.conf'])
+        recipe = render(ROOT / 'linux/bsp/arch/piano-sensors/PKGBUILD', version=version,
+                        ssc_dependency=SSC_DEPENDENCY, source_sha256=package_build.sha(archive))
         (work / 'PKGBUILD').write_text(overlay_release.pacman_recipe(recipe))
         # The recipe directory must be reachable by the unprivileged builder.
         stage.chmod(0o755)

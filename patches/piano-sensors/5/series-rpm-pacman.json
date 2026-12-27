@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "targets": ["fedora-gnome", "fedora-kde", "nyarch-gnome", "arch-kde", "denial-os", "steamos"],
+  "patches": [
+    {
+      "file": "0001-rpm-pacman-runtime.patch",
+      "sha256": "9923c2cad85b72c0a21d470d6153669e13cd515d9907ddd6d317d41254b139be",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/blu-sharky/piano-sensors",
+        "drop_when": "The sensor package supplies compatible Fedora and Arch units and helper paths, including device matching without a dependency on piano-adsp.service."
+      }
+    }
+  ]
+}

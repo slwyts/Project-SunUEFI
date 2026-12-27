@@ -1,0 +1,60 @@
+diff --git a/piano-sensors/debian/piano-sensors.adsprpcd-sensorspd.service b/piano-sensors/debian/piano-sensors.adsprpcd-sensorspd.service
+index 05040c23391be64d88977ec0538ae30e86624e2c..39fcc0f8164fdff4e8d8c12eef4b6badb2213d88 100644
+--- a/piano-sensors/debian/piano-sensors.adsprpcd-sensorspd.service
++++ b/piano-sensors/debian/piano-sensors.adsprpcd-sensorspd.service
+@@ -1,20 +1,21 @@
+ [Unit]
++ConditionFirmware=device-tree-compatible(xiaomi,piano)
+ Description=Sensors PD aDSP RPC daemon (Xiaomi Pad 8 Pro)
+ Requires=piano-sensors-import.service
+-After=piano-sensors-import.service piano-adsp.service
++After=piano-sensors-import.service
+ Before=iio-sensor-proxy.service
+ 
+ [Service]
+ Type=exec
+ # fastrpc is kept off the automatic module loading list on piano; load it
+ # once the ADSP runs and wait for its device node.
+-ExecStartPre=/usr/sbin/modprobe socinfo
+-ExecStartPre=/usr/sbin/modprobe fastrpc
++ExecStartPre=/usr/bin/modprobe socinfo
++ExecStartPre=/usr/bin/modprobe fastrpc
+ ExecStartPre=/bin/sh -c 'for i in $$(seq 60); do [ -e /dev/fastrpc-adsp-secure ] && exit 0; sleep 1; done; exit 1'
+-ExecStart=/usr/sbin/adsprpcd sensorspd
++ExecStart=/usr/bin/adsprpcd sensorspd
+ # Started only once the PD has published its sensors: iio-sensor-proxy
+ # looks them up a single time.
+-ExecStartPost=/usr/libexec/piano-sensors/piano-sensors-wait
++ExecStartPost=/usr/lib/piano-sensors/piano-sensors-wait
+ TimeoutStartSec=180
+ Restart=on-failure
+ RestartSec=5
+diff --git a/piano-sensors/debian/piano-sensors.piano-sensors-import.service b/piano-sensors/debian/piano-sensors.piano-sensors-import.service
+index 5207554ff01f153c41a717b27b0d8fc34313dd91..0a26be189fc218f051be8a9c46cf573e3ae1f507 100644
+--- a/piano-sensors/debian/piano-sensors.piano-sensors-import.service
++++ b/piano-sensors/debian/piano-sensors.piano-sensors-import.service
+@@ -1,4 +1,5 @@
+ [Unit]
++ConditionFirmware=device-tree-compatible(xiaomi,piano)
+ Description=Import the sensors PD inputs of the Xiaomi Pad 8 Pro
+ After=local-fs.target systemd-udev-trigger.service
+ Before=adsprpcd-sensorspd.service
+@@ -7,4 +8,4 @@ Before=adsprpcd-sensorspd.service
+ Type=oneshot
+ RemainAfterExit=yes
+ TimeoutStartSec=180
+-ExecStart=/usr/libexec/piano-sensors/piano-sensors-import
++ExecStart=/usr/lib/piano-sensors/piano-sensors-import
+diff --git a/piano-sensors/piano-sensors-import b/piano-sensors/piano-sensors-import
+index 7baf6385bb0c3b036aada39aa538dd0eba83c9cf..8bc03faa47d4e299efbbcb59cec41049793f9567 100755
+--- a/piano-sensors/piano-sensors-import
++++ b/piano-sensors/piano-sensors-import
+@@ -57,7 +57,7 @@ map_partition() {
+     partition=$2
+     modprobe dm_mod 2>/dev/null || true
+     dmsetup remove "$mapping" 2>/dev/null || true
+-    table=$(/usr/libexec/piano-sensors/piano-sensors-lp-table "$SUPER" "$partition")
++    table=$(/usr/lib/piano-sensors/piano-sensors-lp-table "$SUPER" "$partition")
+     [ -n "$table" ] || { log "$partition has no extents in $SUPER"; exit 1; }
+     printf '%s\n' "$table" | dmsetup create --readonly "$mapping"
+     MAPPINGS="$MAPPINGS $mapping"

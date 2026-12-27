@@ -4,7 +4,9 @@
 
 ## 构建与包来源
 
-在 Debian sid root ARM64 builder 中运行；其他主机用 `--sysroot` 指定已完成的 sid ARM64 根目录：
+Fedora 和使用 pacman 的发行版共用[安装规则和 systemd 配置](../../../linux/packaging/piano-sensors/)。[服务补丁](../../../patches/piano-sensors/5/series-rpm-pacman.json)调整程序路径和启动顺序，只在 `xiaomi,piano` 上启用专用服务。Debian 和 Ubuntu 保留上游的服务路径。
+
+在 Debian sid 的 ARM64 构建机上运行以下命令。其他主机可以用 `--sysroot` 指定已完成的 sid ARM64 根目录。
 
 ```sh
 ./build.sh sources
