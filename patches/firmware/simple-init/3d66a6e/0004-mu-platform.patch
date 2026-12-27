@@ -1,0 +1,64 @@
+diff --git a/SimpleInit.dsc b/SimpleInit.dsc
+index e233802877995fe4061add4334695104213f633b..2924b3402cb58c6f07838487956723cb8e303215 100644
+--- a/SimpleInit.dsc
++++ b/SimpleInit.dsc
+@@ -1,6 +1,7 @@
+ [Defines]
+   PLATFORM_NAME                  = SimpleInit
+   PLATFORM_GUID                  = EC0EB785-EFD9-4EC2-89D0-FE3757338606
++  OUTPUT_DIRECTORY               = Build/SimpleInit
+   PLATFORM_VERSION               = 1.02
+   DSC_SPECIFICATION              = 0x00010006
+   SUPPORTED_ARCHITECTURES        = IA32|X64|ARM|AARCH64
+@@ -23,9 +24,9 @@
+ 
+ [LibraryClasses]
+ !if $(TARGET) != RELEASE
+-  DebugLib|MdePkg/Library/UefiDebugLibConOut/UefiDebugLibConOut.inf
++  DebugLib|MdePkg/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf
+ !else
+-  DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf
++  DebugLib|MdePkg/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf
+ !endif
+   BaseLib|MdePkg/Library/BaseLib/BaseLib.inf
+   BaseMemoryLib|MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
+@@ -55,15 +56,12 @@
+   VariablePolicyHelperLib|MdeModulePkg/Library/VariablePolicyHelperLib/VariablePolicyHelperLib.inf
+ 
+ [LibraryClasses.AARCH64, LibraryClasses.ARM]
+-  ArmLib|ArmPkg/Library/ArmLib/ArmBaseLib.inf
+-  ArmGicLib|ArmPkg/Drivers/ArmGic/ArmGicLib.inf
+-  ArmGicArchLib|ArmPkg/Library/ArmGicArchLib/ArmGicArchLib.inf
++  ArmLib|MdePkg/Library/ArmLib/ArmBaseLib.inf
+   ArmGenericTimerCounterLib|ArmPkg/Library/ArmGenericTimerPhyCounterLib/ArmGenericTimerPhyCounterLib.inf
+   CacheMaintenanceLib|ArmPkg/Library/ArmCacheMaintenanceLib/ArmCacheMaintenanceLib.inf
+   IoLib|MdePkg/Library/BaseIoLibIntrinsic/BaseIoLibIntrinsic.inf
+   TimerLib|ArmPkg/Library/ArmArchTimerLib/ArmArchTimerLib.inf
+-  NULL|ArmPkg/Library/CompilerIntrinsicsLib/CompilerIntrinsicsLib.inf
+-  NULL|MdePkg/Library/BaseStackCheckLib/BaseStackCheckLib.inf
++  NULL|MdePkg/Library/CompilerIntrinsicsLib/CompilerIntrinsicsLib.inf
+ 
+ [LibraryClasses.X64, LibraryClasses.Ia32]
+   TimerLib|MdePkg/Library/BaseTimerLibNullTemplate/BaseTimerLibNullTemplate.inf
+@@ -74,3 +72,21 @@
+   GCC:*_*_X64_CC_FLAGS = -DNO_TIMER
+   GCC:*_*_AARCH64_CC_FLAGS = -mno-outline-atomics
+   GCC:*_*_ARM_CC_FLAGS = -lgcc
++[LibraryClasses]
++  PianoProductPumpLib|MdePkg/Library/PianoProductPumpLibNull/PianoProductPumpLibNull.inf
++  SerialPortLib|product-support/Library/RamOnlySerialPortLib/RamOnlySerialPortLib.inf
++  MemoryTypeInformationChangeLib|MdeModulePkg/Library/MemoryTypeInformationChangeLibNull/MemoryTypeInformationChangeLibNull.inf
++[PcdsFixedAtBuild]
++  gSimpleInitTokenSpaceGuid.PcdLoggerdUseConsole|FALSE
++  gSimpleInitTokenSpaceGuid.PcdGuiDefaultRotate|$(SUNUEFI_GUI_ROTATE)
++  gSimpleInitTokenSpaceGuid.PcdGuiDefaultDPI|$(SUNUEFI_GUI_DPI)
++  gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x80000046
++[BuildOptions]
++  GCC:*_CLANGDWARF_AARCH64_CC_FLAGS = -Wno-error -Wno-deprecated-non-prototype -Wno-implicit-function-declaration -Wno-int-conversion
++
++!ifdef PIANO_PRODUCT_GUI_PUMP
++[LibraryClasses.common.UEFI_APPLICATION, LibraryClasses.common.UEFI_DRIVER, LibraryClasses.common.DXE_DRIVER]
++  PianoProductPumpLib|MdePkg/Library/PianoProductPumpLib/PianoProductPumpLib.inf
++[BuildOptions]
++  GCC:*_CLANGDWARF_AARCH64_CC_FLAGS = -DPIANO_PRODUCT_GUI_PUMP=1
++!endif

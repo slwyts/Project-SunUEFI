@@ -1,0 +1,175 @@
+diff --git a/src/confd/SimpleInitConfd.inf b/src/confd/SimpleInitConfd.inf
+index 9dedf9261ddfe3c9c83bc68f76b124a17378f324..40fa11ca81823b36ebcf0a96fc17f23d2dfb2454 100644
+--- a/src/confd/SimpleInitConfd.inf
++++ b/src/confd/SimpleInitConfd.inf
+@@ -15,6 +15,7 @@
+   SimpleInit.dec
+ 
+ [LibraryClasses]
++  UefiRuntimeServicesTableLib
+   JSONC
+   MiniXML
+   PcdLib
+@@ -29,6 +30,7 @@
+   # Simple-Init confd
+   dump.c
+   uefi.c
++  piano_config.c
+   store.c
+   file.c
+   file_conf.c
+diff --git a/src/confd/file.c b/src/confd/file.c
+index 2115beba3a3e6b411a713d3bd8aed883983795d0..61e1061274c76e97a39003f6512507a63809e033 100644
+--- a/src/confd/file.c
++++ b/src/confd/file.c
+@@ -55,8 +55,9 @@ static struct conf_file_hand*find_hand_by_file(const char*file){
+ static int do_close(struct conf_file_hand*hand,bool save){
+ 	int r=0;
+ 	if(save&&hand->off>0){
+-		fs_seek(hand->file,0,SEEK_SET);
+-		r=fs_full_write(hand->file,hand->buff,hand->off);
++		r=fs_seek(hand->file,0,SEEK_SET);
++		if(r==0)r=fs_full_write(hand->file,hand->buff,hand->off);
++		if(r==0)r=fs_flush(hand->file);
+ 		if(r!=0)tlog_warn("write config failed: %s",strerror(r));
+ 	}
+ 	if(hand->file)fs_close(&hand->file);
+@@ -86,8 +87,9 @@ static int do_save(struct conf_file_hand*hand){
+ 	do_close(hand,false);
+ 	r=fs_open(hand->parent,&hand->file,hand->path,FILE_FLAG_WRITE|FILE_FLAG_CREATE|0644);
+ 	if(r!=0)EDONE(telog_warn("open config '%s' failed: %s",hand->path,strerror(r)));
+-	fs_seek(hand->file,0,SEEK_SET);
+-	fs_set_size(hand->file,0);
++	r=fs_seek(hand->file,0,SEEK_SET);
++	if(r==0)r=fs_set_size(hand->file,0);
++	if(r!=0)goto done;
+ 	return 0;
+ 	done:do_close(hand,false);
+ 	return errno<0?-(errno):-1;
+@@ -204,8 +206,9 @@ int conf_save_file(fsh*parent,const char*file){
+ 	r=do_save(hand);
+ 	if(r==0){
+ 		r=hand->save(hand);
+-		do_close(hand,true);
+-		if(r==0)errno=0;
++		int written=do_close(hand,r==0);
++		if(r==0)r=written;
++		errno=r==0?0:(r>0?r:EIO);
+ 	}else{
+ 		tlog_warn("save failed");
+ 		r=-1;
+diff --git a/src/confd/uefi.c b/src/confd/uefi.c
+index ff569913e4dbfbb92522490124dc6d6e5be16c5d..029e7eaf2acdfdcd2ae90ab5ecbcfe854eca0089 100644
+--- a/src/confd/uefi.c
++++ b/src/confd/uefi.c
+@@ -18,6 +18,7 @@
+ #define TAG "conf"
+ 
+ int confd=-1;
++#if !defined(PIANO_PRODUCT_GUI_PUMP) || !PIANO_PRODUCT_GUI_PUMP
+ static char*def_path=NULL;
+ static fsh*def_fp=NULL;
+ 
+@@ -76,6 +77,11 @@ int confd_init(){
+ 	if(def_fp)fs_close(&def_fp);
+ 	if(def_path)free(def_path);
+ 	def_fp=NULL,def_path=NULL;
++	char *language=strdup("zh_CN.UTF-8");
++	if(!language)EDONE(tlog_warn("allocate default language failed"));
++	if(conf_set_string_inc("language",language,0,0,true)!=0)free(language);
++	conf_set_integer_inc("boot.timeout",150,0,0,true);
++	conf_set_boolean_inc("gui.driver.pointer.use_first",false,0,0,true);
+ 	load_default();
+ 	if((vs=fsvol_get_volumes())){
+ 		for(i=0;vs[i];i++){
+@@ -120,6 +126,7 @@ int confd_init(){
+ 	return 0;
+ }
+ 
++#endif
+ int open_confd_socket(
+ 	bool quiet __attribute__((unused)),
+ 	char*tag __attribute__((unused)),
+@@ -134,10 +141,15 @@ int set_confd_socket(int fd __attribute__((unused))){
+ 
+ void close_confd_socket(){}
+ 
++#if !defined(PIANO_PRODUCT_GUI_PUMP) || !PIANO_PRODUCT_GUI_PUMP
+ int confd_quit(){
+-	return -1;
++	if(def_fp)fs_close(&def_fp);
++	if(def_path)free(def_path);
++	def_path=NULL;
++	return 0;
+ }
+ 
++#endif
+ int confd_dump(enum log_level level){
+ 	conf_dump_store(level);
+ 	return 0;
+@@ -187,6 +199,7 @@ char**confd_ls(const char*path){
+ 	return rx;
+ }
+ 
++#if !defined(PIANO_PRODUCT_GUI_PUMP) || !PIANO_PRODUCT_GUI_PUMP
+ int confd_load_file(const char*file){
+ 	const char*fn=file?file:def_path;
+ 	return conf_load_file(def_fp,fn);
+@@ -201,6 +214,7 @@ int confd_save_file(const char*file){
+ 	return conf_save_file(def_fp,fn);
+ }
+ 
++#endif
+ int64_t confd_count(const char*path){
+ 	return conf_count(path,0,0);
+ }
+diff --git a/src/filesystem/layer/uefi.c b/src/filesystem/layer/uefi.c
+index 8d541a2124e3d3634e80e64ae7a98bf0af11bf87..bb3b7a1edf4e9801bab48b4361ff0ec623557401 100644
+--- a/src/filesystem/layer/uefi.c
++++ b/src/filesystem/layer/uefi.c
+@@ -122,7 +122,7 @@ static EFI_HANDLE*fs_get_hand(url*u,enum fsd_type*type){
+ 	CHAR16*buf;
+ 	EFI_STATUS st;
+ 	EFI_HANDLE hand=NULL;
+-	EFI_DEVICE_PATH_PROTOCOL*dp;
++	EFI_DEVICE_PATH_PROTOCOL*dp,*base;
+ 	EFI_LOADED_IMAGE_PROTOCOL*li=NULL;
+ 	if(!u||!u->scheme)EPRET(EINVAL);
+ 	if(u->username){
+@@ -160,10 +160,13 @@ static EFI_HANDLE*fs_get_hand(url*u,enum fsd_type*type){
+ 		if(!dp)EPRET(trlog_error(
+ 			EINVAL,"invalid device path"
+ 		));
++		base=dp;
+ 		st=gBS->LocateDevicePath(
+-			&gEfiDevicePathProtocolGuid,
++			*type==TYPE_FILE?&gEfiSimpleFileSystemProtocolGuid:&gEfiDiskIoProtocolGuid,
+ 			&dp,&hand
+ 		);
++		if(!EFI_ERROR(st)&&!IsDevicePathEnd(dp))st=EFI_NOT_FOUND;
++		FreePool(base);
+ 		if(EFI_ERROR(st)||!hand)EPRET(trlog_error(
+ 			efi_status_to_errno(st),
+ 			"handle device path failed: %s",
+@@ -264,7 +267,7 @@ static int fsdrv_open(
+ 	if(fs_has_flag(flags,FILE_FLAG_WRITE))
+ 		mode|=EFI_FILE_MODE_WRITE;
+ 	if(fs_has_flag(flags,FILE_FLAG_CREATE))
+-		mode|=EFI_FILE_MODE_CREATE;
++		mode|=EFI_FILE_MODE_CREATE|EFI_FILE_MODE_WRITE;
+ 	if(fs_get_root(uri,&type,&d)!=0)
+ 		DONE(errno?:EHOSTUNREACH);
+ 	if(!d.hand)DONE(errno?:EHOSTUNREACH);
+diff --git a/src/filesystem/volume/uefi.c b/src/filesystem/volume/uefi.c
+index d3add1cb5bb2dc06500cece0bc790e846577b8c6..827bad578a65abc0e57e19122369f79208b4d2ce 100644
+--- a/src/filesystem/volume/uefi.c
++++ b/src/filesystem/volume/uefi.c
+@@ -229,7 +229,7 @@ static int fs_volume_open(
+ 	if(!fs_has_vol_feature(info->info.features,FSVOL_FILES))RET(ENOTSUP);
+ 	if(!(d=info->data)||!d->hand)RET(EBADF);
+ 	if(!(dp=DevicePathFromHandle(d->hand)))RET(ENOENT);
+-	if(!(txt=ConvertDevicePathToText(dp,TRUE,TRUE)))DONE(ENOMEM);
++	if(!(txt=ConvertDevicePathToText(dp,FALSE,FALSE)))DONE(ENOMEM);
+ 	if(!(dpt=AllocateZeroPool(len=StrLen(txt)+1)))DONE(ENOMEM);
+ 	if(!(u=url_new()))DONE(ENOMEM);
+ 	UnicodeStrToAsciiStrS(txt,dpt,len);

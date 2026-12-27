@@ -14,62 +14,58 @@ TOOLCHAIN=Path(os.environ.get('SUNUEFI_TOOLCHAIN_ROOT',ROOT/'build/host-tools/us
 sys.path.insert(0,str(ROOT/'tools'))
 import prepare_product as product
 import build_integrity as integrity
-from prepare_product_early_memory import (
-    prepare as prepare_early, OBJECT_DXE_FILES,
-)
-from prepare_product_handoff import prepare as prepare_handoff, stage_provider
-from firmware_workspace import active_root
+from prepare_product_early_memory import prepare as prepare_early
+from prepare_product_handoff import CORE, prepare as prepare_handoff, stage_provider
+from prepare_product_pump import BINDINGS
+from firmware_patch_fixture import stage_patched_sources
 from core_source import PRODUCT_CORE_INF, product_sources
 
 
 class ProductOsBootWiringTests(unittest.TestCase):
     def fixture(self,root):
-        # Installed handoff files and the derived ClockDxe come from the build
-        prepared=active_root(ROOT)
-        if prepared==ROOT:self.skipTest('firmware workspace not prepared; run ./build.sh uefi')
         import piano_vendor_inputs as vendor
         shutil.copytree(ROOT/'vendor/piano',root/'vendor/piano')
         for relative in ('tools/piano_vendor_inputs.py','tools/apply_firmware_patches.py'):
             destination=root/relative;destination.parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(ROOT/relative,destination)
-        shutil.copytree(ROOT/'patches/firmware',root/'patches/firmware')
-        for folder in ('uefi/core', 'uefi/components', 'uefi/handoff'):
+        stage_patched_sources(root, (*CORE, *BINDINGS))
+        for folder in ('uefi/core', 'uefi/components', 'uefi/handoff', product.PLATFORM, product.SHARED_PLATFORM):
             shutil.copytree(ROOT / folder, root / folder)
         sources = product_sources(root)
-        app = root / 'uefi/platforms/pianoProductPkg/Applications/ProductCore'
-        app.mkdir(parents=True)
-        shutil.copyfile(root / PRODUCT_CORE_INF, app / 'ProductCore.inf')
+        target = product.stage_platform(root)
+        shutil.copytree(root / 'uefi/components/product-support', target, dirs_exist_ok=True)
+        app = target / 'Applications/ProductCore'
         product.stage_core_sources(root, app, sources)
         for path in product.shared_boot_headers(root).values():
             shutil.copyfile(path,app/path.name)
         record=product.prepare_os_boot(root,app)
-        for relative in prepare_handoff(prepared,apply=False)['files']:
-            src=prepared/relative;dst=root/relative;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dst)
         native=prepare_handoff(root,apply=True)
         provider=stage_provider(root,app)
         observation=product.observation_record(sources)
         sec=Path('upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec')
         shutil.copytree(ROOT/sec,root/sec)
-        target=app.parent.parent
-        (target/'pianoProduct.dsc').write_text('[Components]\n')
-        (target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
+        native_fdf, _ = product.native_modules(root, app)
+        (target / 'NativeDrivers.fdf.inc').write_text(native_fdf)
         import piano_display_mapping as display
         for path in display.source_files(ROOT):
             relative = path.relative_to(ROOT)
             copy = root / relative
+            if copy.exists():
+                continue
             copy.parent.mkdir(parents=True, exist_ok=True)
-            src = prepared / relative if relative.parts[0] == 'upstream' else path
-            shutil.copyfile(src, copy)
+            shutil.copyfile(path, copy)
         for name in ('tools/fdt.py','tools/analyze_capture.py','tools/source_input_tail.py'):
             copy=root/name;copy.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(ROOT/name,copy)
-        memory_path=target/'Library/MemoryMapLib/MemoryMapLib.c'
-        memory_path.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copyfile(root/display.MEMORY_MAP,memory_path)
         early=prepare_early(root,target)
         display_binding={'mapping':display.inspect(root),'compiled_into_product':True,'hardware_verified':False,'register_access_authorized':False}
         staged=root/'upstream/Mu-Silicium/Platforms/Xiaomi/pianoProductPkg'
-        shutil.copytree(app.parent.parent,staged)
-        manifest=root/'build/product/prepared-manifest.json';manifest.parent.mkdir(parents=True);manifest.write_text(json.dumps({'sources':list(sources),'vendor_inputs':vendor.record(root),'os_boot':record,'dxe_observation':observation,'early_memory':early,'native_late_handoff':native,'late_provider':provider,'display_mapping':display_binding}))
+        shutil.copytree(target, staged)
+        manifest = target.parent / 'prepared-manifest.json'
+        manifest.write_text(json.dumps({
+            'sources': list(sources), 'vendor_inputs': vendor.record(root), 'os_boot': record,
+            'dxe_observation': observation, 'early_memory': early, 'native_late_handoff': native,
+            'late_provider': provider, 'display_mapping': display_binding,
+        }))
         for relative in ('tools/prepare_product.py','tools/core_source.py','tools/build_product.sh','tools/firmware_workspace.py','tools/package_product.py',
                           'tools/prepare_product_pump.py','tools/prepare_product_ui.py','tools/prepare_product_console.py','tools/prepare_nv_runtime_guard.py','tools/prepare_product_early_memory.py','tools/prepare_product_handoff.py','tools/simpleinit_build_identity.py',
                           'tools/build_simpleinit.sh','tools/prepare_simpleinit.py','tools/firmware/prepare_ext4.py','tools/product_payload_digest.py',
@@ -78,22 +74,43 @@ class ProductOsBootWiringTests(unittest.TestCase):
             path=root/relative;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('fixture')
         return app,record,staged/'Applications/ProductCore'
 
-    def refresh_early(self,root,app):
-        target=app.parent.parent
-        shutil.rmtree(target/'Sec')
-        (target/'pianoProduct.dsc').write_text('[Components]\n')
-        (target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
-        record=prepare_early(root,target)
-        staged=root/'upstream/Mu-Silicium/Platforms/Xiaomi/pianoProductPkg'
-        shutil.rmtree(staged/'Sec');shutil.copytree(target/'Sec',staged/'Sec')
-        for name in ('pianoProduct.dsc','pianoProduct.fdf'):shutil.copyfile(target/name,staged/name)
-        for name in (*OBJECT_DXE_FILES,'ProductCore.inf'):
-            shutil.copyfile(app/name,staged/'Applications/ProductCore'/name)
-        path=root/'build/product/prepared-manifest.json';manifest=json.loads(path.read_text());manifest['early_memory']=record;path.write_text(json.dumps(manifest))
+    def refresh_early(self, root, app):
+        target = app.parent.parent
+        shutil.rmtree(target / 'Sec')
+        record = prepare_early(root, target)
+        staged = root / 'upstream/Mu-Silicium/Platforms/Xiaomi/pianoProductPkg'
+        shutil.rmtree(staged)
+        shutil.copytree(target, staged)
+        path = target.parent / 'prepared-manifest.json'
+        manifest = json.loads(path.read_text())
+        manifest['early_memory'] = record
+        path.write_text(json.dumps(manifest))
 
     def fingerprint(self,root):
         with patch('prepare_product_pump.prepare',return_value={'files':{}}),patch('prepare_product_ui.prepare',return_value={'files':{}}),patch('prepare_nv_runtime_guard.prepare',return_value={'files':{}}):
             return integrity.inputs(root,'product')
+
+    def test_platform_changes_require_restaging(self):
+        with tempfile.TemporaryDirectory(prefix='product-platform-') as tmp:
+            root = Path(tmp)
+            app, _, staged = self.fixture(root)
+            self.fingerprint(root)
+            include = root / product.PLATFORM / 'Setup.dsc.inc'
+            content = include.read_bytes()
+            include.unlink()
+            with self.assertRaisesRegex(ValueError, 'Missing product platform file'):
+                self.fingerprint(root)
+            include.write_bytes(content)
+            for path in (root / product.PLATFORM / 'pianoProduct.dsc',
+                         app.parent.parent / 'pianoProduct.fdf',
+                         staged.parent.parent / 'Setup.fdf.inc',
+                         root / product.SHARED_PLATFORM / 'Library/MemoryMapLib/MemoryMapLib.inf'):
+                with self.subTest(path=path):
+                    original = path.read_bytes()
+                    path.write_bytes(original + b'\n# changed platform input\n')
+                    with self.assertRaisesRegex(ValueError, 'Stale product platform file'):
+                        self.fingerprint(root)
+                    path.write_bytes(original)
 
     def test_actual_staged_sources_compile_from_inf_without_rewriting(self):
         with tempfile.TemporaryDirectory(prefix='product-os-wiring-')as tmp:

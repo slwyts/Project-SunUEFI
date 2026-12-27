@@ -75,7 +75,7 @@ def bootshim_digest(root):
     return sha(actual)
 
 def prepare(root=ROOT,target=None):
-    root=Path(root);target=Path(target) if target else root/'uefi/platforms/pianoProductPkg'
+    root=Path(root);target=Path(target) if target else root/'build/product/pianoProductPkg'
     source=root/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec'
     inputs,actual=source_inputs(source)
     inputs.update(product_sec(root, inputs))
@@ -88,11 +88,6 @@ def prepare(root=ROOT,target=None):
     # always carry it and bind the only actual MemoryPeim descriptor provider.
     if memory_map.exists() and memory_map.read_bytes() != (root / MEMORY_MAP).read_bytes():
         raise ValueError('Product SEC memory map differs from the canonical source')
-    dsc=target/'pianoProduct.dsc';fdf=target/'pianoProduct.fdf'
-    dsc_text=dsc.read_text();fdf_text=fdf.read_text()
-    original='  INF SiliciumPkg/Sec/Sec.inf'
-    if fdf_text.count(original)!=1:
-        raise ValueError('Product FDF must contain exactly one SEC')
     destination.mkdir(parents=True)
     for name,data in inputs.items():
         path=destination/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
@@ -100,11 +95,6 @@ def prepare(root=ROOT,target=None):
         shutil.copyfile(root/'uefi/handoff/early-memory'/name,destination/name)
     for name in EARLY_CORE_FILES:
         shutil.copyfile(core_source(name, root),destination/name)
-    dsc.write_text(dsc_text+'\n[Components]\n  pianoProductPkg/Sec/Sec.inf {\n'
-        '    <LibraryClasses>\n'
-        '      NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf\n'
-        '  }\n')
-    fdf.write_text(fdf_text.replace(original,'  INF pianoProductPkg/Sec/Sec.inf',1))
     # Header is shared with the consumer; observer implementation lives only in
     # SEC and cannot accidentally link into a DXE app as a second initializer.
     app=target/'Applications/ProductCore'

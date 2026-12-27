@@ -30,14 +30,24 @@ class UnixnuAndAndroidBootTests(unittest.TestCase):
         for rel in required:
             self.assertTrue((ROOT / rel).is_file(), rel)
 
-    def test_prepare_product_wires_android_boot_and_conditional_unixnu(self):
-        self.assertEqual(product.ANDROID_BOOT_MODULE, 'Applications/AndroidBoot/AndroidBoot.inf')
-        self.assertEqual(product.UNIXNU_PAYLOAD_MODULE, 'Drivers/PianoPayloadDxe/PianoPayloadDxe.inf')
-        source = (ROOT / 'tools/prepare_product.py').read_text()
-        self.assertIn('!ifdef UNIXNU', source)
-        self.assertIn('UniXNUPkg/Application/UniXNU/UniXNU.inf', source)
-        self.assertIn('DarwinBootPkg/Driver/DarwinBoot.inf', source)
-        self.assertIn('ANDROID_BOOT_MODULE', source)
+    def test_product_always_includes_android_boot_and_gates_unixnu(self):
+        for suffix, prefix in (('dsc', ''), ('fdf', 'INF ')):
+            with self.subTest(suffix=suffix):
+                source = (ROOT / product.PLATFORM / ('pianoProduct.' + suffix)).read_text()
+                before, conditional = source.split('!ifdef UNIXNU')
+                enabled, after = conditional.split('!endif', 1)
+                always = (before + after).splitlines()
+                android = '  ' + prefix + 'pianoProductPkg/Applications/AndroidBoot/AndroidBoot.inf'
+                self.assertEqual(always.count(android), 1)
+                self.assertNotIn(android, enabled)
+                for module in ('pianoProductPkg/Drivers/PianoPayloadDxe/PianoPayloadDxe.inf',
+                               'UniXNUPkg/Application/UniXNU/UniXNU.inf',
+                               'DarwinBootPkg/Driver/DarwinBoot.inf'):
+                    entry = '  ' + prefix + module
+                    self.assertEqual(enabled.splitlines().count(entry), 1)
+                    self.assertNotIn(entry, always)
+                if suffix == 'dsc':
+                    self.assertIn('UniXNULib|UniXNUPkg/Library/UniXNULib/UniXNULib.inf', enabled)
 
     def test_platform_dsc_fdf_gate_unixnu_cleanly(self):
         for pkg in ('piano', 'pianoProbe'):

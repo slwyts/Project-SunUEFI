@@ -42,7 +42,6 @@ for sun_conf in target tools_def build_rule; do
     cp "$EDK_TOOLS_PATH/Conf/$sun_conf.template" "$sun_build/Conf/$sun_conf.txt"
   fi
 done
-# Keep compatibility with simple-init's older EDK2 package paths in a local DSC.
 python3 "$sun_root/tools/prepare_simpleinit.py" "${sun_prepare_args[@]}"
 python3 "$sun_root/tools/prepare_product_pump.py" verify --manifest "$sun_build/product-pump-hooks.json" >/dev/null
 NOBUILD=1 bash "$sun_si/scripts/gen-rootfs-source.sh" "$sun_si" "$sun_si/build" "$sun_si/root"

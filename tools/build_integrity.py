@@ -45,9 +45,14 @@ def inputs(root,profile):
         files.update(root/path for path in (*pump_record['files'],*ui_record['files']))
         files.update(root/path for path in nv_guard(root,apply=False)['files'])
         from core_source import PRODUCT_CORE_INF, product_sources
-        from prepare_product import (component_headers, early_dxe_files, os_boot_files,
+        from prepare_product import (PREPARED_PLATFORM, platform_inputs, component_headers, early_dxe_files, os_boot_files,
                                      shared_boot_headers, verify_core_sources, verify_display_mapping,
                                      verify_observation_families, verify_os_boot)
+        for source, name in platform_inputs(root):
+            files.add(source)
+            for copy in (root / PREPARED_PLATFORM / name, platform / name):
+                if not copy.is_file() or copy.is_symlink() or sha(copy) != sha(source):
+                    raise ValueError('Stale product platform file: ' + str(name))
         sources = product_sources(root)
         files.add(root / PRODUCT_CORE_INF)
         files.update(sources.values())
@@ -61,12 +66,12 @@ def inputs(root,profile):
         os_boot = prepared.get('os_boot', {})
         if prepared.get('vendor_inputs')!=vendor_record:
             raise ValueError('Prepared vendor inputs differ from the fixed input bundle')
-        for app in (platform/'Applications/ProductCore',root/'uefi/platforms/pianoProductPkg/Applications/ProductCore'):
+        for app in (platform/'Applications/ProductCore',root/PREPARED_PLATFORM/'Applications/ProductCore'):
             verify_core_sources(root, app, sources)
             verify_os_boot(root,app,os_boot)
             verify_observation_families(sources,app,prepared.get('dxe_observation',{}))
         from prepare_product_early_memory import verify as verify_early_memory, EARLY_FILES
-        for target in (platform,root/'uefi/platforms/pianoProductPkg'):
+        for target in (platform,root/PREPARED_PLATFORM):
             verify_early_memory(root,target,prepared.get('early_memory',{}))
             verify_display_mapping(root,target,prepared.get('display_mapping',{}))
         from piano_display_mapping import source_files as display_sources
@@ -81,7 +86,7 @@ def inputs(root,profile):
             path=root/name
             if not path.is_file()or sha(path)!=digest:raise ValueError('Native late handoff compiled hook stale: '+name)
             files.add(path)
-        for target in (platform,root/'uefi/platforms/pianoProductPkg'):
+        for target in (platform,root/PREPARED_PLATFORM):
             verify_provider(root,target/'Applications/ProductCore',prepared.get('late_provider',{}))
         for folder in ('uefi/components/acpi','uefi/components/product-pump','uefi/components/product-support','uefi/components/product-handoff','uefi/components/ext4','uefi/components/simple-init','uefi/components/nv'):
             files.update(path for path in (root/folder).rglob('*') if path.is_file())

@@ -1,5 +1,6 @@
 import platform
 from pathlib import Path
+from firmware_patch_fixture import stage_patched_sources
 import sys,subprocess,tempfile,unittest
 ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT/'tools'))
 HOST_PROCESSOR_BIND='AArch64' if platform.machine() in ('aarch64','arm64') else 'X64'
@@ -8,10 +9,8 @@ MARKER='  // The product has no persistent variable writer after ExitBootService
 INC=ROOT/'upstream/Mu-Silicium/Mu_Basecore/MdePkg/Include'
 class RuntimeNvGuardTests(unittest.TestCase):
  def pinned_sources(self,root):
-  # Pinned VariableRuntimeDxe sources, as the build's workspace checkout starts
-  path=root/guard.FILE;path.parent.mkdir(parents=True);relative=guard.FILE[len(guard.BASE)+1:]
-  path.write_bytes(subprocess.check_output(['git','-C',str(ROOT/guard.BASE),'show','HEAD:'+relative]))
-  dxe=path.with_name('VariableDxe.c');dxe.write_bytes(subprocess.check_output(['git','-C',str(ROOT/guard.BASE),'show','HEAD:'+str(Path(relative).with_name('VariableDxe.c'))]))
+  path = root / guard.FILE
+  stage_patched_sources(root, (guard.FILE, guard.DXE))
   header=root/'uefi/components/nv/Include/Protocol/PianoNvFile.h';header.parent.mkdir(parents=True);header.write_bytes((ROOT/'uefi/components/nv/Include/Protocol/PianoNvFile.h').read_bytes())
   return path
  def compile_and_run(self, filename, *options):

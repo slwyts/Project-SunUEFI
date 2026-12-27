@@ -16,11 +16,17 @@ TOOLCHAIN=Path(os.environ.get('SUNUEFI_TOOLCHAIN_ROOT',ROOT/'build/host-tools/us
 BASE=ROOT/'upstream/Mu-Silicium/Mu_Basecore'
 sys.path.insert(0,str(ROOT/'tools'))
 from prepare_product_early_memory import prepare,product_sec,verify,source_inputs,EARLY_CORE_FILES
+from prepare_product import PLATFORM, PREPARED_PLATFORM
 from test_product_low_memory import function
 from core_source import core_source
 
 
 class EarlyMemoryTests(unittest.TestCase):
+    def platform_fixture(self, directory):
+        target = Path(directory) / PREPARED_PLATFORM
+        shutil.copytree(ROOT / PLATFORM, target)
+        return target
+
     def source_fixture(self,directory):
         root=Path(directory)
         source=root/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec'
@@ -31,10 +37,7 @@ class EarlyMemoryTests(unittest.TestCase):
         for name in EARLY_CORE_FILES:shutil.copyfile(core_source(name, ROOT),core/name)
         shim=root/'uefi/handoff/bootshim/BootShim.S';shim.parent.mkdir(parents=True)
         shutil.copyfile(ROOT/'uefi/handoff/bootshim/BootShim.S',shim)
-        target=root/'product';target.mkdir()
-        (target/'pianoProduct.dsc').write_text('[Components]\n')
-        (target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
-        return root,source,target
+        return root, source, self.platform_fixture(root)
 
     def test_footer_variations_prepare_and_full_source_hashes_remain_bound(self):
         for newline in ('\n','\r\n'):
@@ -161,13 +164,18 @@ class EarlyMemoryTests(unittest.TestCase):
 
     def test_product_staging_and_drift_rejection(self):
         with tempfile.TemporaryDirectory(prefix='piano-sec-prep-')as directory:
-            target=Path(directory)/'product';target.mkdir()
-            (target/'pianoProduct.dsc').write_text('[Components]\n')
-            (target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
+            target = self.platform_fixture(directory)
             result=prepare(ROOT,target)
             self.assertTrue(verify(ROOT,target,result))
             self.assertFalse(result['high_ddr_published'])
-            self.assertEqual((target/'pianoProduct.fdf').read_text().count('  INF pianoProductPkg/Sec/Sec.inf'),1)
+            for name in ('pianoProduct.dsc', 'pianoProduct.fdf'):
+                path = target / name
+                original = (ROOT / PLATFORM / name).read_bytes()
+                self.assertEqual(path.read_bytes(), original)
+                path.write_bytes(original.replace(b'pianoProductPkg/Sec/Sec.inf', b'SiliciumPkg/Sec/Sec.inf'))
+                with self.subTest(platform=name), self.assertRaisesRegex(ValueError, 'SEC'):
+                    verify(ROOT, target, result)
+                path.write_bytes(original)
             self.assertEqual((target/'Sec/Sec.c').read_text().count('Status = MemoryPeim (UefiMemoryBase, UefiMemorySize);'),1)
             staged=target/'Sec/PianoSecRead32.S';raw=staged.read_bytes();staged.write_bytes(raw+b'\n// drift\n')
             with self.assertRaisesRegex(ValueError,'compiled copy stale'):verify(ROOT,target,result)
@@ -180,9 +188,9 @@ class EarlyMemoryTests(unittest.TestCase):
         from core_source import PRODUCT_CORE_INF
         from prepare_product_early_memory import OBJECT_DXE_FILES,OBJECT_DXE_SOURCES
         with tempfile.TemporaryDirectory(prefix='piano-cold-flat-')as directory:
-            target=Path(directory);app=target/'Applications/ProductCore';app.mkdir(parents=True)
+            target = self.platform_fixture(directory)
+            app=target/'Applications/ProductCore';app.mkdir(parents=True)
             shutil.copyfile(ROOT / PRODUCT_CORE_INF, app / 'ProductCore.inf')
-            (target/'pianoProduct.dsc').write_text('[Components]\n');(target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
             record=prepare(ROOT,target);self.assertTrue(verify(ROOT,target,record))
             shutil.copyfile(ROOT/'uefi/handoff/early-memory/PianoSmemRam.h',app/'PianoSmemRam.h')
             for name in OBJECT_DXE_SOURCES:

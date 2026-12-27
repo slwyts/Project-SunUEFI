@@ -1,4 +1,5 @@
 diff --git a/MdeModulePkg/Core/Dxe/Image/Image.c b/MdeModulePkg/Core/Dxe/Image/Image.c
+index 1d4ea010249ccb1dbf173507b9988a53896ced8f..bfc593bcb27c130abd09b135f30829ce42ead49d 100644
 --- a/MdeModulePkg/Core/Dxe/Image/Image.c
 +++ b/MdeModulePkg/Core/Dxe/Image/Image.c
 @@ -597,6 +597,7 @@

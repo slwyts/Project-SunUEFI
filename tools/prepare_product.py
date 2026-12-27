@@ -13,7 +13,6 @@ from product_contract import ROOT, validate
 from prepare_product_pump import prepare as prepare_pump
 from product_payload_digest import digest_header
 from simpleinit_build_identity import inspect as inspect_simpleinit
-from prepare_gui_profile import SETUP_DSC_ADDITIONS, SETUP_FV_MODULES
 from prepare_product_early_memory import (OBJECT_DXE_FILES, OBJECT_DXE_SOURCES, prepare as prepare_early_memory,
                                           verify as verify_early_memory)
 from prepare_product_handoff import prepare as prepare_handoff, stage_provider, verify_provider
@@ -22,38 +21,53 @@ import piano_vendor_inputs as vendor_inputs
 from core_source import PRODUCT_CORE_INF, inf_section, product_sources
 
 SIMPLEINIT_BOOT_MODULE='Applications/SimpleInitBoot/SimpleInitBoot.inf'
-ANDROID_BOOT_MODULE='Applications/AndroidBoot/AndroidBoot.inf'
-UNIXNU_PAYLOAD_MODULE='Drivers/PianoPayloadDxe/PianoPayloadDxe.inf'
-UNIXNU_EXTERNAL_MODULES=(
-    'UniXNUPkg/Application/UniXNU/UniXNU.inf',
-    'UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf',
-    'UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf',
-    'DarwinBootPkg/Driver/DarwinBoot.inf',
-)
-BOOT_PICKER_MODULE='MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf'
+PLATFORM = Path('uefi/platforms/pianoProductPkg')
+PREPARED_PLATFORM = Path('build/product/pianoProductPkg')
+PLATFORM_FILES = ('pianoProduct.dsc', 'pianoProduct.fdf', 'Setup.dsc.inc', 'Setup.fdf.inc')
+SHARED_PLATFORM = Path('uefi/platforms/pianoProbePkg')
+SHARED_FILES = ('Drivers/CapsuleArchNullDxe', 'Library/ConfigurationMapLib',
+                'Library/MemoryMapLib/MemoryMapLib.inf')
 OS_BOOT_SOURCE_BUDGET=128*1024*1024
 PIANO_FIRMWARE='vendor/firmware'
 POGO_FIRMWARE_NAME='nanosic/MCU_Upgrade.bin'
 # Indexed by the touch lcd-id level, like firmware-name in the Linux DT
 TOUCH_FIRMWARE_NAMES=(('Csot','novatek/novatek_nt36532_piano_fw_csot.bin'),('Boe','novatek/novatek_nt36532_piano_fw_boe.bin'))
-PRODUCT_FLAGS=('PIANO_USB_SERVICE=1','PIANO_USB_EP0=1','PIANO_USB_FASTBOOT=1','PIANO_USB_SCREENSHOT=1',
-    'PIANO_USB_UFS_FETCH=1','PIANO_USB_RAM_BOOT=1','PIANO_USB_POWER_PROBE=1','PIANO_UFS_BLOCKIO=1',
-    'PIANO_UFS_PRODUCT_STORAGE=1','PIANO_PRODUCT_NATIVE_LATE=1','PIANO_USB_HOST=1')
 NATIVE_NAMES=vendor_inputs.NATIVE_NAMES
 EARLY_DXE_SOURCE='vendor/piano/early-dxe/EnvDxeEnhanced'
 EARLY_DXE_NAMES=('EnvDxeEnhanced.inf','EnvDxeEnhanced.efi','EnvDxeEnhanced.depex')
 EARLY_DXE_PROVENANCE_SHA256='7395e9f88c3810aff7014d661569a32faba248c373d68a12c210c02f3c50a694'
-DISK_MODULES=('MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf',
-    'MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf',
-    'MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf','FatPkg/EnhancedFatDxe/Fat.inf')
-HOST_MODULES=('MdeModulePkg/Bus/Pci/XhciDxe/XhciDxe.inf','MdeModulePkg/Bus/Usb/UsbBusDxe/UsbBusDxe.inf',
-    'MdeModulePkg/Bus/Usb/UsbKbDxe/UsbKbDxe.inf','MdeModulePkg/Bus/Usb/UsbMouseDxe/UsbMouseDxe.inf',
-    'MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf')
-ACPI_MODULES=('MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf',
-              'MdeModulePkg/Universal/Acpi/AcpiPlatformDxe/AcpiPlatformDxe.inf')
-SMBIOS_MODULES=('MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf',
-                'SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf')
-ACPI_TABLES='pianoProductPkg/AcpiTables/AcpiTables.inf'
+
+def compile_flags(platform, display):
+    if display not in ('0', '1', '2'):
+        raise ValueError('SUNUEFI_DISPLAY_DIAGNOSTIC must be 0, 1 or 2')
+    return [word[2:].replace('$(SUNUEFI_DISPLAY_DIAGNOSTIC)', display)
+            for line in inf_section(platform / 'pianoProduct.dsc', 'BuildOptions')
+            for word in line.split() if word.startswith('-D')]
+
+
+def platform_inputs(root):
+    for name in PLATFORM_FILES:
+        source = root / PLATFORM / name
+        if source.is_symlink() or not source.is_file():
+            raise ValueError('Missing product platform file: ' + name)
+        yield source, Path(name)
+    for name in SHARED_FILES:
+        path = root / SHARED_PLATFORM / name
+        if not path.exists():
+            raise FileNotFoundError(path)
+        for item in (path.rglob('*') if path.is_dir() else [path]):
+            if item.is_file():
+                yield item, item.relative_to(root / SHARED_PLATFORM)
+
+
+def stage_platform(root):
+    target = root / PREPARED_PLATFORM
+    if target.exists():
+        shutil.rmtree(target)
+    for source, name in platform_inputs(root):
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target / name)
+    return target
 
 
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -370,15 +384,9 @@ def prepare(root=ROOT):
     header,app_identity=digest_header(product_app/'SimpleInit.efi')
     raw=(product_app/'SimpleInit.efi').read_bytes()
     (product_app/'app-payload.bin').write_bytes(struct.pack('<16sIIQ32s',b'SUNUEFI-APPv1\0',1,64,len(raw),hashlib.sha256(raw).digest())+raw)
-    target=root/'uefi/platforms/pianoProductPkg'
-    if target.exists():shutil.rmtree(target)
-    shutil.copytree(root/'uefi/platforms/pianoProbePkg',target)
-    for path in target.rglob('*'):
-        if path.is_file() and path.suffix in ('.inf','.dsc','.dec','.fdf','.py'):
-            path.write_text(path.read_text().replace('pianoProbe','pianoProduct'))
-    for suffix in ('dsc','dec','fdf'):(target/f'pianoProbe.{suffix}').rename(target/f'pianoProduct.{suffix}')
-    shutil.rmtree(target/'Library/Stage0BootManagerLib')
-    shutil.rmtree(target/'Library/RamLogSerialPortLib')
+    target = stage_platform(root)
+    display_test = os.environ.get('SUNUEFI_DISPLAY_DIAGNOSTIC', '0')
+    flags = compile_flags(target, display_test)
     shutil.copytree(root/'uefi/components/product-support',target,dirs_exist_ok=True)
     shutil.copytree(root/'uefi/components/android-boot/Applications/AndroidBoot',target/'Applications/AndroidBoot',dirs_exist_ok=True)
     shutil.copyfile(root/'uefi/components/android-boot/Include/PianoAndroidHandoff.h',target/'Applications/AndroidBoot/PianoAndroidHandoff.h')
@@ -424,7 +432,7 @@ def prepare(root=ROOT):
     (app/'PianoSimpleInitBootGuid.h').write_text(simpleinit_boot_guid_header(root))
     shutil.copyfile(root/'upstream/Mu-Silicium/Mu_Basecore/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/PianoChineseGlyphs.h',app/'PianoChineseGlyphs.h')
     from firmware.prepare_ext4 import prepare as prepare_ext4
-    ext4_library=prepare_ext4(root,target)
+    prepare_ext4(root,target)
     verify_os_boot(root,app,os_boot)
     verify_observation_families(sources,app,observation)
     verify_provider(root,app,late_provider)
@@ -433,85 +441,7 @@ def prepare(root=ROOT):
     display_contract={'mapping':display_mapping.inspect(root),'compiled_into_product':True,
                       'hardware_verified':False,'register_access_authorized':False}
     verify_display_mapping(root,target,display_contract)
-    dsc=target/'pianoProduct.dsc';text=dsc.read_text().replace('183A8587-C1F1-5FDD-8E2A-127FB6BD81A4','5E182CB1-63D4-44B5-AF6E-C23959625BA1')
-    text=text.replace('pianoProductPkg/Library/Stage0BootManagerLib/Stage0BootManagerLib.inf','pianoProductPkg/Library/ProductBootManagerLib/ProductBootManagerLib.inf')
-    text=text.replace('pianoProductPkg/Library/RamLogSerialPortLib/FrameBufferSerialPortLib.inf','pianoProductPkg/Library/RamOnlySerialPortLib/RamOnlySerialPortLib.inf')
-    text=text.replace('# Stage 0: no persistent variables, storage, capsules or OS boot.','# Single product integration candidate; unfinished backends reported explicitly.')
-    text+='''
-[LibraryClasses.common.DXE_CORE, LibraryClasses.common.DXE_DRIVER, LibraryClasses.common.UEFI_DRIVER, LibraryClasses.common.UEFI_APPLICATION]
-  PianoProductPumpLib|MdePkg/Library/PianoProductPumpLib/PianoProductPumpLib.inf
-[LibraryClasses.common.DXE_CORE]
-  PianoProductExitLib|MdePkg/Library/PianoProductExitLib/PianoProductExitLib.inf
-[PcdsFixedAtBuild]
-  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"Project SunUEFI"
-  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"SunUEFI"
-[LibraryClasses]
-  SmBiosTableLib|pianoProductPkg/Library/PianoSmBiosTableLib/PianoSmBiosTableLib.inf
-  RealTimeClockLib|pianoProductPkg/Library/UnsupportedRealTimeClockLib/UnsupportedRealTimeClockLib.inf
-  BootLogoLib|MdeModulePkg/Library/BootLogoLib/BootLogoLib.inf
-  ShellLib|ShellPkg/Library/UefiShellLib/UefiShellLib.inf
-  ShellCommandLib|ShellPkg/Library/UefiShellCommandLib/UefiShellCommandLib.inf
-  HandleParsingLib|ShellPkg/Library/UefiHandleParsingLib/UefiHandleParsingLib.inf
-  BcfgCommandLib|ShellPkg/Library/UefiShellBcfgCommandLib/UefiShellBcfgCommandLib.inf
-[Components]
-  # FAT filename collation falls back to the provided EnglishDxe service.
-  # Keep zh-CN as the platform/UI default; it must not prevent FAT mounting.
-  FatPkg/EnhancedFatDxe/Fat.inf {
-    <PcdsFixedAtBuild>
-      gEfiMdePkgTokenSpaceGuid.PcdUefiVariableDefaultPlatformLang|"en-US"
-  }
-  MdeModulePkg/Logo/LogoDxe.inf
-  MdeModulePkg/Bus/Pci/XhciDxe/XhciDxe.inf
-  MdeModulePkg/Bus/Usb/UsbMouseDxe/UsbMouseDxe.inf
-  pianoProductPkg/Drivers/PianoGopDxe/PianoGopDxe.inf
-  pianoProductPkg/Applications/ProductCore/ProductCore.inf {
-    <LibraryClasses>
-      NULL|'''+ext4_library+'''
-      BaseCryptLib|OpensslPkg/Library/BaseCryptLib/BaseCryptLib.inf
-      OpensslLib|OpensslPkg/Library/OpensslLib/OpensslLib.inf
-      IntrinsicLib|CryptoPkg/Library/IntrinsicLib/IntrinsicLib.inf
-      RngLib|MdePkg/Library/BaseRngLibNull/BaseRngLibNull.inf
-  }
-  ShellPkg/Application/Shell/Shell.inf {
-    <PcdsFixedAtBuild>
-      gEfiShellPkgTokenSpaceGuid.PcdShellLibAutoInitialize|FALSE
-      gEfiShellPkgTokenSpaceGuid.PcdShellSupportLevel|3
-      gEfiShellPkgTokenSpaceGuid.PcdShellProfileMask|0x01
-    <LibraryClasses>
-      NULL|ShellPkg/Library/UefiShellLevel1CommandsLib/UefiShellLevel1CommandsLib.inf
-      NULL|ShellPkg/Library/UefiShellLevel2CommandsLib/UefiShellLevel2CommandsLib.inf
-      NULL|ShellPkg/Library/UefiShellLevel3CommandsLib/UefiShellLevel3CommandsLib.inf
-      NULL|ShellPkg/Library/UefiShellDriver1CommandsLib/UefiShellDriver1CommandsLib.inf
-      NULL|ShellPkg/Library/UefiShellInstall1CommandsLib/UefiShellInstall1CommandsLib.inf
-  }
-'''
-    text+='  pianoProductPkg/'+SIMPLEINIT_BOOT_MODULE+'\n'
-    text+='  pianoProductPkg/'+ANDROID_BOOT_MODULE+'\n'
-    text+='''
-!ifdef UNIXNU
-[LibraryClasses]
-  UniXNULib|UniXNUPkg/Library/UniXNULib/UniXNULib.inf
-[Components]
-  pianoProductPkg/'''+UNIXNU_PAYLOAD_MODULE+'''
-'''+''.join('  '+m+'\n' for m in UNIXNU_EXTERNAL_MODULES)+'''!endif
-'''
-    text+='  '+ACPI_TABLES+'\n'
-    text+=SETUP_DSC_ADDITIONS
-    # All service flags bind actual product implementations; diagnostics are
-    # not dispatched. FETCH enables the shared live SMMU storage guard.
-    display_test=os.environ.get('SUNUEFI_DISPLAY_DIAGNOSTIC','0')
-    if display_test not in ('0','1','2'):raise ValueError('SUNUEFI_DISPLAY_DIAGNOSTIC must be 0, 1 or 2')
-    flags=PRODUCT_FLAGS+('PIANO_PRODUCT_DISPLAY_TEST='+display_test,)
-    text+='\n[BuildOptions]\n  GCC:*_CLANGPDB_AARCH64_CC_FLAGS = '+ ' '.join('-D'+flag for flag in flags)+'\n'
-    dsc.write_text(text)
-    fdf=target/'pianoProduct.fdf';text=fdf.read_text().replace('# Host-only stage-0 diagnostic; NOT hardware validated.','# Single PianoUEFI product integration candidate; INCOMPLETE_NOT_RELEASE.')
-    text=text.replace('SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf','pianoProductPkg/Drivers/PianoGopDxe/PianoGopDxe.inf')
-    modules=DISK_MODULES+HOST_MODULES+ACPI_MODULES+SMBIOS_MODULES+SETUP_FV_MODULES+(
-        BOOT_PICKER_MODULE,'pianoProductPkg/'+SIMPLEINIT_BOOT_MODULE,'pianoProductPkg/'+ANDROID_BOOT_MODULE,'MdeModulePkg/Logo/LogoDxe.inf',
-        'ShellPkg/Application/Shell/Shell.inf','pianoProductPkg/Applications/ProductCore/ProductCore.inf')
-    text=text.replace('!include SiliciumPkg/Common.fdf.inc',''.join('  INF '+module+'\n' for module in modules)+
-        '  INF RuleOverride = ACPITABLE '+ACPI_TABLES+'\n'+native_fdf+'\n!ifdef UNIXNU\n  INF pianoProductPkg/'+UNIXNU_PAYLOAD_MODULE+'\n'+''.join('  INF '+m+'\n' for m in UNIXNU_EXTERNAL_MODULES)+'!endif\n!include SiliciumPkg/Common.fdf.inc')
-    fdf.write_text(text)
+    (target / 'NativeDrivers.fdf.inc').write_text(native_fdf)
     early_memory=prepare_early_memory(root,target)
     verify_early_memory(root,target,early_memory)
     verify_core_sources(root, app, sources)

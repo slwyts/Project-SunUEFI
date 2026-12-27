@@ -274,8 +274,8 @@ UEFI 变量一起保存在 persist；从固件设置返回时 SimpleInit 重新�
 菜单顺序使用 `boot.configs.<入口>.order` 整数。入口的 `desc` 是英文 gettext
 消息 ID，中文翻译在 `uefi/components/simple-init/zh_CN.po`，构建时排在上游
 SimpleInit 中文目录之前合并。
-`tools/prepare_simpleinit.py` 接入 `uefi/components/simple-init/piano_config.c`，
-由它通过 UEFI 变量读写菜单设置。
+[设置保存补丁](../../../patches/firmware/simple-init/3d66a6e/0003-persist-settings.patch)将
+`piano_config.c` 加入 SimpleInit 的配置模块，通过 UEFI 变量读写菜单设置。
 [SimpleInit 界面补丁](../../../patches/firmware/simple-init/3d66a6e/0002-product-ui.patch)处理菜单动作和 EFI 文件扫描。
 文件系统 URL 使用完整设备路径，查找对应 SimpleFileSystem，不把父磁盘
 误当成分区文件系统。

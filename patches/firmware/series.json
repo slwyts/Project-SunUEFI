@@ -17,7 +17,7 @@
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
       "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore.patch",
-      "sha256": "b80db111f4349cf6fd0f829026d593b68c8880d6929ce9b6e92d3951474b15c0",
+      "sha256": "21a07ef3c55e7c0beea8291be7be268223d6fbc37c299a9ed7c8f14a64d002d5",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -72,7 +72,7 @@
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
       "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore/cfb9372/0006-align-arm64-linux-image.patch",
-      "sha256": "bc25609ea3e740e3b171291a48c6633c7e3767e087e0c25805ac6b8b68a994e9",
+      "sha256": "6652f7f2861307d29f1d06c3b51d10ceabdbd987f9adccc08de404d4f7698b76",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -92,10 +92,21 @@
       }
     },
     {
+      "repository": "upstream/Mu-Silicium/Mu_Basecore",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
+      "patch": "mu-basecore/e6a6ed8/0001-notify-variable-store.patch",
+      "sha256": "00e031b875f49b3970b6ce2814d0cd25d85001f8c8002dbcb3b244bd97450f67",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Remove once VariableRuntimeDxe supports change notifications and boot-only writes with the file-backed variable store."
+      }
+    },
+    {
       "repository": "upstream/Mu-Silicium",
       "base_commit": "afbb34fc538b63ded6b767e644f800c55313e854",
       "patch": "mu-silicium.patch",
-      "sha256": "a68761caebc222a17ca0f57fb9f896180535f37ddb408382c6ea2681eb4eba21",
+      "sha256": "26437fefc9b3a51da8a7c1e13831e551bb3a3c15450383d292a5a795fe0d6277",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -118,7 +129,7 @@
       "repository": "upstream/simple-init",
       "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
       "patch": "simple-init.patch",
-      "sha256": "86a9e1fb2bea88ddcf065971a1aca70dcabcb1206623a198ce6fd78160daaacd",
+      "sha256": "16f2770e15ad964f5bb3fa9a83af9595a2a23b31e14704229163f58bec6cdd3f",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -129,7 +140,7 @@
       "repository": "upstream/simple-init",
       "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
       "patch": "simple-init/3d66a6e/0001-input-hotplug.patch",
-      "sha256": "95f173afe0dcdc617ef3dc88065885486538eae33573b4310d25333cd490fbfb",
+      "sha256": "b38a88812ab322c1d19e515341d2b4b46432ccc21dda437f43b07127ac7b8acb",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -146,6 +157,28 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "Drop once SimpleInit supports the product boot menu, translated labels and managed power actions without downstream changes."
+      }
+    },
+    {
+      "repository": "upstream/simple-init",
+      "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
+      "patch": "simple-init/3d66a6e/0003-persist-settings.patch",
+      "sha256": "55a1b4971422d6b536a85f43cba0069e5e0038f594078d153c0e7e0941a0bb9d",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Remove when upstream supports the product settings backend and can save files on the selected UEFI volume."
+      }
+    },
+    {
+      "repository": "upstream/simple-init",
+      "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
+      "patch": "simple-init/3d66a6e/0004-mu-platform.patch",
+      "sha256": "7e7069ea81999debe0039ee3860f79d6dcfd5603a9ef3553b848b88e9e2d7786",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Remove when SimpleInit builds with the pinned Mu libraries and supports the product GUI library and display defaults."
       }
     },
     {

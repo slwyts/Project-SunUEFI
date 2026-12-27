@@ -1,4 +1,5 @@
 diff --git a/src/gui/drivers/uefi_keyboard.c b/src/gui/drivers/uefi_keyboard.c
+index 26b5a017c3d88c15fe05c2330ef9448a4ddce850..6d93e55fc586d1c2d7f2b7114c745a8c8446a6e0 100644
 --- a/src/gui/drivers/uefi_keyboard.c
 +++ b/src/gui/drivers/uefi_keyboard.c
 @@ -29,49 +29,47 @@
@@ -217,6 +218,7 @@ diff --git a/src/gui/drivers/uefi_keyboard.c b/src/gui/drivers/uefi_keyboard.c
  
  struct input_driver indrv_uefi_kbd={
 diff --git a/src/gui/drivers/uefi_touch.c b/src/gui/drivers/uefi_touch.c
+index 6198a627e15dfb241a34b812ed5d428b891ae076..6cec9fea5d255daca073ff2b3f7b25be50520bd4 100644
 --- a/src/gui/drivers/uefi_touch.c
 +++ b/src/gui/drivers/uefi_touch.c
 @@ -26,38 +26,35 @@
@@ -380,6 +382,7 @@ diff --git a/src/gui/drivers/uefi_touch.c b/src/gui/drivers/uefi_touch.c
  	.name="uefi-touch",
  	.compatible={
 diff --git a/src/gui/drivers/uefi_pointer.c b/src/gui/drivers/uefi_pointer.c
+index 5f67fc4752e515da8e957618c2f1ad2a58d9b3d7..82ca4a51e3b705f6487c7690262a6b32d8a2d65f 100644
 --- a/src/gui/drivers/uefi_pointer.c
 +++ b/src/gui/drivers/uefi_pointer.c
 @@ -28,37 +28,34 @@

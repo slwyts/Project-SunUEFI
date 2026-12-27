@@ -60,8 +60,10 @@ class FirmwareWorkspaceTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         shutil.copyfile(ROOT / 'tools/firmware_workspace.py', self.root / 'tools/firmware_workspace.py')
+        platform = 'uefi/platforms/pianoProductPkg'
+        shutil.copytree(ROOT / platform, self.root / platform)
         (self.root / 'sources.lock.json').write_text(json.dumps(pins))
-        (self.root / '.gitignore').write_text('upstream/\nbuild/\nartifacts/\n.venv/\nuefi/platforms/pianoProductPkg/\n')
+        (self.root / '.gitignore').write_text('upstream/\nbuild/\nartifacts/\n.venv/\n')
         git(self.root, 'add', '.')
         git(self.root, 'commit', '-qm', 'test: firmware inputs')
         for directory in ('.venv', 'build/host-tools', 'upstream/dtc'):
@@ -75,7 +77,7 @@ class FirmwareWorkspaceTests(unittest.TestCase):
         (mu / 'source.c').write_text('original local edits\n')
         (mu / 'scratch.txt').write_text('keep this untracked file\n')
         before = git(mu, 'status', '--porcelain')
-        generated = self.root / 'uefi/platforms/pianoProductPkg/generated.c'
+        generated = self.root / 'build/product/pianoProductPkg/generated.c'
         generated.parent.mkdir(parents=True)
         generated.write_text('old generated product\n')
         (self.root / 'uefi/core/untracked.c').write_text('not a registered input\n')
@@ -85,10 +87,12 @@ class FirmwareWorkspaceTests(unittest.TestCase):
         self.assertEqual((workspace / 'upstream/Mu-Silicium/source.c').read_text(), 'Mu-Silicium\n')
         self.assertFalse((workspace / 'upstream/Mu-Silicium/scratch.txt').exists())
         for relative in ('tools/build_product.sh', 'uefi/core/Core.c', 'vendor/piano/manifest.json',
+                         'uefi/platforms/pianoProductPkg/pianoProduct.dsc',
+                         'uefi/platforms/pianoProductPkg/pianoProduct.fdf',
                          'config/piano-product.json', 'patches/firmware/series.json'):
             self.assertEqual((workspace / relative).read_bytes(), (self.root / relative).read_bytes())
             self.assertFalse((workspace / relative).is_symlink())
-        self.assertFalse((workspace / 'uefi/platforms/pianoProductPkg').exists())
+        self.assertFalse((workspace / 'build/product/pianoProductPkg').exists())
         self.assertEqual((workspace / 'uefi/core/untracked.c').read_bytes(),
                          (self.root / 'uefi/core/untracked.c').read_bytes())
         self.assertFalse((workspace / 'docs').exists())

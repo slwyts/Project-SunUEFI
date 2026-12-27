@@ -38,6 +38,11 @@ static CONST PIANO_SMMU_RETIRED_USB_PROOF *mStartupUsbProof;
 static EFI_STATUS StartupUsbAbsent(VOID){assert(!"running USB service has no startup-failure proof");return EFI_ABORTED;}
 // Idle NV saves have no file backend in this fixture
 static UINT64 GetPerformanceCounter(VOID){return fake_now;}
+static UINT64 GetPerformanceCounterProperties(UINT64 *First, UINT64 *Last) {
+  *First = 0;
+  *Last = MAX_UINT64;
+  return 1000000;
+}
 static UINT64 GetTimeInNanoSecond(UINT64 Ticks){return Ticks*1000;}
 static EFI_STATUS PianoNvFileSave(BOOLEAN Freeze){assert(!Freeze);return EFI_NOT_STARTED;}
 #include "PianoActualBulkIdlePipeline.h"

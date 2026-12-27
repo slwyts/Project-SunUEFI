@@ -30,6 +30,9 @@ export WORKSPACE="$sun_ws"
 export EDK_TOOLS_PATH="$sun_ws/Mu_Basecore/BaseTools"
 export PACKAGES_PATH="$sun_ws/Platforms/Xiaomi:$sun_ws/Common/Mu:$sun_ws/Common/Mu_OEM_Sample:$sun_ws/Mu_Basecore:$sun_ws/Silicon/Qualcomm:$sun_ws/Silicon/Silicium:$sun_ws/Silicium-ACPI:$sun_ws/Silicium-ACPI/Silicon/Qualcomm"
 sun_extra_build_flags=()
+if [[ "$sun_profile" == product ]]; then
+  sun_extra_build_flags+=(-D "SUNUEFI_DISPLAY_DIAGNOSTIC=${SUNUEFI_DISPLAY_DIAGNOSTIC:-0}")
+fi
 sun_bootshim_make_args=()
 if [[ "${UNIXNU:-0}" == "1" ]]; then
   if [[ -n "${UNIXNU_PACKAGES_PATH:-}" ]]; then

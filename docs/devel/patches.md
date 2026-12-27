@@ -1,23 +1,21 @@
 # 补丁管理与应用顺序
 
-固件改动通过 Git patch 和准备脚本共同完成，分别服务于不同上游的固定输入。本页记录补丁的目标、应用顺序和校验入口。
+Mu 和 SimpleInit 的源码改动都在 [固件补丁目录](../../patches/firmware/README.md) 维护，构建脚本负责应用补丁、校验源码和复制项目组件。
 
 ## 产品构建中的顺序
 
-`tools/build_product.sh` 先建立 `build/firmware-workspace/` 副本，在副本中依次应用补丁，上游子模块保持干净：
+`./build.sh uefi` 先建立 `build/firmware-workspace/` 副本，再在副本中运行 `tools/build_product.sh`。
 
 | 顺序 | 步骤 | 目标 | 说明 |
 | --- | --- | --- | --- |
 | 1 | `tools/apply_firmware_patches.py` | `upstream/Mu-Silicium`、`simple-init` | 应用 [补丁清单](../../patches/firmware/series.json) 中的上游修改，包括设置页和启动菜单 |
-| 2 | `tools/prepare_product_handoff.py apply` | Mu Basecore DXE | 安装晚期 APP 身份检查和退出钩子 |
-| 3 | `tools/prepare_product_pump.py apply` | Mu DXE Event、Silicium 库绑定 | 安装事件分发与产品 pump 支持 |
+| 2 | `tools/prepare_product_handoff.py apply` | Mu Basecore DXE | 校验退出启动服务时的身份检查，复制交接库 |
+| 3 | `tools/prepare_product_pump.py apply` | Mu DXE Event、Silicium 库绑定 | 校验事件分发补丁和库绑定，复制事件处理库 |
 | 4 | `tools/prepare_product_ui.py apply` | Mu Basecore、SimpleInit | 校验界面源码，复制本地菜单组件并生成中文字库 |
-| 5 | `tools/prepare_nv_runtime_guard.py apply` | Basecore RuntimeDxe | 接入启动阶段变量保存，运行时拒绝写入 |
+| 5 | `tools/prepare_nv_runtime_guard.py apply` | Basecore RuntimeDxe | 校验启动阶段保存和运行时写入保护，复制变量协议头文件 |
 | 6 | `tools/build_simpleinit.sh --product-gui-pump` | SimpleInit | 编译 SimpleInit 图形菜单 |
 | 7 | `tools/prepare_product.py` | `pianoProductPkg` | 给产品专用的 SEC 副本应用 `product-sec` 补丁，校验内存表并组装平台 |
 | 8 | `tools/build_stage0.sh product` | Mu Basecore | 编译固件（自动应用 Mu `Resources/MuPatches/` 补丁） |
-
-更新标有 `"component": "product-ui"` 的补丁时，使用 `git diff --full-index` 保留完整的 Git 对象 ID。构建时会逐个核对打过补丁的文件，防止重复插入相同的菜单操作。
 
 准备完成后，可在仓库根目录单独校验各步骤。
 

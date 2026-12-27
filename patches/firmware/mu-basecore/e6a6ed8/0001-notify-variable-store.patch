@@ -1,0 +1,80 @@
+diff --git a/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c b/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
+index 0b44f56717bc9c740ec9ba15e884368483a0217c..c4a102db86d50e56e7ad93900a20541c688cdd2f 100644
+--- a/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
++++ b/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
+@@ -26,6 +26,8 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "Variable.h"
++#include <Protocol/PianoNvFile.h>
++extern PIANO_NV_FILE_PROTOCOL *mPianoNvFile;
+ #include "VariableNonVolatile.h"
+ #include "VariableParsing.h"
+ #include "VariableRuntimeCache.h"
+@@ -2807,6 +2809,11 @@ VariableServiceSetVariable (
+   UINTN                   PayloadSize;
+   BOOLEAN                 AuthFormat;
+ 
++  // The product has no persistent variable writer after ExitBootServices.
++  if (AtRuntime ()) {
++    return EFI_UNSUPPORTED;
++  }
++
+   AuthFormat = mVariableModuleGlobal->VariableGlobal.AuthFormat;
+ 
+   //
+@@ -3018,6 +3025,15 @@ VariableServiceSetVariable (
+     }
+   }
+ 
++  // Refuse boot-time NV changes once the file backend is frozen for handoff.
++  if (mPianoNvFile != NULL && mPianoNvFile->Frozen) {
++    VARIABLE_POINTER_TRACK Existing;
++    if ((Attributes & EFI_VARIABLE_NON_VOLATILE) != 0 ||
++        (!EFI_ERROR (FindVariable (VariableName,VendorGuid,&Existing,&mVariableModuleGlobal->VariableGlobal,TRUE)) &&
++         (Existing.CurrPtr->Attributes & EFI_VARIABLE_NON_VOLATILE) != 0)) {
++      return EFI_UNSUPPORTED;
++    }
++  }
+   //
+   // Special Handling for MOR Lock variable.
+   //
+@@ -3115,6 +3131,9 @@ VariableServiceSetVariable (
+   }
+ 
+ Done:
++  if (!EFI_ERROR (Status) && mPianoNvFile != NULL) {
++    ++mPianoNvFile->Changes;
++  }
+   InterlockedDecrement (&mVariableModuleGlobal->VariableGlobal.ReentrantState);
+   ReleaseLockOnlyAtBootTime (&mVariableModuleGlobal->VariableGlobal.VariableServicesLock);
+ 
+diff --git a/MdeModulePkg/Universal/Variable/RuntimeDxe/VariableDxe.c b/MdeModulePkg/Universal/Variable/RuntimeDxe/VariableDxe.c
+index 8c4e39849f5423bedd91b25090abd1c4b383c12d..af32e5aaed36d45ec0ba3c40471aa036cc20e2d9 100644
+--- a/MdeModulePkg/Universal/Variable/RuntimeDxe/VariableDxe.c
++++ b/MdeModulePkg/Universal/Variable/RuntimeDxe/VariableDxe.c
+@@ -11,6 +11,13 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ **/
+ 
+ #include "Variable.h"
++#include <Protocol/PianoNvFile.h>
++PIANO_NV_FILE_PROTOCOL *mPianoNvFile;
++STATIC EFI_GUID mPianoNvFileGuid=PIANO_NV_FILE_PROTOCOL_GUID;
++STATIC VOID EFIAPI PianoNvFileNotify(EFI_EVENT Event,VOID *Context){
++  (VOID)Event;(VOID)Context;
++  gBS->LocateProtocol(&mPianoNvFileGuid,NULL,(VOID **)&mPianoNvFile);
++}
+ 
+ #include <Protocol/VariablePolicy.h>
+ #include <Library/VariablePolicyLib.h>
+@@ -614,6 +621,10 @@ VariableServiceInitialize (
+   VariablePolicyLibInitialized    = FALSE;
+   VariablePolicyProtocolInstalled = FALSE;
+ 
++  EFI_EVENT NvFileEvent;
++  VOID *NvFileRegistration;
++  NvFileEvent=EfiCreateProtocolNotifyEvent(&mPianoNvFileGuid,TPL_CALLBACK,PianoNvFileNotify,NULL,&NvFileRegistration);
++  (VOID)NvFileEvent;
+   Status = VariableCommonInitialize ();
+   if (EFI_ERROR (Status)) {
+     DEBUG ((

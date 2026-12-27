@@ -1,6 +1,7 @@
 """SimpleInit takes its language from PlatformLang and labels are English gettext IDs."""
 import os
 from pathlib import Path
+from firmware_patch_fixture import stage_patched_sources
 import platform
 import re
 import shutil
@@ -82,18 +83,16 @@ class SimpleInitLanguageTests(unittest.TestCase):
 
     def test_patched_main_reads_platform_lang(self):
         names = ('src/main/uefimain.c', 'src/main/SimpleInitMain.inf')
-        source = ROOT / 'upstream/simple-init'
-        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as folder:
-            si = Path(folder)
-            for name in names:
-                (si / name).parent.mkdir(parents=True, exist_ok=True)
-                (si / name).write_bytes(subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:' + name]))
-            subprocess.run(['git', 'apply', *('--include=' + name for name in names),
-                            str(ROOT / 'patches/firmware/simple-init.patch')], cwd=si, check=True)
-            prepare_simpleinit.prepare_language(ROOT, si)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            si = root / prepare_simpleinit.SI
+            stage_patched_sources(root, [prepare_simpleinit.SI + name for name in prepare_simpleinit.PATCHED_SOURCES])
+            for source, destination in prepare_simpleinit.LOCAL_SOURCES.items():
+                (root / source).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / source, root / source)
+                (si / destination).parent.mkdir(parents=True, exist_ok=True)
+            prepare_simpleinit.stage_sources(root, si)
             first = {name: (si / name).read_text() for name in names}
-            prepare_simpleinit.prepare_language(ROOT, si)
-            self.assertEqual(first, {name: (si / name).read_text() for name in names})
             main, inf = first[names[0]], first[names[1]]
             self.assertEqual(main.count('extern const char*piano_platform_language(void);'), 1)
             begin = main.index('_("Initializing I18N locale...")')

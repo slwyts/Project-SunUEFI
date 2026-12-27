@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from firmware_patch_fixture import stage_patched_sources
 import importlib.util,os,subprocess,tempfile,unittest,re,shutil,sys
 from core_source import core_include_flags
 ROOT=Path(__file__).resolve().parents[2];BASE=ROOT/'upstream/Mu-Silicium/Mu_Basecore'
@@ -35,94 +36,75 @@ class LateHandoffTests(unittest.TestCase):
    command +=[str(fdt/name)for name in ('fdt.c','fdt_ro.c','fdt_rw.c','fdt_wip.c','fdt_sw.c','fdt_check.c','fdt_empty_tree.c')]
    subprocess.run(command+['-o',str(exe)],check=True,timeout=60)
    subprocess.run([str(exe)],check=True,timeout=60)
- def original_sources(self):
-  return {name:subprocess.check_output(['git','-C',str(BASE),'show','HEAD:'+name[len(prepare.BASE):]])for name in prepare.PINS}
- def test_original_and_installed_footer_comments_keep_exact_hooks(self):
-  originals=self.original_sources()
+ def patched_core(self):
+  directory = tempfile.TemporaryDirectory()
+  self.addCleanup(directory.cleanup)
+  root = Path(directory.name)
+  stage_patched_sources(root, prepare.CORE)
+  return root, prepare.verify_core(root)
+ def test_installed_footer_comments_keep_exact_hooks(self):
+  root, originals = self.patched_core()
   footers=(' \t\n\n','\n// Build annotation.\n','\n/* Build annotation. */\n','\n/* Build annotation.\n   No executable content. */\n\t')
   for newline in ('\n','\r\n'):
    for footer in footers:
-    with self.subTest(newline=newline,footer=footer),tempfile.TemporaryDirectory()as directory:
-     root=Path(directory)
+    with self.subTest(newline=newline,footer=footer):
      for name,data in originals.items():
-      path=root/name;path.parent.mkdir(parents=True,exist_ok=True)
+      path = root / name
       text=data.decode().replace('\r\n','\n').rstrip(' \t\n')+footer
       path.write_bytes(text.replace('\n',newline).encode())
-     desired=prepare.desired_core(root)
-     for name,data in desired.items():(root/name).write_bytes(data)
-     self.assertEqual(desired,prepare.desired_core(root))
-     for name in desired:
-      path=root/name;path.write_bytes(path.read_bytes()+('\n// Installed annotation.\n').replace('\n',newline).encode())
-     installed={name:(root/name).read_bytes()for name in desired}
-     self.assertEqual(installed,prepare.desired_core(root))
-     dxe=installed[prepare.BASE+'MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c'].decode().replace('\r\n','\n')
-     self.assertEqual(dxe.count(prepare.EXIT_HOOK),1)
-     self.assertLess(dxe.index(prepare.EXIT_HOOK),dxe.index('// Notify other drivers of their last chance to use boot services'))
+     installed = prepare.verify_core(root)
+     dxe = installed[prepare.CORE[0]].decode()
+     hook = 'PianoProductBeforeExitBootServices ('
+     self.assertEqual(dxe.count(hook), 1)
+     self.assertLess(dxe.index(hook), dxe.index('// Notify other drivers of their last chance to use boot services'))
  def test_footer_cannot_hide_code_or_preprocessor_continuations(self):
-  originals=self.original_sources();selected=next(iter(originals))
+  root, originals = self.patched_core()
+  selected = prepare.CORE[0]
   tails=('\n/* first */\nVOID Evil (VOID) {}\n/* last */\n',
     '\n/* note */ VOID Evil (VOID) {}\n','\n/* unclosed\n','\n*/\n',
     '\nVOID Evil (VOID) {} // note\n','\n// note \\\n','\n// note ??/\n','\r// note\n')
-  with tempfile.TemporaryDirectory()as directory:
-   root=Path(directory)
-   for name,data in originals.items():
-    path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
-   for tail in tails:
-    with self.subTest(tail=tail):
-     (root/selected).write_bytes(originals[selected]+tail.encode())
-     with self.assertRaises(ValueError):prepare.desired_core(root)
+  for tail in tails:
+   with self.subTest(tail=tail):
+    (root/selected).write_bytes(originals[selected]+tail.encode())
+    with self.assertRaises(ValueError):prepare.verify_core(root)
  def test_native_boundaries_and_installed_hook_tampering_still_fail(self):
-  originals=self.original_sources();dxe=prepare.BASE+'MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c'
-  with tempfile.TemporaryDirectory()as directory:
-   root=Path(directory)
-   for name,data in originals.items():
-    path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
-   text=originals[dxe].decode().replace('\r\n','\n')
-   mutations=(text.replace('// Notify other drivers of their last chance to use boot services','// Changed EBS boundary'),
-     text.replace('#include "DxeMain.h"','#include "ChangedDxeMain.h"'))
-   for changed in mutations:
-    (root/dxe).write_text(changed)
-    with self.assertRaises(ValueError):prepare.desired_core(root)
-   (root/dxe).write_bytes(originals[dxe]);installed=prepare.desired_core(root)
-   for name,data in installed.items():(root/name).write_bytes(data)
-   text=installed[dxe].decode().replace('\r\n','\n')
-   mutations=(text.replace(prepare.EXIT_HOOK,'',1),text.replace(prepare.EXIT_HOOK,prepare.EXIT_HOOK*2,1),
-     text.replace('MapKey, CorePianoCurrentMemoryMapKey ()','MapKey, 0'),
-     text.replace(prepare.EXIT_RESULT_HOOK,prepare.EXIT_RESULT_ORIGINAL,1),
-     text.replace(prepare.EXIT_RESULT_HOOK,prepare.EXIT_RESULT_HOOK*2,1),
-     text.replace(prepare.EXIT_HOOK,'',1)+prepare.EXIT_HOOK)
-   for changed in mutations:
-    (root/dxe).write_text(changed)
-    with self.assertRaises(ValueError):prepare.desired_core(root)
-   (root/dxe).write_bytes(installed[dxe])
-   for name,getter in ((prepare.BASE+'MdeModulePkg/Core/Dxe/Image/Image.c',prepare.IMAGE_GETTER),
-                       (prepare.BASE+'MdeModulePkg/Core/Dxe/Mem/Page.c',prepare.KEY_GETTER)):
-    text=installed[name].decode().replace('\r\n','\n')
-    for changed in (text.replace(getter,'',1),text+getter,
-                    text.replace(getter,'',1)+getter.replace('return','return /* altered */',1),
-                    getter+text.replace(getter,'',1)):
-     (root/name).write_text(changed)
-     with self.assertRaises(ValueError):prepare.desired_core(root)
+  root, installed = self.patched_core()
+  dxe, image, memory = prepare.CORE
+  for name, marker in (
+    (dxe, '// Notify other drivers of their last chance to use boot services'),
+    (dxe, '#include "DxeMain.h"'),
+    (dxe, 'PianoProductBeforeExitBootServices ('),
+    (dxe, 'MapKey, CorePianoCurrentMemoryMapKey ()'),
+    (dxe, 'PianoProductExitBootServicesResult (Status, MapKey != CorePianoCurrentMemoryMapKey ())'),
+    (image, 'CorePianoCurrentImageInfo ('),
+    (memory, 'CorePianoCurrentMemoryMapKey ('),
+  ):
+   with self.subTest(marker=marker):
+    text = installed[name].decode()
+    self.assertIn(marker, text)
+    for changed in (text.replace(marker, '', 1), text.replace(marker, marker*2, 1),
+                    text.replace(marker, '', 1) + marker):
+     (root/name).write_bytes(changed.encode())
+     with self.assertRaises(ValueError):prepare.verify_core(root)
     (root/name).write_bytes(installed[name])
  def test_temporary_exact_stage_idempotence_and_drift(self):
-  before={name:(ROOT/name).read_bytes()for name in prepare.PINS}
+  before={name:(ROOT/name).read_bytes()for name in prepare.CORE}
   with tempfile.TemporaryDirectory(prefix='piano-late-stage-')as directory:
    root=Path(directory);shutil.copytree(ROOT/'uefi/components/product-handoff',root/'uefi/components/product-handoff')
-   files=list(prepare.PINS)+[
-    prepare.BASE+'MdeModulePkg/Core/Dxe/DxeMain.inf',prepare.BASE+'MdePkg/MdePkg.dec',
-    prepare.BASE+'MdePkg/MdeLibs.dsc.inc','upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc']
-   for name in files:
-    path=root/name;path.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(ROOT/name,path)
+   stage_patched_sources(root, (*prepare.CORE, *prepare.BINDINGS))
    desired=prepare.prepare(root,apply=False);applied=prepare.prepare(root,apply=True)
+   self.assertFalse(desired['product_provider_bound'])
    self.assertEqual(desired['files'],applied['files']);self.assertEqual(applied,prepare.prepare(root,apply=True))
    path=root/(prepare.BASE+'MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c')
    path.write_text(path.read_text().replace('PianoProductBeforeExitBootServices','ChangedProductBeforeExitBootServices'))
    with self.assertRaises((ValueError,subprocess.CalledProcessError)):prepare.prepare(root,apply=True)
-  self.assertEqual(before,{name:(ROOT/name).read_bytes()for name in prepare.PINS})
+  self.assertEqual(before,{name:(ROOT/name).read_bytes()for name in prepare.CORE})
  def test_actual_native_core_provider_and_owner_retirement(self):
-  desired=prepare.desired_core();exit=function(desired[prepare.BASE+'MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c'].decode(),'CoreExitBootServices')
-  memory=(BASE/'MdeModulePkg/Core/Dxe/Mem/Page.c').read_text()
-  actual='\n\n'.join((prepare.IMAGE_GETTER,prepare.KEY_GETTER,function(memory,'CoreTerminateMemoryMap'),exit))
+  root, installed = self.patched_core()
+  dxe, image, memory = (installed[name].decode().replace('\r\n','\n') for name in prepare.CORE)
+  actual='\n\n'.join((function(image,'CorePianoCurrentImageInfo'),
+                      function(memory,'CorePianoCurrentMemoryMapKey'),
+                      function(memory,'CoreTerminateMemoryMap'),function(dxe,'CoreExitBootServices')))
   inc=BASE/'MdePkg/Include';shared=ROOT/'uefi/components/product-handoff/Mu_Basecore/MdePkg/Include'
   with tempfile.TemporaryDirectory(prefix='piano-late-ebs-')as directory:
    p=Path(directory);(p/'PianoActualNativeExit.h').write_text(actual)
@@ -161,7 +143,7 @@ class LateHandoffTests(unittest.TestCase):
    subprocess.run(combined,check=True,timeout=60)
    for case in range(30,38):subprocess.run([str(linux),str(case)],check=True,timeout=60)
  def test_actual_aarch64_sources_and_no_current_mu_mutation(self):
-  before={name:(ROOT/name).read_bytes()for name in prepare.PINS}
+  before={name:(ROOT/name).read_bytes()for name in prepare.CORE}
   inc=BASE/'MdePkg/Include';shared=ROOT/'uefi/components/product-handoff/Mu_Basecore/MdePkg/Include'
   for name in ('PianoLateHandoff.c','PianoDeviceTreeFixup.c','Mu_Basecore/MdePkg/Library/PianoProductExitLib/PianoProductExitLib.c','Mu_Basecore/MdePkg/Library/PianoProductExitLibNull/PianoProductExitLibNull.c'):
    subprocess.run([str(TOOLCHAIN/'bin/clang'),'--target=aarch64-windows-msvc','-ffreestanding',
@@ -170,6 +152,5 @@ class LateHandoffTests(unittest.TestCase):
       '-I'+str(ROOT/'uefi/components/board-identity'),
       '-I'+str(ROOT/'uefi/components/rtc'),
      '-I'+str(ROOT/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Include'),str(ROOT/'uefi/components/product-handoff'/name)],check=True)
-  report=prepare.prepare(apply=False);self.assertFalse(report['product_provider_bound'])
-  self.assertEqual(before,{name:(ROOT/name).read_bytes()for name in prepare.PINS})
+  self.assertEqual(before,{name:(ROOT/name).read_bytes()for name in prepare.CORE})
 if __name__=='__main__':unittest.main()

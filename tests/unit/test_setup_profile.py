@@ -13,10 +13,14 @@ spec=importlib.util.spec_from_file_location('prepare_gui_profile',ROOT/'tools/pr
 profile=importlib.util.module_from_spec(spec);spec.loader.exec_module(profile)
 BASE=ROOT/'upstream/Mu-Silicium/Mu_Basecore'
 
+SETUP_FV_MODULES = [line.split()[1] for line in profile.SETUP_FDF.splitlines()
+                    if line.strip().startswith('INF ')]
+
+
 class SetupMetadataTests(unittest.TestCase):
     def test_standard_engine_protocol_matches_browser(self):
-        browser=(BASE/profile.SETUP_FV_MODULES[0]).read_text()
-        display=(BASE/profile.SETUP_FV_MODULES[1]).read_text()
+        browser=(BASE/SETUP_FV_MODULES[0]).read_text()
+        display=(BASE/SETUP_FV_MODULES[1]).read_text()
         self.assertIn('gEdkiiFormDisplayEngineProtocolGuid',browser)
         self.assertIn('gEdkiiFormDisplayEngineProtocolGuid',display)
         self.assertNotIn('MsGraphicsPkg',profile.SETUP_DSC_ADDITIONS)
@@ -35,7 +39,7 @@ class SetupMetadataTests(unittest.TestCase):
         self.assertIn('PcdSetupVideoVerticalResolution|2136',dynamic)
         self.assertIn('PcdEmuVariableNvModeEnable|TRUE',additions)
     def test_uiapp_guid_and_real_smbios_fallback(self):
-        ui=(BASE/profile.SETUP_FV_MODULES[2]).read_text()
+        ui=(BASE/SETUP_FV_MODULES[2]).read_text()
         self.assertIn('462CAA21-7614-4503-836E-8AB6F4662331',ui)
         source=(BASE/'MdeModulePkg/Application/UiApp/FrontPage.c').read_text()
         self.assertIn('Smbios protocol not found, get the default value',source)

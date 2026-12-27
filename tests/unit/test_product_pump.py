@@ -3,6 +3,7 @@ import platform
 import os
 import importlib.util
 from pathlib import Path
+from firmware_patch_fixture import stage_patched_sources
 import re
 import subprocess
 import tempfile
@@ -48,13 +49,7 @@ class ProductPumpTests(unittest.TestCase):
         shutil.copytree(ROOT/'uefi/components/product-pump',root/'uefi/components/product-pump')
         p=root/'uefi/core/Protocol';p.mkdir(parents=True)
         shutil.copyfile(ROOT/'uefi/core/Protocol/PianoProductRuntime.h',p/'PianoProductRuntime.h')
-        for relative,_,_ in prepare.HOOKS:
-            path=root/relative
-            if path.exists():continue
-            repo=next(key for key in sorted(prepare.PINS,key=len,reverse=True)if relative.startswith(key+'/'))
-            name=relative[len(repo)+1:]
-            path.parent.mkdir(parents=True,exist_ok=True)
-            path.write_bytes(subprocess.check_output(['git','-C',str(ROOT/repo),'show','HEAD:'+name]))
+        stage_patched_sources(root, prepare.PUMP_SOURCES)
         return root
 
     def test_clean_pinned_source_apply_is_idempotent_and_default_null(self):
@@ -75,7 +70,7 @@ class ProductPumpTests(unittest.TestCase):
                 prepare.prepare(root,apply=True,check_pins=False)
                 event=root/(prepare.SI+'src/gui/gui_init.c')if mutation.startswith('gui_')else root/(prepare.BASE+'MdeModulePkg/Core/Dxe/Event/Event.c')
                 text=event.read_text()
-                if mutation=='duplicate':text+='\n'+prepare.WAIT_HOOK
+                if mutation=='duplicate':text+='\nPianoProductPumpApplication (PIANO_PRODUCT_PUMP_WAIT_EVENT, 1000);'
                 elif mutation=='modified':text=text.replace('PIANO_PRODUCT_PUMP_WAIT_EVENT, 1000','PIANO_PRODUCT_PUMP_WAIT_EVENT, 1001')
                 elif mutation=='gui_wait':text=text.replace('piano_product_gui_wait(time)','piano_product_gui_wait(time*10)')
                 else:text=text.replace('return (uint32_t)piano_product_gui_tick();','return (uint32_t)piano_product_gui_tick()+1;')

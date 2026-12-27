@@ -90,21 +90,20 @@ index b893275..eabb2c8 100644
  #define  USB_INTERFACE_SIGNATURE  SIGNATURE_32 ('U', 'S', 'B', 'I')
  #define  USB_BUS_SIGNATURE        SIGNATURE_32 ('U', 'S', 'B', 'B')
 diff --git a/MdeModulePkg/Core/Dxe/DxeMain.inf b/MdeModulePkg/Core/Dxe/DxeMain.inf
-index fa21505..9a59b40 100644
+index fa21505df8f2be061644fc1eb0fa8fcb3d041488..acdbdfc561a6d2109b4aabd8ce371995389c7e93 100644
 --- a/MdeModulePkg/Core/Dxe/DxeMain.inf
 +++ b/MdeModulePkg/Core/Dxe/DxeMain.inf
-@@ -76,6 +76,9 @@
+@@ -76,6 +76,8 @@
    MdeModulePkg/MdeModulePkg.dec
  
  [LibraryClasses]
 +  PianoProductPumpLib
 +  PianoProductExitLib
-+  PianoProductPumpLib
    BaseMemoryLib
    CacheMaintenanceLib
    UefiDecompressLib
 diff --git a/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c b/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
-index 3c20568..b9ce880 100644
+index 3c20568655dbe5047e5618f5abce9e6a7f717b20..b9ce880a549c7eab5397ad4a85eec0633ba6fa8e 100644
 --- a/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
 +++ b/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c
 @@ -7,6 +7,9 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -154,7 +153,7 @@ index 3c20568..b9ce880 100644
      //
      // Notify other drivers that ExitBootServices fail
 diff --git a/MdeModulePkg/Core/Dxe/Event/Event.c b/MdeModulePkg/Core/Dxe/Event/Event.c
-index 75189c3..d859760 100644
+index 75189c3ff8640c6ed2f50b70eed1bbdd4221ac48..d85976028644f55925d421d8f56d01a9d1cb8d2e 100644
 --- a/MdeModulePkg/Core/Dxe/Event/Event.c
 +++ b/MdeModulePkg/Core/Dxe/Event/Event.c
 @@ -10,6 +10,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -217,7 +216,7 @@ index eb2ce42..1d4ea01 100644
 +  return &mCurrentImage->Info;
 +}
 diff --git a/MdeModulePkg/Core/Dxe/Mem/Page.c b/MdeModulePkg/Core/Dxe/Mem/Page.c
-index 6a4f7a1..bbe98d8 100644
+index 6a4f7a17ce47c1a2176ffca70fe81d29ef1f1a3a..bbe98d8e1741e22826f29812de368b471ae9942b 100644
 --- a/MdeModulePkg/Core/Dxe/Mem/Page.c
 +++ b/MdeModulePkg/Core/Dxe/Mem/Page.c
 @@ -2472,3 +2472,15 @@ Done:
@@ -275,30 +274,28 @@ index 72bb1d2..da00e7e 100644
    // Only do REPORT_STATUS_CODE() on first call to RuntimeServiceResetSystem()
    //
 diff --git a/MdePkg/MdeLibs.dsc.inc b/MdePkg/MdeLibs.dsc.inc
-index 91cf2aa..aa7a456 100644
+index 91cf2aa3c457ad8ab64a8f05ed7c8d0458051199..2878cd3d721955aabe43f019afb958a33d7d962e 100644
 --- a/MdePkg/MdeLibs.dsc.inc
 +++ b/MdePkg/MdeLibs.dsc.inc
-@@ -20,6 +20,9 @@
+@@ -20,6 +20,8 @@
  !endif
  
  [LibraryClasses]
 +  PianoProductPumpLib|MdePkg/Library/PianoProductPumpLibNull/PianoProductPumpLibNull.inf
 +  PianoProductExitLib|MdePkg/Library/PianoProductExitLibNull/PianoProductExitLibNull.inf
-+  PianoProductPumpLib|MdePkg/Library/PianoProductPumpLibNull/PianoProductPumpLibNull.inf
    OrderedCollectionLib|MdePkg/Library/BaseOrderedCollectionRedBlackTreeLib/BaseOrderedCollectionRedBlackTreeLib.inf
    ArmTrngLib|MdePkg/Library/BaseArmTrngLibNull/BaseArmTrngLibNull.inf
    RegisterFilterLib|MdePkg/Library/RegisterFilterLibNull/RegisterFilterLibNull.inf
 diff --git a/MdePkg/MdePkg.dec b/MdePkg/MdePkg.dec
-index f2c3f0a..4aabce5 100644
+index f2c3f0ab3cfe43906e18b6114297d2ad2c0a8647..a29562e63c692880885744d8359f208cdd65d4dc 100644
 --- a/MdePkg/MdePkg.dec
 +++ b/MdePkg/MdePkg.dec
-@@ -51,6 +51,9 @@
+@@ -51,6 +51,8 @@
    Include/LoongArch64
  
  [LibraryClasses]
 +  PianoProductPumpLib|Include/Library/PianoProductPumpLib.h
 +  PianoProductExitLib|Include/Library/PianoProductExitLib.h
-+  PianoProductPumpLib|Include/Library/PianoProductPumpLib.h
    ##  @libraryclass  Provides most usb APIs to support the Hid requests defined in Usb Hid 1.1 spec
    #                  and the standard requests defined in Usb 1.1 spec.
    ##

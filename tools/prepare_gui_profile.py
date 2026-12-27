@@ -5,37 +5,9 @@ import shutil
 import argparse
 from core_source import core_source
 
-# Fixed Mu_Basecore standard browser/display engine; no OEM/MsDisplayEngine UI.
-# SetupBrowserDxe already has a Component entry in SiliciumPkg.dsc.inc.
-SETUP_FV_MODULES = (
-    'MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf',
-    'MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf',
-    'MdeModulePkg/Application/UiApp/UiApp.inf',
-)
-SETUP_DSC_ADDITIONS = '''
-[PcdsFixedAtBuild]
-  gEfiMdeModulePkgTokenSpaceGuid.PcdEmuVariableNvModeEnable|TRUE
-  gEfiMdePkgTokenSpaceGuid.PcdUefiVariableDefaultPlatformLangCodes|"zh-CN;en-US"
-  gEfiMdePkgTokenSpaceGuid.PcdUefiVariableDefaultPlatformLang|"zh-CN"
-[PcdsFeatureFlag]
-  gEfiMdePkgTokenSpaceGuid.PcdUefiVariableDefaultLangDeprecate|TRUE
-[PcdsDynamicDefault]
-  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoHorizontalResolution|3200
-  gEfiMdeModulePkgTokenSpaceGuid.PcdSetupVideoVerticalResolution|2136
-  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutColumn|80
-  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutRow|25
-[LibraryClasses]
-  CustomizedDisplayLib|MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.inf
-  FileExplorerLib|MdeModulePkg/Library/FileExplorerLib/FileExplorerLib.inf
-[Components]
-  MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf
-  MdeModulePkg/Application/UiApp/UiApp.inf {
-    <LibraryClasses>
-      NULL|MdeModulePkg/Library/DeviceManagerUiLib/DeviceManagerUiLib.inf
-      NULL|MdeModulePkg/Library/BootManagerUiLib/BootManagerUiLib.inf
-      NULL|MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerUiLib.inf
-  }
-'''
+SETUP = Path(__file__).resolve().parents[1] / 'uefi/platforms/pianoProductPkg'
+SETUP_FDF = (SETUP / 'Setup.fdf.inc').read_text()
+SETUP_DSC_ADDITIONS = '\n' + (SETUP / 'Setup.dsc.inc').read_text()
 
 
 def argument_parser():
@@ -625,7 +597,7 @@ def main():
             '  INF ShellPkg/Application/Shell/Shell.inf\n!include SiliciumPkg/Common.fdf.inc')
     if args.ufs_setup:
         text=text.replace('!include SiliciumPkg/Common.fdf.inc',
-            ''.join('  INF '+module+'\n' for module in SETUP_FV_MODULES)+'!include SiliciumPkg/Common.fdf.inc')
+            SETUP_FDF + '!include SiliciumPkg/Common.fdf.inc')
     if args.usb_debug:
         # Real EDK2 SDT service; no invented USB AML or fake success protocol.
         text=text.replace('!include SiliciumPkg/Common.fdf.inc',

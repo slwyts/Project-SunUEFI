@@ -5,7 +5,6 @@
 /artifacts/
 uefi/platforms/pianoGuiPkg/
 uefi/platforms/pianoLinuxPkg/
-uefi/platforms/pianoProductPkg/
 __pycache__/
 *.pyc
 uefi/handoff/bootshim/BootShim.bin

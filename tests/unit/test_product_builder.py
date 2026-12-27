@@ -1,5 +1,4 @@
 """Product assembly declarations and actual shared source wiring, no device."""
-import importlib.util
 import json
 from pathlib import Path
 import sys
@@ -43,8 +42,10 @@ class ProductBuilderTests(unittest.TestCase):
         self.assertNotIn('RamApp.c',inf)
         for forbidden in ('PianoUsbUfsFetch.c','PianoUsbRamBoot.c','PianoUfsWriteTest.c','PianoDmaSelfTest.c'):
             self.assertNotIn(forbidden,inf)
+        flags = product.compile_flags(ROOT / product.PLATFORM, '0')
         for required in ('PIANO_USB_SERVICE=1','PIANO_USB_EP0=1','PIANO_USB_FASTBOOT=1','PIANO_USB_SCREENSHOT=1','PIANO_USB_UFS_FETCH=1','PIANO_USB_RAM_BOOT=1','PIANO_UFS_BLOCKIO=1','PIANO_USB_HOST=1'):
-            self.assertIn(required,product.PRODUCT_FLAGS)
+            self.assertIn(required, flags)
+        self.assertIn('PIANO_PRODUCT_DISPLAY_TEST=0', flags)
 
     def test_enabled_contract_does_not_claim_incomplete_backends_ready(self):
         contract=validate(json.loads((ROOT/'config/piano-product.json').read_text()))
@@ -73,11 +74,11 @@ class ProductBuilderTests(unittest.TestCase):
             self.assertNotIn(forbidden,source)
 
     def test_smbios_modules_and_library_wiring(self):
-        self.assertEqual(
-            product.SMBIOS_MODULES,
-            ('MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf',
-             'SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf'),
-        )
+        platform = ROOT / product.PLATFORM
+        fdf = (platform / 'pianoProduct.fdf').read_text().splitlines()
+        for module in ('MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf',
+                       'SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf'):
+            self.assertEqual(fdf.count('  INF ' + module), 1)
         smbios_dir = ROOT / 'uefi/components/smbios'
         inf = (smbios_dir / 'PianoSmBiosTableLib.inf').read_text()
         src = (smbios_dir / 'PianoSmBiosTableLib.c').read_text()
@@ -85,10 +86,10 @@ class ProductBuilderTests(unittest.TestCase):
         self.assertIn('MiscChassisTablet', src)
         self.assertIn('"Xiaomi Pad"', src)
         self.assertIn('"Qualcomm"', src)
-        builder_src = (ROOT / 'tools/prepare_product.py').read_text()
-        self.assertIn('SmBiosTableLib|pianoProductPkg/Library/PianoSmBiosTableLib/PianoSmBiosTableLib.inf', builder_src)
-        self.assertIn('PcdFirmwareVendor|L"Project SunUEFI"', builder_src)
-        self.assertIn('PcdFirmwareVersionString|L"SunUEFI"', builder_src)
+        dsc = (platform / 'pianoProduct.dsc').read_text()
+        self.assertIn('SmBiosTableLib|pianoProductPkg/Library/PianoSmBiosTableLib/PianoSmBiosTableLib.inf', dsc)
+        self.assertIn('PcdFirmwareVendor|L"Project SunUEFI"', dsc)
+        self.assertIn('PcdFirmwareVersionString|L"SunUEFI"', dsc)
 
     def test_actual_prepared_manifest_if_present_has_all_shared_bindings(self):
         workspace = active_root(ROOT)
@@ -100,7 +101,10 @@ class ProductBuilderTests(unittest.TestCase):
         self.assertEqual(set(data['backends']),set(contract['features']))
         self.assertTrue(data['simpleinit']['product_gui_pump'])
         self.assertEqual(data['sources'], list(product_sources(ROOT)))
-        dsc=(workspace/'uefi/platforms/pianoProductPkg/pianoProduct.dsc').read_text()
+        for source, name in product.platform_inputs(ROOT):
+            self.assertEqual((workspace / product.PREPARED_PLATFORM / name).read_bytes(),
+                             source.read_bytes(), str(name))
+        dsc=(workspace/product.PREPARED_PLATFORM/'pianoProduct.dsc').read_text()
         self.assertIn('LibraryClasses.common.DXE_CORE',dsc)
         self.assertIn('PianoProductPumpLib/PianoProductPumpLib.inf',dsc)
         self.assertIn('ProductCore/ProductCore.inf',dsc)

@@ -33,18 +33,21 @@ index 6198ccc00cc65cdca0c3b1ceb4d4b0f24d20f999..4e73642e75186521249574e2ff818e53
 +../usr/share/fonts/NotoSansCJKsc-Regular.otf
 \ No newline at end of file
 diff --git a/src/boot/exit.c b/src/boot/exit.c
-index 4d6900c990e2eff7bb7f408d7eb92c8deca581c8..860ccb3a033a166788b3ca1b689c50ffe00ac0f8 100644
+index 4d6900c990e2eff7bb7f408d7eb92c8deca581c8..0c3508734c1788ebc7c63dda7cfc88403b05ad8a 100644
 --- a/src/boot/exit.c
 +++ b/src/boot/exit.c
-@@ -11,8 +11,11 @@
+@@ -10,9 +10,14 @@
+ #include<Library/BootLogoLib.h>
  #include<Library/UefiBootServicesTableLib.h>
  #include"boot.h"
- 
-+extern VOID PianoCancelSnapshot (VOID);
++#include"confd.h"
 +
++extern VOID PianoCancelSnapshot (VOID);
+ 
  int run_boot_exit(boot_config*boot){
  	if(!boot->splash[0])BootLogoEnableLogo();
 +	PianoCancelSnapshot();
++	confd_quit();
  	gBS->Exit(gImageHandle,EFI_ABORTED,0,NULL);
  	return -1;
  }
@@ -136,7 +139,7 @@ index a711161a36673a0faac780e950e8f4524cc963f4..6198a627e15dfb241a34b812ed5d428b
  	data->ry=data->touch->Mode->AbsoluteMaxY;
  	tlog_debug("found new uefi absolute %p",data->touch);
 diff --git a/src/gui/gui_init.c b/src/gui/gui_init.c
-index 136d0a50d84e355f923c6b403bab562800e020d1..7d68c7d51f6262c89cc609a751a767e6e47f7e1e 100644
+index 136d0a50d84e355f923c6b403bab562800e020d1..e7fbb73d8c193a5e37e136b0d30c63fdf22094d3 100644
 --- a/src/gui/gui_init.c
 +++ b/src/gui/gui_init.c
 @@ -41,6 +41,7 @@
@@ -147,7 +150,18 @@ index 136d0a50d84e355f923c6b403bab562800e020d1..7d68c7d51f6262c89cc609a751a767e6
  #define TAG "gui"
  
  // gui dpi
-@@ -338,6 +339,9 @@ static void gui_enter_sleep(){
+@@ -327,9 +328,7 @@ extern bool conf_store_changed;
+ static void conf_save_cb(lv_timer_t*t __attribute__((unused))){
+ 	if(!conf_store_changed)return;
+ 	int r=confd_save_file(NULL);
+-	if(r!=0||errno!=0)return;
+-	tlog_debug("config changed");
+-	conf_store_changed=false;
++	if(r==0&&errno==0)conf_store_changed=false;
+ }
+ 
+ static void gui_enter_sleep(){
+@@ -338,6 +337,9 @@ static void gui_enter_sleep(){
  #endif
  
  uint32_t custom_tick_get(void){
@@ -157,7 +171,7 @@ index 136d0a50d84e355f923c6b403bab562800e020d1..7d68c7d51f6262c89cc609a751a767e6
  	static uint64_t start_ms=0;
  	uint64_t cur_ms;
  	errno=0;
-@@ -383,6 +387,7 @@ uint32_t custom_tick_get(void){
+@@ -383,6 +385,7 @@ uint32_t custom_tick_get(void){
  	#endif
  	if(start_ms==0)start_ms=cur_ms;
  	return cur_ms-start_ms;
@@ -165,7 +179,7 @@ index 136d0a50d84e355f923c6b403bab562800e020d1..7d68c7d51f6262c89cc609a751a767e6
  }
  
  int gui_screen_init(){
-@@ -506,7 +511,14 @@ int gui_main(){
+@@ -506,7 +509,14 @@ int gui_main(){
  		xlua_run_confd(gui_global_lua,TAG,"lua.on_gui_pre_main");
  	#endif
  	uint32_t time=30;
@@ -180,7 +194,7 @@ index 136d0a50d84e355f923c6b403bab562800e020d1..7d68c7d51f6262c89cc609a751a767e6
  		// 10 seconds inactive sleep
  		if(lv_disp_get_inactive_time(NULL)<10000||!cansleep){
  			MUTEX_LOCK(gui_lock);
-@@ -514,10 +526,26 @@ int gui_main(){
+@@ -514,10 +524,26 @@ int gui_main(){
  			guidrv_taskhandler();
  			MUTEX_UNLOCK(gui_lock);
  		}else gui_enter_sleep();
@@ -274,53 +288,55 @@ index d11dbb74f3c28e9bc526d2fa7b56417f399b32b3..eba6cf38faa1dd3a61208fa608f7c6ce
  
  static void exit_boot_services(void){
 diff --git a/src/main/SimpleInitMain.inf b/src/main/SimpleInitMain.inf
-index 543190944ddd755b9002bc8fb8f8ad5561dc9c79..c3f68344308fb93dfe2d70107d6799619090a54c 100644
+index 543190944ddd755b9002bc8fb8f8ad5561dc9c79..3dec5ec2672cbe0c66044cfc62063b04b57f2658 100644
 --- a/src/main/SimpleInitMain.inf
 +++ b/src/main/SimpleInitMain.inf
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,8 @@
    SimpleInit.dec
  
  [LibraryClasses]
++  UefiRuntimeServicesTableLib
 +  LodePNG
    LuaLib
    DebugLib
    UefiBootManagerLib
-@@ -45,6 +46,7 @@
+@@ -45,6 +47,8 @@
    gSimpleInitTokenSpaceGuid.PcdLoggerdUseConsole
  
  [Sources]
++  piano_language.c
 +  PianoSnapshot.c
    # UEFI entry point
    uefimain.c
    dump.c
 diff --git a/src/main/uefimain.c b/src/main/uefimain.c
-index 19601167803ac97efafe90fcd636380346a924e1..b79b578bc49e7d485282b03c6017ef4e1d3b9e52 100644
+index 19601167803ac97efafe90fcd636380346a924e1..852475c73cd33a64c33a74567d3a8ea17255d72e 100644
 --- a/src/main/uefimain.c
 +++ b/src/main/uefimain.c
-@@ -24,6 +24,8 @@
+@@ -24,6 +24,9 @@
  #include"gui/splash.h"
  #define TAG "main"
  
 +extern VOID PianoScheduleSnapshot (VOID);
 +extern VOID PianoCancelSnapshot (VOID);
++extern const char*piano_platform_language(void);
  int main_retval=0;
  jmp_buf main_exit;
  extern int bootmenu_draw();
-@@ -37,6 +39,13 @@ static int post_main(){
- 	int r;
- 	logger_set_console(PcdGetBool(PcdLoggerdUseConsole));
- 	confd_init();
-+	confd_set_string("language", "zh_CN.UTF-8");
+@@ -53,8 +56,12 @@ static int post_main(){
+ 	boot_load_drivers();
+ 
+ 	gui_splash_set_text(true,_("Initializing I18N locale..."));
 +#if defined(PIANO_PRODUCT_GUI_PUMP) && PIANO_PRODUCT_GUI_PUMP
-+	confd_set_integer("boot.timeout", -1);
++	lang_set(piano_platform_language());
 +#else
-+	confd_set_integer("boot.timeout", 150);
+ 	char*lang=confd_get_string("language",NULL);
+ 	if(lang)lang_set(lang);
 +#endif
-+	confd_set_boolean("gui.driver.pointer.use_first", false);
- 	logger_init();
- 	tlog_notice("initialize simple-init");
- 	tlog_debug("simple init main entry point at %p",&UefiMain);
-@@ -79,6 +88,7 @@ static int post_main(){
+ 	lang_init_locale();
+ 
+ 	gui_splash_set_text(true,_("Initializing Boot Manager..."));
+@@ -79,6 +86,7 @@ static int post_main(){
  EFI_STATUS EFIAPI UefiMain(IN EFI_HANDLE ih,IN EFI_SYSTEM_TABLE*st){
  	REPORT_STATUS_CODE(EFI_PROGRESS_CODE,(EFI_SOFTWARE_DXE_BS_DRIVER|EFI_SW_PC_USER_SETUP));
  
@@ -328,11 +344,12 @@ index 19601167803ac97efafe90fcd636380346a924e1..b79b578bc49e7d485282b03c6017ef4e
  	EfiBootManagerConnectAll();
  	EfiBootManagerRefreshAllBootOption();
  	DEBUG((EFI_D_INFO,"Initialize SimpleInit GUI...\n"));
-@@ -87,6 +97,7 @@ EFI_STATUS EFIAPI UefiMain(IN EFI_HANDLE ih,IN EFI_SYSTEM_TABLE*st){
+@@ -87,6 +95,8 @@ EFI_STATUS EFIAPI UefiMain(IN EFI_HANDLE ih,IN EFI_SYSTEM_TABLE*st){
  	main_retval=0;
  	if(setjmp(main_exit)==0)
  		main_retval=post_main();
 +	PianoCancelSnapshot();
++	confd_quit();
  	return main_retval;
  }
  #endif

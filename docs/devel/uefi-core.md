@@ -4,15 +4,16 @@
 
 ## 固件构建与组装
 
-固件通过 `./build.sh uefi` 构建。其流程在 `build/firmware-workspace/` 独立工作区中进行，不改动 `upstream/` 中的上游子模块：
+运行 `./build.sh uefi` 时，所有上游修改和编译都在 `build/firmware-workspace/` 副本里进行。
 
-1. `tools/apply_firmware_patches.py` 按[补丁清单](../../patches/firmware/series.json)修改工作区中的上游源码，包括菜单导航与退出处理。
-2. `tools/prepare_product_handoff.py`、`prepare_product_pump.py` 和 `prepare_nv_runtime_guard.py` 接入晚期身份检查、事件分发与变量写入保护。`prepare_product_ui.py` 校验界面源码并准备本地菜单和字库。
-3. `tools/build_simpleinit.sh --product-gui-pump` 编译 SimpleInit 图形菜单。
-4. `tools/prepare_product.py` 以 `uefi/platforms/pianoProbePkg` 为基线，按 [ProductCore.inf](../../uefi/components/product-support/Applications/ProductCore/ProductCore.inf) 的 `[Sources]` 准备源文件，生成 `pianoProductPkg`。
-5. `tools/build_stage0.sh product` 编译生成固件，`tools/build_integrity.py` 核对输入输出完整性，由 `tools/package_product.py` 封装生成产品镜像。
+1. `tools/apply_firmware_patches.py` 按[补丁清单](../../patches/firmware/series.json)应用 Mu 和 SimpleInit 的改动，包括启动交接、事件分发、变量写入保护和菜单导航。
+2. 构建工具校验补丁修改后的文件，复制本地库、菜单和字库，再由 `tools/build_simpleinit.sh` 编译图形菜单。
+3. `tools/prepare_product.py` 将平台文件、组件和核心源码复制到工作区的 `build/product/pianoProductPkg/`，生成原厂驱动清单 `NativeDrivers.fdf.inc`，再把完整平台复制到 Mu 的 `Platforms/Xiaomi/` 下。
+4. `tools/build_stage0.sh product` 编译固件，`tools/build_integrity.py` 核对输入与输出，`tools/package_product.py` 封装镜像。
 
-新增核心源文件时，把 `.c` 文件放进 `uefi/core/` 对应子目录或 `uefi/components/<组件名>/`，在 `[Sources]` 中按编译顺序写入文件名。文件名必须唯一。系统加载器和晚期交接代码保留相对路径，分别使用 `Components/os-boot/` 和 `LateHandoff/` 前缀。运行 `./build.sh uefi` 后，可在 `artifacts/product/manifest.json` 的 `sources` 中核对完整清单。
+修改产品平台时，直接编辑 [pianoProduct.dsc](../../uefi/platforms/pianoProductPkg/pianoProduct.dsc) 中的组件、库和编译选项，以及 [pianoProduct.fdf](../../uefi/platforms/pianoProductPkg/pianoProduct.fdf) 中的固件卷布局和装入顺序。设置界面的公共配置在同目录的 `Setup.dsc.inc` 和 `Setup.fdf.inc`。
+
+新增核心源文件时，把 `.c` 文件放进 `uefi/core/` 对应子目录或 `uefi/components/<组件名>/`，在 [ProductCore.inf](../../uefi/components/product-support/Applications/ProductCore/ProductCore.inf) 的 `[Sources]` 中按编译顺序写入文件名。文件名必须唯一。系统加载器和晚期交接代码保留相对路径，分别使用 `Components/os-boot/` 和 `LateHandoff/` 前缀。运行 `./build.sh uefi` 后，可在 `artifacts/product/manifest.json` 的 `sources` 中核对完整清单。
 
 ## 固件启动流程
 
@@ -177,4 +178,5 @@ UKI 失败后的后备。它与产品 UKI 共用资源退出检查；UEFI Fastbo
 | `uefi/handoff/bootshim/` | 引导垫片与早期内存环境搭建 |
 | `uefi/handoff/early-memory/` | 冷启动对象扫描与早期内存描述符解析 |
 | `uefi/platforms/pianoPkg/` | 基础平台描述与组件基准引用 |
-| `uefi/platforms/pianoProbePkg/` | 诊断平台与产品固件组装模板 |
+| `uefi/platforms/pianoProbePkg/` | 诊断平台与共用库 |
+| `uefi/platforms/pianoProductPkg/` | 产品固件的 DSC、FDF 和设置界面配置 |

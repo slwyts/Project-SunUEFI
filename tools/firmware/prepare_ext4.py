@@ -57,4 +57,3 @@ def prepare(root, target):
     text = inf.read_text().replace('$(MODULE_DIR)', destination.resolve().as_posix())
     inf.write_text(text.replace('  # LWEXT4_SOURCES', ''.join('  ' + name + '\n' for name in sources)))
     (destination / 'SOURCE.json').write_text(json.dumps(config, indent=2) + '\n')
-    return 'pianoProductPkg/Library/PianoExt4Lib/PianoExt4Lib.inf'
