@@ -123,7 +123,7 @@ DENIAL_OS_FILES = {
     *DENIAL_OS_PREFIXES,
 }
 
-# Per-distro / per-desktop narrow routing rules (checked in order after full/non-product).
+# Specific recipes take precedence over shared directory prefixes.
 SCOPED_RULES = (
     # Debian GNOME specific
     (
@@ -193,7 +193,7 @@ SCOPED_RULES = (
             'tools/prepare_steam_runtime.py', 'tools/stage_steamos_desktop.py',
         },
         (
-            'linux/desktops/steamos/',
+            'linux/desktops/steamos/', 'linux/bsp/steamos/',
             'patches/gamescope/', 'patches/steamos-manager/',
             'patches/kwin/6.6.5/', 'patches/kscreen/', 'patches/powerdevil/',
             'patches/gtk/', 'patches/ibus/', 'patches/webrtc-audio-processing/',
@@ -205,7 +205,7 @@ SCOPED_RULES = (
     (
         {
             'config/ubuntu.json', 'linux/rootfs/ubuntu.json',
-            'tools/build_ubuntu_rootfs.py',
+            'tools/build_ubuntu_rootfs.py', 'linux/bsp/patches/mesa/series-ubuntu.json',
         },
         (),
         UBUNTU_TARGETS,
@@ -220,7 +220,14 @@ SCOPED_RULES = (
         FEDORA_TARGETS,
     ),
     (
-        {'tools/build/policy-rc.d', 'linux/packaging/debian/service.rules'},
+        {'patches/piano-sensors/5/series-rpm-pacman.json',
+         'patches/piano-sensors/5/0001-rpm-pacman-runtime.patch'},
+        ('linux/packaging/piano-sensors/',),
+        (*FEDORA_TARGETS, *ARCH_TARGETS, 'steamos'),
+    ),
+    (
+        {'tools/build/policy-rc.d', 'linux/packaging/debian/service.rules',
+         'linux/bsp/patches/mesa/debian-rules.patch'},
         ('linux/packaging/bsp/debian/', 'linux/packaging/camera/debian/',
          'linux/packaging/keyboard-auth/debian/'),
         (*DEBIAN_TARGETS, *UBUNTU_TARGETS),
@@ -231,16 +238,23 @@ SCOPED_RULES = (
             'tools/build_release_rootfs.py',
             'tools/desktop/debian_package.py', 'tools/build/debian.py',
             'tools/build/debian_snapshot.py', 'upstream/debian-piano-current',
+            'linux/bsp/patches/mesa/series-debian.json', 'linux/bsp/patches/mesa/debian-install.patch',
         },
-        ('patches/pipewire/1.6.11/',),
+        ('patches/pipewire/1.6.11/', 'patches/debian-piano/'),
         DEBIAN_TARGETS,
     ),
     # Arch-family shared build scripts
-    ({'tools/stage_arch_piano.py'}, (), (*ARCH_TARGETS, 'steamos')),
+    (
+        {'tools/stage_arch_piano.py', 'tools/build_arch_package.py', 'tools/package/pkgbuild-sources.sh',
+         'tools/build_arch_ffmpeg.py', 'tools/build/arch_mesa.py',
+         'linux/bsp/patches/mesa/series-arch.json', 'linux/bsp/patches/mesa/PKGBUILD.patch'},
+        ('linux/bsp/arch/ffmpeg/', 'linux/bsp/arch/piano-sensors/'),
+        (*ARCH_TARGETS, 'steamos'),
+    ),
     (
         {
             'tools/build_nyarch_rootfs.py',
-            'tools/build/arch_mesa.py', 'tools/desktop/libcamera_arch.py',
+            'tools/desktop/libcamera_arch.py',
             'tools/desktop/pipewire_arch.py',
         },
         ('patches/pipewire/1.6.12/',),
@@ -334,21 +348,10 @@ def select(files, manual=None):
             continue
         if name.endswith(('.md', '.txt')) and name not in FULL_FILES and not name.startswith(('linux/bsp/', 'config/')):
             continue
-        if name == 'config/keys/fedora-45-primary.asc' or name.startswith('linux/bsp/fedora/'):
-            selected.update(FEDORA_TARGETS)
-            continue
-        if name.startswith('linux/bsp/steamos/'):
-            selected.add('steamos')
-            continue
-        if (name.startswith('linux/bsp/arch/ffmpeg/') or
-                name in ('tools/build_arch_package.py', 'tools/package/pkgbuild-sources.sh',
-                         'tools/build_arch_ffmpeg.py')):
-            selected.update((*ARCH_TARGETS, 'steamos'))
-            continue
         if name in DENIAL_OS_FILES or name.startswith(DENIAL_OS_PREFIXES):
             selected.add('denial-os')
             continue
-        if name in FULL_FILES or _matches_prefix(name, FULL_PREFIXES):
+        if name in FULL_FILES:
             return DISTROS.copy()
         if name in UEFI_FILES or _matches_prefix(name, UEFI_PREFIXES):
             selected.add('uefi')
@@ -364,7 +367,7 @@ def select(files, manual=None):
                 break
         if matched:
             continue
-        if _matches_prefix(name, FALLBACK_FULL_PREFIXES):
+        if _matches_prefix(name, FULL_PREFIXES) or _matches_prefix(name, FALLBACK_FULL_PREFIXES):
             return DISTROS.copy()
 
     # Keep SunUEFI-ESP and all published rootfs images on a single kernel release:

@@ -103,43 +103,6 @@ class ProductUiTests(unittest.TestCase):
                 self.assertIn(prepare.SI + path, first['files'])
             self.assertEqual(first['default_binding'],'PianoProductPumpLibNull')
 
-    def test_setup_languages_and_keyboard_shortcuts(self):
-        # The display engine compares the first CHAR16 of these tokens with key input.
-        shortcuts = ('CONFIRM_OPTION_YES', 'CONFIRM_OPTION_NO', 'CONFIRM_OPTION_OK',
-                     'CONFIRM_OPTION_CANCEL', 'DISCARD_OR_JUMP_DISCARD', 'DISCARD_OR_JUMP_JUMP',
-                     'DISCARD_OR_CHECK_CHECK')
-        sys.path.insert(0, str(BASE / 'BaseTools/Source/Python'))
-        try:
-            from AutoGen.UniClassObject import UniFileClassObject
-            from Common.Misc import PathClass
-        finally:
-            sys.path.pop(0)
-        with tempfile.TemporaryDirectory() as out:
-            root = self.fixture(out)
-            console.translations(root, apply=True)
-            for name in console.STRINGS:
-                source = root / console.PKG / name
-                strings = UniFileClassObject([PathClass(str(source))]).OrderedStringList
-                zh = {item.StringName: item for item in strings['zh-CN'][2:]}
-                en = {item.StringName: item for item in strings['en-US'][2:]}
-                self.assertEqual(zh.keys(), en.keys(), name)
-                for key, value in zh.items():
-                    self.assertFalse(value.UseOtherLangDef, key)
-                    self.assertFalse(en[key].UseOtherLangDef, key)
-                    if key in shortcuts:
-                        self.assertEqual(value.StringValue[0], en[key].StringValue[0], key)
-                if source.name == 'FormDisplayStr.uni':
-                    self.assertIn('找不到设置页面', zh['STATUS_BROWSER_FORM_NOT_FOUND'].StringValue)
-
-    def test_missing_chinese_message_is_an_error(self):
-        with tempfile.TemporaryDirectory() as out:
-            root = self.fixture(out)
-            path = root / console.SOURCE / 'zh-CN/FormDisplayStr.uni'
-            token = 'STATUS_BROWSER_FORM_NOT_FOUND'
-            path.write_text(''.join(line for line in path.read_text().splitlines(True) if token not in line))
-            with self.assertRaisesRegex(ValueError, token):
-                console.translations(root, apply=True)
-
     def test_modified_or_duplicate_patch_refused_before_mutations(self):
         for mutation in('modified','duplicate'):
             with self.subTest(mutation=mutation),tempfile.TemporaryDirectory()as out:

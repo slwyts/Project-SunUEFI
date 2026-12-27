@@ -22,7 +22,7 @@ jobs:
           cargo --version
           packages=(acpica-tools alsa-utils binutils-aarch64-linux-gnu build-essential clang cpio
             debhelper libarchive-dev libarchive-tools libjpeg-dev libssl-dev libyuv-dev m4
-            makepkg pacman-package-manager rpm systemd-boot-efi systemd-boot-tools
+            lld llvm makepkg pacman-package-manager patch qemu-system-arm rpm systemd-boot-efi systemd-boot-tools
             systemd-ukify zstd)
           apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20
             -o Acquire::https::Timeout=20 -o Acquire::Languages=none)
@@ -47,7 +47,7 @@ jobs:
       - name: Check out fixed test sources
         run: |
           git submodule update --init --depth 1 -- upstream/Mu-Silicium \
-            upstream/debian-piano-current upstream/audioreach-topology
+            upstream/debian-piano-current upstream/piano-sensors-current upstream/audioreach-topology
           git -C upstream/Mu-Silicium submodule update --init --depth 1 -- Mu_Basecore
           git -C upstream/Mu-Silicium/Mu_Basecore submodule update --init --depth 1 \
             -- MdePkg/Library/BaseFdtLib/libfdt

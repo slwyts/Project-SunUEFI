@@ -1,5 +1,6 @@
 """Actual Git change lists select only affected product builds; full builds stay explicit."""
 from pathlib import Path
+import json
 import os
 import subprocess
 import sys
@@ -15,6 +16,23 @@ PRODUCTS = ['debian-gnome', 'debian-kde', 'ubuntu-26.10', 'fedora-gnome', 'fedor
 
 
 class CiBuildTargetsTests(unittest.TestCase):
+    def test_native_recipe_changes_rebuild_all_users_of_each_patch(self):
+        manifests = [ROOT / 'patches/debian-piano/series.json',
+                     ROOT / 'patches/piano-sensors/5/series-rpm-pacman.json',
+                     *(ROOT / 'linux/bsp/patches/mesa').glob('series-*.json')]
+        users = {}
+        for path in manifests:
+            series = json.loads(path.read_text())
+            for item in (path, *(path.parent / row['file'] for row in series['patches'])):
+                users.setdefault(item, set()).update(series['targets'])
+        for path, expected in users.items():
+            with self.subTest(path=path):
+                self.assertEqual(set(targets.select([path.relative_to(ROOT).as_posix()])), expected)
+        self.assertEqual(targets.select(['linux/packaging/piano-sensors/Makefile']),
+                         ['fedora-gnome', 'fedora-kde', 'nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'])
+        self.assertEqual(targets.select(['tools/build/arch_mesa.py']),
+                         ['nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'])
+
     def test_arch_images_share_two_abi_matched_provider_sets(self):
         for target in ('nyarch-gnome', 'arch-kde', 'denial-os', 'steamos'):
             selected = targets.select([], target)
