@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+
+# The ARM64 service payload has already been installed into debian/$(PACKAGE).
+export DEB_HOST_ARCH := arm64
+export DEB_RULES_REQUIRES_ROOT := no
+
+.PHONY: binary
+binary:
+	dh_installsystemd -p$(PACKAGE) $(UNIT)
+	dh_installdeb -p$(PACKAGE)
+	dh_gencontrol -p$(PACKAGE) $(if $(KERNEL_VERSION),-- -Vsunuefi:KernelVersion=$(KERNEL_VERSION))
+	dpkg-deb --root-owner-group --build debian/$(PACKAGE) .

@@ -1,0 +1,14 @@
+Source: piano-camera
+Section: video
+Priority: optional
+Maintainer: Project SunUEFI <slwyts@tuta.io>
+Build-Depends: debhelper-compat (= 13)
+Rules-Requires-Root: no
+Homepage: https://github.com/slwyts/Project-SunUEFI
+
+Package: piano-camera
+Architecture: arm64
+Depends: ${misc:Depends}, init-system-helpers, systemd, udev, kmod, piano-device-config,
+ wireplumber (>= 0.5), linux-image-piano (>= ${sunuefi:KernelVersion})
+Description: Camera service and controls for the Xiaomi Pad 8 Pro
+ Provides the current V4L2 loopback camera streams and controls.

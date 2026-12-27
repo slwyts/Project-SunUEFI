@@ -196,17 +196,17 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
             if plan['format'] == 'debian':
                 control = payload / 'DEBIAN'
                 control.mkdir()
-                (control / 'control').write_text(
-                    f'Package: {package_name}\nVersion: {version}-{revision}\nArchitecture: all\n'
-                    f'Maintainer: Project SunUEFI <slwyts@tuta.io>\nDescription: {description}\n' +
-                    ('Depends: ' + depends + '\n' if depends else ''))
+                (control / 'control').write_text(render(
+                    ROOT / 'linux/packaging/kernel/debian/boot.control.in',
+                    package=package_name, version=f'{version}-{revision}',
+                    description=description, depends=depends or None))
                 conffiles = [path for path in payload.rglob('*')
                              if path.is_file() and path.relative_to(payload).parts[0] == 'etc']
                 if conffiles:
                     (control / 'conffiles').write_text(''.join(
                         '/' + path.relative_to(payload).as_posix() + '\n' for path in conffiles))
                 if package_name == 'piano-boot-config':
-                    (control / 'triggers').write_text('activate-noawait update-initramfs\n')
+                    shutil.copyfile(ROOT / 'linux/packaging/debian/initramfs.triggers', control / 'triggers')
                 if package_name == name:
                     postinst = control / 'postinst'
                     postinst.write_text(render(

@@ -1,0 +1,10 @@
+Package: @PACKAGE@
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Project SunUEFI <slwyts@tuta.io>
+Section: @SECTION@
+Priority: optional
+Depends: @DEPENDS@
+Installed-Size: @INSTALLED_SIZE@
+Description: @DESCRIPTION@
+ @DETAIL@

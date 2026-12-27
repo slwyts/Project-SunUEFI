@@ -88,11 +88,10 @@ def package_debian(work, output, module, payload, name, version, release, kernel
                              for path in tree.rglob('*'))
     control = tree / 'DEBIAN'
     control.mkdir()
-    (control / 'control').write_text(
-        f'Package: {name}\nVersion: {version}\nArchitecture: arm64\n'
-        'Maintainer: Project SunUEFI <slwyts@tuta.io>\nSection: kernel\nPriority: optional\n'
-        f'Installed-Size: {installed_size}\nDepends: {kernel[0]} (= {kernel[1]}), kmod\n'
-        f'Description: {DESCRIPTION}\n')
+    (control / 'control').write_text(render(
+        ROOT / 'linux/packaging/kernel/debian/v4l2loopback.control.in',
+        package=name, version=version, installed_size=installed_size,
+        kernel=kernel[0], kernel_version=kernel[1], description=DESCRIPTION))
     for script in ('postinst', 'postrm'):
         path = control / script
         path.write_text(render(KERNEL_HOOKS / f'debian/v4l2loopback.{script}.in', kernel_release=release))

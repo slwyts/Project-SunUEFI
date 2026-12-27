@@ -1,0 +1,5 @@
+piano-camera (@VERSION@) unstable; urgency=medium
+
+  * Package the Piano camera service and control tool.
+
+ -- Project SunUEFI <slwyts@tuta.io>  @DATE@

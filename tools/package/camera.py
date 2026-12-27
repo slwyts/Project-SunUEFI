@@ -1,7 +1,5 @@
 """Build and verify the independent Piano camera userspace packages."""
 import argparse
-from datetime import datetime, timezone
-from email.utils import format_datetime
 import fcntl
 import hashlib
 import io
@@ -10,7 +8,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import shlex
 import shutil
 import stat
 import subprocess
@@ -32,7 +29,6 @@ import package_bsp
 
 NAME = 'piano-camera'
 DESCRIPTION = 'Camera service and controls for the Xiaomi Pad 8 Pro'
-MAINTAINER = 'Project SunUEFI <slwyts@tuta.io>'
 URL = 'https://github.com/slwyts/Project-SunUEFI'
 UNIT = 'piano-camerad.service'
 COPYRIGHT = 'usr/share/doc/piano-camera/copyright'
@@ -52,7 +48,7 @@ def cache_digest():
     inputs = source_identity(ROOT, (
         'tools/package/camera.py', 'tools/build_piano_runtime_helpers.py',
         'tools/build/cache.py', 'tools/package/archive.py', 'tools/package_bsp.py',
-        *package_bsp.NATIVE_HOOK_INPUTS,
+        *package_bsp.NATIVE_RECIPE_INPUTS, 'linux/packaging/camera/debian',
         'linux/userspace/camera', 'linux/bsp/optional/camera', 'patches/demosaic',
     ))
     manifest = json.loads((ROOT / 'linux/bsp/manifest.json').read_text())
@@ -108,51 +104,6 @@ def package_contents(build, files):
     return contents
 
 
-def stage(tree, contents):
-    tree.mkdir(parents=True)
-    for name, (data, mode) in contents.items():
-        destination = tree / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(data)
-        destination.chmod(mode)
-    for directory in (tree, *[path for path in tree.rglob('*') if path.is_dir()]):
-        directory.chmod(0o755)
-
-
-def debian(work, contents, version, kernel_version, epoch, env):
-    source = work / 'debian'
-    tree = source / NAME
-    stage(tree, contents)
-    (source / 'control').write_text(
-        f'Source: {NAME}\nSection: video\nPriority: optional\nMaintainer: {MAINTAINER}\n'
-        'Build-Depends: debhelper-compat (= 13)\nRules-Requires-Root: no\n'
-        f'Homepage: {URL}\n\n'
-        f'Package: {NAME}\nArchitecture: arm64\n'
-        'Depends: ${misc:Depends}, init-system-helpers, systemd, udev, kmod, piano-device-config, '
-        f'wireplumber (>= 0.5), linux-image-piano (>= {kernel_version})\n'
-        f'Description: {DESCRIPTION}\n'
-        ' Provides the current V4L2 loopback camera streams and controls.\n')
-    (source / 'changelog').write_text(
-        f'{NAME} ({version}) unstable; urgency=medium\n\n'
-        '  * Package the Piano camera service and control tool.\n\n'
-        f' -- {MAINTAINER}  {format_datetime(datetime.fromtimestamp(epoch, timezone.utc))}\n')
-    preinst = source / (NAME + '.preinst')
-    preinst.write_text(render(
-        package_bsp.HOOKS / 'native.preinst.in', package=NAME,
-        paths=shlex.join('/' + name for name in sorted(contents)),
-        label='Camera', hint='Check ownership before moving it aside.'))
-    preinst.chmod(0o755)
-    env = {**env, 'DEB_HOST_ARCH': 'arm64', 'DEB_RULES_REQUIRES_ROOT': 'no'}
-    for command in (['dh_installsystemd', '-p' + NAME, UNIT],
-                    ['dh_installdeb', '-p' + NAME],
-                    ['dh_gencontrol', '-p' + NAME]):
-        subprocess.run(command, cwd=work, env=env, check=True)
-    archive = work / f'{NAME}_{version}_arm64.deb'
-    subprocess.run(['dpkg-deb', '--root-owner-group', '--build', tree, archive],
-                   env=env, check=True)
-    return archive
-
-
 def pacman(work, contents, version, revision, kernel_version, epoch, env):
     return package_bsp.native_pacman_package(
         work, contents, version, revision, epoch, env,
@@ -165,7 +116,7 @@ def rpm_archive(work, contents, version, revision, kernel_version, epoch, env):
     from package.rpm_builder import build_rpm
 
     tree = work / 'rpm-tree'
-    stage(tree, contents)
+    package_bsp.stage_native_files(tree, contents)
     return build_rpm(
         work, tree,
         name=NAME,
@@ -227,7 +178,10 @@ def build_package(package_format, output, recipe, build, files, *, version, revi
     recipe.mkdir(parents=True)
     try:
         if package_format == 'debian':
-            archive = debian(recipe.resolve(), contents, full_version, kernel_version, epoch, env)
+            archive = package_bsp.native_debian_package(
+                recipe.resolve(), contents, full_version, epoch, env,
+                recipe='camera', package=NAME, unit=UNIT, label='Camera',
+                hint='Check ownership before moving it aside.', kernel_version=kernel_version)
         elif package_format == 'rpm':
             archive = rpm_archive(recipe.resolve(), contents, version, revision, kernel_version, epoch, env)
         else:

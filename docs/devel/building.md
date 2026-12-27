@@ -356,6 +356,8 @@ SunUEFI 固件和 Android 引导助手使用另一条更新链；安装 Linux �
 
 ### 维护打包脚本
 
+Debian 的 `control`、`rules` 和触发器，以及 RPM 的 [payload.spec](../../linux/packaging/rpm/payload.spec)，放在 [linux/packaging](../../linux/packaging/) 下。相机和键盘认证各自维护软件包依赖，共用 [service.rules](../../linux/packaging/debian/service.rules)。构建工具传入版本、架构和本次打包的文件列表。
+
 内核、设备树和 v4l2loopback 的安装脚本在 [kernel-hooks](../../tools/package/kernel-hooks/)，设备配置、固件、相机和键盘认证的安装脚本在 [bsp-hooks](../../tools/package/bsp-hooks/)。Arch 和 SteamOS 的发行版配方分别放在 [arch](../../linux/bsp/arch/) 和 [steamos](../../linux/bsp/steamos/) 下。
 
 固定脚本直接使用原文件。需要填入版本、架构或文件列表时，用 `.in` 模板和 [package.hooks](../../tools/package/hooks.py) 中的 `render`。它只替换一遍 `@NAME@`，值为 `None` 时省略整行。`$变量` 和 `${变量}` 由 Shell 在运行时展开。把数据填入 Shell 命令前，在调用处用 `shlex.quote` 或 `shlex.join` 处理参数。

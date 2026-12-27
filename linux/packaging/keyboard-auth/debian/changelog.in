@@ -1,0 +1,5 @@
+xiaomi-keyboard-auth (@VERSION@) unstable; urgency=medium
+
+  * Package the Xiaomi Nanosic keyboard MiAuth daemon.
+
+ -- Project SunUEFI <slwyts@tuta.io>  @DATE@

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
+SPEC = Path(__file__).resolve().parents[2] / 'linux/packaging/rpm/payload.spec'
 STANDARD_DIRS = {
     'bin', 'boot', 'dev', 'etc', 'lib', 'lib64', 'opt', 'run', 'sbin', 'srv', 'usr', 'var',
     'etc/apt', 'etc/dracut.conf.d', 'etc/kernel', 'etc/modprobe.d', 'etc/modules-load.d',
@@ -90,62 +91,35 @@ def build_rpm(output_dir, tree, *, name, version, release='1', arch='noarch',
                 if not any(path.iterdir()):
                     files_lines.append('%dir ' + _rpm_escape(abs_path))
 
-    spec_lines = [
-        '%global __os_install_post %{nil}',
-        '%global debug_package %{nil}',
-        '%global _build_id_links none',
-        '%global _binary_payload w3.zstdio',
-        '%global _buildhost sunuefi',
-        '%global clamp_mtime_to_source_date_epoch 1',
-        '%global use_source_date_epoch_as_buildtime 1',
-        'AutoReqProv: no',
-        f'Name: {name}',
-    ]
-    if epoch is not None and str(epoch) != '':
-        spec_lines.append(f'Epoch: {epoch}')
-    spec_lines.extend([
-        f'Version: {sanitize_rpm_version(str(version))}',
-        f'Release: {release}',
-        f'Summary: {summary}',
-        f'License: {license_id}',
-        f'URL: {url}',
-        f'BuildArch: {arch}',
-    ])
-    for req in requires:
-        spec_lines.append(f'Requires: {req}')
-    for prov in provides:
-        spec_lines.append(f'Provides: {prov}')
-    for conf in conflicts:
-        spec_lines.append(f'Conflicts: {conf}')
-    for obs in obsoletes:
-        spec_lines.append(f'Obsoletes: {obs}')
-    spec_lines.extend([
-        '',
-        '%description',
-        description or summary,
-        '',
-        '%install',
-        'mkdir -p %{buildroot}',
-        f'cp -a "{tree}/." %{{buildroot}}/' if tree.is_dir() and any(tree.iterdir()) else ':',
-        '',
-    ])
-    for section, body in (('%pre', pre), ('%post', post), ('%preun', preun), ('%postun', postun)):
-        if body:
-            spec_lines.extend([section, body.rstrip(), ''])
-    spec_lines.append('%files')
-    spec_lines.append('%defattr(-,root,root,-)')
-    spec_lines.extend(files_lines)
-    spec_lines.append('')
+    macros = {
+        'name': name, 'version': sanitize_rpm_version(str(version)),
+        'epoch': epoch, 'release': release, 'arch': arch, 'license': license_id,
+        'summary': summary, 'description': description or summary, 'url': url,
+        'requires': ', '.join(requires), 'provides': ', '.join(provides),
+        'conflicts': ', '.join(conflicts), 'obsoletes': ', '.join(obsoletes),
+    }
 
     with tempfile.TemporaryDirectory(prefix='sunuefi-rpmbuild-') as tmp:
         top = Path(tmp)
         for sub in ('BUILD', 'BUILDROOT', 'RPMS', 'SOURCES', 'SPECS', 'SRPMS'):
             (top / sub).mkdir()
-        spec = top / 'SPECS' / (name + '.spec')
-        spec.write_text('\n'.join(spec_lines))
+        sources = top / 'SOURCES'
+        if files_lines:
+            (sources / 'files').write_text('\n'.join(files_lines) + '\n')
+            macros['files'] = 1
+        for section, body in (('pre', pre), ('post', post), ('preun', preun), ('postun', postun)):
+            if body:
+                # Unlike inline scriptlets, rpmbuild keeps the last newline of -f files.
+                (sources / section).write_text(body.rstrip())
+                macros[section] = 1
+        defines = []
+        for key, value in macros.items():
+            if value is not None and value != '':
+                defines.extend(['--define', f'sunuefi_{key} {value}'])
         build_env = {
             **(env or os.environ),
             'SOURCE_DATE_EPOCH': str(source_date_epoch),
+            'SUNUEFI_RPM_TREE': str(tree) if tree.is_dir() and any(tree.iterdir()) else '',
             'LC_ALL': 'C',
             'TZ': 'UTC',
         }
@@ -153,7 +127,7 @@ def build_rpm(output_dir, tree, *, name, version, release='1', arch='noarch',
             'rpmbuild', '-bb', '--nodeps', '--quiet',
             '--define', f'_topdir {top}',
             '--target', arch,
-            str(spec),
+            *defines, str(SPEC),
         ], env=build_env, check=True)
         rpms = list((top / 'RPMS').rglob('*.rpm'))
         if len(rpms) != 1:

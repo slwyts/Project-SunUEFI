@@ -1,0 +1,6 @@
+Package: @PACKAGE@
+Version: @VERSION@
+Architecture: all
+Maintainer: Project SunUEFI <slwyts@tuta.io>
+Description: @DESCRIPTION@
+Depends: @DEPENDS@

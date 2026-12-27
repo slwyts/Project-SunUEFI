@@ -22,7 +22,7 @@ if str(ROOT / 'tools') not in sys.path:
 from build.cache import atomic_json, sha
 from desktop.package_build import default_jobs
 from package.archive import debian_identity, pacman_info
-from package.hooks import makepkg_config
+from package.hooks import makepkg_config, render
 
 
 RECIPE = ROOT / 'linux/packaging/droidloom'
@@ -434,10 +434,9 @@ def build_debian(work, sysroot, package_version, epoch, env):
         copy_file(debian / 'guest.prerm', debian / ('droidloom-' + component + '.prerm'))
     (debian / 'guest.prerm').unlink()
     timestamp = format_datetime(datetime.fromtimestamp(epoch, timezone.utc))
-    (debian / 'changelog').write_text(
-        f'droidloom ({package_version}) unstable; urgency=medium\n\n'
-        '  * Package Droidloom and its ARM64 Android images.\n\n'
-        f' -- {MAINTAINER}  {timestamp}\n')
+    template = debian / 'changelog.in'
+    (debian / 'changelog').write_text(render(template, version=package_version, date=timestamp))
+    template.unlink()
     command = ['dpkg-buildpackage', '-T', 'binary', '-us', '-uc']
     if sysroot == Path('/'):
         if subprocess.check_output(['dpkg', '--print-architecture'], text=True).strip() != 'arm64':

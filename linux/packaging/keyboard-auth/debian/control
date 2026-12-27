@@ -1,0 +1,14 @@
+Source: xiaomi-keyboard-auth
+Section: utils
+Priority: optional
+Maintainer: Project SunUEFI <slwyts@tuta.io>
+Build-Depends: debhelper-compat (= 13)
+Rules-Requires-Root: no
+Homepage: https://github.com/slwyts/Project-SunUEFI
+
+Package: xiaomi-keyboard-auth
+Architecture: arm64
+Depends: ${misc:Depends}, init-system-helpers, systemd, udev
+Description: Xiaomi Nanosic magnetic keyboard MiAuth service over Linux QTEE
+ Authenticates Xiaomi Nanosic WN8030 magnetic keyboards using the device
+ TrustZone devauth TA over the standard Linux /dev/tee0 interface.

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Inspect, stage and package Piano device support offline."""
 import argparse
+from datetime import datetime, timezone
+from email.utils import format_datetime
 import hashlib
 import io
 import json
@@ -24,11 +26,13 @@ from package.hooks import makepkg_config, render
 
 ROOT = Path(__file__).resolve().parents[1]
 BSP = ROOT / 'linux/bsp'
+RECIPES = ROOT / 'linux/packaging'
 HOOKS = ROOT / 'tools/package/bsp-hooks'
-NATIVE_HOOK_INPUTS = (
+NATIVE_RECIPE_INPUTS = (
     'tools/package/hooks.py', 'tools/package/bsp-hooks/native.preinst.in',
     'tools/package/bsp-hooks/native.PKGBUILD.in', 'tools/package/bsp-hooks/native.rpm-post',
-    'tools/package/makepkg.conf.in',
+    'tools/package/makepkg.conf.in', 'tools/package/rpm_builder.py',
+    'linux/packaging/rpm/payload.spec', 'linux/packaging/debian/service.rules',
 )
 NAME = 'piano-device-config'
 TOUCH_PACKAGE = 'piano-firmware-touch'
@@ -489,34 +493,32 @@ def debian_package(output, tree, report, configuration):
     architecture = report['package_architecture']
     section, detail = {
         TOUCH_PACKAGE: ('non-free-firmware/kernel',
-                        ' Installs stock Novatek touchscreen firmware for BOE and CSOT panels.\n'),
-        DISPLAY_PACKAGE: ('non-free-firmware/kernel', ' Installs locally supplied panel calibration data.\n'),
+                        'Installs stock Novatek touchscreen firmware for BOE and CSOT panels.'),
+        DISPLAY_PACKAGE: ('non-free-firmware/kernel', 'Installs locally supplied panel calibration data.'),
         KEYBOARD_PACKAGE: ('non-free-firmware/kernel',
-                           ' Installs the stock Nanosic keyboard and touchpad controller firmware.\n'),
+                           'Installs the stock Nanosic keyboard and touchpad controller firmware.'),
         FINGERPRINT_PACKAGE: ('non-free-firmware/kernel',
-                              ' Installs the stock signed Goodix application and models.\n'),
-        FINGERPRINT_TOOLS: ('utils', ' Provides piano-fingerprint-ctl for explicit command-line diagnostics.\n'),
-        TOPOLOGY_PACKAGE: ('kernel', ' Provides the topology loaded by the Qualcomm ASoC driver.\n'),
-        POWER_PROFILES_PACKAGE: ('admin', ' Connects the three desktop power modes to TuneD.\n'),
-    }.get(package, ('misc', ' Native runtime, Mesa, firmware and modules are distributed separately.\n'))
-    depends = 'Depends: ' + ', '.join(report['depends']) + '\n' if report['depends'] else ''
-    installed_size = ''
+                              'Installs the stock signed Goodix application and models.'),
+        FINGERPRINT_TOOLS: ('utils', 'Provides piano-fingerprint-ctl for explicit command-line diagnostics.'),
+        TOPOLOGY_PACKAGE: ('kernel', 'Provides the topology loaded by the Qualcomm ASoC driver.'),
+        POWER_PROFILES_PACKAGE: ('admin', 'Connects the three desktop power modes to TuneD.'),
+    }.get(package, ('misc', 'Native runtime, Mesa, firmware and modules are distributed separately.'))
+    installed_size = None
     if package in (*FIRMWARE_PACKAGES, POWER_PROFILES_PACKAGE, FINGERPRINT_TOOLS):
         # Match dpkg-gencontrol: 1 KiB per directory, round up each file.
-        kib = 1 + sum(1 if path.is_dir() else (path.stat().st_size + 1023) // 1024
-                      for path in tree.rglob('*'))
-        installed_size = f'Installed-Size: {kib}\n'
+        installed_size = 1 + sum(1 if path.is_dir() else (path.stat().st_size + 1023) // 1024
+                                 for path in tree.rglob('*'))
     control = tree / 'DEBIAN'
     control.mkdir()
     control.chmod(0o755)
-    (control / 'control').write_text(
-        f"Package: {package}\nVersion: {report['version']}\nArchitecture: {architecture}\n"
-        f'Maintainer: Project SunUEFI <slwyts@tuta.io>\nSection: {section}\nPriority: optional\n'
-        f'{depends}{installed_size}Description: {package_description(package)}\n{detail}')
+    (control / 'control').write_text(render(
+        RECIPES / 'bsp/debian/control.in', package=package, version=report['version'],
+        arch=architecture, section=section, depends=', '.join(report['depends']) or None,
+        installed_size=installed_size, description=package_description(package), detail=detail))
     if configuration:
         (control / 'conffiles').write_text(''.join('/' + name + '\n' for name in configuration))
     if package == KEYBOARD_PACKAGE:
-        (control / 'triggers').write_text('activate-noawait update-initramfs\n')
+        shutil.copyfile(RECIPES / 'debian/initramfs.triggers', control / 'triggers')
     docs = 'usr/share/doc/' + package + '/'
     paths = [*report['payload_files'], docs + 'bsp-manifest.json']
     if package in FIRMWARE_PACKAGES or package == POWER_PROFILES_PACKAGE:
@@ -609,6 +611,37 @@ def makepkg(work, architecture='any', *, env=None):
             os.chown(path, account.pw_uid, account.pw_gid, follow_symlinks=False)
         command = ['runuser', '-u', account.pw_name, '--', *command]
     subprocess.run(command, cwd=work, env=env, stdout=sys.stderr, check=True)
+
+
+def stage_native_files(tree, contents):
+    tree.mkdir(parents=True)
+    for name, (data, mode) in contents.items():
+        destination = tree / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(data)
+        destination.chmod(mode)
+    for directory in (tree, *[path for path in tree.rglob('*') if path.is_dir()]):
+        directory.chmod(0o755)
+
+
+def native_debian_package(work, contents, version, epoch, env, *,
+                          recipe, package, unit, label, hint=None, kernel_version=''):
+    source = RECIPES / recipe / 'debian'
+    debian = work / 'debian'
+    stage_native_files(debian / package, contents)
+    shutil.copyfile(source / 'control', debian / 'control')
+    shutil.copy(RECIPES / 'debian/service.rules', debian / 'rules')
+    timestamp = format_datetime(datetime.fromtimestamp(epoch, timezone.utc))
+    (debian / 'changelog').write_text(render(source / 'changelog.in', version=version, date=timestamp))
+    preinst = debian / (package + '.preinst')
+    preinst.write_text(render(
+        HOOKS / 'native.preinst.in', package=package,
+        paths=shlex.join('/' + name for name in sorted(contents)), label=label, hint=hint))
+    preinst.chmod(0o755)
+    subprocess.run(['make', '-f', 'debian/rules', 'binary', 'PACKAGE=' + package,
+                    'UNIT=' + unit, 'KERNEL_VERSION=' + kernel_version],
+                   cwd=work, env=env, stdout=sys.stderr, check=True)
+    return work / f'{package}_{version}_arm64.deb'
 
 
 def native_pacman_package(work, contents, version, revision, epoch, env, *,
