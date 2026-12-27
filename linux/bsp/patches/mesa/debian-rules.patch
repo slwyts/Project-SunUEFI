@@ -10,4 +10,4 @@
 +	VULKAN_LAYERS += device-select intel-nullhw overlay screenshot vram-report-limit
 @@ -233 +233 @@
 -	dh_auto_install
-+	dh_auto_install -- --skip-subprojects
++	meson install -C build --destdir "$(CURDIR)/debian/tmp" --no-rebuild --skip-subprojects

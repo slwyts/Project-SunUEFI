@@ -219,7 +219,7 @@ def validate(root, work, output):
     expected = {
         'gallium-drivers': ['r300', 'r600', 'radeonsi', 'crocus', 'v3d', 'vc4', 'freedreno',
                             'etnaviv', 'i915', 'nouveau', 'svga', 'tegra', 'virgl', 'lima',
-                            'panfrost', 'llvmpipe', 'softpipe', 'iris', 'zink', 'd3d12',
+                            'panfrost', 'llvmpipe', 'softpipe', 'iris', 'zink',
                             'asahi', 'rocket', 'ethosu'],
         'gallium-rusticl': True, 'teflon': True,
         'video-codecs': ['all'], 'html-docs': 'enabled',

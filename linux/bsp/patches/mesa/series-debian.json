@@ -7,7 +7,7 @@
   "patches": [
     {
       "file": "debian-rules.patch",
-      "sha256": "4387413bf9091d6d0fe56e5ad8d3c685b2d229310a5bc7cab848b7ec89a133de"
+      "sha256": "987b1e3501dcb46620fd5175019c272a1222e58ffb5589feb2111937f984b60b"
     },
     {
       "file": "debian-install.patch",
