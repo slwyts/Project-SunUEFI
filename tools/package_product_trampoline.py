@@ -58,47 +58,29 @@ def stock_kernel(data):
 
 
 def build_selector(output):
-    toolroot = Path(os.environ.get('SUNUEFI_TOOLCHAIN_ROOT', ROOT / 'build/host-tools/usr'))
-    cc, ld, objcopy, nm = (toolroot / 'bin' / name for name in ('clang', 'ld.lld', 'llvm-objcopy', 'llvm-nm'))
+    source = ROOT / 'uefi/handoff/bootselect'
+    toolroot = Path(os.environ.get('SUNUEFI_TOOLCHAIN_ROOT', ROOT / 'build/host-tools/usr')).resolve()
+    tools = toolroot / 'bin'
     environment = {**os.environ, 'LD_LIBRARY_PATH': str(toolroot / 'lib') +
                    (':' + os.environ['LD_LIBRARY_PATH'] if os.environ.get('LD_LIBRARY_PATH') else '')}
-    inc = ROOT / 'upstream/Mu-Silicium/Mu_Basecore/MdePkg/Include'
-    sources = [ROOT / 'uefi/handoff/bootselect' / name for name in (
-        'Entry.S', 'BootSelect.c', 'BootRequest.c', 'AndroidConsole.c',
-        'EarlyTrace.c', 'EarlySplash.c', 'EarlyKeys.c', 'EarlyMmio.S')]
-    sources.append(ROOT / 'uefi/components/product-support/Library/ProductBootManagerLib/ProductSplash.c')
-    trace_id=digest(b''.join(path.read_bytes() for path in sources))[:16]
-    objects = []
-    flags = ['--target=aarch64-linux-gnu', '-O2', '-ffreestanding', '-fno-builtin', '-fno-stack-protector',
-             '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-mgeneral-regs-only', '-mstrict-align', '-fshort-wchar',
-             '-Wall', '-Wextra', '-Werror', '-Wno-misleading-indentation', '-DPIANO_EARLY_SPLASH',
-             '-DPIANO_BOOTSELECT_TRACE_ID="'+trace_id+'"',
-             '-I' + str(inc), '-I' + str(inc / 'AArch64')]
-    for index, source in enumerate(sources):
-        obj = output / f'entry-{index}.o'
-        subprocess.run([str(cc), *flags, '-c', str(source), '-o', str(obj)], check=True, env=environment)
-        objects.append(obj)
-    elf = output / 'selector.elf'
-    subprocess.run([str(ld), '-T', str(ROOT / 'uefi/handoff/bootselect/BootSelect.ld'),
-                    *map(str, objects), '-o', str(elf)], check=True, env=environment)
-    binary = output / 'selector.bin'
-    subprocess.run([str(objcopy), '-O', 'binary', str(elf), str(binary)], check=True, env=environment)
-    text = subprocess.check_output([str(nm), '-n', str(elf)], text=True, env=environment)
+    subprocess.run(['make', '-s', '-f', source / 'Makefile', 'OUT=.',
+                    f'BOOTSELECT_CC={tools}/clang', f'BOOTSELECT_LD={tools}/ld.lld',
+                    f'BOOTSELECT_OBJCOPY={tools}/llvm-objcopy'], cwd=output, check=True, env=environment)
+    text = subprocess.check_output([tools / 'llvm-nm', '-n', output / 'selector.elf'],
+                                   text=True, env=environment)
     labels = {row.split()[2]: int(row.split()[0], 16) for row in text.splitlines() if len(row.split()) == 3}
-    # objcopy ends at the last file-backed data byte, which need not be an
-    # instruction boundary (e.g. a compiler-emitted string). Include the
-    # alignment gap before the private stack in the raw payload.
-    data = binary.read_bytes()
-    data += bytes(align(len(data), 16) - len(data))
-    require(labels.get('_start') == 0 and labels['__image_end'] == labels['__stack_end'] and
-            8192 < labels['__image_end'] < 65536 and len(data) <= labels['__stack_start'] and
-            labels['bootselect_metadata'] % 16 == 0 and labels['bootselect_metadata'] + 128 <= len(data) and
-            data[labels['bootselect_metadata']:labels['bootselect_metadata'] + 128] == bytes(128),
+    data = (output / 'selector.bin').read_bytes()
+    metadata = labels.get('bootselect_metadata', -1)
+    stack = labels.get('__stack_start', -1)
+    require(labels.get('_start') == 0 and len(data) % 16 == 0 and len(data) <= stack and
+            stack % 16 == 0 and stack + 8192 == labels.get('__stack_end') == labels.get('__image_end') < 65536 and
+            metadata % 16 == 0 and data[metadata:metadata + 128] == bytes(128),
             'Selector entry/metadata/private-stack layout changed')
-    binary.write_bytes(data)
-    related = [*sources, ROOT / 'uefi/handoff/bootselect/BootSelect.h', ROOT / 'uefi/handoff/bootselect/BootRequest.h', ROOT / 'uefi/handoff/bootselect/EarlyTrace.h', ROOT / 'uefi/handoff/bootselect/EarlyKeys.h', ROOT / 'uefi/handoff/bootselect/BootSelect.ld',
-               ROOT / 'uefi/components/product-support/Library/ProductBootManagerLib/ProductSplashAssets.h']
-    return data, labels, {str(p.relative_to(ROOT)): digest(p.read_bytes()) for p in related}
+    trace_id, *names = (output / 'selector.inputs').read_text().splitlines()
+    require(re.fullmatch(r'[0-9a-f]{16}', trace_id) and names, 'Missing selector trace ID or source files')
+    paths = ((source / name).resolve() for name in names)
+    inputs = {str(path.relative_to(ROOT)): digest(path.read_bytes()) for path in paths}
+    return data, labels, {'trace_id': trace_id, 'source_files': inputs}
 
 
 def selector_only(output):
@@ -106,13 +88,13 @@ def selector_only(output):
     output = Path(output).resolve()
     require(not output.exists(), 'Output must be a fresh directory')
     output.mkdir(parents=True)
-    binary, labels, inputs = build_selector(output)
+    binary, labels, build_info = build_selector(output)
     result = {'schema_version': 1, 'interface_version': 1, 'wrapper_version': 1, 'app_abi': 1,
               'selector_bytes': len(binary), 'selector_sha256': digest(binary),
               'selector_memory_bytes': labels['__image_end'], 'metadata_offset': labels['bootselect_metadata'],
               'early_chooser_enabled': True, 'early_chooser_timeout_seconds': 3,
               'early_chooser_persists_selection': False, 'device_chooser_verified': False,
-              'source_files': inputs}
+              **build_info}
     (output / 'selector.json').write_text(json.dumps(result, indent=2) + '\n')
     return result
 
@@ -188,7 +170,7 @@ def package(stock, product, output, uefi_request=False):
     output.mkdir(parents=True)
     (output / '.incomplete').write_text('Host packaging has not completed.\n')
     work = output / '.work';work.mkdir()
-    selector, symbols, inputs = build_selector(work)
+    selector, symbols, build_info = build_selector(work)
     combined, layout = combine(kernel, selector, symbols, components['BootShim.bin'], components['SunUEFI-piano.fd'], app)
     header = bytearray(source[:PAGE]);struct.pack_into('<I', header, 8, len(combined))
     if uefi_request:
@@ -228,11 +210,11 @@ def package(stock, product, output, uefi_request=False):
                      'strict_alignment': True, 'early_trace_enabled': False,
                      'embedded_handoff_version': 2,
                      'request_targets': {'1': 'menu', '2': 'linux-stable', '3': 'setup'},
-                     'trace_id': digest(b''.join((ROOT / path).read_bytes() for path in inputs if path.endswith(('.S','.c'))))[:16],
+                     **build_info,
                      'selector_sha256': digest(selector), 'selector_bytes': len(selector),
                      'app_abi': 1, 'wrapper_version': 1, 'selector_memory_bytes': symbols['__image_end'],
                      'metadata_offset': symbols['bootselect_metadata'], 'product_fd_sha256': digest(components['SunUEFI-piano.fd']),
-                     'app_payload_sha256': digest(app), 'source_files': inputs,
+                     'app_payload_sha256': digest(app),
                      'entry_policy': 'saved-request-with-early-picker', 'request_bootarg': 'sunuefi.boot=uefi',
                      'early_chooser_enabled': True, 'early_chooser_timeout_seconds': 3,
                      'early_chooser_persists_selection': False, 'device_chooser_verified': False,

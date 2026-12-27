@@ -1,4 +1,5 @@
 import ctypes
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -253,27 +254,33 @@ class BootSelectTests(unittest.TestCase):
         subprocess.run(['make', '-C', SOURCE, 'OUT=' + str(out), 'BOOTSELECT_LD=' + linker,
                         'BOOTSELECT_OBJCOPY=' + objcopy], check=True, capture_output=True)
         nm = tool('aarch64-linux-gnu-nm')
-        symbols = subprocess.check_output([nm, '-n', out / 'bootselect.elf'], text=True)
+        symbols = subprocess.check_output([nm, '-n', out / 'selector.elf'], text=True)
         values = {parts[2]: int(parts[0], 16) for line in symbols.splitlines() if len(parts := line.split()) == 3}
         return out, values
 
     def test_flat_link_labels_stack_and_no_unresolved_relocations(self):
         out, values = self.cross_build()
+        binary = (out / 'selector.bin').read_bytes()
+        metadata = values['bootselect_metadata']
         self.assertEqual(values['_start'], 0)
+        self.assertEqual(len(binary) % 16, 0)
+        self.assertLessEqual(len(binary), values['__stack_start'])
+        self.assertEqual(values['__stack_start'] % 16, 0)
         self.assertEqual(values['__stack_end'] - values['__stack_start'], 8192)
-        self.assertGreaterEqual(values['__image_end'], values['__stack_end'])
-        self.assertGreater(values['__image_end'], (out / 'bootselect.bin').stat().st_size)
-        self.assertEqual((out / 'bootselect.bin').read_bytes()[values['bootselect_metadata']:values['bootselect_metadata'] + 128], b'\0' * 128)
-        reloc = subprocess.check_output([tool('aarch64-linux-gnu-readelf'), '-r', out / 'bootselect.elf'], text=True)
+        self.assertEqual(values['__image_end'], values['__stack_end'])
+        self.assertLess(values['__image_end'], 65536)
+        self.assertEqual(metadata % 16, 0)
+        self.assertEqual(binary[metadata:metadata + 128], bytes(128))
+        reloc = subprocess.check_output([tool('aarch64-linux-gnu-readelf'), '-r', out / 'selector.elf'], text=True)
         self.assertIn('no relocations', reloc)
-        disasm = subprocess.check_output([tool('aarch64-linux-gnu-objdump'), '-d', out / 'bootselect.elf'], text=True)
+        disasm = subprocess.check_output([tool('aarch64-linux-gnu-objdump'), '-d', out / 'selector.elf'], text=True)
         self.assertIn('dc\tcvac', disasm)
         self.assertNotIn('ic\tivau', disasm)  # NORMAL never modifies executable code.
         self.assertNotIn('\tsmc\t', disasm)
 
     def test_qemu_actual_normal_and_recovery_branch(self):
         out, values = self.cross_build()
-        self.assert_qemu_branches((out / 'bootselect.bin').read_bytes(), values, 'makefile')
+        self.assert_qemu_branches((out / 'selector.bin').read_bytes(), values, 'makefile')
 
     def test_production_selector_qemu_alignment_and_both_branches(self):
         toolroot = Path(os.environ.get('SUNUEFI_TOOLCHAIN_ROOT', TOOLS.parent))
@@ -286,9 +293,13 @@ class BootSelectTests(unittest.TestCase):
         self.qemu_tools()
         sys.path.insert(0, str(ROOT / 'tools'))
         from package_product_trampoline import build_selector
-        out = self.base / 'production'
+        out = self.base / 'production selector'
         out.mkdir()
-        frontend, values, _ = build_selector(out)
+        frontend, values, info = build_selector(out)
+        inputs = info['source_files']
+        self.assertIn('uefi/handoff/bootselect/Makefile', inputs)
+        sources = b''.join((ROOT / name).read_bytes() for name in inputs if name.endswith(('.c', '.S')))
+        self.assertEqual(info['trace_id'], hashlib.sha256(sources).hexdigest()[:16])
         self.assert_qemu_branches(frontend, values, 'production')
 
     def qemu_tools(self):
