@@ -20,4 +20,3 @@ build/test-launch-setup-asan
   -I upstream/Mu-Silicium/Mu_Basecore/MdeModulePkg/Include \
   uefi/core/boot/PianoLaunchSetup.c
 python3 tests/unit/test_setup_profile.py
-python3 -m py_compile tools/prepare_gui_profile.py

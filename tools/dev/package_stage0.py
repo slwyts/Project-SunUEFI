@@ -13,7 +13,7 @@ from build_integrity import validate
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--profile', choices=('stage0', 'probe', 'linux', 'gui'), default='stage0')
+    ap.add_argument('--profile', choices=('stage0', 'probe', 'linux'), default='stage0')
     ap.add_argument('--header-version', type=int, choices=(3,4), default=4)
     args = ap.parse_args()
     root = Path(__file__).resolve().parent.parent
@@ -23,7 +23,7 @@ def main():
         build_record=validate(root,args.profile)
     except (ValueError,OSError,KeyError) as error:
         raise SystemExit(str(error))
-    name = {'stage0':'piano','probe':'pianoProbe','linux':'pianoLinux','gui':'pianoGui'}[args.profile]
+    name = {'stage0':'piano','probe':'pianoProbe','linux':'pianoLinux'}[args.profile]
     fd = (out / 'piano-stage0.fd').read_bytes()
     shim = (out / 'BootShim.bin').read_bytes()
     dtb = (ws / 'Resources/DTBs/piano.dtb').read_bytes()
@@ -49,7 +49,7 @@ def main():
     (out / 'stage0-kernel.bin').write_bytes(kernel)
     image = out / 'piano-stage0-UNTESTED.img'
     ramdisk = (root / 'artifacts/linux-ram/linux-payload.bin' if args.profile == 'linux' else
-               root / 'artifacts/simpleinit/app-payload.bin' if args.profile == 'gui' else ws / 'Resources/ramdisk')
+               ws / 'Resources/ramdisk')
     subprocess.run([sys.executable, str(ws / 'Resources/Scripts/mkbootimg.py'),
                     '--header_version', str(args.header_version), '--kernel', str(out / 'stage0-kernel.bin'),
                     '--ramdisk', str(ramdisk), '-o', str(image)], check=True)
@@ -76,7 +76,6 @@ def main():
         'build_inputs':build_record['inputs'],
         'status': 'HOST_BUILD_ONLY_NOT_HARDWARE_VALIDATED',
         'purpose': (f'RAM Linux {linux_mode} experiment; not hardware validated' if args.profile == 'linux'
-                    else 'UEFI GOP/simple-init RAM experiment; not hardware validated' if args.profile == 'gui'
                     else 'UEFI initialization/display diagnostic; no OS loader'),
         'safety_limit': 'Native blob side effects and bootloader handoff are not hardware verified',
         'android_header_version': args.header_version, 'kernel_size': ks, 'ramdisk_size': rs,

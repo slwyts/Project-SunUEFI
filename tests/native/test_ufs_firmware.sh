@@ -31,4 +31,3 @@ sun_fs_arm_includes=(
 "${SUNUEFI_TOOLCHAIN_ROOT:-build/host-tools/usr}/bin/clang" --target=aarch64-windows-msvc -fshort-wchar \
   -ffreestanding -fsyntax-only -Wall -Wextra -Werror -Wno-unused-parameter -DPIANO_UFS_BLOCKIO -DPIANO_UFS_FILESYSTEMS -DPIANO_UFS_SHELL \
   "${sun_fs_arm_includes[@]}" uefi/core/storage/PianoUfsReadOnlyDma.c
-python3 -m py_compile tools/prepare_gui_profile.py

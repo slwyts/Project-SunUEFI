@@ -3,7 +3,6 @@
 /.venv/
 /build/
 /artifacts/
-uefi/platforms/pianoGuiPkg/
 uefi/platforms/pianoLinuxPkg/
 __pycache__/
 *.pyc

@@ -12,7 +12,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
-import prepare_gui_profile
 from product_ui_fixture import simpleinit_source
 import prepare_simpleinit
 BASE = ROOT / 'upstream/Mu-Silicium/Mu_Basecore'
@@ -79,7 +78,7 @@ class SimpleInitLanguageTests(unittest.TestCase):
                            env={**os.environ, 'UBSAN_OPTIONS': 'halt_on_error=1'})
 
     def test_simplified_chinese_stays_the_product_default(self):
-        self.assertIn('PcdUefiVariableDefaultPlatformLang|"zh-CN"\n', prepare_gui_profile.SETUP_DSC_ADDITIONS)
+        self.assertIn('PcdUefiVariableDefaultPlatformLang|"zh-CN"\n', (ROOT / 'uefi/platforms/pianoProductPkg/Setup.dsc.inc').read_text())
 
     def test_patched_main_reads_platform_lang(self):
         names = ('src/main/uefimain.c', 'src/main/SimpleInitMain.inf')

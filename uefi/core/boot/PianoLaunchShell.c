@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Launch the pinned UEFI Shell in FV while RamApp still owns UFS/keys/DMA.
+// The product core keeps storage and input services active while the shell runs.
 #include <PiDxe.h>
 #include <Protocol/FirmwareVolume2.h>
 #include <Protocol/LoadedImage.h>

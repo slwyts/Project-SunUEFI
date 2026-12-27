@@ -1,34 +1,16 @@
-"""Pure args/transforms and pinned FAT header tests, never prepare/main/device."""
-import contextlib
-import hashlib
-import importlib.util
-import io
+"""Verify the pinned FAT image and generated header against a captured UFS test area."""
 import json
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
 from unittest import mock
-ROOT=Path(__file__).resolve().parents[2]
-def load(name,path):
-    s=importlib.util.spec_from_file_location(name,path);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
-profile=load('profile',ROOT/'tools/prepare_gui_profile.py')
-fmt=load('fmt',ROOT/'tools/prepare_ufs_bounded_fs_test.py')
-class ProfileTests(unittest.TestCase):
-    def test_default_and_implies_blockio(self):
-        p=profile.argument_parser();a=p.parse_args([]);self.assertFalse(a.ufs_bounded_filesystem_test)
-        a=p.parse_args(['--ufs-bounded-filesystem-test']);profile.validate_write_options(p,a);self.assertTrue(a.ufs_blockio);self.assertFalse(a.ufs_filesystems)
-    def test_all_conflicts_and_usb_screenshot(self):
-        for option in ('--ufs-write-preflight','--ufs-write-restore-test','--ufs-shell','--ufs-filesystems','--ufs-setup','--usb-controller','--usb-ep0','--usb-fastboot','--usb-screenshot','--touch-probe','--usb-debug'):
-            with self.subTest(option=option),contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):
-                p=profile.argument_parser();a=p.parse_args(['--ufs-bounded-filesystem-test',option]);profile.validate_write_options(p,a)
-    def test_transform_only_and_no_os(self):
-        src=(ROOT/'uefi/core/native/RamApp.c').read_text().replace('  Status=gBS->LoadImage','  PianoProbeUfs(Fdt);\n  Status=gBS->LoadImage',1)
-        out=profile.bounded_fs_ram_app(src)
-        self.assertIn('PianoUfsRunBoundedFileSystemTest();',out)
-        self.assertLess(out.index('PianoProbeUfs(Fdt);'),out.index('Status=PianoUfsRunBoundedFileSystemTest();'))
-        for symbol in ('LoadImage','StartImage','UnloadImage'):self.assertNotIn(symbol,out)
-        self.assertIn('while(TRUE){gBS->Stall(100000);}',out)
+
+import prepare_ufs_bounded_fs_test as fmt
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
 @unittest.skipUnless((ROOT/'artifacts/ufs/test-window/manifest.json').is_file() and (ROOT/'private/captures/ufs-test-area-1/manifest.json').is_file(),
                      'local UFS test-window image or private real capture absent')
 class ImageTests(unittest.TestCase):

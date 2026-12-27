@@ -20,7 +20,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--test-id', type=int, required=True)
     ap.add_argument('--execute', action='store_true', help='Reboot and send the image to RAM; operator must be present')
-    ap.add_argument('--profile', choices=('stage0', 'probe', 'linux', 'gui', 'product'), default='stage0')
+    ap.add_argument('--profile', choices=('stage0', 'probe', 'linux', 'product'), default='stage0')
     ap.add_argument('--serial', help='Select the piano ADB/fastboot device explicitly')
     args = ap.parse_args()
     if args.test_id <= 0:

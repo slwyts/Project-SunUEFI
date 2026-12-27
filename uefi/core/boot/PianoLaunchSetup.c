@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Launch genuine pinned UiApp, while RamApp retains UFS/DMA/keyboard services.
+// The product core keeps storage and input services active while UiApp runs.
 #include <PiDxe.h>
 #include <Protocol/FirmwareVolume2.h>
 #include <Protocol/LoadedImage.h>
@@ -103,7 +103,7 @@ EFI_STATUS PianoLaunchSetup(EFI_HANDLE Parent) {
   mSetupStart=Status;mSetupStartReturned=TRUE;
   PianoSetStandardKeyNavigation(PreviousNavigation);
   // UiApp is a UEFI application; normal return/Exit unloads it and runs its
-  // library destructors. RamApp's provider lifetime continues until teardown.
+  // library destructors. The core keeps its services until teardown.
   DEBUG((DEBUG_WARN,"SUNUEFI_SETUP_RETURN %r backend=emu-ram persistent=0\n",Status));
   Print(L"Setup returned. Its settings will not survive a restart.\r\n");
   return Status;

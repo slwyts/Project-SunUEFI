@@ -39,7 +39,6 @@ class ProductBuilderTests(unittest.TestCase):
         self.assertIn('LateHandoff/PianoLateHandoff.c', sources)
         self.assertIn('ENTRY_POINT = PianoProductCoreEntry',inf)
         self.assertIn('PianoProductOwners.c',inf)
-        self.assertNotIn('RamApp.c',inf)
         for forbidden in ('PianoUsbUfsFetch.c','PianoUsbRamBoot.c','PianoUfsWriteTest.c','PianoDmaSelfTest.c'):
             self.assertNotIn(forbidden,inf)
         flags = product.compile_flags(ROOT / product.PLATFORM, '0')
@@ -70,7 +69,7 @@ class ProductBuilderTests(unittest.TestCase):
         self.assertIn('gEfiGraphicsOutputProtocolGuid',source)
         self.assertIn('gBS->StartImage(Core',source)
         self.assertIn('35E0D1B5',source)
-        for forbidden in ('SetTimer','TimerRelative','ResetSystem','UnloadImage','RamAppEntry'):
+        for forbidden in ('SetTimer','TimerRelative','ResetSystem','UnloadImage'):
             self.assertNotIn(forbidden,source)
 
     def test_smbios_modules_and_library_wiring(self):
