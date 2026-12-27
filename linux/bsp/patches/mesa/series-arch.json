@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "targets": [
+    "nyarch-gnome",
+    "arch-kde",
+    "denial-os",
+    "steamos"
+  ],
+  "patches": [
+    {
+      "file": "PKGBUILD.patch",
+      "sha256": "2236e0b0ea7c1533d6c2888e2b48456bc6b9f06e0deded263f49981991b46f0d"
+    }
+  ],
+  "upstream": {
+    "status": "downstream",
+    "url": "https://github.com/archlinuxarm/PKGBUILDs/blob/4dcea2e6ce7ca9dcf8b5c85a01da90b4f1d5e03c/extra/mesa/PKGBUILD",
+    "drop_when": "The Arch Linux ARM package builds the selected Mesa commit with its current Meson options, offline subprojects and the shared patch series."
+  }
+}

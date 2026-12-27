@@ -244,8 +244,7 @@ def build_ubuntu_mesa(rootfs, work, log):
     from build import debian as deb_helper
     deb_helper.add_patches(src, [ROOT / row['path'] for row in patches], 'mesa', version,
                            'Ubuntu 26.10 Piano Mesa 27.0 development overlay.')
-    rules_path = src / 'debian/rules'
-    rules_path.write_text(mesa.debian_rules(rules_path.read_text()))
+    mesa.patch_debian_recipe(src, 'ubuntu')
     mesa.subprojects(src)
     jobs = max(1, os.cpu_count() or 4)
     _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',

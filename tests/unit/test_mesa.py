@@ -59,14 +59,43 @@ class MesaTests(unittest.TestCase):
         self.assertIn('0001-freedreno-renderonly-height-alignment.patch',
                       {Path(row['path']).name for row in patches})
 
-    def test_recipe_retains_all_other_drivers_and_supported_layers(self):
-        original = ('GALLIUM_DEFAULTS = softpipe\nGALLIUM_DRIVERS += freedreno llvmpipe softpipe\n'
-                    'VULKAN_LAYERS += anti-lag device-select intel-nullhw overlay screenshot\n')
-        changed = mesa.debian_rules(original)
-        self.assertIn('GALLIUM_DRIVERS += freedreno llvmpipe softpipe', changed)
-        self.assertNotIn('GALLIUM_DEFAULTS = softpipe', changed)
-        self.assertIn('vram-report-limit', changed)
-        self.assertNotIn('anti-lag', changed)
+    def test_native_recipes_keep_drivers_and_verify_resumed_install_lists(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original = root / 'debian'
+            original.mkdir()
+            (original / 'rules').write_text(
+                'EGL_PLATFORMS = x11\nGALLIUM_DEFAULTS = softpipe\nGALLIUM_DRIVERS = softpipe\n'
+                'GALLIUM_DRIVERS += freedreno llvmpipe\n'
+                '\tVULKAN_LAYERS += anti-lag device-select intel-nullhw overlay screenshot\n')
+            (original / 'changelog').write_text('mesa (26.2.7-1) unstable; urgency=medium\n')
+            (original / 'control').write_text('Source: mesa\n')
+            (original / 'mesa-vulkan-drivers.install').write_text(
+                'usr/share/vulkan/explicit_layer.d/*.json\nusr/share/vulkan/icd.d/*.json\n'
+                'usr/share/vulkan/implicit_layer.d/*.json\n')
+            (original / 'mesa-drm-shim.install').write_text('usr/lib/*/lib*_drm_shim.so\n')
+            archive = root / 'mesa.debian.tar.xz'
+            with tarfile.open(archive, 'w:xz') as stream:
+                stream.add(original, arcname='debian')
+            work = root / 'work'
+            work.mkdir()
+            args = (work, archive, mesa.package_version(), mesa.patch_proof())
+            series = mesa.prepare_debian(*args, reset=True)
+            self.assertEqual(series, mesa.prepare_debian(*args, reset=False))
+            changed = (work / 'debian/rules').read_text()
+            self.assertIn('GALLIUM_DRIVERS += freedreno llvmpipe', changed)
+            self.assertNotIn('GALLIUM_DEFAULTS = softpipe', changed)
+            self.assertIn('vram-report-limit', changed)
+            self.assertNotIn('anti-lag', changed)
+            mesa.patch_debian_recipe(root, 'ubuntu')
+            self.assertEqual((original / 'rules').read_text(), changed)
+            install = work / 'debian/mesa-vulkan-drivers.install'
+            self.assertIn('usr/share/drirc.d/01-radv-performance.conf', install.read_text().splitlines())
+            self.assertIn('usr/bin/amdgpu_list_devices',
+                          (work / 'debian/mesa-drm-shim.install').read_text().splitlines())
+            install.write_text('usr/lib/*.so\n')
+            with self.assertRaisesRegex(ValueError, 'Mesa recipe changed'):
+                mesa.prepare_debian(*args, reset=False)
 
     def test_debian_recipe_uses_pinned_archive_without_live_source_index(self):
         recipe = {'debian/rules': b'#!/usr/bin/make -f\n',
@@ -83,9 +112,11 @@ class MesaTests(unittest.TestCase):
               patch.object(mesa, 'policy', return_value={'debian': {'recipe': {
                   'version': '26.2.7-1', 'url': url, 'size': len(data),
                   'sha256': hashlib.sha256(data).hexdigest()}}})):
-            path, origin, extracted = mesa.packaging_source(Path(temporary))
-            self.assertEqual(extracted, recipe)
+            path, origin = mesa.packaging_source(Path(temporary))
+            self.assertEqual(origin['recipe'], {key: hashlib.sha256(value).hexdigest()
+                                                for key, value in recipe.items()})
             self.assertTrue(mesa.packaging_matches(origin))
+            self.assertFalse(mesa.packaging_matches({**origin, 'recipe_patches': {}}))
             self.assertEqual(path.name, 'mesa_26.2.7-1.debian.tar.xz')
             self.assertEqual(mesa.packaging_source(Path(temporary))[1], origin)
             self.assertEqual(len(calls), 1)

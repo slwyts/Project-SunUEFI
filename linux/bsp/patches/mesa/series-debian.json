@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "targets": [
+    "debian-gnome",
+    "debian-kde"
+  ],
+  "patches": [
+    {
+      "file": "debian-rules.patch",
+      "sha256": "62de7c3f1f13d7bf834093839b6e882ff56e03d9f576d0cce391d874c8194bab"
+    },
+    {
+      "file": "debian-install.patch",
+      "sha256": "5bd267ea5a8703e40730162148d5b4beb43eaefb57ee90c24dce540f532e827d"
+    }
+  ],
+  "upstream": {
+    "status": "downstream",
+    "url": "https://snapshot.debian.org/package/mesa/26.2.7-1/",
+    "drop_when": "The Debian recipe selects the Mesa 27 Vulkan layers, drops the obsolete softpipe defaults and installs the new RADV and DRM files."
+  }
+}

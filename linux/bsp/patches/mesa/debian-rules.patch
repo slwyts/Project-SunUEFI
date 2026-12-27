@@ -1,0 +1,10 @@
+--- a/debian/rules
++++ b/debian/rules
+@@ -45,3 +45,3 @@
+ EGL_PLATFORMS = x11
+-GALLIUM_DEFAULTS = softpipe
++GALLIUM_DEFAULTS =
+ GALLIUM_DRIVERS = softpipe
+@@ -151 +151 @@
+-	VULKAN_LAYERS += anti-lag device-select intel-nullhw overlay screenshot
++	VULKAN_LAYERS += device-select intel-nullhw overlay screenshot vram-report-limit

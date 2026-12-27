@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "targets": [
+    "ubuntu-26.10"
+  ],
+  "patches": [
+    {
+      "file": "debian-rules.patch",
+      "sha256": "62de7c3f1f13d7bf834093839b6e882ff56e03d9f576d0cce391d874c8194bab"
+    }
+  ]
+}

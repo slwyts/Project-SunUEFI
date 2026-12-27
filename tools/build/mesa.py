@@ -7,7 +7,6 @@ import hashlib
 import http.client
 import json
 from pathlib import Path
-import re
 import shutil
 import socket
 import subprocess
@@ -24,7 +23,8 @@ from build import debian, overlay_release
 from desktop import package_build
 
 CONFIG = ROOT / 'config/mesa.json'
-BUILD_RECIPE_VERSION = 2
+RECIPE_PATCHES = ROOT / 'linux/bsp/patches/mesa'
+BUILD_RECIPE_VERSION = 3
 RUNTIME = {'mesa-libgallium', 'libgbm1', 'libgbm-dev', 'libegl-mesa0', 'libglx-mesa0',
            'libgl1-mesa-dri', 'mesa-vulkan-drivers', 'mesa-opencl-icd', 'mesa-teflon-delegate'}
 
@@ -35,6 +35,12 @@ def policy():
 
 def package_version():
     return overlay_release.debian_version(policy()['debian']['package_version'])
+
+
+def recipe_patches(distribution):
+    from build_piano_runtime_helpers import source_patches
+
+    return source_patches(RECIPE_PATCHES / f'series-{distribution}.json')
 
 
 def patch_proof():
@@ -77,22 +83,6 @@ def patched_source_hashes(patches):
                            cwd=expected, check=True)
         return {name: package_build.sha(expected / name) if (expected / name).is_file() else None
                 for name in files}
-
-
-def debian_rules(original):
-    # Mesa 27 removed the AMD anti-lag layer. Keep every remaining driver and
-    # layer, and use the new upstream VRAM-report layer in the same package.
-    original = original.replace('VULKAN_LAYERS += anti-lag device-select intel-nullhw overlay screenshot',
-                                 'VULKAN_LAYERS += device-select intel-nullhw overlay screenshot vram-report-limit')
-    return original.replace('GALLIUM_DEFAULTS = softpipe', 'GALLIUM_DEFAULTS =')
-
-
-def arch_provenance(output, patches):
-    data = policy()
-    record = {'official_source': data['source'], 'config_sha256': package_build.sha(CONFIG),
-              'producer_sha256': package_build.sha(__file__), 'native_recipe': data['arch'],
-              'recipe_sha256': package_build.sha(output / 'PKGBUILD'), 'patches': patches}
-    (output / 'SOURCE.json').write_text(json.dumps(record, indent=2) + '\n')
 
 
 def target_identity(root):
@@ -237,6 +227,7 @@ def packaging_origin():
     pin = policy()['debian']['recipe']
     version = pin['version']
     return {'package': 'mesa', 'version': version, 'suite': 'sid',
+            'recipe_patches': {path.name: package_build.sha(path) for path in recipe_patches('debian')},
             'url': pin['url'], 'archives': [{'file': f'mesa_{version}.debian.tar.xz',
                                              'sha256': pin['sha256'], 'size': pin['size']}]}
 
@@ -254,7 +245,7 @@ def packaging_source(output):
     with tarfile.open(path) as source:
         recipe = {name: source.extractfile(name).read() for name in ('debian/rules', 'debian/control')}
     origin['recipe'] = {name: hashlib.sha256(data).hexdigest() for name, data in recipe.items()}
-    return path, origin, recipe
+    return path, origin
 
 
 def reusable(output, target=None):
@@ -328,16 +319,30 @@ def verify_official_source(work, proof, changed=None):
             raise ValueError('Official Mesa source changed after extraction: ' + name)
 
 
+def patch_debian_recipe(work, distribution):
+    for patch in recipe_patches(distribution):
+        subprocess.run(['patch', '--batch', '--silent', '--forward', '--fuzz=0', '-p1', '-i', patch],
+                       cwd=work, check=True)
+
+
 def prepare_debian(work, archive, version, patches, reset):
-    if reset:
-        if (work / 'debian').exists():
-            shutil.rmtree(work / 'debian')
+    with tempfile.TemporaryDirectory(prefix='mesa-recipe-', dir=work.parent) as directory:
+        staging = Path(directory)
         with tarfile.open(archive) as packaging:
-            packaging.extractall(work, filter='data')
-        # The signed recipe targets Debian's release source, not the development pin.
-        patch_dir = work / 'debian/patches'
-        if patch_dir.exists():
-            shutil.rmtree(patch_dir)
+            packaging.extractall(staging, filter='data')
+        patch_debian_recipe(staging, 'debian')
+        recipe = staging / 'debian'
+        if reset:
+            # Debian's quilt series targets its release tarball, not our development commit.
+            if (recipe / 'patches').exists():
+                shutil.rmtree(recipe / 'patches')
+            if (work / 'debian').exists():
+                shutil.rmtree(work / 'debian')
+            recipe.rename(work / 'debian')
+        else:
+            for path in (recipe / 'rules', recipe / 'control', *recipe.glob('*.install')):
+                if (work / 'debian' / path.name).read_bytes() != path.read_bytes():
+                    raise ValueError('Prepared Debian Mesa recipe changed: ' + path.name)
     debian.add_patches(work, [ROOT / row['path'] for row in patches], 'mesa', version,
                        'Fix Freedreno scanout buffers for heights not divisible by four.')
     series = (work / 'debian/patches/series').read_text().strip().splitlines()
@@ -368,7 +373,7 @@ def build_package(output, sysroot, jobs, resume):
     with debian.builder(output, sysroot) as (root, env), (output / 'build.log').open('a') as log:
         (output / '.incomplete').write_text('Mesa package build has not completed.\n')
         debian.dependencies(root, log, resume)
-        archive, origin, original_recipe = packaging_source(output)
+        archive, origin = packaging_source(output)
         work = output / 'mesa-27/source'
         stamp = work.parent / 'SOURCE.json'
         if not work.exists():
@@ -383,7 +388,8 @@ def build_package(output, sysroot, jobs, resume):
         verify_official_source(work, proof)
         producer = package_build.sha(__file__)
         recipe = {'package_version': version, 'patches': patches, 'producer_sha256': producer,
-                  'packaging_archive_sha256': origin['archives'][0]['sha256']}
+                  'packaging_archive_sha256': origin['archives'][0]['sha256'],
+                  'recipe_patches': origin['recipe_patches']}
         reset = proof.get('recipe') != recipe
         resume = resume and not reset
         changes = work.parent / f'mesa_{version}_arm64.changes'
@@ -394,23 +400,6 @@ def build_package(output, sysroot, jobs, resume):
         if (work / 'VERSION').read_text().strip() not in (
                 data['source']['version'], version, generated_version):
             raise ValueError('Existing Mesa source differs; preserve it and use a fresh output')
-        for name in ('rules', 'control'):
-            expected = original_recipe['debian/' + name].decode()
-            if name == 'rules':
-                expected = debian_rules(expected)
-                if (work / 'debian' / name).read_text() != expected:
-                    (work / 'debian' / name).write_text(expected)
-            if (work / 'debian' / name).read_text() != expected:
-                raise ValueError('Original Debian Mesa recipe changed: ' + name)
-        for manifest, additions in {
-            'mesa-vulkan-drivers.install': ['usr/share/drirc.d/01-radv-performance.conf'],
-            'mesa-drm-shim.install': ['usr/bin/amdgpu_list_devices'],
-        }.items():
-            path = work / 'debian' / manifest
-            contents = path.read_text().splitlines()
-            changed = [line for line in additions if line not in contents]
-            if changed:
-                path.write_text('\n'.join(contents + changed) + '\n')
         llvm = data['debian']['llvm_version']
         subprojects(work)
         if env.get('CC') == 'clang':
@@ -450,84 +439,10 @@ def build_package(output, sysroot, jobs, resume):
             'source_patch_series': series,
             'changes': {'file': receipt.name, 'sha256': package_build.sha(receipt)},
             'packaging_archive_sha256': origin['archives'][0]['sha256'],
-            'recipe': 'original Debian rules and control with the shared Mesa patch series'}
+            'recipe': 'Debian packaging adapted for the shared Mesa development source'}
         debian.write_manifest(output, record)
         (output / '.incomplete').unlink()
         return record
-
-
-def arch_recipe(output, steamos=False):
-    data = policy()
-    patches = patch_proof()
-    output.mkdir(parents=True, exist_ok=True)
-    archive = source_archive()
-    copy_unchanged(archive, output / 'mesa.tar.gz')
-    recipe = download(data['arch']['recipe_url'], ROOT / 'build/source-cache/mesa-27/PKGBUILD.arch',
-                      data['arch']['recipe_sha256']).read_text()
-    recipe = re.sub(r'^pkgver=.*$', 'pkgver=' + data['arch']['package_version'], recipe, flags=re.M)
-    recipe = re.sub(r'^pkgrel=.*$', 'pkgrel=' + data['arch']['package_release'], recipe, flags=re.M)
-    recipe = re.sub(r'^arch=\([^\n]*\)$', 'arch=(aarch64)', recipe, flags=re.M)
-    recipe = recipe.replace('device-select,intel-nullhw,overlay,screenshot,anti-lag,vram-report-limit',
-                             'device-select,intel-nullhw,overlay,screenshot,vram-report-limit')
-    recipe = recipe.replace('    _pick vkdevice $libdir/libVkLayer_MESA_anti_lag.so\n', '')
-    recipe += '\nsource=(mesa.tar.gz)\nsha256sums=(' + data['source']['sha256'] + ')\n'
-    recipe += 'b2sums=(' + hashlib.blake2b(archive.read_bytes()).hexdigest() + ')\n'
-    with tarfile.open(archive) as source:
-        for member in source.getmembers():
-            if not member.name.endswith('-rs.wrap'):
-                continue
-            wrap = configparser.ConfigParser()
-            wrap.read_string(source.extractfile(member).read().decode())
-            if not wrap.has_section('wrap-file'):
-                continue
-            row = wrap['wrap-file']
-            dependency = download(row['source_url'], output / row['source_filename'], row['source_hash'])
-            recipe += '\nsource+=("' + dependency.name + '")\n'
-            recipe += 'sha256sums+=(' + row['source_hash'] + ')\n'
-            recipe += 'b2sums+=(' + hashlib.blake2b(dependency.read_bytes()).hexdigest() + ')\n'
-            recipe += 'noextract+=("' + dependency.name + '")\n'
-    prepare = 'prepare() {\n  mv "mesa-' + data['source']['commit'] + '" "mesa-$_pkgver"\n'
-    for name, pin in data.get('subprojects', {}).items():
-        with tarfile.open(archive) as source:
-            wrap_text = source.extractfile('mesa-' + data['source']['commit'] + '/subprojects/' + name + '.wrap').read().decode()
-        wrap_config = configparser.ConfigParser()
-        wrap_config.read_string(wrap_text)
-        subarchive = subproject_archive(pin, output)
-        with tarfile.open(subarchive) as stream:
-            root_name = stream.getnames()[0]
-        recipe += '\nsource+=("' + subarchive.name + '")\n'
-        recipe += 'sha256sums+=(' + pin['sha256'] + ')\n'
-        recipe += 'b2sums+=(' + hashlib.blake2b(subarchive.read_bytes()).hexdigest() + ')\n'
-        prepare += '  mv "' + root_name + '" "mesa-$_pkgver/subprojects/' + wrap_config['wrap-git']['directory'] + '"\n'
-    for row in patches:
-        patch = ROOT / row['path']
-        copy_unchanged(patch, output / patch.name)
-        recipe += '\nsource+=("' + patch.name + '")\nsha256sums+=(' + row['sha256'] + ')\n'
-        recipe += 'b2sums+=(' + hashlib.blake2b(patch.read_bytes()).hexdigest() + ')\n'
-        prepare += '  patch --batch --fuzz=0 -Np1 -d "mesa-$_pkgver" < "' + patch.name + '"\n'
-    if not steamos:
-        (output / 'PKGBUILD').write_text(recipe + '\n' + prepare + '}\n')
-        arch_provenance(output, patches)
-        return output
-    with tarfile.open(archive) as source:
-        text = source.extractfile('mesa-' + data['source']['commit'] + '/subprojects/wayland-protocols.wrap').read().decode()
-    protocols = configparser.ConfigParser()
-    protocols.read_string(text)
-    wrap = protocols['wrap-file']
-    cached = download(wrap['source_url'], ROOT / 'build/source-cache/mesa-27' / wrap['source_filename'],
-                      wrap['source_hash'])
-    copy_unchanged(cached, output / wrap['source_filename'])
-    recipe += '\nsource+=("' + wrap['source_filename'] + '")\n'
-    recipe += 'sha256sums+=(' + wrap['source_hash'] + ')\n'
-    recipe += 'b2sums+=(' + hashlib.blake2b((output / wrap['source_filename']).read_bytes()).hexdigest() + ')\n'
-    recipe += 'noextract+=("' + wrap['source_filename'] + '")\n'
-    prepare += '  mkdir -p "mesa-$_pkgver/subprojects/packagecache"\n'
-    prepare += '  cp "' + wrap['source_filename'] + '" "mesa-$_pkgver/subprojects/packagecache/"\n}\n'
-    recipe += '\n' + prepare
-    recipe += '\n' + (ROOT / 'linux/bsp/steamos/mesa/PKGBUILD.append').read_text()
-    (output / 'PKGBUILD').write_text(recipe)
-    arch_provenance(output, patches)
-    return output
 
 
 def main(argv):

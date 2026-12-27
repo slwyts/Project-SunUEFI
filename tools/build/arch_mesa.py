@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -14,59 +15,90 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from build import debian, mesa, overlay_release
 from desktop import package_build
+from package.hooks import render_text
+
+
+def subproject_wraps(archive, root):
+    """Read the crate, Wayland and Git wrap metadata from the verified source once."""
+    wraps = {}
+    with tarfile.open(archive, 'r|gz') as source:
+        for member in source:
+            if not member.name.startswith(root + '/subprojects/') or not member.name.endswith('.wrap'):
+                continue
+            name = Path(member.name).stem
+            wrap = configparser.ConfigParser()
+            wrap.read_string(source.extractfile(member).read().decode())
+            wraps[name] = wrap
+    return wraps
 
 
 def recipe(output, steamos=False):
+    data = mesa.policy()
+    arch = data['arch']
+    patches = mesa.patch_proof()
     output.mkdir(parents=True, exist_ok=True)
     cache = ROOT / 'build/source-cache/mesa-27'
-    with tarfile.open(mesa.source_archive()) as archive:
-        for member in archive:
-            if not member.name.endswith('-rs.wrap'):
-                continue
-            wrap = configparser.ConfigParser()
-            wrap.read_string(archive.extractfile(member).read().decode())
-            if not wrap.has_section('wrap-file'):
-                continue
-            wrap = wrap['wrap-file']
-            existing = output / wrap['source_filename']
-            if existing.is_file() and package_build.sha(existing) == wrap['source_hash']:
-                mesa.copy_unchanged(existing, cache / existing.name)
-            dependency = mesa.download(wrap['source_url'], cache / wrap['source_filename'], wrap['source_hash'])
-            mesa.copy_unchanged(dependency, output / dependency.name)
-    mesa.arch_recipe(output, steamos)
-    text = (output / 'PKGBUILD').read_text()
-    text = text.replace('-D amdgpu-virtio=true', '-D amd-options=use-llvm,virtio')
-    text = text.replace('  meson compile -C build\n',
-                        '  meson compile -C build ${MAKEFLAGS:-}\n')
-    # Clang's builtin fwrite prototype can hide size_t from bindgen.
-    text = text.replace('  export MESON_PACKAGE_CACHE_DIR="$srcdir"\n',
-                        '  export MESON_PACKAGE_CACHE_DIR="$srcdir"\n'
-                        '  export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:-} -fno-builtin-fwrite"\n')
-    text = text.replace('    _pick vkradeon usr/share/drirc.d/00-radv-defaults.conf\n',
-                        '    _pick vkradeon usr/share/drirc.d/00-radv-defaults.conf\n'
-                        '    _pick vkradeon usr/share/drirc.d/01-radv-performance.conf\n')
-    if not steamos:
-        source = mesa.policy()['source']
-        with tarfile.open(mesa.source_archive()) as archive:
-            wrap = configparser.ConfigParser()
-            wrap.read_string(archive.extractfile(
-                'mesa-' + source['commit'] + '/subprojects/wayland-protocols.wrap').read().decode())
-        wrap = wrap['wrap-file']
-        cached = mesa.download(wrap['source_url'], cache / wrap['source_filename'], wrap['source_hash'])
-        mesa.copy_unchanged(cached, output / wrap['source_filename'])
-        dependency = output / wrap['source_filename']
-        before, prepare = text.rsplit('\nprepare() {\n', 1)
-        body, closing = prepare.rsplit('\n}', 1)
-        text = before + '\nsource+=("' + dependency.name + '")\nsha256sums+=(' + wrap['source_hash'] + ')\n'
-        text += 'b2sums+=(' + hashlib.blake2b(dependency.read_bytes()).hexdigest() + ')\n'
-        text += 'noextract+=("' + dependency.name + '")\n'
-        text += ('\nprepare() {\n' + body + '\n  mkdir -p "mesa-$_pkgver/subprojects/packagecache"\n'
-                 '  cp "' + dependency.name + '" "mesa-$_pkgver/subprojects/packagecache/"\n}' + closing)
-    (output / 'PKGBUILD').write_text(text)
-    record = json.loads((output / 'SOURCE.json').read_text())
-    record.update(producer_sha256=package_build.sha(__file__),
-                  source_preparation_sha256=package_build.sha(mesa.__file__),
-                  recipe_sha256=package_build.sha(output / 'PKGBUILD'))
+    upstream = mesa.download(arch['recipe_url'], cache / 'PKGBUILD.arch', arch['recipe_sha256'])
+    recipe_patch, = mesa.recipe_patches('arch')
+    template = subprocess.check_output(
+        ['patch', '--silent', '--batch', '--forward', '--fuzz=0', '--reject-file=-',
+         '-o', '-', upstream, recipe_patch],
+        text=True)
+    if steamos:
+        template += '\n' + (ROOT / 'linux/bsp/steamos/mesa/PKGBUILD.append').read_text()
+
+    source = mesa.source_archive()
+    root = 'mesa-' + data['source']['commit']
+    wraps = subproject_wraps(source, root)
+    files = {source.name: data['source']['sha256']}
+    mesa.copy_unchanged(source, output / source.name)
+    noextract = []
+
+    def add_dependency(wrap):
+        name = wrap['source_filename']
+        digest = wrap['source_hash']
+        existing = output / name
+        if existing.is_file() and package_build.sha(existing) == digest:
+            mesa.copy_unchanged(existing, cache / name)
+        cached = mesa.download(wrap['source_url'], cache / name, digest)
+        mesa.copy_unchanged(cached, existing)
+        files[name] = digest
+        noextract.append(name)
+
+    for name, wrap in wraps.items():
+        if name.endswith('-rs') and 'wrap-file' in wrap:
+            add_dependency(wrap['wrap-file'])
+    roots, directories = [], []
+    for name, pin in data.get('subprojects', {}).items():
+        dependency = mesa.subproject_archive(pin, output)
+        with tarfile.open(dependency) as archive:
+            roots.append(archive.next().name)
+        directories.append(wraps[name]['wrap-git']['directory'])
+        files[dependency.name] = pin['sha256']
+    for row in patches:
+        patch = ROOT / row['path']
+        mesa.copy_unchanged(patch, output / patch.name)
+        files[patch.name] = row['sha256']
+    protocols = wraps['wayland-protocols']['wrap-file']
+    add_dependency(protocols)
+
+    b2sums = []
+    for name in files:
+        with (output / name).open('rb') as stream:
+            b2sums.append(hashlib.file_digest(stream, 'blake2b').hexdigest())
+    pkgbuild = render_text(
+        template, version=shlex.quote(arch['package_version']), release=shlex.quote(arch['package_release']),
+        sources=shlex.join(files), sha256sums=shlex.join(files.values()), b2sums=shlex.join(b2sums),
+        noextract=shlex.join(noextract), mesa_root=shlex.quote(root),
+        roots=shlex.join(roots), directories=shlex.join(directories),
+        patches=shlex.join(Path(row['path']).name for row in patches),
+        wayland_protocols=shlex.quote(protocols['source_filename']))
+    (output / 'PKGBUILD').write_text(pkgbuild)
+    record = {'official_source': data['source'], 'config_sha256': package_build.sha(mesa.CONFIG),
+              'producer_sha256': package_build.sha(__file__), 'native_recipe': arch,
+              'recipe_patches': {recipe_patch.name: package_build.sha(recipe_patch)},
+              'source_preparation_sha256': package_build.sha(mesa.__file__),
+              'recipe_sha256': package_build.sha(output / 'PKGBUILD'), 'patches': patches}
     (output / 'SOURCE.json').write_text(json.dumps(record, indent=2) + '\n')
     return output
 
@@ -107,7 +139,7 @@ def is_current(output, selected):
                 validation.get('patches') != expected['patches'] or
                 set(validation['packages']) != set(packages) or
                 any(origin.get(key) != expected[key] for key in
-                    ('official_source', 'config_sha256', 'recipe_sha256', 'patches'))):
+                    ('official_source', 'config_sha256', 'recipe_sha256', 'recipe_patches', 'patches'))):
             return False
         return all(Path(name).name == name and
                    package_build.sha(output / name) == row['sha256']

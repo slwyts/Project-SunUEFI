@@ -1,0 +1,12 @@
+--- a/debian/mesa-vulkan-drivers.install
++++ b/debian/mesa-vulkan-drivers.install
+@@ -5,3 +5,4 @@
+ usr/share/vulkan/explicit_layer.d/*.json
+ usr/share/vulkan/icd.d/*.json
+ usr/share/vulkan/implicit_layer.d/*.json
++usr/share/drirc.d/01-radv-performance.conf
+--- a/debian/mesa-drm-shim.install
++++ b/debian/mesa-drm-shim.install
+@@ -1 +1,2 @@
+ usr/lib/*/lib*_drm_shim.so
++usr/bin/amdgpu_list_devices
