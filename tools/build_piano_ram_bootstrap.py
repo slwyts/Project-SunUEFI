@@ -13,7 +13,7 @@ import stat
 import struct
 import subprocess
 
-from make_kernel_initramfs import validate_static_arm64_elf
+from make_kernel_initramfs import make_newc, validate_static_arm64_elf
 from package_piano_ram_root import ROOT, LIMIT, sha_file
 
 BUSYBOX_SHA = '999cb969d09093a71716cfc747bb53cdada3f332c05eb5046c56e0f66a4d6d22'
@@ -48,7 +48,8 @@ def guest_resolve(root, name):
 
 
 def elf_dependencies(path):
-    header = Path(path).read_bytes()[:64]
+    with Path(path).open('rb') as stream:
+        header = stream.read(64)
     if len(header) < 64 or header[:5] != b'\x7fELF\x02' or struct.unpack_from('<H', header, 18)[0] != 183:
         raise ValueError('Expected ELF64 AArch64 bootstrap executable/library')
     dynamic = subprocess.check_output(['readelf', '-d', str(path)], text=True)
@@ -62,7 +63,7 @@ def runtime_files(root):
     pending = ['/usr/bin/tar']; files = {}
     while pending:
         name = pending.pop(0)
-        if name in files:
+        if name.lstrip('/') in files:
             continue
         source = guest_resolve(root, name)
         if not source.is_file():
@@ -75,30 +76,6 @@ def runtime_files(root):
                 raise ValueError('Unexpected ELF dependency path')
             pending.append('/lib/aarch64-linux-gnu/' + soname)
     return files
-
-
-def write_newc(stream, name, mode, inode, data=None, source=None):
-    if (not name or name.startswith('/') or '\0' in name or '..' in name.split('/')
-            or (data is None) == (source is None)):
-        raise ValueError('Invalid archive entry')
-    length = len(data) if source is None else Path(source).stat().st_size
-    raw_name = name.encode() + b'\0'
-    fields = [inode, mode, 0, 0, 2 if stat.S_ISDIR(mode) else 1, 0, length,
-              0, 0, 0, 0, len(raw_name), 0]
-    if any(not 0 <= value <= 0xffffffff for value in fields):
-        raise ValueError('newc field exceeds its protocol limit')
-    stream.write(b'070701' + b''.join(f'{value:08x}'.encode() for value in fields))
-    stream.write(raw_name); stream.write(b'\0' * (-stream.tell() % 4))
-    if source is not None:
-        with Path(source).open('rb') as incoming:
-            copied = 0
-            for chunk in iter(lambda: incoming.read(1024**2), b''):
-                copied += len(chunk); stream.write(chunk)
-            if copied != length:
-                raise ValueError('Source size changed while archiving')
-    else:
-        stream.write(data)
-    stream.write(b'\0' * (-stream.tell() % 4))
 
 
 def build(root, payload_dir, busybox, output):
@@ -127,23 +104,23 @@ def build(root, payload_dir, busybox, output):
         dirs.update(parent.as_posix() for parent in Path(name).parents if parent.as_posix() != '.')
     output.mkdir(parents=True)
     archive = output / 'initramfs.cpio'
-    inode = 1
+    entries = [{'name': name, 'mode': stat.S_IFDIR | (0o1777 if name == 'tmp' else 0o755)}
+               for name in sorted(dirs, key=lambda name: (name.count('/'), name))]
+    entries.append({'name': 'bin/busybox', 'mode': stat.S_IFREG | 0o755, 'source': busybox})
+    entries += [{'name': 'bin/' + applet, 'mode': stat.S_IFLNK | 0o777, 'data': b'busybox'}
+                for applet in APPLETS]
+    entries += [{'name': name, 'mode': stat.S_IFREG | 0o755, 'source': source}
+                for name, source in sorted(files.items())]
+    entry = ROOT / 'linux/userspace/ram-bootstrap'
+    entries += [
+        {'name': 'pianoinit', 'mode': stat.S_IFREG | 0o755, 'source': entry},
+        {'name': 'rootfs.sha256', 'mode': stat.S_IFREG | 0o600,
+         'data': (record['archive_sha256'] + '  rootfs.tar.gz\n').encode()},
+        {'name': 'rootfs.page-budget', 'mode': stat.S_IFREG | 0o600, 'data': f'{budget}\n'.encode()},
+        {'name': 'rootfs.tar.gz', 'mode': stat.S_IFREG | 0o600, 'source': payload},
+    ]
     with archive.open('xb') as stream:
-        for name in sorted(dirs, key=lambda value: (value.count('/'), value)):
-            write_newc(stream, name, stat.S_IFDIR | (0o1777 if name == 'tmp' else 0o755), inode, data=b''); inode += 1
-        write_newc(stream, 'bin/busybox', stat.S_IFREG | 0o755, inode, source=busybox); inode += 1
-        for applet in APPLETS:
-            write_newc(stream, 'bin/' + applet, stat.S_IFLNK | 0o777, inode, data=b'busybox'); inode += 1
-        for name, source in sorted(files.items()):
-            write_newc(stream, name, stat.S_IFREG | 0o755, inode, source=source); inode += 1
-        entry = ROOT / 'linux/userspace/ram-bootstrap'
-        write_newc(stream, 'pianoinit', stat.S_IFREG | 0o755, inode, source=entry); inode += 1
-        check = (record['archive_sha256'] + '  rootfs.tar.gz\n').encode()
-        write_newc(stream, 'rootfs.sha256', stat.S_IFREG | 0o600, inode, data=check); inode += 1
-        write_newc(stream, 'rootfs.page-budget', stat.S_IFREG | 0o600, inode, data=(str(budget) + '\n').encode()); inode += 1
-        write_newc(stream, 'rootfs.tar.gz', stat.S_IFREG | 0o600, inode, source=payload); inode += 1
-        write_newc(stream, 'TRAILER!!!', 0, inode, data=b'')
-        stream.write(b'\0' * (-stream.tell() % 512))
+        make_newc(entries, output=stream)
     if sha_file(payload) != record['archive_sha256'] or any(sha_file(files[name]) != row['sha256'] for name, row in rows.items()):
         raise ValueError('Runtime or payload changed during bootstrap construction')
     result = {'status': 'HOST_BUILT_GNU_ROOT_BOOTSTRAP_NOT_BOOT_VERIFIED',

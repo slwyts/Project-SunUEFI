@@ -93,6 +93,16 @@ class KernelInitramfsTests(unittest.TestCase):
         first = self.generate()["initramfs"]["sha256"]
         self.assertEqual(first, self.generate()["initramfs"]["sha256"])
 
+    def test_source_reused_by_init_and_pianoinit_preserves_both_files(self):
+        source = self.root / "disk bootstrap"
+        source.write_bytes(b"#!/bin/sh\n")
+        entries = [{"name": name, "mode": stat.S_IFREG | 0o755, "source": source}
+                   for name in ("init", "pianoinit", "bin/app #1")]
+        entries.append({"name": "bin/app", "mode": stat.S_IFLNK | 0o777, "data": b"app #1"})
+        rows = tool.inspect_newc(tool.make_newc(entries))
+        self.assertEqual([r["name"] for r in rows], [r["name"] for r in entries])
+        self.assertEqual([r["data"] for r in rows], [source.read_bytes()] * 3 + [b"app #1"])
+
     def test_foreign_profile_and_stale_image_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "profile/mode"):
             self.generate("next")

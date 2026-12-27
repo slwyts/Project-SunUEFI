@@ -888,7 +888,7 @@ def pack_bootstrap(rootfs, packages, archives, kernel, output, release, boot_tas
     dirs = {'dev', 'proc', 'sys', 'run', 'tmp', 'sysroot'}
     for name in files.keys() | generated.keys(): dirs.update(p.as_posix() for p in Path(name).parents if p.as_posix() != '.')
     rows = [{'name': n, 'mode': stat.S_IFDIR | (0o1777 if n == 'tmp' else 0o755)} for n in sorted(dirs)]
-    rows += [{'name': n, 'mode': stat.S_IFREG | 0o755, 'data': p.read_bytes()} for n, p in sorted(files.items())]
+    rows += [{'name': n, 'mode': stat.S_IFREG | 0o755, 'source': p} for n, p in sorted(files.items())]
     rows += [{'name': n, 'mode': stat.S_IFREG | 0o644, 'data': v.encode()} for n, v in generated.items()]
     rows += [{'name': 'bin/' + n, 'mode': stat.S_IFLNK | 0o777, 'data': b'busybox'} for n in bootstrap_applets]
     rows += [{'name': 'dev/console', 'mode': stat.S_IFCHR | 0o600, 'major': 5, 'minor': 1},

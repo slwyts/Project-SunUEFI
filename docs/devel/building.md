@@ -112,6 +112,8 @@ initramfs 的 BusyBox、分区识别工具和依赖库也由 `config/release.jso
 在临时目录解包，不从各发行版根系统取库。内核模块和键盘固件使用共享产品的同一份输入，
 因此同次构建的系统可以使用同一个启动镜像。
 
+构建容器已包含 C 编译器和 libarchive 开发包。直接在宿主机打包 initramfs 时也需要这两项依赖。构建工具用 [initramfs.c](../../tools/host/initramfs.c) 读取文件清单并写出 `newc` 归档，大文件可以从磁盘分块读取。
+
 基础系统已经构建过时，用 `./build.sh release-rootfs --resume` 更新内核、硬件包和配置，不重建桌面根。
 需要重编的覆盖包沿用 CI 的独立 sid 构建根。续建保留桌面根的 SunUEFI 软件源，覆盖包编译只使用 Debian 官方源。
 `./build.sh rootfs --distro ID --desktop ID --plan` 会列出发行版和桌面组合的计划，上表是成品构建目标。

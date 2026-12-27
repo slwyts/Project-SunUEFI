@@ -15,6 +15,8 @@ import json
 import re
 import stat
 import struct
+import subprocess
+import tempfile
 from pathlib import Path, PurePosixPath
 
 
@@ -77,32 +79,70 @@ def validate_path(name: str) -> None:
         raise ValueError("Unsafe/noncanonical CPIO path: " + repr(name))
 
 
-def make_newc(entries: list[dict]) -> bytes:
-    archive = bytearray()
-    seen = set()
-    for inode, record in enumerate(entries + [{"name": "TRAILER!!!", "mode": 0, "data": b""}], 1):
-        name, mode, data = record["name"], record["mode"], record.get("data", b"")
-        validate_path(name)
-        if name in seen:
-            raise ValueError("Duplicate CPIO path: " + name)
-        seen.add(name)
-        if stat.S_ISLNK(mode):
-            target = data.decode()
-            validate_path(target)
-            if (PurePosixPath(name).parent / target).as_posix() not in {item["name"] for item in entries}:
+def mtree_path(name: str) -> str:
+    """Escape whitespace and mtree syntax without changing the archived bytes."""
+    validate_path(name)
+    return re.sub(rb"[^a-zA-Z0-9_./+-]", lambda match: b"\\%03o" % match[0][0],
+                  name.encode()).decode("ascii")
+
+
+def initramfs_manifest(entries: list[dict], work: Path) -> bytes:
+    names = {row["name"] for row in entries}
+    if len(names) != len(entries) or "TRAILER!!!" in names:
+        raise ValueError("Duplicate CPIO path or reserved trailer name")
+    lines = ["#mtree", "/set uid=0 gid=0 time=0"]
+    for index, row in enumerate(entries):
+        name, mode = row["name"], row["mode"]
+        path = mtree_path(name)
+        if mode < 0 or mode > 0xffff:
+            raise ValueError("Invalid CPIO mode: " + name)
+        if "source" in row and ("data" in row or not stat.S_ISREG(mode)):
+            raise ValueError("Expected one regular file source: " + name)
+        if stat.S_ISREG(mode):
+            content = work / str(index)
+            if "source" in row:
+                content.symlink_to(Path(row["source"]).absolute())
+            else:
+                content.write_bytes(row.get("data", b""))
+            info = content.stat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 0xffffffff:
+                raise ValueError("Expected a regular file within newc limits: " + name)
+            attrs = f"type=file content=../{index}"
+        elif stat.S_ISDIR(mode):
+            attrs = "type=dir"
+        elif stat.S_ISLNK(mode):
+            target = row["data"].decode()
+            link = mtree_path(target)
+            if (PurePosixPath(name).parent / target).as_posix() not in names:
                 raise ValueError("CPIO symlink target is not supplied: " + name)
-        raw_name = name.encode() + b"\0"
-        fields = [inode, mode, 0, 0, 2 if stat.S_ISDIR(mode) else 1, 0, len(data),
-                  0, 0, record.get("major", 0), record.get("minor", 0), len(raw_name), 0]
-        if any(not 0 <= value <= 0xffffffff for value in fields):
-            raise ValueError("CPIO field exceeds newc limits")
-        archive.extend(b"070701" + b"".join(f"{value:08x}".encode() for value in fields))
-        archive.extend(raw_name)
-        archive.extend(b"\0" * (-len(archive) % 4))
-        archive.extend(data)
-        archive.extend(b"\0" * (-len(archive) % 4))
-    archive.extend(b"\0" * (-len(archive) % 512))
-    return bytes(archive)
+            attrs = f"type=link link={link}"
+        elif stat.S_ISCHR(mode):
+            major, minor = row["major"], row["minor"]
+            if not 0 <= major <= 0xffffffff or not 0 <= minor <= 0xffffffff:
+                raise ValueError("Invalid CPIO device number: " + name)
+            attrs = f"type=char device=native,{major},{minor}"
+        else:
+            raise ValueError("Unsupported initramfs file type: " + name)
+        lines.append(f"./{path} mode={stat.S_IMODE(mode):o} {attrs}")
+    return ("\n".join(lines) + "\n").encode("ascii")
+
+
+def make_newc(entries: list[dict], *, output=None) -> bytes | None:
+    """Use libarchive for both small initrds and streamed RAM root payloads."""
+    with tempfile.TemporaryDirectory(prefix="sunuefi-initramfs-") as directory:
+        work = Path(directory)
+        manifest = initramfs_manifest(entries, work)
+        # Keep mtree's filesystem lookups separate from the source files.
+        root = work / "root"
+        root.mkdir()
+        writer = work / "initramfs"
+        try:
+            subprocess.run(["cc", "-O2", ROOT / "tools/host/initramfs.c", "-larchive",
+                            "-o", writer], check=True)
+            return subprocess.run([writer], cwd=root, input=manifest, check=True,
+                                  stdout=subprocess.PIPE if output is None else output).stdout
+        except subprocess.CalledProcessError as error:
+            raise ValueError("Failed to build initramfs with libarchive") from error
 
 
 def inspect_newc(archive: bytes) -> list[dict]:

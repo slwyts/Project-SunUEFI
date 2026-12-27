@@ -140,7 +140,7 @@ def build(root, kernel, busybox, output, root_partuuid):
     entries += [{'name': 'dev/console', 'mode': stat.S_IFCHR | 0o600, 'major': 5, 'minor': 1},
                 {'name': 'dev/null', 'mode': stat.S_IFCHR | 0o666, 'major': 1, 'minor': 3}]
     rows = {name: {'bytes': path.stat().st_size, 'sha256': sha_file(path)} for name, path in files.items()}
-    entries += [{'name': name, 'mode': stat.S_IFREG | 0o755, 'data': path.read_bytes()} for name, path in sorted(files.items())]
+    entries += [{'name': name, 'mode': stat.S_IFREG | 0o755, 'source': path} for name, path in sorted(files.items())]
     entries += [{'name': name, 'mode': stat.S_IFREG | 0o644, 'data': data.encode()} for name, data in sorted(generated.items())]
     entries += [{'name': 'bin/' + name, 'mode': stat.S_IFLNK | 0o777, 'data': b'busybox'} for name in APPLETS]
     archive = make_newc(entries)

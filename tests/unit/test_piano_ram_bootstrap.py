@@ -1,6 +1,5 @@
 """Streaming newc and real ARM64 GNU tar dependency-closure verification."""
 from pathlib import Path
-import io
 import os
 import shutil
 import stat
@@ -19,16 +18,23 @@ class RamBootstrapTests(unittest.TestCase):
     def test_real_streamed_payload_has_exact_bytes_alignment_and_permissions(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='bootstrap-newc-') as temporary:
             payload = Path(temporary) / 'payload'; payload.write_bytes(bytes(range(256)) * 513)
-            target = io.BytesIO()
-            boot.write_newc(target, 'rootfs.tar.gz', stat.S_IFREG | 0o600, 1, source=payload)
-            boot.write_newc(target, 'rootfs.sha256', stat.S_IFREG | 0o600, 2, data=b'digest\n')
-            boot.write_newc(target, 'TRAILER!!!', 0, 3, data=b'')
-            records = inspect_newc(target.getvalue())
+            target = Path(temporary) / 'initramfs.cpio'
+            entries = [
+                {'name': 'rootfs.tar.gz', 'mode': stat.S_IFREG | 0o600, 'source': payload},
+                {'name': 'rootfs.sha256', 'mode': stat.S_IFREG | 0o600, 'data': b'digest\n'},
+            ]
+            with target.open('xb') as stream:
+                boot.make_newc(entries, output=stream)
+            self.assertEqual(target.stat().st_size % 512, 0)
+            archive = target.read_bytes()
+            records = inspect_newc(archive)
             self.assertEqual(records[0]['data'], payload.read_bytes())
             self.assertEqual(records[0]['mode'], stat.S_IFREG | 0o600)
             self.assertEqual(records[1]['data'], b'digest\n')
-            with self.assertRaises(ValueError):
-                boot.write_newc(target, '../bad', stat.S_IFREG, 4, data=b'')
+            payload.chmod(0o755)
+            os.utime(payload, (123, 123))
+            os.link(payload, payload.with_suffix('.link'))
+            self.assertEqual(archive, boot.make_newc(entries))
 
     def test_guest_absolute_links_are_resolved_inside_guest_and_escape_refused(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='bootstrap-links-') as temporary:
