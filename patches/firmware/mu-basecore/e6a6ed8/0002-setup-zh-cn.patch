@@ -1,0 +1,65 @@
+diff --git a/MdeModulePkg/Application/UiApp/FrontPageStrings.uni b/MdeModulePkg/Application/UiApp/FrontPageStrings.uni
+index bd6e377cc10685b5ef352e70b99e13b04cfc2215..595419170dd64d15484ca254b3daf8b4d3ee0a4e 100644
+--- a/MdeModulePkg/Application/UiApp/FrontPageStrings.uni
++++ b/MdeModulePkg/Application/UiApp/FrontPageStrings.uni
+@@ -9,6 +9,8 @@
+ 
+ /=#
+ 
++#include "FrontPageStrings.zh-CN.uni"
++
+ #langdef   en-US "English"
+ #langdef   fr-FR "Français"
+ #langdef   en    "Standard English"
+diff --git a/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerStrings.uni b/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerStrings.uni
+index 3d47473e6c1b76800ed95ec6cc1551247447a7f7..c12c63889f72a79bca6f6b7a6c28b0c08f2738b0 100644
+--- a/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerStrings.uni
++++ b/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerStrings.uni
+@@ -8,6 +8,8 @@
+ 
+ /=#
+ 
++#include "BootMaintenanceManagerStrings.zh-CN.uni"
++
+ #langdef   en-US "English"
+ #langdef   fr-FR "Français"
+ 
+diff --git a/MdeModulePkg/Library/BootManagerUiLib/BootManagerStrings.uni b/MdeModulePkg/Library/BootManagerUiLib/BootManagerStrings.uni
+index 2fcb9a29c50baceb432f804f8ee9c5a697736b6a..998ac91061faa59b38d5abea49d7c48f6a992838 100644
+--- a/MdeModulePkg/Library/BootManagerUiLib/BootManagerStrings.uni
++++ b/MdeModulePkg/Library/BootManagerUiLib/BootManagerStrings.uni
+@@ -16,6 +16,8 @@
+ // --*/
+ 
+ /=#
++#include "BootManagerStrings.zh-CN.uni"
++
+ #langdef   en-US "English"
+ #langdef   fr-FR "Français"
+ 
+diff --git a/MdeModulePkg/Library/DeviceManagerUiLib/DeviceManagerStrings.uni b/MdeModulePkg/Library/DeviceManagerUiLib/DeviceManagerStrings.uni
+index 041cf2534475da957c1e6b4f5436abf5064ae649..3e824241c26b08bc9902943597f6da2a002a9e3f 100644
+--- a/MdeModulePkg/Library/DeviceManagerUiLib/DeviceManagerStrings.uni
++++ b/MdeModulePkg/Library/DeviceManagerUiLib/DeviceManagerStrings.uni
+@@ -9,6 +9,8 @@
+ 
+ /=#
+ 
++#include "DeviceManagerStrings.zh-CN.uni"
++
+ #langdef   en-US "English"
+ #langdef   fr-FR "Français"
+ 
+diff --git a/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplayStr.uni b/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplayStr.uni
+index 5e3c35a2c6775d99673e3544daf6608ff3af5023..1d64a0fb9c61c83820552dc6236c41bd7b2bd740 100644
+--- a/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplayStr.uni
++++ b/MdeModulePkg/Universal/DisplayEngineDxe/FormDisplayStr.uni
+@@ -16,6 +16,8 @@
+ 
+ /=#
+ 
++#include "FormDisplayStr.zh-CN.uni"
++
+ #langdef en-US "English"
+ #langdef fr-FR "Français"
+ 

@@ -8,8 +8,11 @@ SimpleInit 提供触摸尺寸的图形菜单；TianoCore 设置页面使用 UEFI
 3200×2136，SimpleInit、截图和操作系统使用原来的接口，不切换物理显示模式。
 80×25 字符区放大后约为 2560×1900。
 
-构建工作副本中的五组 HII 字符串加入 `zh-CN`，常用设置页面默认中文，
-技术设备名和未翻译的文字仍用英文。构建工具从这些翻译以及 `PianoProductCore.c`、
+设置页面默认使用简体中文。五组 HII 字符串分别从对应的中文 `.uni` 文件引入翻译。
+更新 Mu 后，按 `#string` 标识补齐新增条目。构建会列出缺失或重复的标识。
+显示引擎用快捷键条目的首字符判断按键，翻译时应保留英文按键字母。
+
+构建工具从这些翻译以及 `PianoProductCore.c`、
 `PianoProductBootLog.c` 的宽字符串中收集汉字和全角标点，使用 Noto Sans CJK SC
 生成 16×19 位图。启动提示直接绘制这些位图，设置页面通过标准 HII 字体包使用同一份字库。
 构建记录包含源字体和生成文件的摘要。
@@ -20,9 +23,9 @@ SimpleInit 提供触摸尺寸的图形菜单；TianoCore 设置页面使用 UEFI
 
 源码位置：
 
-* `uefi/components/product-support/Library/ConsoleScale/`：缩放和中文翻译。
+* `uefi/components/product-support/Library/ConsoleScale/zh-CN/` 存放中文翻译。
 * [Mu 界面补丁](../../../patches/firmware/mu-basecore/64f4789/0001-product-ui.patch)将缩放和字库接入 GraphicsConsole。`tools/prepare_product_console.py` 在构建副本中生成字形。
-* `tools/prepare_gui_profile.py`：默认语言和“显示语言”的选项。
+* `uefi/platforms/pianoProductPkg/Setup.dsc.inc`：默认语言和“显示语言”的选项。
 * `uefi/components/language/`：导入 Android 的语言。
 * `uefi/components/simple-init/piano_language.c`、`uefi/components/simple-init/zh_CN.po`：SimpleInit 读取界面语言和产品文字的中文翻译。
 * `uefi/core/PianoKeys.c`：标准按键设备与映射。

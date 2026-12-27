@@ -1,0 +1,9 @@
+#langdef zh-CN "简体中文"
+
+#string STR_BM_BANNER                      #language zh-CN "\wide启动管理\narrow"
+#string STR_BOOT_MANAGER_HELP              #language zh-CN "\wide选择已注册的\narrow UEFI \wide启动项。\narrow"
+#string STR_HELP_FOOTER                    #language zh-CN "\wide音量键移动，短按电源确认，同时按音量两键返回。\narrow"
+#string STR_AND                            #language zh-CN " \wide与\narrow "
+#string STR_BOOT_OPTION_BANNER             #language zh-CN "\wide启动项\narrow"
+#string STR_ANY_KEY_CONTINUE               #language zh-CN "\wide按键继续。\narrow"
+#string STR_LAST_STRING                    #language zh-CN ""

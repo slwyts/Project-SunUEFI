@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepare the product's scaled text console and compact Chinese HII font."""
 import hashlib
-import json
+from collections import Counter
 from pathlib import Path
 import re
 
@@ -24,19 +24,6 @@ def wide_chars(text):
     return (ch for ch in text if 0x2e80 <= ord(ch) < 0xfff0)
 
 
-def wide_controls(text):
-    result, wide = [], False
-    for ch in text:
-        state = ord(ch) >= 0x2e80
-        if state != wide:
-            result.append('\ufff1' if state else '\ufff0')
-            wide = state
-        result.append(ch)
-    if wide:
-        result.append('\ufff0')
-    return ''.join(result)
-
-
 def output_file(path, data, apply):
     if apply:
         if not path.is_file() or path.read_bytes() != data:
@@ -46,27 +33,20 @@ def output_file(path, data, apply):
 
 
 def translations(root, apply):
-    mapping = json.loads((root / SOURCE / 'setup-zh.json').read_text())
-    chars, files = set('简体中文'), []
+    chars, files = set(), []
     for relative in STRINGS:
         path = root / PKG / relative
-        raw = path.read_bytes()
-        ending = '\r\n' if b'\r\n' in raw else '\n'
-        text = raw.decode('utf-8-sig').replace('\r\n', '\n')
-        # Repeated preparation derives from the fixed English definitions.
-        text = re.sub(r'^#langdef\s+zh-CN.*\n', '', text, flags=re.M)
-        text = re.sub(r'^\s*#language\s+zh-CN\s+"[^"]*"\s*\n', '', text, flags=re.M)
-        at = text.index('#langdef')
-        text = text[:at] + '#langdef zh-CN "简体中文"\n' + text[at:]
-        pattern = r'(#string\s+\w+\s+#language\s+en-US\s+"([^"]*)")'
-        def replace(match):
-            english = match[2]
-            value = mapping.get(english, english)
-            chars.update(wide_chars(value))
-            return match[1] + '\n    #language zh-CN "' + wide_controls(value) + '"'
-        text = re.sub(pattern, replace, text)
-        output_file(path, text.replace('\n', ending).encode('utf-8'), apply)
-        files.append(str(path.relative_to(root)))
+        source = root / SOURCE / 'zh-CN' / path.name
+        target = path.with_suffix('.zh-CN.uni')
+        text = source.read_text(encoding='utf-8')
+        expected = Counter(re.findall(r'^#string\s+(\w+)', path.read_text(), re.M))
+        actual = Counter(re.findall(r'^#string\s+(\w+)\s+#language\s+zh-CN\s+"', text, re.M))
+        if actual != expected:
+            names = sorted((expected - actual) | (actual - expected))
+            raise ValueError(f'Chinese Setup strings differ in {source.name}: {", ".join(names)}')
+        output_file(target, text.encode('utf-8'), apply)
+        chars.update(wide_chars(text))
+        files.append(str(target.relative_to(root)))
     return chars, files
 
 

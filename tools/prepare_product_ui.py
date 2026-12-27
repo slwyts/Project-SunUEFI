@@ -50,6 +50,8 @@ def prepare(root=ROOT, apply=False, check_pins=True):
         raise ValueError('Missing Mu Basecore or SimpleInit UI patch')
 
     console = prepare_console(root, apply=apply)
+    for relative in console['translated_files']:
+        hashes[relative] = hashlib.sha256((root / relative).read_bytes()).hexdigest()
     for name in ('piano_bootmenu.c', 'piano_bootmenu.h'):
         data = (root / 'uefi/components/simple-init' / name).read_bytes()
         relative = SI + 'src/gui/interface/core/' + name

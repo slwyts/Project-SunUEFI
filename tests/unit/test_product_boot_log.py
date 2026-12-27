@@ -18,6 +18,7 @@ CORE = ROOT / 'uefi/core/product/PianoProductCore.c'
 SPLASH = ROOT / 'uefi/components/product-support/Library/ProductBootManagerLib/ProductSplash.c'
 sys.path.insert(0, str(ROOT / 'tools'))
 import prepare_product_console as console
+from firmware_patch_fixture import stage_patched_sources
 
 
 class ProductBootLogTests(unittest.TestCase):
@@ -25,10 +26,7 @@ class ProductBootLogTests(unittest.TestCase):
         root = Path(directory)
         shutil.copytree(ROOT / console.SOURCE, root / console.SOURCE)
         shutil.copytree(SOURCE.parent, root / SOURCE.parent.relative_to(ROOT))
-        for name in console.STRINGS:
-            path = root / console.PKG / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / console.PKG / name, path)
+        stage_patched_sources(root, [str(console.PKG / name) for name in console.STRINGS])
         (root / console.CONSOLE).mkdir(parents=True, exist_ok=True)
         try:
             console.prepare(root, apply=True)

@@ -103,6 +103,18 @@
       }
     },
     {
+      "repository": "upstream/Mu-Silicium/Mu_Basecore",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
+      "component": "product-ui",
+      "patch": "mu-basecore/e6a6ed8/0002-setup-zh-cn.patch",
+      "sha256": "3ac2d6beff7638589494e55a13224312a0dd3975b967fc98e8fdc21b5cddfb92",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Remove when Mu ships Simplified Chinese for Setup and the form display engine."
+      }
+    },
+    {
       "repository": "upstream/Mu-Silicium",
       "base_commit": "afbb34fc538b63ded6b767e644f800c55313e854",
       "patch": "mu-silicium.patch",
