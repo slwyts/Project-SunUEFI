@@ -67,9 +67,10 @@ class SharedProductsTests(unittest.TestCase):
                 shared.run('firmware', verify_only=True, root=self.root)
             command.assert_not_called()
 
-    def test_firmware_key_only_uses_relevant_build_tools(self):
+    def test_firmware_key_only_uses_relevant_inputs(self):
         self.git('init', '-q')
-        not_inputs = ('tools/check_host.py', 'tools/build/check_patch_series.py',
+        not_inputs = ('vendor/firmware/piano-bluetooth/manifest.json',
+                      'tools/check_host.py', 'tools/build/check_patch_series.py',
                       'tools/repo/products.py', 'tools/repo/publish.py',
                       'tools/package/85-piano-boot-space.install', 'tools/package/boot.py',
                       'tools/package/95-piano-boot-history.install',
@@ -84,7 +85,12 @@ class SharedProductsTests(unittest.TestCase):
                       'tools/stage_nyarch_desktop.py', 'tools/stage_steamos_desktop.py',
                       'tools/stage_arch_piano.py', 'tools/prepare_steam_runtime.py',
                       'tools/build_nyarch_rootfs.py', 'tools/build_steamos_rootfs.py')
-        inputs = ('tools/build_product.sh', 'tools/build_android_product_module.py',
+        inputs = ('vendor/firmware/piano-keyboard/manifest.json',
+                  'vendor/firmware/piano-keyboard/MCU_Upgrade.bin',
+                  'vendor/firmware/piano-touch/manifest.json',
+                  'vendor/firmware/piano-touch/novatek_nt36532_piano_fw_boe.bin',
+                  'vendor/firmware/piano-touch/novatek_nt36532_piano_fw_csot.bin',
+                  'tools/build_product.sh', 'tools/build_android_product_module.py',
                   'uefi/platforms/pianoProductPkg/pianoProduct.dsc',
                   'uefi/platforms/pianoProductPkg/Setup.fdf.inc',
                   'tools/prepare_nv_runtime_guard.py')
@@ -103,6 +109,7 @@ class SharedProductsTests(unittest.TestCase):
                 path.write_text('edited\n')
                 self.assertNotEqual(shared.identity('firmware', self.root)[1], original)
                 path.write_text('original\n')
+            self.assertEqual(shared.identity('firmware', self.root)[1], original)
 
     def test_native_kernel_key_binds_package_inputs_but_not_overlay_selection(self):
         self.git('init', '-q')

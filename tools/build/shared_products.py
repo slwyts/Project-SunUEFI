@@ -104,7 +104,8 @@ def identity(kind, root=ROOT):
         from build_piano_full_kernel import BUILD_INPUTS, kernel_policy_identity
         inputs = (*KERNEL_INPUTS, *BUILD_INPUTS)
     else:
-        inputs = FIRMWARE_INPUTS
+        from prepare_product import embedded_firmware_files
+        inputs = (*FIRMWARE_INPUTS, *embedded_firmware_files())
     rows = source_identity(root, (*inputs, 'tools/build/shared_products.py',
                                    'tools/build/cache.py', 'tools/build_container.py',
                                    'config/build-container.json',

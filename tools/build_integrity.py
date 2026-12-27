@@ -46,7 +46,7 @@ def inputs(root,profile):
         files.update(root/path for path in nv_guard(root,apply=False)['files'])
         from core_source import PRODUCT_CORE_INF, product_sources
         from prepare_product import (PREPARED_PLATFORM, platform_inputs, component_headers, early_dxe_files, os_boot_files,
-                                     shared_boot_headers, verify_core_sources, verify_display_mapping,
+                                     embedded_firmware_files, shared_boot_headers, verify_core_sources, verify_display_mapping,
                                      verify_observation_families, verify_os_boot)
         for source, name in platform_inputs(root):
             files.add(source)
@@ -57,6 +57,7 @@ def inputs(root,profile):
         files.add(root / PRODUCT_CORE_INF)
         files.update(sources.values())
         files.update(component_headers(root, sources))
+        files.update(root / name for name in embedded_firmware_files())
         files.update(early_dxe_files(root))
         files.update(shared_boot_headers(root).values())
         files.update(os_boot_files(root).values())

@@ -24,7 +24,8 @@ from core_source import PRODUCT_CORE_INF, product_sources
 class ProductOsBootWiringTests(unittest.TestCase):
     def fixture(self,root):
         import piano_vendor_inputs as vendor
-        shutil.copytree(ROOT/'vendor/piano',root/'vendor/piano')
+        for folder in ('vendor/piano', 'vendor/firmware/piano-keyboard', 'vendor/firmware/piano-touch'):
+            shutil.copytree(ROOT / folder, root / folder)
         for relative in ('tools/piano_vendor_inputs.py','tools/apply_firmware_patches.py'):
             destination=root/relative;destination.parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(ROOT/relative,destination)
@@ -89,6 +90,19 @@ class ProductOsBootWiringTests(unittest.TestCase):
     def fingerprint(self,root):
         with patch('prepare_product_pump.prepare',return_value={'files':{}}),patch('prepare_product_ui.prepare',return_value={'files':{}}),patch('prepare_nv_runtime_guard.prepare',return_value={'files':{}}):
             return integrity.inputs(root,'product')
+
+    def test_embedded_firmware_and_manifests_change_product_fingerprint(self):
+        with tempfile.TemporaryDirectory(prefix='product-firmware-') as tmp:
+            root = Path(tmp)
+            self.fixture(root)
+            before = self.fingerprint(root)
+            for path in sorted((root / 'vendor/firmware').glob('*/*')):
+                with self.subTest(path=path):
+                    content = path.read_bytes()
+                    path.write_bytes(content + b'\n')
+                    self.assertNotEqual(self.fingerprint(root), before)
+                    path.write_bytes(content)
+            self.assertEqual(self.fingerprint(root), before)
 
     def test_platform_changes_require_restaging(self):
         with tempfile.TemporaryDirectory(prefix='product-platform-') as tmp:
