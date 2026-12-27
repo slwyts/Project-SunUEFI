@@ -400,8 +400,6 @@ def prepare(root=ROOT):
     shutil.copytree(root/'uefi/components/product-support',target,dirs_exist_ok=True)
     shutil.copytree(root/'uefi/components/android-boot/Applications/AndroidBoot',target/'Applications/AndroidBoot',dirs_exist_ok=True)
     shutil.copyfile(root/'uefi/components/android-boot/Include/PianoAndroidHandoff.h',target/'Applications/AndroidBoot/PianoAndroidHandoff.h')
-    shutil.copytree(root/'uefi/components/unixnu/Drivers/PianoPayloadDxe',target/'Drivers/PianoPayloadDxe',dirs_exist_ok=True)
-    shutil.copyfile(root/'uefi/components/unixnu/Include/PianoUnixnuHandoff.h',target/'Drivers/PianoPayloadDxe/PianoUnixnuHandoff.h')
     shutil.copytree(root/'uefi/components/acpi',target/'AcpiTables')
     shutil.copytree(root/'uefi/components/smbios',target/'Library/PianoSmBiosTableLib')
     app = target / 'Applications/ProductCore'

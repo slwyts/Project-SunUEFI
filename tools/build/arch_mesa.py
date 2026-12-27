@@ -66,7 +66,7 @@ def recipe(output, steamos=False):
         noextract.append(name)
 
     for name, wrap in wraps.items():
-        if name.endswith('-rs') and 'wrap-file' in wrap:
+        if (name.endswith('-rs') or name == 'flatcc') and 'wrap-file' in wrap:
             add_dependency(wrap['wrap-file'])
     roots, directories = [], []
     for name, pin in data.get('subprojects', {}).items():

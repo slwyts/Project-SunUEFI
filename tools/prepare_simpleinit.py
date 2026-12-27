@@ -15,6 +15,11 @@ from prepare_product_pump import PINS, SI, prepare
 LOCAL_SOURCES = {
     'uefi/components/simple-init/piano_config.c': 'src/confd/piano_config.c',
     'uefi/components/simple-init/piano_language.c': 'src/main/piano_language.c',
+    'uefi/components/simple-init/piano_boot_probe.c': 'src/boot/piano_boot_probe.c',
+    'uefi/components/simple-init/piano_boot_probe.h': 'src/boot/piano_boot_probe.h',
+    'uefi/components/simple-init/piano_efi_handoff.c': 'src/boot/piano_efi_handoff.c',
+    'uefi/components/simple-init/piano_efi_handoff.h': 'src/boot/piano_efi_handoff.h',
+    'uefi/components/android-boot/Include/PianoAndroidHandoff.h': 'src/boot/PianoAndroidHandoff.h',
     'config/simpleinit.static.uefi.cfg': 'root/etc/simpleinit.static.uefi.cfg',
     'uefi/core/boot/PianoSnapshot.c': 'src/main/PianoSnapshot.c',
     'uefi/core/input/PianoTouchInput.h': 'src/gui/drivers/PianoTouchInput.h',

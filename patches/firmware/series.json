@@ -164,7 +164,7 @@
       "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
       "component": "product-ui",
       "patch": "simple-init/3d66a6e/0002-product-ui.patch",
-      "sha256": "02519064207718f15d6588b035fded013a37c47903579d2937c8087de49bb3c9",
+      "sha256": "c39df6f0abd1b12f3aab694ac9efff16b1a3ddbb25abb6c2e8cf4d9c91dfe1a9",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",

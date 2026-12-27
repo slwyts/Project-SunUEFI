@@ -286,7 +286,9 @@ def subprojects(work):
                 member.name = member.name[len(prefix):]
                 if member.name:
                     stream.extract(member, destination, filter='data')
-    for path in sorted((work / 'subprojects').glob('*-rs.wrap')):
+    for path in sorted((work / 'subprojects').glob('*.wrap')):
+        if not (path.stem.endswith('-rs') or path.stem in ('wayland-protocols', 'flatcc')):
+            continue
         wrap = configparser.ConfigParser()
         wrap.read(path)
         if not wrap.has_section('wrap-file'):

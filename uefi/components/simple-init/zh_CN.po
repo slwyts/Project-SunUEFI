@@ -55,6 +55,9 @@ msgstr "重启到 EDL（9008）"
 msgid "Boot Windows"
 msgstr "启动 Windows"
 
+msgid "Boot macOS"
+msgstr "启动 macOS"
+
 msgid "Restart failed, please try again."
 msgstr "未能重启，请稍后重试。"
 

@@ -33,6 +33,8 @@ def product_labels():
     labels += re.findall(r'msgbox_alert\("([^"]+)"\)', bootmenu)
     efi_path = simpleinit_source('src/boot/efi_path.c')
     labels += re.findall(r'"([^"]+)",\s+ms_dir,\s+ms_boot', efi_path)
+    probe = (ROOT / 'uefi/components/simple-init/piano_boot_probe.c').read_text(encoding='utf-8')
+    labels += re.findall(r'\.title\s*=\s*"([^"]+)"', probe)
     return labels
 
 
@@ -41,6 +43,7 @@ class SimpleInitLanguageTests(unittest.TestCase):
         labels = product_labels()
         translations = product_msgids()
         self.assertIn('Boot Windows', labels)
+        self.assertIn('Boot macOS', labels)
         self.assertIn('Restart failed, please try again.', labels)
         # A product name and an earlier English-only Shell diagnostic.
         untranslated = {'UEFI Shell', 'product navigation request failed'}
