@@ -306,7 +306,7 @@ def build_fedora_mesa(rootfs, work, cfg, log):
         'libglvnd-devel', 'libX11-devel', 'libXext-devel', 'libXfixes-devel',
         'libXrandr-devel', 'libXxf86vm-devel', 'libxshmfence-devel', 'libxcb-devel',
         'xcb-util-keysyms-devel', 'expat-devel', 'zlib-ng-compat-devel', 'libzstd-devel',
-        'elfutils-libelf-devel', 'libunwind-devel', 'libsensors-devel', 'libclc-devel',
+        'elfutils-libelf-devel', 'libunwind-devel', 'lm_sensors-devel', 'libclc',
         'spirv-llvm-translator-devel', 'libdisplay-info-devel', 'vulkan-loader-devel',
         'glslang', 'spirv-tools', 'rust', 'cargo', 'bindgen-cli', 'python3-mako', 'python3-pyyaml',
     ], log)

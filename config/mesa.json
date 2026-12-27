@@ -24,6 +24,10 @@
     "venus-protocol": {
       "url": "https://gitlab.freedesktop.org/virgl/venus-protocol/-/archive/ca19b6358d7cc491bc3e4de76f04c6700876a8fa/venus-protocol-ca19b6358d7cc491bc3e4de76f04c6700876a8fa.tar.bz2",
       "sha256": "cdcc37837c3c16cef55bd825461af95fdaa6a93954c2b0a993dfcd324d167e4b"
+    },
+    "DirectX-Headers": {
+      "url": "https://github.com/microsoft/DirectX-Headers/archive/v1.620.2/DirectX-Headers-1.620.2.tar.gz",
+      "sha256": "2b916ef1be5db35313f56d60499274fed39db37b54a1f0befa8aa49041c14855"
     }
   },
   "arch": {

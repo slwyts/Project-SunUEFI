@@ -105,5 +105,13 @@ class FedoraRootfsTests(unittest.TestCase):
         self.assertIn('retries=10', text)
 
 
+    def test_mesa_build_deps_use_fedora_45_package_names(self):
+        source = (ROOT / 'tools/build_fedora_rootfs.py').read_text()
+        self.assertIn("'lm_sensors-devel'", source)
+        self.assertIn("'libclc'", source)
+        self.assertNotIn("'libsensors-devel'", source)
+        self.assertNotIn("'libclc-devel'", source)
+
+
 if __name__ == '__main__':
     unittest.main()
