@@ -9,8 +9,17 @@
   "mirror": "https://ports.ubuntu.com/ubuntu-ports",
   "keyring": "/usr/share/keyrings/ubuntu-archive-keyring.gpg",
   "debootstrap_script": "/usr/share/debootstrap/scripts/gutsy",
-  "components": ["main", "restricted", "universe", "multiverse"],
-  "suites": ["stonking", "stonking-updates", "stonking-security"],
+  "components": [
+    "main",
+    "restricted",
+    "universe",
+    "multiverse"
+  ],
+  "suites": [
+    "stonking",
+    "stonking-updates",
+    "stonking-security"
+  ],
   "apt_repository": {
     "name": "apt-ubuntu",
     "suite": "stonking",
@@ -87,5 +96,11 @@
     "fingerprint",
     "libwacom"
   ],
-  "fingerprint_package_version": "1:1.95.100+sunuefi1-1"
+  "fingerprint_package_version": "1:1.95.100+sunuefi1-1",
+  "mirrors": [
+    "https://ports.ubuntu.com/ubuntu-ports",
+    "https://mirrors.ustc.edu.cn/ubuntu-ports",
+    "https://repo.huaweicloud.com/ubuntu-ports",
+    "https://mirrors.aliyun.com/ubuntu-ports"
+  ]
 }

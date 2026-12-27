@@ -96,5 +96,14 @@ class FedoraRootfsTests(unittest.TestCase):
         self.assertEqual(rpm_builder.split_rpm_version('27.0.0~devel-1'), (None, '27.0.0~devel', '1'))
 
 
+    def test_updates_repository_uses_the_published_path_and_fallback_mirrors(self):
+        cfg = fedora.policy()
+        text = fedora.fedora_repo_config(cfg, '/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary')
+        self.assertIn('https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/aarch64', text)
+        self.assertNotIn('updates/45/Everything/aarch64/os', text)
+        self.assertIn('https://mirrors.ustc.edu.cn/fedora/updates/45/Everything/aarch64', text)
+        self.assertIn('retries=10', text)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -5,7 +5,7 @@
   "arch": "aarch64",
   "mirrors": {
     "fedora": "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/aarch64/os",
-    "updates": "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/aarch64/os"
+    "updates": "https://dl.fedoraproject.org/pub/fedora/linux/updates/45/Everything/aarch64"
   },
   "gpg_key": {
     "path": "config/keys/fedora-45-primary.asc",
@@ -112,5 +112,17 @@
     "libwacom_epoch": "1",
     "libwacom_version": "2.20.0",
     "sensors_epoch": "1"
+  },
+  "mirror_fallbacks": {
+    "fedora": [
+      "https://mirrors.ustc.edu.cn/fedora/releases/45/Everything/aarch64/os",
+      "https://repo.huaweicloud.com/fedora/releases/45/Everything/aarch64/os",
+      "https://mirrors.aliyun.com/fedora/releases/45/Everything/aarch64/os"
+    ],
+    "updates": [
+      "https://mirrors.ustc.edu.cn/fedora/updates/45/Everything/aarch64",
+      "https://repo.huaweicloud.com/fedora/updates/45/Everything/aarch64",
+      "https://mirrors.aliyun.com/fedora/updates/45/Everything/aarch64"
+    ]
   }
 }

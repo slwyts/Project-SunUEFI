@@ -96,5 +96,17 @@ class UbuntuRootfsTests(unittest.TestCase):
             self.assertEqual(rec_img['suite'], 'stonking')
 
 
+
+    def test_bootstrap_uses_sha512_debootstrap_and_mirror_list(self):
+        cfg = ubuntu.policy(ROOT)
+        self.assertEqual(cfg['mirrors'][0], cfg['mirror'])
+        self.assertGreaterEqual(len(cfg['mirrors']), 3)
+        self.assertTrue((ROOT / 'vendor/debootstrap/functions').is_file())
+        self.assertIn('SHA512:', (ROOT / 'vendor/debootstrap/functions').read_text())
+        self.assertTrue((ROOT / 'vendor/debootstrap/scripts/debian-common').is_file())
+        sources = ubuntu.ubuntu_sources_deb822(cfg)
+        for mirror in cfg['mirrors']:
+            self.assertIn(mirror, sources)
+
 if __name__ == '__main__':
     unittest.main()
