@@ -20,9 +20,9 @@ jobs:
         run: |
           # The runner already ships Cargo and Rust. Do not download a second toolchain.
           cargo --version
-          packages=(acpica-tools alsa-utils binutils-aarch64-linux-gnu build-essential clang
-            debhelper libarchive-tools libjpeg-dev libssl-dev libyuv-dev m4
-            makepkg pacman-package-manager systemd-boot-efi systemd-boot-tools
+          packages=(acpica-tools alsa-utils binutils-aarch64-linux-gnu build-essential clang cpio
+            debhelper libarchive-dev libarchive-tools libjpeg-dev libssl-dev libyuv-dev m4
+            makepkg pacman-package-manager rpm systemd-boot-efi systemd-boot-tools
             systemd-ukify zstd)
           apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20
             -o Acquire::https::Timeout=20 -o Acquire::Languages=none)

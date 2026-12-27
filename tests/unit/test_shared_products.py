@@ -77,8 +77,16 @@ class SharedProductsTests(unittest.TestCase):
                       'tools/package/bsp-hooks/bsp.preinst.in',
                       'tools/package/makepkg.conf.in', 'tools/package/command-wrapper.sh.in',
                       'tools/package/camera.py', 'tools/build_release_rootfs.py',
+                      'tools/package/droidloom.py', 'tools/package/v4l2loopback.py',
+                      'tools/package_bsp.py', 'tools/desktop/defaults.py',
+                      'tools/host/initramfs.c', 'tools/make_kernel_initramfs.py',
+                      'tools/ci_build_targets.py', 'tools/prepare_debian_desktop.py',
+                      'tools/stage_nyarch_desktop.py', 'tools/stage_steamos_desktop.py',
+                      'tools/stage_arch_piano.py', 'tools/prepare_steam_runtime.py',
                       'tools/build_nyarch_rootfs.py', 'tools/build_steamos_rootfs.py')
         inputs = ('tools/build_product.sh', 'tools/build_android_product_module.py',
+                  'uefi/platforms/pianoProductPkg/pianoProduct.dsc',
+                  'uefi/platforms/pianoProductPkg/Setup.fdf.inc',
                   'tools/prepare_nv_runtime_guard.py')
         for name in (*not_inputs, *inputs):
             path = self.root / name
@@ -107,9 +115,15 @@ class SharedProductsTests(unittest.TestCase):
                    'tools/package/kernel-hooks/rpm/kernel.post.in', 'tools/package/hooks.py',
                    'tools/package/makepkg.conf.in', 'tools/package/command-wrapper.sh.in',
                    'tools/package/kernel.py', 'tools/package/v4l2loopback.py',
+                   'linux/packaging/kernel/debian/boot.control.in',
+                   'linux/packaging/kernel/debian/v4l2loopback.control.in',
+                   'linux/packaging/debian/initramfs.triggers',
+                   'linux/packaging/rpm/payload.spec',
                    'tools/package/archive.py', 'tools/package/download.py',
                    'tools/build/cache.py')
         not_inputs = ('linux/configs/piano-ram.config', 'tools/check_host.py', 'tools/prepare_nv_runtime_guard.py',
+                      'linux/packaging/camera/debian/control', 'linux/packaging/debian/service.rules',
+                      'tools/host/initramfs.c', 'tools/make_kernel_initramfs.py',
                       'tools/build/overlay_packages.py', 'tools/build/overlay_cache.py')
         for name in (*helpers, *not_inputs):
             path = self.root / name

@@ -16,7 +16,7 @@ UBUNTU_TARGETS = ('ubuntu-26.10',)
 FEDORA_TARGETS = ('fedora-gnome', 'fedora-kde')
 ARCH_TARGETS = ('nyarch-gnome', 'arch-kde', 'denial-os')
 GNOME_TARGETS = ('debian-gnome', 'ubuntu-26.10', 'fedora-gnome', 'nyarch-gnome')
-KDE_TARGETS = ('debian-kde', 'fedora-kde', 'arch-kde')
+KDE_TARGETS = ('debian-kde', 'fedora-kde', 'arch-kde', 'steamos')
 TARGETS = ('uefi', 'linux', *DISTROS)
 
 # Files that never affect any product artifact.
@@ -45,6 +45,9 @@ FULL_FILES = {
     'config/mesa.json', 'config/libcamera.json', 'config/pipewire.json',
     'config/fingerprint.json', 'config/plasma-camera.json',
     'containers/Dockerfile',
+    'tools/desktop/defaults.py', 'linux/desktops/catalog.json',
+    'tools/host/initramfs.c', 'tools/make_kernel_initramfs.py',
+    'linux/packaging/debian/initramfs.triggers',
     'android/native/piano-boot-request.c',
     'uefi/handoff/bootselect/BootRequest.c',
     'uefi/handoff/bootselect/BootRequest.h',
@@ -54,6 +57,9 @@ FULL_PREFIXES = (
     '.github/actions/',
     'config/keys/',
     'linux/bsp/',
+    'linux/desktops/common/',
+    'linux/packaging/rpm/',
+    'linux/rootfs/udev/',
     'linux/userspace/',
     'vendor/firmware/',
     'patches/mesa/',
@@ -106,13 +112,15 @@ KERNEL_FILES = {
 }
 KERNEL_PREFIXES = (
     'patches/linux/', 'patches/v4l2loopback/', 'linux/configs/', 'tools/package/kernel-hooks/',
+    'linux/packaging/kernel/',
 )
 
 # Official Denial OS specific files (installs signed Denial OS packages on Arch ARM).
+DENIAL_OS_PREFIXES = ('linux/desktops/denial/', 'linux/packaging/droidloom/')
 DENIAL_OS_FILES = {
     'config/denial-os.json', 'config/droidloom.json', 'config/keys/denial-repo-key.asc',
     'tools/build/denial.py', 'tools/package/droidloom.py',
-    'linux/packaging/droidloom/build-debian.sh',
+    *DENIAL_OS_PREFIXES,
 }
 
 # Per-distro / per-desktop narrow routing rules (checked in order after full/non-product).
@@ -140,9 +148,9 @@ SCOPED_RULES = (
     ),
     # Shared GNOME desktop patches/defaults
     (
-        set(),
+        {'linux/desktops/gnome/autologin.conf.in'},
         (
-            'linux/desktops/gnome/defaults.ini',
+            'linux/desktops/gnome/defaults.ini.in',
             'linux/desktops/gnome/ambient-policy/',
             'linux/desktops/gnome/patches/',
             'patches/gnome-settings-daemon/',
@@ -162,6 +170,7 @@ SCOPED_RULES = (
         },
         (
             'linux/desktops/gnome/arch/',
+            'linux/desktops/gnome/nyarch/',
             'patches/gnome-shell/51.2/',
             'patches/blur-my-shell/',
             'patches/material-you-colors/',
@@ -169,6 +178,8 @@ SCOPED_RULES = (
         ('nyarch-gnome',),
     ),
     # Shared KDE desktop defaults
+    ({'linux/desktops/kde/sddm.service.d/20-native-kms.conf'}, (), (*KDE_TARGETS, 'denial-os')),
+    ({'tools/prepare_debian_desktop.py'}, (), (*DEBIAN_TARGETS, 'arch-kde', 'steamos')),
     (
         set(),
         ('linux/desktops/kde/',),
@@ -179,8 +190,10 @@ SCOPED_RULES = (
         {
             'config/steamos.json', 'config/steam-client.json', 'config/steam-runtime.json',
             'tools/build_steamos_rootfs.py', 'tools/prepare_steamos_rootfs.py',
+            'tools/prepare_steam_runtime.py', 'tools/stage_steamos_desktop.py',
         },
         (
+            'linux/desktops/steamos/',
             'patches/gamescope/', 'patches/steamos-manager/',
             'patches/kwin/6.6.5/', 'patches/kscreen/', 'patches/powerdevil/',
             'patches/gtk/', 'patches/ibus/', 'patches/webrtc-audio-processing/',
@@ -206,11 +219,16 @@ SCOPED_RULES = (
         ('linux/bsp/fedora/',),
         FEDORA_TARGETS,
     ),
-    ({'tools/build/policy-rc.d'}, (), (*DEBIAN_TARGETS, *UBUNTU_TARGETS)),
+    (
+        {'tools/build/policy-rc.d', 'linux/packaging/debian/service.rules'},
+        ('linux/packaging/bsp/debian/', 'linux/packaging/camera/debian/',
+         'linux/packaging/keyboard-auth/debian/'),
+        (*DEBIAN_TARGETS, *UBUNTU_TARGETS),
+    ),
     # Debian-family shared build scripts
     (
         {
-            'tools/build_release_rootfs.py', 'tools/prepare_debian_desktop.py',
+            'tools/build_release_rootfs.py',
             'tools/desktop/debian_package.py', 'tools/build/debian.py',
             'tools/build/debian_snapshot.py', 'upstream/debian-piano-current',
         },
@@ -218,9 +236,10 @@ SCOPED_RULES = (
         DEBIAN_TARGETS,
     ),
     # Arch-family shared build scripts
+    ({'tools/stage_arch_piano.py'}, (), (*ARCH_TARGETS, 'steamos')),
     (
         {
-            'tools/build_nyarch_rootfs.py', 'tools/stage_arch_piano.py',
+            'tools/build_nyarch_rootfs.py',
             'tools/build/arch_mesa.py', 'tools/desktop/libcamera_arch.py',
             'tools/desktop/pipewire_arch.py',
         },
@@ -326,11 +345,11 @@ def select(files, manual=None):
                          'tools/build_arch_ffmpeg.py')):
             selected.update((*ARCH_TARGETS, 'steamos'))
             continue
-        if name in FULL_FILES or _matches_prefix(name, FULL_PREFIXES):
-            return DISTROS.copy()
-        if name in DENIAL_OS_FILES:
+        if name in DENIAL_OS_FILES or name.startswith(DENIAL_OS_PREFIXES):
             selected.add('denial-os')
             continue
+        if name in FULL_FILES or _matches_prefix(name, FULL_PREFIXES):
+            return DISTROS.copy()
         if name in UEFI_FILES or _matches_prefix(name, UEFI_PREFIXES):
             selected.add('uefi')
             continue

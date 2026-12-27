@@ -30,6 +30,8 @@ class CiBuildTargetsTests(unittest.TestCase):
     def test_incremental_routing_builds_only_affected_targets(self):
         # UEFI-only changes must not rebuild Linux or any distribution rootfs.
         self.assertEqual(targets.select(['uefi/core/product/PianoProductCore.c']), ['uefi'])
+        self.assertEqual(targets.select(['uefi/platforms/pianoProductPkg/pianoProduct.dsc']), ['uefi'])
+        self.assertEqual(targets.select(['uefi/platforms/pianoProductPkg/Setup.fdf.inc']), ['uefi'])
         self.assertEqual(targets.select(['tools/build_simpleinit.sh']), ['uefi'])
         self.assertEqual(targets.select(['patches/firmware/series.json']), ['uefi'])
         self.assertEqual(targets.shared_kinds(['uefi']), ['firmware'])
@@ -56,7 +58,7 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.select(['tools/build_gnome_shell_packages.py']), ['debian-gnome'])
         self.assertEqual(targets.select(['tools/build_control_center_packages.py']), ['debian-gnome'])
         self.assertEqual(targets.select(['tools/desktop/build_kwin_package.py']), ['debian-kde'])
-        self.assertEqual(targets.select(['linux/desktops/gnome/defaults.ini']),
+        self.assertEqual(targets.select(['linux/desktops/gnome/defaults.ini.in']),
                          ['debian-gnome', 'ubuntu-26.10', 'fedora-gnome', 'nyarch-gnome'])
         self.assertEqual(targets.select(['config/ubuntu.json']), ['ubuntu-26.10'])
         self.assertEqual(targets.select(['tools/build_ubuntu_rootfs.py']), ['ubuntu-26.10'])
@@ -64,8 +66,6 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.select(['linux/bsp/fedora/selinux/piano-hardware.te']),
                          ['fedora-gnome', 'fedora-kde'])
         self.assertEqual(targets.select(['config/nyarch.json']), ['nyarch-gnome'])
-        self.assertEqual(targets.select(['linux/desktops/kde/config/kwinoutputconfig.json']),
-                         ['debian-kde', 'fedora-kde', 'arch-kde'])
         self.assertEqual(targets.select(['config/steamos.json']), ['steamos'])
         self.assertEqual(targets.select(['linux/bsp/steamos/kde/PKGBUILD.in']), ['steamos'])
         self.assertEqual(targets.select(['linux/bsp/arch/ffmpeg/PKGBUILD.in']),
@@ -78,11 +78,53 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.select(['tools/build_nyarch_rootfs.py']),
                          ['nyarch-gnome', 'arch-kde', 'denial-os'])
 
+    def test_desktop_defaults_rebuild_all_images_that_use_them(self):
+        kde = ['debian-kde', 'fedora-kde', 'arch-kde', 'steamos']
+        gnome = ['debian-gnome', 'ubuntu-26.10', 'fedora-gnome', 'nyarch-gnome']
+        for name, images in (
+            ('linux/desktops/gnome/autologin.conf.in', gnome),
+            ('linux/desktops/gnome/nyarch/extensions.ini', ['nyarch-gnome']),
+            ('linux/desktops/kde/config/kwinoutputconfig.json', kde),
+            ('linux/desktops/kde/sddm.service.d/20-native-kms.conf',
+             ['debian-kde', 'fedora-kde', 'arch-kde', 'denial-os', 'steamos']),
+            ('linux/desktops/steamos/gamescope-wayland.desktop', ['steamos']),
+            ('tools/prepare_steam_runtime.py', ['steamos']),
+            ('tools/stage_steamos_desktop.py', ['steamos']),
+            ('tools/prepare_debian_desktop.py', ['debian-gnome', 'debian-kde', 'arch-kde', 'steamos']),
+            ('tools/stage_arch_piano.py', ['nyarch-gnome', 'arch-kde', 'denial-os', 'steamos']),
+            ('tools/desktop/defaults.py', PRODUCTS),
+            ('linux/desktops/catalog.json', PRODUCTS),
+            ('linux/desktops/common/locale.conf', PRODUCTS),
+            ('linux/rootfs/udev/release.rules', PRODUCTS),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(targets.select([name]), images)
+
+    def test_native_recipes_and_bootstrap_select_their_products(self):
+        deb = ['debian-gnome', 'debian-kde', 'ubuntu-26.10']
+        for name, images in (
+            ('linux/packaging/kernel/debian/boot.control.in', ['linux']),
+            ('linux/packaging/kernel/debian/v4l2loopback.control.in', ['linux']),
+            ('linux/packaging/bsp/debian/control.in', deb),
+            ('linux/packaging/camera/debian/control', deb),
+            ('linux/packaging/keyboard-auth/debian/changelog.in', deb),
+            ('linux/packaging/debian/service.rules', deb),
+            ('linux/packaging/debian/initramfs.triggers', PRODUCTS),
+            ('linux/packaging/rpm/payload.spec', PRODUCTS),
+            ('tools/make_kernel_initramfs.py', PRODUCTS),
+            ('tools/host/initramfs.c', PRODUCTS),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(targets.select([name]), images)
+
     def test_denial_os_changes_do_not_select_unrelated_images(self):
         self.assertEqual(targets.overlay_targets(['denial-os']), ['nyarch-gnome', 'steamos'])
         self.assertEqual(targets.select(['config/denial-os.json']), ['denial-os'])
+        self.assertEqual(targets.select(['config/keys/denial-repo-key.asc']), ['denial-os'])
+        self.assertEqual(targets.select(['linux/desktops/denial/10-sunuefi.conf']), ['denial-os'])
         self.assertEqual(targets.select(['tools/build/denial.py']), ['denial-os'])
         self.assertEqual(targets.select(['linux/packaging/droidloom/build-debian.sh']), ['denial-os'])
+        self.assertEqual(targets.select(['linux/packaging/droidloom/debian/changelog.in']), ['denial-os'])
         # Combining UEFI + a single distro stays incremental because kernel ABI is unchanged.
         self.assertEqual(targets.select(['config/denial-os.json', 'uefi/core/product/PianoProductCore.c']),
                          ['denial-os'])

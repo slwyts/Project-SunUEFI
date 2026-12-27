@@ -27,6 +27,8 @@ class OverlayCacheTests(unittest.TestCase):
             subprocess.run(['git', '-C', root, 'init', '-q'], check=True)
             not_inputs = ('tools/check_host.py', 'tools/prepare_nv_runtime_guard.py',
                           'tools/repo/products.py', 'tools/repo/publish.py',
+                          'linux/desktops/denial/10-sunuefi.conf',
+                          'linux/packaging/droidloom/debian/changelog.in',
                           'tools/build/denial.py', 'config/denial-os.json')
             builder = 'tools/build/overlay_packages.py'
             for name in (*not_inputs, builder):

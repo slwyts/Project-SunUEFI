@@ -85,6 +85,7 @@ class HostChecksTests(unittest.TestCase):
         files = RUNNER.checks(ROOT, 'ci')
         self.assertEqual(len(files), len(set(files)))
         for name in ('tests/unit/test_boot_options.py', 'tests/unit/test_camera.py',
+                     'tests/unit/test_make_kernel_initramfs.py', 'tests/unit/test_rpm_builder.py',
                      'tests/unit/test_nv_journal.py', 'tests/unit/test_nv_runtime_guard.py',
                      'tests/unit/test_reset.py', 'tests/unit/test_rtc_offset.py',
                      'tests/native/test_fastboot_launch.sh'):
