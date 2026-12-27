@@ -46,14 +46,4 @@ def prepare(root, target):
     for patch in series:
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', patch],
                        cwd=library, check=True)
-    # UEFI supplies the partition handle. Skip partition scanning and formatting.
-    excluded = {'ext4_mkfs.c', 'ext4_mbr.c', 'ext4_partition.c'}
-    sources = sorted(path.relative_to(destination).as_posix() for path in
-                     (library / 'src').glob('*.c') if path.name not in excluded)
-    inf = destination / 'PianoExt4Lib.inf'
-    # BaseTools expands MODULE_DIR to a package-relative path when it emits a
-    # compiler response file, unlike the absolute make variable. Use the
-    # prepared module's absolute include root in both compilation modes.
-    text = inf.read_text().replace('$(MODULE_DIR)', destination.resolve().as_posix())
-    inf.write_text(text.replace('  # LWEXT4_SOURCES', ''.join('  ' + name + '\n' for name in sources)))
     (destination / 'SOURCE.json').write_text(json.dumps(config, indent=2) + '\n')

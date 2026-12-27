@@ -1,0 +1,8 @@
+[Defines]
+  DEC_SPECIFICATION = 0x00010005
+  PACKAGE_NAME = PianoExt4Lib
+  PACKAGE_GUID = 60CE08B6-9D2E-4459-9077-A6B72C3844F9
+  PACKAGE_VERSION = 1.0
+[Includes]
+  compat
+  lwext4/include

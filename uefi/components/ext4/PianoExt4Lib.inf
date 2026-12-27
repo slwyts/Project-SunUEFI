@@ -7,10 +7,31 @@
 [Sources]
   PianoExt4.c
   PianoExt4Compat.c
-  # LWEXT4_SOURCES
+  # UEFI supplies partitions. Formatting and partition management are omitted.
+  lwext4/src/ext4.c
+  lwext4/src/ext4_balloc.c
+  lwext4/src/ext4_bcache.c
+  lwext4/src/ext4_bitmap.c
+  lwext4/src/ext4_block_group.c
+  lwext4/src/ext4_blockdev.c
+  lwext4/src/ext4_crc32.c
+  lwext4/src/ext4_debug.c
+  lwext4/src/ext4_dir.c
+  lwext4/src/ext4_dir_idx.c
+  lwext4/src/ext4_extent.c
+  lwext4/src/ext4_fs.c
+  lwext4/src/ext4_hash.c
+  lwext4/src/ext4_ialloc.c
+  lwext4/src/ext4_inode.c
+  lwext4/src/ext4_journal.c
+  lwext4/src/ext4_super.c
+  lwext4/src/ext4_trans.c
+  lwext4/src/ext4_xattr.c
+
 [Packages]
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
+  pianoProductPkg/Library/PianoExt4Lib/PianoExt4Lib.dec
 [LibraryClasses]
   UefiBootServicesTableLib
   UefiLib
@@ -32,4 +53,4 @@
   gEfiPartitionInfoProtocolGuid
   gEfiDevicePathProtocolGuid
 [BuildOptions]
-  GCC:*_CLANGPDB_AARCH64_CC_FLAGS = -I$(MODULE_DIR)/compat -I$(MODULE_DIR)/lwext4/include -DCONFIG_USE_DEFAULT_CFG=1 -DCONFIG_HAVE_OWN_ERRNO=1 -DCONFIG_DEBUG_PRINTF=0 -DCONFIG_DEBUG_ASSERT=0 -DCONFIG_BLOCK_DEV_CACHE_SIZE=16 -DCONFIG_UNALIGNED_ACCESS=1 -Wno-error -Wno-unused-function
+  GCC:*_CLANGPDB_AARCH64_CC_FLAGS = -DCONFIG_USE_DEFAULT_CFG=1 -DCONFIG_HAVE_OWN_ERRNO=1 -DCONFIG_DEBUG_PRINTF=0 -DCONFIG_DEBUG_ASSERT=0 -DCONFIG_BLOCK_DEV_CACHE_SIZE=16 -DCONFIG_UNALIGNED_ACCESS=1 -Wno-error -Wno-unused-function
