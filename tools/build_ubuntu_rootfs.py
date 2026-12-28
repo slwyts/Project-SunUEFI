@@ -80,7 +80,7 @@ def sunuefi_ubuntu_sources(cfg):
 
 def desktop_install_args(cfg):
     excluded = [f'{pkg}-' for pkg in cfg.get('chroot_excluded_snap_stubs', ())]
-    return ['apt-get', 'install', '-y', '--install-recommends',
+    return ['install', '-y', '--install-recommends',
             *cfg['desktop_packages'], *excluded]
 
 
@@ -164,12 +164,19 @@ def plan(kernel, source, output, *, kernel_build=None, root=ROOT, resume=False,
     }
 
 
+def guest_apt_command(rootfs, args):
+    args = list(args)
+    if not args or args[0] == 'apt-get':
+        raise ValueError('guest_apt_command expects apt-get subcommand args, not a leading apt-get')
+    return ['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
+            'LC_ALL=C.UTF-8', 'LANG=C.UTF-8',
+            'apt-get', '-o', 'Acquire::Retries=5', '-o', 'Acquire::http::Timeout=60',
+            '-o', 'Acquire::https::Timeout=60', '-o', 'Acquire::http::Pipeline-Depth=0',
+            *args]
+
+
 def _guest_apt(rootfs, args, log):
-    _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
-          'LC_ALL=C.UTF-8', 'LANG=C.UTF-8',
-          'apt-get', '-o', 'Acquire::Retries=5', '-o', 'Acquire::http::Timeout=60',
-          '-o', 'Acquire::https::Timeout=60', '-o', 'Acquire::http::Pipeline-Depth=0',
-          *args], log)
+    _run(guest_apt_command(rootfs, args), log)
 
 
 def bootstrap_ubuntu(rootfs, cfg, log):

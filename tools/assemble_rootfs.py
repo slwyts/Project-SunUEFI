@@ -70,6 +70,13 @@ def apt_available(text):
     return bool(match and match[1] != '(none)')
 
 
+def pacman_available(guest, package):
+    """Check whether a pacman package or package group exists in sync repositories."""
+    if guest(['pacman', '-Si', package], check=False).returncode == 0:
+        return True
+    return guest(['pacman', '-Sg', package], check=False).returncode == 0
+
+
 def bundle(folder, target):
     folder = Path(folder).resolve(); data = json.loads((folder / 'manifest.json').read_text())
     if data.get('target') != target: raise ValueError('BSP/layer target distro, suite or architecture differs')
@@ -330,7 +337,7 @@ def execute(result, *, defer_denial=False):
             pacman_upgrade(guest)
         packages = profile['base_packages'] + result['desktop_profile'][manager + '_packages']; optional = []
         for package in [*packages, *result['desktop_profile'].get('optional_keyboards', {})]:
-            found = apt_available(guest(['apt-cache', 'policy', package], text=True)) if manager == 'apt' else guest(['pacman', '-Si', package], check=False).returncode == 0
+            found = apt_available(guest(['apt-cache', 'policy', package], text=True)) if manager == 'apt' else pacman_available(guest, package)
             if not found and package in packages: raise ValueError('UNAVAILABLE target desktop package: ' + package)
             if found and package not in packages: optional.append(package)
         if manager == 'apt':
