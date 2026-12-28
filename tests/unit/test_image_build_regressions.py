@@ -8,6 +8,7 @@
 """
 import ast
 from pathlib import Path
+import tempfile
 import sys
 import unittest
 
@@ -98,6 +99,122 @@ class FedoraKdeFcitxTests(unittest.TestCase):
         cfg = fedora.policy()
         _, pkg_cmd = fedora.guest_desktop_install_commands(cfg, 'gnome')
         self.assertNotIn('--allowerasing', pkg_cmd)
+
+
+class SteamOSGitLabArchiveTests(unittest.TestCase):
+    URL = ('https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing/-/archive/'
+           'v2.1/webrtc-audio-processing-v2.1.tar.gz')
+
+    def test_tag_archive_url_is_recognised_for_git_rebuild(self):
+        import build_arch_package as builder
+        match = builder.GITLAB_ARCHIVE.match(self.URL)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.groups(), (
+            'https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing',
+            'v2.1', 'webrtc-audio-processing-v2.1', 'tar.gz'))
+        self.assertIsNone(builder.GITLAB_ARCHIVE.match(
+            'https://download.kde.org/stable/plasma/6.6.5/kwin-6.6.5.tar.xz'))
+
+    def test_checksum_mismatch_falls_back_to_git_archive(self):
+        import hashlib
+        from unittest.mock import patch
+        import build_arch_package as builder
+        rebuilt = b'rebuilt archive'
+        digest = hashlib.sha256(rebuilt).hexdigest()
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / 'PKGBUILD').write_text(
+                'source=(' + self.URL + ')\nsha256sums=(' + digest + ')\n')
+
+            def mismatch(url, target, checksum):
+                raise ValueError('Package source checksum differs: ' + url)
+
+            with patch.object(builder, 'download_source', side_effect=mismatch), \
+                    patch.object(builder, 'gitlab_archive_bytes', return_value=rebuilt) as rebuild:
+                builder.stage_sources(builder.run, folder, work)
+            rebuild.assert_called_once_with(self.URL)
+            self.assertEqual((work / 'webrtc-audio-processing-v2.1.tar.gz').read_bytes(), rebuilt)
+
+    def test_git_archive_with_wrong_checksum_is_rejected(self):
+        from unittest.mock import patch
+        import build_arch_package as builder
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / 'PKGBUILD').write_text(
+                'source=(' + self.URL + ')\nsha256sums=(' + '0' * 64 + ')\n')
+
+            def mismatch(url, target, checksum):
+                raise ValueError('Package source checksum differs: ' + url)
+
+            with patch.object(builder, 'download_source', side_effect=mismatch), \
+                    patch.object(builder, 'gitlab_archive_bytes', return_value=b'other'):
+                with self.assertRaisesRegex(ValueError, 'checksum differs'):
+                    builder.stage_sources(builder.run, folder, work)
+            self.assertFalse((work / 'webrtc-audio-processing-v2.1.tar.gz').exists())
+
+    def test_every_gitlab_archive_source_has_a_pinned_checksum(self):
+        import json
+        import build_arch_package as builder
+        found = []
+        for path in ROOT.rglob('*.json'):
+            if any(part in ('build', 'artifacts', '.git', 'vendor') for part in path.relative_to(ROOT).parts):
+                continue
+            text = path.read_text(errors='replace')
+            if 'gitlab.freedesktop.org' not in text or '/-/archive/' not in text:
+                continue
+            def walk(node):
+                if isinstance(node, dict):
+                    url = node.get('url')
+                    if isinstance(url, str) and builder.GITLAB_ARCHIVE.match(url):
+                        found.append(url)
+                        self.assertRegex(str(node.get('sha256', '')), r'^[0-9a-f]{64}$', url)
+                    for value in node.values():
+                        walk(value)
+                elif isinstance(node, list):
+                    for value in node:
+                        walk(value)
+            walk(json.loads(text))
+        self.assertIn(self.URL, found)
+
+
+class UbuntuKdumpChrootDetectionTests(unittest.TestCase):
+    def test_debian_kernel_install_keeps_host_pid1_visible_to_ischroot(self):
+        text = source('tools/package/kernel.py')
+        text = text[text.index('def install('):]
+        start = text.index("if package_format == 'debian':")
+        end = text.index("elif package_format == 'rpm':")
+        debian = text[start:end]
+        self.assertIn("subprocess.run(['chroot', str(root),", debian)
+        self.assertNotIn('guest_command(root', debian)
+        guest = source('tools/build_chroot.py')
+        self.assertIn("'--pid'", guest)
+        self.assertIn("'--mount-proc='", guest)
+        devices = source('tools/build_release_rootfs.py')
+        self.assertIn("subprocess.run(['mount', '-t', 'proc'", devices)
+
+
+class FedoraOverlayDependencyTests(unittest.TestCase):
+    def test_published_overlay_install_can_resolve_fedora_dependencies(self):
+        text = source('tools/build_fedora_rootfs.py')
+        self.assertIn("requires=('iio-sensor-proxy', 'systemd', 'python3', 'erofs-utils')", text)
+        self.assertNotIn("'--repo=sunuefi', *pkg_specs", text)
+        self.assertIn("_dnf_guest(rootfs, ['install', '--allowerasing', *pkg_specs], log)", text)
+        self.assertIn("'priority=10\\n'", text)
+
+
+class FedoraKdeFcitxDataTests(unittest.TestCase):
+    def test_legacy_fcitx4_selection_includes_data_but_not_fcitx5(self):
+        installed = ['fcitx', 'fcitx-data', 'fcitx-libs', 'fcitx-gtk2', 'fcitx-gtk3',
+                     'fcitx5', 'fcitx5-data', 'fcitx5-chinese-addons-data', 'plasma-desktop']
+        self.assertEqual(fedora.legacy_fcitx4_packages(installed),
+                         ['fcitx', 'fcitx-data', 'fcitx-gtk2', 'fcitx-gtk3', 'fcitx-libs'])
+
+    def test_kde_removes_remaining_fcitx4_before_installing_fcitx5(self):
+        text = source('tools/build_fedora_rootfs.py')
+        removal = text.index("remove_legacy_fcitx4(rootfs, log)")
+        install = text.index("_dnf_guest(rootfs, cmd_args, log)", removal)
+        self.assertLess(removal, install)
+        self.assertIn("desktop == 'kde' and index == len(commands) - 1", text)
 
 
 if __name__ == '__main__':

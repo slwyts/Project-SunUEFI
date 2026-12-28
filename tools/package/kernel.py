@@ -283,7 +283,15 @@ def install(root, package_format, kernel, *, published=False):
             if package_format == 'debian':
                 with build_devices(root):
                     def apt(*arguments):
-                        subprocess.run(guest_command(root, [
+                        # Use a plain chroot instead of guest_command(): its private PID
+                        # namespace with --mount-proc makes /proc/1/root the chroot itself,
+                        # so debianutils ischroot answers "not a chroot". Ubuntu's
+                        # kdump-tools kernel hook then builds a MODULES=dep kdump initrd,
+                        # which fails because build_devices leaves /sys unmounted
+                        # ("mkinitramfs: MODULES dep requires mounted sysfs on /sys").
+                        # With the host PID 1 visible through build_devices' procfs,
+                        # ischroot detects the chroot and kdump-tools skips generation.
+                        subprocess.run(['chroot', str(root),
                             '/usr/bin/env', 'SYSTEMD_OFFLINE=1', 'SYSTEMD_IN_CHROOT=1',
                             'PATH=/usr/sbin:/usr/bin:/sbin:/bin',
                             'DEBIAN_FRONTEND=noninteractive', 'apt-get',
@@ -292,7 +300,7 @@ def install(root, package_format, kernel, *, published=False):
                             # rootfs copy instead of failing on a noninteractive conffile prompt.
                             '-o', 'Dpkg::Options::=--force-confdef',
                             '-o', 'Dpkg::Options::=--force-confold',
-                            *arguments]), check=True)
+                            *arguments], check=True)
 
                     if published:
                         # The validated config is the initial public key and APT source.
