@@ -115,6 +115,53 @@ def download_source(url, target, checksum):
     partial.replace(target)
 
 
+GITLAB_ARCHIVE = re.compile(
+    r'^(https://gitlab\.freedesktop\.org/.+?)/-/archive/([^/]+)/([^/]+)\.(tar\.gz|tar\.bz2)$')
+
+
+def gitlab_archive_bytes(url):
+    """Rebuild a GitLab source archive (tag or commit) from the Git repository.
+
+    GitLab's generated archives are not stable: the same /-/archive/ URL can
+    return different bytes (recompressed tarballs or a bot-check page). The
+    GitLab tar.gz archives match `git archive` piped through `gzip -n -6`.
+    """
+    match = GITLAB_ARCHIVE.match(url)
+    if not match:
+        return None
+    repository, ref, prefix, suffix = match.groups()
+    if ref.startswith('-') or prefix.startswith('-'):
+        return None
+    with tempfile.TemporaryDirectory(prefix='gitlab-git-archive-') as temporary:
+        bare = Path(temporary) / 'repo.git'
+        subprocess.run(['git', 'clone', '--bare', '--quiet', repository + '.git', str(bare)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        tar = subprocess.check_output(
+            ['git', '-C', str(bare), 'archive', '--format=tar', '--prefix=' + prefix + '/',
+             ref + '^{commit}'])
+    if suffix == 'tar.gz':
+        return subprocess.run(['gzip', '-n', '-6', '-c'], input=tar, check=True,
+                              stdout=subprocess.PIPE).stdout
+    return subprocess.run(['bzip2', '-9', '-c'], input=tar, check=True,
+                          stdout=subprocess.PIPE).stdout
+
+
+def restore_gitlab_archive(url, target, checksum):
+    """Write a Git-rebuilt GitLab archive when it matches the pinned checksum."""
+    if checksum is None:
+        return False
+    try:
+        data = gitlab_archive_bytes(url)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f'Git archive fallback for {url} failed: {error}', flush=True)
+        return False
+    if data is None or hashlib.sha256(data).hexdigest() != checksum:
+        return False
+    target.write_bytes(data)
+    print(f'Rebuilt {target.name} from the Git repository of {url}', flush=True)
+    return True
+
+
 def stage_sources(guest, folder, work):
     """Fetch remote sources with the host's certificates before the chroot builds.
 
@@ -139,13 +186,17 @@ def stage_sources(guest, folder, work):
                     last_error = error
                     if error.code < 500 and error.code != 429:
                         break
-                except (OSError, urllib.error.URLError) as error:
+                except (OSError, urllib.error.URLError, ValueError) as error:
                     last_error = error
+                    if isinstance(error, ValueError):
+                        # The server answered with different bytes; retrying the
+                        # same URL rarely helps, try the next candidate instead.
+                        break
                 if attempt < 2:
                     time.sleep(5 * (attempt + 1))
             if target.is_file():
                 break
-        if not target.is_file():
+        if not target.is_file() and not restore_gitlab_archive(url, target, checksum):
             raise last_error
 
 

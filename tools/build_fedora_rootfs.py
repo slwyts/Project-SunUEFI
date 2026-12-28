@@ -268,6 +268,28 @@ def _dnf_guest(rootfs, args, log):
           'dnf5', '-y', *args], log)
 
 
+def legacy_fcitx4_packages(installed):
+    """Return installed fcitx 4 packages (fcitx, fcitx-data, ...), never fcitx5."""
+    return sorted({name for name in installed
+                   if name == 'fcitx' or name.startswith('fcitx-')})
+
+
+def remove_legacy_fcitx4(rootfs, log):
+    """Remove fcitx 4 left behind by the KDE --with-optional groups.
+
+    dnf5 --allowerasing drops fcitx, fcitx-gtk2 and fcitx-gtk3 because fcitx5
+    declares conflicts with them, but fcitx-data and fcitx-libs stay installed.
+    fcitx-data owns the same icon files as fcitx5-chinese-addons-data, so the
+    RPM transaction fails on file conflicts, which --allowerasing cannot solve.
+    """
+    installed = subprocess.run(
+        ['rpm', '--root', str(rootfs), '-qa', '--qf', '%{NAME}\n'],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True).stdout.split()
+    legacy = legacy_fcitx4_packages(installed)
+    if legacy:
+        _dnf_guest(rootfs, ['remove', *legacy], log)
+
+
 def bootstrap_fedora(rootfs, work, cfg, desktop, log, *, builder_only=False):
     rootfs.mkdir(parents=True, exist_ok=True)
     key_src = ROOT / cfg['gpg_key']['path']
@@ -302,7 +324,10 @@ def bootstrap_fedora(rootfs, work, cfg, desktop, log, *, builder_only=False):
 
     if not builder_only:
         with release.build_devices(rootfs), release.build_resolver(rootfs):
-            for cmd_args in guest_desktop_install_commands(cfg, desktop):
+            commands = guest_desktop_install_commands(cfg, desktop)
+            for index, cmd_args in enumerate(commands):
+                if desktop == 'kde' and index == len(commands) - 1:
+                    remove_legacy_fcitx4(rootfs, log)
                 _dnf_guest(rootfs, cmd_args, log)
 
     # Install SunUEFI RPM signing key and repo configuration.
@@ -597,7 +622,11 @@ def execute(record):
             pub_manifest = read_fedora_overlay_manifest(published)
             _dnf_guest(rootfs, ['makecache', '--repo=sunuefi'], log)
             pkg_specs = [f"{row['name']}-{row['version']}" for row in pub_manifest['packages'].values()]
-            _dnf_guest(rootfs, ['install', '--allowerasing', '--repo=sunuefi', *pkg_specs], log)
+            # Do not restrict the transaction to --repo=sunuefi: the overlay RPMs
+            # depend on Fedora packages (piano-sensors requires erofs-utils), and a
+            # repo-limited solve fails with "nothing provides erofs-utils". The
+            # specs pin exact NEVRAs, and the sunuefi repo keeps priority=10.
+            _dnf_guest(rootfs, ['install', '--allowerasing', *pkg_specs], log)
         else:
             rpms = []
             for fn in (
