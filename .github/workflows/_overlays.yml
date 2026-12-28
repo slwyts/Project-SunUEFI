@@ -117,11 +117,18 @@ jobs:
         with:
           path: build/overlay-cache/${{ matrix.target }}
           key: overlay-inputs-v1-${{ matrix.target }}-${{ inputs.image_id }}-${{ steps.completed.outputs.digest }}
+      - name: Name the overlay build input
+        id: overlay-input
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          name=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import ci_build_targets as targets; print(targets.overlay_build_input_name(sys.argv[1]))' "$TARGET")
+          printf 'name=%s\n' "$name" >> "$GITHUB_OUTPUT"
       - name: Pass the verified overlay packages to this run
         uses: ./.github/actions/build-input
         with:
           operation: upload
-          name: overlay-${{ replace(matrix.target, '.', '-') }}
+          name: ${{ steps.overlay-input.outputs.name }}
           paths: artifacts/packages/overlays/${{ matrix.target }}
       - name: Stage package build logs
         if: always()

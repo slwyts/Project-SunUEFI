@@ -52,7 +52,11 @@ def expand(name):
         return [name]
     if name == 'overlay-${{ matrix.target }}':
         return ['overlay-' + target for target in overlays]
-    if name == "overlay-${{ replace(matrix.target, '.', '-') }}":
+    if name == '${{ steps.overlay-input.outputs.name }}':
+        # The naming step must call the shared mapping for this matrix target.
+        text = (WORKFLOWS / '_overlays.yml').read_text()
+        if 'id: overlay-input' not in text or 'targets.overlay_build_input_name(sys.argv[1])' not in text:
+            raise AssertionError('The overlay build-input name is not produced by overlay_build_input_name.')
         return [targets.overlay_build_input_name(target) for target in overlays]
     if name == '${{ matrix.kind }}':
         return list(targets.shared_kinds(targets.DISTROS))
