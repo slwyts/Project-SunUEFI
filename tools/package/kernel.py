@@ -286,7 +286,13 @@ def install(root, package_format, kernel, *, published=False):
                         subprocess.run(guest_command(root, [
                             '/usr/bin/env', 'SYSTEMD_OFFLINE=1', 'SYSTEMD_IN_CHROOT=1',
                             'PATH=/usr/sbin:/usr/bin:/sbin:/bin',
-                            'DEBIAN_FRONTEND=noninteractive', 'apt-get', *arguments]), check=True)
+                            'DEBIAN_FRONTEND=noninteractive', 'apt-get',
+                            # Ubuntu pre-seeds sunuefi.sources with its own suite (stonking),
+                            # which differs from piano-boot-config's sid conffile. Keep the
+                            # rootfs copy instead of failing on a noninteractive conffile prompt.
+                            '-o', 'Dpkg::Options::=--force-confdef',
+                            '-o', 'Dpkg::Options::=--force-confold',
+                            *arguments]), check=True)
 
                     if published:
                         # The validated config is the initial public key and APT source.
@@ -312,7 +318,7 @@ def install(root, package_format, kernel, *, published=False):
                     subprocess.run(guest_command(root, [
                         '/usr/bin/env', 'SYSTEMD_OFFLINE=1', 'SYSTEMD_IN_CHROOT=1',
                         'SUNUEFI_OFFLINE_ROOTFS=1', 'PATH=/usr/sbin:/usr/bin:/sbin:/bin',
-                        'rpm', '-Uvh', '--replacepkgs', '--nodeps', *paths]), check=True)
+                        'rpm', '-Uvh', '--nosignature', '--replacepkgs', '--nodeps', *paths]), check=True)
                     subprocess.run(guest_command(root, [
                         '/usr/bin/env', 'PATH=/usr/sbin:/usr/bin:/sbin:/bin',
                         'depmod', '-a', manifest['kernel_release']]), check=True)
