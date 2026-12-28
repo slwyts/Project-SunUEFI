@@ -73,7 +73,9 @@ jobs:
           REQUESTED_ROOTFS: ${{ inputs.rootfs_matrix }}
         run: |
           available=$(python3 - <<'PY'
-          import json, os, subprocess
+          import json, os, subprocess, sys
+          sys.path.insert(0, 'tools')
+          import ci_build_targets as targets
           repo = os.environ['GITHUB_REPOSITORY']
           run_id = os.environ['GITHUB_RUN_ID']
           attempt = os.environ['GITHUB_RUN_ATTEMPT']
@@ -93,13 +95,12 @@ jobs:
               and job.get('name', '').startswith(prefix)
               and job.get('name', '').endswith(suffix)
           }
-          uploaded = {
-              art['name'].removeprefix('build-input-overlay-')
+          uploaded = targets.overlay_targets_from_artifacts(
+              art.get('name', '')
               for page in arts_pages for art in page.get('artifacts', [])
               if not art.get('expired')
-              and art.get('name', '').startswith('build-input-overlay-')
-          }
-          print(json.dumps(sorted(succeeded & uploaded)))
+          )
+          print(json.dumps(sorted(succeeded & set(uploaded))))
           PY
           )
           python3 tools/ci_build_targets.py --filter-publication \
@@ -115,7 +116,7 @@ jobs:
         uses: ./.github/actions/build-input
         with:
           operation: download
-          name: overlay-ubuntu-26.10
+          name: overlay-ubuntu-26-10
       - if: contains(fromJSON(steps.select.outputs.overlay_matrix).target, 'fedora-gnome')
         uses: ./.github/actions/build-input
         with:
