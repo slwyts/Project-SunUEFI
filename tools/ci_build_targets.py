@@ -276,6 +276,26 @@ def shared_kinds(targets):
     return result
 
 
+BUILD_INPUT_NAME = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*$')
+
+
+def overlay_build_input_name(target):
+    """Name the build input that hands one overlay package set to publication.
+
+    Build input names accept only lowercase letters, numbers and hyphens, while a
+    distribution target may carry a version dot (ubuntu-26.10). Dots become
+    hyphens so upload, download and publication all use one accepted name.
+    """
+    return 'overlay-' + target.replace('.', '-')
+
+
+def overlay_targets_from_artifacts(artifact_names):
+    """Recover overlay targets from the build-input artifacts uploaded by this run."""
+    by_artifact = {'build-input-' + overlay_build_input_name(target):
+                   target for target in overlay_targets(DISTROS)}
+    return sorted({by_artifact[name] for name in artifact_names if name in by_artifact})
+
+
 def overlay_targets(targets):
     """Build only the overlay groups needed by the selected distribution targets."""
     selected = set(targets)

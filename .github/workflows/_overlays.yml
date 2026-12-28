@@ -121,7 +121,7 @@ jobs:
         uses: ./.github/actions/build-input
         with:
           operation: upload
-          name: overlay-${{ matrix.target }}
+          name: overlay-${{ replace(matrix.target, '.', '-') }}
           paths: artifacts/packages/overlays/${{ matrix.target }}
       - name: Stage package build logs
         if: always()
