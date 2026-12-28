@@ -111,7 +111,7 @@ def install_firmware_package(source, rootfs, package_format, component, *, share
             elif package_format == 'rpm':
                 from build_release_rootfs import build_devices
                 with build_devices(rootfs):
-                    run(['chroot', rootfs, 'rpm', '-Uvh', '--replacepkgs', '--nodeps', guest_archive])
+                    run(['chroot', rootfs, 'rpm', '-Uvh', '--nosignature', '--replacepkgs', '--nodeps', guest_archive])
             else:
                 from build_nyarch_apps import guest_environment
                 with guest_environment(rootfs) as guest:

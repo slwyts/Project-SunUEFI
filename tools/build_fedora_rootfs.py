@@ -97,8 +97,11 @@ def fedora_repo_config(cfg, key_path, *, include_sunuefi=False, sunuefi_key=None
             f"[{repo['id']}]",
             'name=Project SunUEFI Piano Fedora $releasever ($basearch)',
             f"baseurl={repo['url']}/",
+            # SunUEFI RPMs are not individually signed; the signed repodata (repo_gpgcheck=1)
+            # carries their SHA-256 checksums. Fedora 45 / rpm 6 refuse unsigned packages
+            # from a repository with gpgcheck=1.
             'enabled=1',
-            'gpgcheck=1',
+            'gpgcheck=0',
             'repo_gpgcheck=1',
             f"gpgkey=file://{sunuefi_key or '/etc/pki/rpm-gpg/RPM-GPG-KEY-sunuefi'}",
             'priority=10',
@@ -114,7 +117,7 @@ def sunuefi_repo_file(cfg):
         'name=Project SunUEFI Piano Fedora $releasever ($basearch)\n'
         f"baseurl={repo['url']}/\n"
         'enabled=1\n'
-        'gpgcheck=1\n'
+        'gpgcheck=0\n'
         'repo_gpgcheck=1\n'
         'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-sunuefi\n'
         'priority=10\n'
@@ -139,9 +142,15 @@ def guest_desktop_install_commands(cfg, desktop):
     # dnf5 group install matches bare environment/group IDs (without leading '@').
     group_ids = [g.lstrip('@') for g in groups]
     common = ['--setopt=install_weak_deps=True', '--setopt=tsflags=nodocs', '--setopt=retries=10']
+    install = [*common, 'install']
+    if desktop == 'kde':
+        # The KDE groups installed with --with-optional pull in fcitx 4 (fcitx,
+        # fcitx-gtk3, ...), which conflicts with the fcitx5 packages below.
+        # Let dnf5 replace the conflicting fcitx 4 packages with fcitx5.
+        install.append('--allowerasing')
     return [
         [*common, 'group', 'install', '--with-optional', *group_ids],
-        [*common, 'install', *pkgs],
+        [*install, *pkgs],
     ]
 
 
@@ -602,7 +611,7 @@ def execute(record):
                     dst = rootfs / 'tmp' / path.name
                     shutil.copy2(path, dst)
                     rpms.append('/tmp/' + path.name)
-            _run(['chroot', rootfs, 'rpm', '-Uvh', '--replacepkgs', '--nodeps', *rpms], log)
+            _run(['chroot', rootfs, 'rpm', '-Uvh', '--nosignature', '--replacepkgs', '--nodeps', *rpms], log)
             for p in rpms:
                 (rootfs / p.lstrip('/')).unlink(missing_ok=True)
 
@@ -620,7 +629,7 @@ def execute(record):
             dst = rootfs / 'tmp' / arch_path.name
             shutil.copy2(arch_path, dst)
             local_rpms.append('/tmp/' + arch_path.name)
-        _run(['chroot', rootfs, 'rpm', '-Uvh', '--replacepkgs', '--nodeps', *local_rpms], log)
+        _run(['chroot', rootfs, 'rpm', '-Uvh', '--nosignature', '--replacepkgs', '--nodeps', *local_rpms], log)
         for p in local_rpms:
             (rootfs / p.lstrip('/')).unlink(missing_ok=True)
 

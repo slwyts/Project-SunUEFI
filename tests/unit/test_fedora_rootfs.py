@@ -45,7 +45,12 @@ class FedoraRootfsTests(unittest.TestCase):
         self.assertIn('repo_gpgcheck=1', text)
         self.assertIn('https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Everything/aarch64/os', text)
         self.assertIn('https://sunuefi-repo.okassets.uk/rpm/fedora-45/aarch64/', text)
-        self.assertNotIn('gpgcheck=0', text)
+        # Fedora's own repositories keep package signature checks; the SunUEFI
+        # repository ships unsigned RPMs and relies on signed repodata checksums.
+        fedora_sections, sunuefi_section = text.split('[sunuefi]')
+        self.assertNotIn('gpgcheck=0', fedora_sections)
+        self.assertIn('gpgcheck=0', sunuefi_section)
+        self.assertIn('repo_gpgcheck=1', sunuefi_section)
 
     def test_plan_dry_runs_gnome_kde_and_packages_only_modes(self):
         with tempfile.TemporaryDirectory(prefix='sunuefi-fedora-plan-') as tmp:
