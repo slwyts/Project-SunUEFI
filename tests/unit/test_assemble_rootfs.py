@@ -167,4 +167,25 @@ class AssembleTests(unittest.TestCase):
         self.assertIn('unverified', catalog['gnome']['rotation'])
 
 
+    def test_pacman_availability_accepts_packages_and_groups(self):
+        from types import SimpleNamespace
+        calls = []
+        def fake_guest(args, **kwargs):
+            calls.append(args)
+            if args == ['pacman', '-Si', 'plasma-meta']:
+                return SimpleNamespace(returncode=0)
+            if args == ['pacman', '-Sg', 'fcitx5-im']:
+                return SimpleNamespace(returncode=0)
+            return SimpleNamespace(returncode=1)
+
+        self.assertTrue(tool.pacman_available(fake_guest, 'plasma-meta'))
+        self.assertEqual(calls, [['pacman', '-Si', 'plasma-meta']])
+        calls.clear()
+        self.assertTrue(tool.pacman_available(fake_guest, 'fcitx5-im'))
+        self.assertEqual(calls, [['pacman', '-Si', 'fcitx5-im'], ['pacman', '-Sg', 'fcitx5-im']])
+        calls.clear()
+        self.assertFalse(tool.pacman_available(fake_guest, 'nonexistent-pkg'))
+        self.assertEqual(calls, [['pacman', '-Si', 'nonexistent-pkg'], ['pacman', '-Sg', 'nonexistent-pkg']])
+
+
 if __name__ == '__main__': unittest.main()

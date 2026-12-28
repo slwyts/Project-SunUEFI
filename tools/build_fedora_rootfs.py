@@ -121,6 +121,9 @@ def sunuefi_repo_file(cfg):
     )
 
 
+MINIMAL_BOOTSTRAP_PACKAGES = ('fedora-release', 'fedora-repos', 'dnf5', 'bash', 'coreutils')
+
+
 def desktop_install_specs(cfg, desktop):
     if desktop not in DESKTOPS:
         raise ValueError('Unknown Fedora desktop: ' + str(desktop))
@@ -128,6 +131,18 @@ def desktop_install_specs(cfg, desktop):
     groups = [f'@{g}' for g in (*desk['environment_groups'], *desk.get('extra_groups', ()))]
     packages = list(dict.fromkeys([*cfg['common_packages'], *desk['packages']]))
     return groups, packages
+
+
+def guest_desktop_install_commands(cfg, desktop):
+    """Build guest dnf5 argument lists for Fedora 45 desktop environment/group + package install."""
+    groups, pkgs = desktop_install_specs(cfg, desktop)
+    # dnf5 group install matches bare environment/group IDs (without leading '@').
+    group_ids = [g.lstrip('@') for g in groups]
+    common = ['--setopt=install_weak_deps=True', '--setopt=tsflags=nodocs', '--setopt=retries=10']
+    return [
+        [*common, 'group', 'install', '--with-optional', *group_ids],
+        [*common, 'install', *pkgs],
+    ]
 
 
 def read_fedora_overlay_manifest(path):
@@ -218,6 +233,12 @@ def plan(desktop, kernel, source, output, *, kernel_build=None, root=ROOT, resum
 
 
 def _dnf_host(rootfs, dnf_conf, cfg, args, log):
+    args = list(args)
+    if args and args[0] == 'group':
+        raise ValueError(
+            'Host dnf must not run comps group installs (Debian dnf4/libcomps SIGSEGV on Fedora 45); '
+            'bootstrap minimal base with host dnf install, then run guest dnf5 inside chroot'
+        )
     dnf_bin = shutil.which('dnf5') or shutil.which('dnf')
     if not dnf_bin:
         raise ValueError('Host dnf/dnf5 is required to bootstrap Fedora 45')
@@ -252,7 +273,7 @@ def bootstrap_fedora(rootfs, work, cfg, desktop, log, *, builder_only=False):
 
     if builder_only:
         base_pkgs = [
-            'fedora-release', 'fedora-repos', 'dnf5', 'bash', 'coreutils', 'tar', 'gzip',
+            *MINIMAL_BOOTSTRAP_PACKAGES, 'tar', 'gzip',
             'zstd', 'xz', 'patch', 'git', 'curl', 'pkgconf-pkg-config', 'rpm-build',
             'gcc', 'gcc-c++', 'clang', 'lld', 'llvm-devel', 'meson', 'ninja-build',
             'cmake', 'make', 'python3', 'python3-mako', 'python3-pyyaml', 'rust', 'cargo',
@@ -260,15 +281,20 @@ def bootstrap_fedora(rootfs, work, cfg, desktop, log, *, builder_only=False):
         ]
         _dnf_host(rootfs, dnf_conf, cfg, ['install', *base_pkgs], log)
     else:
-        groups, pkgs = desktop_install_specs(cfg, desktop)
-        _dnf_host(rootfs, dnf_conf, cfg, ['group', 'install', '--with-optional', *groups], log)
-        _dnf_host(rootfs, dnf_conf, cfg, ['install', *pkgs], log)
+        # Bootstrap minimal Fedora 45 + native dnf5 with host dnf install (never host dnf group
+        # install, which SIGSEGVs inside Debian's dnf4/libcomps on Fedora 45 comps metadata).
+        _dnf_host(rootfs, dnf_conf, cfg, ['install', *MINIMAL_BOOTSTRAP_PACKAGES], log)
 
     if platform.machine() not in ('aarch64', 'arm64'):
         qemu = shutil.which('qemu-aarch64-static')
         if not qemu:
             raise ValueError('Cross Fedora build requires qemu-aarch64-static')
         shutil.copy2(qemu, rootfs / 'usr/bin/qemu-aarch64-static')
+
+    if not builder_only:
+        with release.build_devices(rootfs), release.build_resolver(rootfs):
+            for cmd_args in guest_desktop_install_commands(cfg, desktop):
+                _dnf_guest(rootfs, cmd_args, log)
 
     # Install SunUEFI RPM signing key and repo configuration.
     sun_key = release.target(rootfs, 'etc/pki/rpm-gpg/RPM-GPG-KEY-sunuefi')

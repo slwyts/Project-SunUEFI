@@ -232,5 +232,28 @@ class UbuntuLibfprintTodTests(unittest.TestCase):
         self.assertNotIn('snapshot.debian.org', source)
 
 
+    def test_guest_apt_command_never_double_prepends_apt_get(self):
+        import ast
+        cfg = ubuntu.policy(ROOT)
+        args = ubuntu.desktop_install_args(cfg)
+        self.assertEqual(args[0], 'install')
+        self.assertNotIn('apt-get', args)
+        cmd = ubuntu.guest_apt_command('/tmp/rootfs', args)
+        self.assertEqual(cmd.count('apt-get'), 1)
+        self.assertEqual(cmd[cmd.index('apt-get') + 9], 'install')
+        with self.assertRaisesRegex(ValueError, 'leading apt-get'):
+            ubuntu.guest_apt_command('/tmp/rootfs', ['apt-get', 'install', '-y', 'curl'])
+        with self.assertRaisesRegex(ValueError, 'leading apt-get'):
+            ubuntu.guest_apt_command('/tmp/rootfs', [])
+        tree = ast.parse((ROOT / 'tools/build_ubuntu_rootfs.py').read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == '_guest_apt':
+                if len(node.args) >= 2 and isinstance(node.args[1], (ast.List, ast.Tuple)) and node.args[1].elts:
+                    first = node.args[1].elts[0]
+                    if isinstance(first, ast.Constant):
+                        self.assertNotEqual(first.value, 'apt-get',
+                                            f'_guest_apt at line {node.lineno} must not prepend apt-get')
+
+
 if __name__ == '__main__':
     unittest.main()

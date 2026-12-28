@@ -113,5 +113,61 @@ class FedoraRootfsTests(unittest.TestCase):
         self.assertNotIn("'libclc-devel'", source)
 
 
+    def test_host_dnf_rejects_comps_group_install_and_bootstrap_uses_guest_dnf5(self):
+        from contextlib import nullcontext
+        from unittest import mock
+
+        cfg = fedora.policy()
+        with self.assertRaisesRegex(ValueError, 'comps group installs'):
+            fedora._dnf_host(Path('/tmp/rootfs'), Path('/tmp/dnf.conf'), cfg,
+                             ['group', 'install', '--with-optional', '@workstation-product-environment'],
+                             Path('/tmp/build.log'))
+
+        for desktop, expected_ids in (
+            ('gnome', ['workstation-product-environment']),
+            ('kde', ['kde-desktop-environment', 'kde-apps', 'kde-media']),
+        ):
+            cmds = fedora.guest_desktop_install_commands(cfg, desktop)
+            self.assertEqual(len(cmds), 2)
+            group_cmd, pkg_cmd = cmds
+            self.assertIn('group', group_cmd)
+            self.assertIn('--with-optional', group_cmd)
+            for gid in expected_ids:
+                self.assertIn(gid, group_cmd)
+                self.assertNotIn('@' + gid, group_cmd)
+            self.assertIn('install', pkg_cmd)
+
+            with tempfile.TemporaryDirectory(prefix=f'sunuefi-fedora-bs-{desktop}-') as tmp:
+                root = Path(tmp)
+                rootfs = root / 'rootfs'
+                work = root / 'work'
+                work.mkdir()
+                (rootfs / 'usr/bin').mkdir(parents=True)
+                events = []
+
+                def fake_host(rf, conf, c, args, log):
+                    events.append(('host', list(args)))
+
+                def fake_guest(rf, args, log):
+                    self.assertFalse((rf / 'etc/yum.repos.d/sunuefi.repo').exists(),
+                                     'sunuefi.repo should be written after desktop bootstrap')
+                    events.append(('guest', list(args)))
+
+                with mock.patch.object(fedora, '_run'), \
+                     mock.patch.object(fedora, '_dnf_host', side_effect=fake_host), \
+                     mock.patch.object(fedora, '_dnf_guest', side_effect=fake_guest), \
+                     mock.patch.object(fedora.release, 'build_devices', return_value=nullcontext()), \
+                     mock.patch.object(fedora.release, 'build_resolver', return_value=nullcontext()), \
+                     mock.patch.object(fedora.platform, 'machine', return_value='aarch64'):
+                    fedora.bootstrap_fedora(rootfs, work, cfg, desktop, root / 'build.log',
+                                            builder_only=False)
+
+                self.assertEqual(events[0], ('host', ['install', *fedora.MINIMAL_BOOTSTRAP_PACKAGES]))
+                self.assertEqual([kind for kind, _ in events], ['host', 'guest', 'guest'])
+                self.assertEqual(events[1][1], cmds[0])
+                self.assertEqual(events[2][1], cmds[1])
+                self.assertTrue((rootfs / 'etc/yum.repos.d/sunuefi.repo').is_file())
+
+
 if __name__ == '__main__':
     unittest.main()
