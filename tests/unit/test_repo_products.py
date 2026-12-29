@@ -114,7 +114,8 @@ class RepoProductsTests(unittest.TestCase):
         if valve:
             names = ('deckard-mesa-linux-aarch64', 'gamescope', 'steamos-manager', 'gtk3', 'ibus', 'fprintd',
                      'ethtool', 'hdparm', 'python-linux-procfs', 'python-pyinotify', 'tuned',
-                     'tuned-ppd', 'webrtc-audio-processing')
+                     'tuned-ppd', 'holo-plymouth-themes', 'plymouth', 'holo-plymouth-config',
+                     'webrtc-audio-processing')
         else:
             names = ('mesa', 'gdm', 'mutter', 'gnome-settings-daemon', 'bluez-sunuefi')
         directory = self.packages / 'overlays' / target
@@ -271,12 +272,13 @@ class RepoProductsTests(unittest.TestCase):
             overlay_set(self.packages / 'overlays/steamos', 'steamos')
 
     @unittest.skipUnless(shutil.which('bsdtar'), 'libarchive tools required')
-    def test_steamos_requires_its_own_webrtc_and_fprintd(self):
+    def test_steamos_requires_its_own_webrtc_fprintd_and_boot_splash(self):
         directory = self.pacman_set('steamos', {})
         self.assertTrue(overlay_set(directory, 'steamos'))
         path = directory / 'manifest.json'
         original = path.read_text()
-        for name in ('webrtc-audio-processing', 'fprintd'):
+        for name in ('webrtc-audio-processing', 'fprintd', 'holo-plymouth-themes',
+                     'plymouth', 'holo-plymouth-config'):
             with self.subTest(name=name):
                 record = json.loads(original)
                 archive, = [path for path, row in record['packages'].items() if row['name'] == name]
