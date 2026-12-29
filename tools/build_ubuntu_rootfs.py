@@ -822,6 +822,9 @@ def execute(record):
     packages = release.capture(['chroot', rootfs, 'dpkg-query', '-W',
                                 '-f=${binary:Package}\t${Version}\t${Architecture}\t${db:Status-Status}\n'])
     (out / 'packages.tsv').write_text(packages + '\n')
+    from desktop import boot_splash
+    boot_splash.require_plymouth(rootfs, 'bgrt')
+    boot_splash.configure(rootfs, 'ubuntu-26.10')
     boot = release.bootstrap(kernel, out, kernel_manifest['kernel_release'])
     clock = release.clock_epoch(rootfs)
     result = {

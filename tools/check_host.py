@@ -43,6 +43,7 @@ PORTABLE = (
     'tests/unit/test_ubuntu_rootfs.py',
     'tests/unit/test_fedora_rootfs.py',
     'tests/unit/test_image_build_regressions.py',
+    'tests/unit/test_boot_splash.py',
 )
 CI_UNIT = (
     'test_acpi_tables.py',
