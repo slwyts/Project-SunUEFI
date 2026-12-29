@@ -419,7 +419,7 @@ def build_overlays(root, output, source, steamos_config):
     outputs['ibus'] = overlay_packages.pacman_outputs(ibus)
     with guest_environment(root) as guest:
         overlay_packages.remove_steamos_power_profiles_daemon(root, guest)
-    for name in overlay_packages.STEAMOS_TUNED_RECIPES:
+    for name in (*overlay_packages.STEAMOS_TUNED_RECIPES, *overlay_packages.STEAMOS_PLYMOUTH_RECIPES):
         recipe = ROOT / 'linux/bsp/steamos' / name
         packages = output / 'packages' / name
         if not kde_package_is_current(packages, recipe):

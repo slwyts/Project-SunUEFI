@@ -237,6 +237,9 @@ def stage(args):
     if steamos:
         from stage_steamos_desktop import configure
         desktop = configure(root, published_packages=published_packages is not None)
+        from desktop import boot_splash
+        boot_splash.require_plymouth(root, 'holo')
+        boot_splash.configure(root, 'steamos', mkinitcpio=True)
     elif product == 'kde':
         from prepare_debian_desktop import configure as configure_kde
         put(root, 'etc/locale.gen', (COMMON / 'locale.gen').read_text())

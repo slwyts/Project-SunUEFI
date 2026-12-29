@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MARKER = 'etc/sunuefi/boot-splash'
 KERNEL_CMDLINE = 'etc/kernel/cmdline'
 MKINITCPIO_DROPIN = 'etc/mkinitcpio.conf.d/zzz-sunuefi-splash.conf'
-SPLASH_ARGUMENTS = ('splash', 'rhgb')
+SPLASH_ARGUMENTS = ('splash', 'rhgb', 'loglevel=3 quiet splash plymouth.ignore-serial-consoles')
 
 # The option each official build passes to show its splash.
 SPLASH = {
@@ -29,6 +29,7 @@ SPLASH = {
     'debian-gnome': 'splash',   # live images: bootappend "quiet splash"
     'debian-kde': 'splash',
     'nyarch-gnome': 'splash',   # GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 quiet splash"
+    'steamos': 'loglevel=3 quiet splash plymouth.ignore-serial-consoles',
 }
 
 MKINITCPIO_SPLASH = '''# Show the distribution boot splash from initramfs images built after a kernel update.
@@ -60,10 +61,14 @@ def configure(root, image, *, mkinitcpio=False, command_line=None):
     if image not in SPLASH:
         raise ValueError('No official boot splash is defined for ' + image)
     argument = SPLASH[image]
+    extra = argument.split()
+    base = installed_command_line(command_line).split()
+    if any(value.startswith('loglevel=') for value in extra):
+        base = [value for value in base if not value.startswith('loglevel=')]
     root = Path(root)
     files = {
         MARKER: argument + '\n',
-        KERNEL_CMDLINE: installed_command_line(command_line) + ' ' + argument + '\n',
+        KERNEL_CMDLINE: ' '.join(dict.fromkeys([*base, *extra])) + '\n',
     }
     if mkinitcpio:
         files[MKINITCPIO_DROPIN] = MKINITCPIO_SPLASH

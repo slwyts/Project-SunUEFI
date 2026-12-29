@@ -1,0 +1,114 @@
+# Official SteamOS holo-main Plymouth with Valve's patches, built for aarch64.
+# Upstream: https://steamdeck-packages.steamos.cloud/archlinux-mirror/sources/holo-main/plymouth-22.02.122-7.9.src.tar.gz
+# Maintainer: Balló György <ballogyor+arch at gmail dot com>
+
+pkgname=plymouth
+pkgver=22.02.122
+pkgrel=7.9
+_srcpkgrel=7.9
+pkgdesc='Graphical boot splash screen'
+arch=('aarch64')
+url='https://www.freedesktop.org/wiki/Software/Plymouth/'
+license=('GPL-2.0-or-later')
+depends=('bash' 'cairo' 'adwaita-fonts' 'filesystem' 'glib2' 'glibc' 'libdrm'
+         'libpng' 'pango' 'systemd-libs'
+         'fontconfig' 'freetype2'
+         'libevdev' 'libx11' 'libxkbcommon'
+         'xkeyboard-config'
+         'holo-plymouth-themes')
+makedepends=('gtk3' 'docbook-xsl')
+optdepends=('ttf-dejavu: For true type font support'
+            'xf86-video-fbdev: Support special graphic cards on early startup'
+            'gtk3: x11 renderer')
+backup=('etc/plymouth/plymouthd.conf')
+source=("https://steamdeck-packages.steamos.cloud/archlinux-mirror/sources/holo-main/$pkgname-$pkgver-$_srcpkgrel.src.tar.gz")
+sha256sums=('b5201a5bc19c93639614ffc09e2fc7eed7a41b6698879272d8485e6053dbc8c2')
+
+prepare() {
+  local valve_src="$srcdir/$pkgname"
+  rm -rf "$srcdir/$pkgname-$pkgver"
+  tar -xJf "$valve_src/$pkgname-$pkgver.tar.xz" -C "$srcdir"
+  cd "$srcdir/$pkgname-$pkgver"
+
+  local -a patches=(
+    'plymouth-shutdown.patch'
+    'plymouth-quit.service.in.patch'
+    'plymouth-systemd-units.patch'
+    'plymouthd.conf.patch'
+    '0001-defaults-set-DeviceScale-1.patch'
+    '0001-Revert-drm-Honour-screen-rotation-when-detecting-HiD.patch'
+    '0010-Close-the-FB-if-possible-to-keep-the-image-on-the-sc.patch'
+    '0011-retain-splash-when-quitting.patch'
+    '0012-script-add-bgrt-special-Image.patch'
+    '0013-ply-pixel-buffer-add-ability-to-read-raw-pixel-data.patch'
+    '0014-ply-renderer-add-interface-to-allow-head-scraping.patch'
+    '0015-drm-implement-drm-head-scraping.patch'
+    '0016-script-add-scrape_display-special-image.patch'
+    '0020-Suppress-unimportant-unused-result-warnings-in-ply_b.patch'
+    '0001-script-Add-System-script-plugin.patch'
+    '0001-drm-set-connector-content-type-to-Game.patch'
+    '0002-drm-clear-connector-HDR_OUTPUT_METADATA.patch'
+    '0001-src-plymouthd.defaults-Increase-DeviceTimeout-from-8.patch'
+    '0001-Only-set-HDR_OUTPUT_METADATA-if-EDID-supports-HDR10.patch'
+  )
+  local patch
+  for patch in "${patches[@]}"; do
+    patch -p1 -i "$valve_src/$patch"
+  done
+
+  # Use mkinitcpio to update initrd
+  sed -i 's/dracut -f/mkinitcpio -P/' scripts/plymouth-update-initrd
+
+  # Change default theme to 'holo' as in SteamOS
+  sed -i 's/^Theme=spinner$/Theme=holo/' src/plymouthd.defaults
+}
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  local -a FIXED_CFLAGS=()
+  local f
+  for f in $CFLAGS; do
+    case $f in
+      *_FORTIFY_SOURCE*|--std=*) true ;;
+      *) FIXED_CFLAGS+=("$f") ;;
+    esac
+  done
+  CFLAGS="${FIXED_CFLAGS[*]}"
+
+  autoreconf -ivf
+
+  ./configure \
+    --prefix=/usr \
+    --exec-prefix=/usr \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --libdir=/usr/lib \
+    --libexecdir=/usr/lib \
+    --sbindir=/usr/bin \
+    --enable-systemd-integration \
+    --enable-drm \
+    --enable-tracing \
+    --enable-pango \
+    --enable-gtk=yes \
+    --with-release-file=/etc/os-release \
+    --with-logo=/usr/share/pixmaps/steamos.png \
+    --with-background-color=0x000000 \
+    --with-background-start-color-stop=0x000000 \
+    --with-background-end-color-stop=0x4D4D4D \
+    --without-rhgb-compat-link \
+    --without-system-root-install \
+    --with-runtimedir=/run
+  make V=0
+}
+
+package() {
+  local valve_src="$srcdir/$pkgname"
+  cd "$srcdir/$pkgname-$pkgver"
+  make DESTDIR="$pkgdir" install
+  rm -rf "$pkgdir/var/run"
+
+  install -Dm644 "$valve_src/plymouth.initcpio_hook" "$pkgdir/usr/lib/initcpio/hooks/$pkgname"
+  install -Dm644 "$valve_src/plymouth.initcpio_install" "$pkgdir/usr/lib/initcpio/install/$pkgname"
+  install -Dm644 "$valve_src/plymouth-deactivate.service" "$pkgdir/usr/lib/systemd/system/plymouth-deactivate.service"
+}

@@ -158,7 +158,7 @@ if [ -r /sysroot/etc/sunuefi/boot-splash ]; then
         [ -x "/sysroot$candidate" ] && plymouthd=$candidate && break
     done
     case "$splash" in
-        splash|rhgb)
+        splash|rhgb|'loglevel=3 quiet splash plymouth.ignore-serial-consoles')
             if [ -n "$plymouthd" ]; then
                 mkdir -p /sysroot/run/plymouth
                 if chroot /sysroot "$plymouthd" --mode=boot --pid-file=/run/plymouth/pid \
