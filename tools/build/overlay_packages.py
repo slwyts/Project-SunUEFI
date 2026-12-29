@@ -31,6 +31,7 @@ PACMAN_CAMERA_DEFAULTS = {
 # Keep netJACK2 installed alongside Valve's audio split.
 STEAMOS_PIPEWIRE_RUNTIME = {'pipewire-netjack2'}
 STEAMOS_TUNED_RECIPES = ('ethtool', 'hdparm', 'python-linux-procfs', 'python-pyinotify', 'tuned')
+STEAMOS_PLYMOUTH_RECIPES = ('holo-plymouth-themes', 'plymouth', 'holo-plymouth-config')
 STEAMOS_WEBRTC_PACKAGE = 'webrtc-audio-processing'
 ARCH_BLUEZ = 'bluez-sunuefi'
 # Scope the pacman conflict approval to replacing the single BlueZ daemon.
@@ -527,7 +528,7 @@ def read_pacman(path, target):
                     if target == 'steamos' else (
                         'mesa', 'gdm', 'mutter', 'gnome-settings-daemon', ARCH_BLUEZ))
     if target == 'steamos':
-        expected.update((*STEAMOS_TUNED_RECIPES, 'tuned-ppd', STEAMOS_WEBRTC_PACKAGE))
+        expected.update((*STEAMOS_TUNED_RECIPES, 'tuned-ppd', *STEAMOS_PLYMOUTH_RECIPES, STEAMOS_WEBRTC_PACKAGE))
     elif 'fprintd' in names:
         raise ValueError('Arch Linux ARM uses fprintd from its distribution repository')
     if not expected <= names:

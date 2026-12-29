@@ -35,23 +35,27 @@ class BootSplashTests(unittest.TestCase):
             'debian-gnome': 'splash',
             'debian-kde': 'splash',
             'nyarch-gnome': 'splash',
+            'steamos': 'loglevel=3 quiet splash plymouth.ignore-serial-consoles',
         }
         self.assertEqual(boot_splash.SPLASH, expected)
         for image, argument in expected.items():
             with self.subTest(image=image):
                 root = self.root / image
-                boot_splash.configure(root, image, mkinitcpio=image == 'nyarch-gnome')
+                uses_mkinitcpio = image in ('nyarch-gnome', 'steamos')
+                boot_splash.configure(root, image, mkinitcpio=uses_mkinitcpio)
                 self.assertEqual((root / boot_splash.MARKER).read_text(), argument + '\n')
                 cmdline = (root / boot_splash.KERNEL_CMDLINE).read_text().split()
-                self.assertEqual(cmdline[-1], argument)
+                extra = argument.split()
+                self.assertEqual(cmdline[-len(extra):], extra)
                 self.assertEqual(cmdline[:2], ['root=LABEL=PIANOROOT', 'rw'])
                 self.assertNotIn('rdinit=/pianoinit', cmdline)
                 self.assertFalse(any(value.startswith('piano.root=') for value in cmdline))
+                self.assertEqual(sum(value.startswith('loglevel=') for value in cmdline), 1)
                 dropin = root / boot_splash.MKINITCPIO_DROPIN
-                self.assertEqual(dropin.is_file(), image == 'nyarch-gnome')
+                self.assertEqual(dropin.is_file(), uses_mkinitcpio)
 
     def test_images_without_an_official_splash_are_rejected(self):
-        for image in ('arch-kde', 'steamos', 'denial-os'):
+        for image in ('arch-kde', 'denial-os'):
             with self.subTest(image=image), self.assertRaisesRegex(ValueError, 'No official boot splash'):
                 boot_splash.configure(self.root / image, image)
             self.assertFalse((self.root / image / boot_splash.MARKER).exists())
@@ -85,11 +89,64 @@ class BootSplashTests(unittest.TestCase):
         for package in ('desktop-base', 'plymouth', 'plymouth-label'):
             self.assertIn(package, added)
 
-    def test_only_nyarch_among_arch_images_configures_the_splash(self):
+    def test_only_nyarch_and_steamos_among_arch_images_configure_the_splash(self):
         source = (PROJECT / 'tools/stage_arch_piano.py').read_text()
         self.assertIn("boot_splash.configure(root, 'nyarch-gnome', mkinitcpio=True)", source)
-        self.assertEqual(source.count('boot_splash.configure'), 1)
+        self.assertIn("boot_splash.require_plymouth(root, 'holo')", source)
+        self.assertIn("boot_splash.configure(root, 'steamos', mkinitcpio=True)", source)
+        self.assertEqual(source.count('boot_splash.configure'), 2)
         self.assertIn('themes/nyarch-logo', source)
+
+    def test_steamos_plymouth_recipes_use_official_valve_sources_and_holo_theme(self):
+        from build import overlay_packages, overlay_release
+
+        self.assertEqual(
+            overlay_packages.STEAMOS_PLYMOUTH_RECIPES,
+            ('holo-plymouth-themes', 'plymouth', 'holo-plymouth-config'),
+        )
+        sources_script = PROJECT / 'tools/package/pkgbuild-sources.sh'
+        for name in overlay_packages.STEAMOS_PLYMOUTH_RECIPES:
+            folder = PROJECT / 'linux/bsp/steamos' / name
+            pkgbuild = folder / 'PKGBUILD'
+            text = pkgbuild.read_text()
+            with self.subTest(recipe=name):
+                result = subprocess.run(
+                    ['bash', str(sources_script), str(folder)],
+                    capture_output=True, text=True, check=True,
+                )
+                lines = result.stdout.strip().splitlines()
+                self.assertEqual(len(lines), 1)
+                url, checksum = lines[0].split('\t')
+                self.assertTrue(
+                    url.startswith('https://steamdeck-packages.steamos.cloud/archlinux-mirror/sources/holo-main/'),
+                    url,
+                )
+                self.assertRegex(checksum, r'^[0-9a-f]{64}$')
+                # Rewriting pkgrel for overlay publication must not alter the source URL.
+                rewritten_dir = self.root / ('rewritten-' + name)
+                rewritten_dir.mkdir()
+                old_env = os.environ.get(overlay_release.ENVIRONMENT)
+                os.environ[overlay_release.ENVIRONMENT] = '12345.1'
+                try:
+                    (rewritten_dir / 'PKGBUILD').write_text(overlay_release.pacman_recipe(text))
+                finally:
+                    if old_env is None:
+                        os.environ.pop(overlay_release.ENVIRONMENT, None)
+                    else:
+                        os.environ[overlay_release.ENVIRONMENT] = old_env
+                rewritten = subprocess.run(
+                    ['bash', str(sources_script), str(rewritten_dir)],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+                self.assertEqual(rewritten, lines[0])
+        plymouth_recipe = (PROJECT / 'linux/bsp/steamos/plymouth/PKGBUILD').read_text()
+        self.assertIn("arch=('aarch64')", plymouth_recipe)
+        self.assertIn('0001-script-Add-System-script-plugin.patch', plymouth_recipe)
+        self.assertIn('Theme=holo', plymouth_recipe)
+        self.assertIn('adwaita-fonts', plymouth_recipe)
+        self.assertNotIn('cantarell-fonts', plymouth_recipe)
+        self.assertIn('plymouth-deactivate.service', plymouth_recipe)
+        self.assertIn('STEAMOS_PLYMOUTH_RECIPES', (PROJECT / 'tools/build_steamos_rootfs.py').read_text())
 
     def splash_block(self):
         start = BOOT.index('# Images whose distribution shows a boot splash')
@@ -97,7 +154,8 @@ class BootSplashTests(unittest.TestCase):
         return BOOT[start:end]
 
     def run_bootstrap(self, marker=None, daemon=None, plymouth_status=0):
-        sysroot = self.root / 'sysroot'
+        work = Path(tempfile.mkdtemp(dir=self.root))
+        sysroot = work / 'sysroot'
         (sysroot / 'etc/sunuefi').mkdir(parents=True)
         if marker is not None:
             (sysroot / 'etc/sunuefi/boot-splash').write_text(marker)
@@ -106,8 +164,8 @@ class BootSplashTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('#!/bin/sh\n')
             path.chmod(0o755)
-        log = self.root / 'chroot.log'
-        script = self.root / 'run.sh'
+        log = work / 'chroot.log'
+        script = work / 'run.sh'
         block = self.splash_block().replace('/sysroot', str(sysroot))
         script.write_text(
             '#!/bin/sh\n'
@@ -124,13 +182,15 @@ class BootSplashTests(unittest.TestCase):
         return result, calls
 
     def test_bootstrap_starts_the_root_plymouth_with_the_recorded_option(self):
-        result, calls = self.run_bootstrap('rhgb\n', 'usr/bin/plymouthd')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('continued', result.stdout)
-        self.assertEqual(len(calls), 2, calls)
-        self.assertIn('--kernel-command-line=rhgb', calls[0])
-        self.assertIn('/usr/bin/plymouthd', calls[0])
-        self.assertIn('show-splash', calls[1])
+        for option in ('rhgb', 'loglevel=3 quiet splash plymouth.ignore-serial-consoles'):
+            with self.subTest(option=option):
+                result, calls = self.run_bootstrap(option + '\n', 'usr/bin/plymouthd')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('continued', result.stdout)
+                self.assertEqual(len(calls), 2, calls)
+                self.assertIn('--kernel-command-line=' + option, calls[0])
+                self.assertIn('/usr/bin/plymouthd', calls[0])
+                self.assertIn('show-splash', calls[1])
 
     def test_bootstrap_leaves_images_without_a_marker_unchanged(self):
         result, calls = self.run_bootstrap()

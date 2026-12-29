@@ -1,0 +1,20 @@
+# Official SteamOS holo-plymouth-themes source archive repackaged for SunUEFI.
+# Upstream: https://gitlab.steamos.cloud/holo/holo-plymouth-themes (tag v0.7)
+# Maintainer: Vivek Das Mohapatra <vivek@collabora.com>
+
+pkgname=holo-plymouth-themes
+pkgver=0.7
+pkgrel=1
+_srcpkgrel=1
+arch=('any')
+url='https://gitlab.steamos.cloud/holo/holo-plymouth-themes'
+pkgdesc='Boot splash theme with optional progress bar, title, and messages'
+license=('GPL-2.0-or-later')
+makedepends=('git')
+source=("https://steamdeck-packages.steamos.cloud/archlinux-mirror/sources/holo-main/$pkgname-$pkgver-$_srcpkgrel.src.tar.gz")
+sha256sums=('f2d3f6b384c8116637adc0ae7485b84290f002ae7bc8f798869b48e5de10ba4e')
+
+package() {
+  git --git-dir="$srcdir/$pkgname/$pkgname" archive HEAD | tar -x -C "$pkgdir"
+  rm -rf "$pkgdir/assets"
+}
