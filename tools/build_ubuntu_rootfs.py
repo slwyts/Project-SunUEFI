@@ -765,8 +765,12 @@ def execute(record):
                               else overlay_packages.build_bsp(out / 'power', 'debian', component='power-profiles'))
         cam_archive, cam_record = (camera.shared_package('debian') if published else camera.ensure('debian'))
         kbd_archive, kbd_record = (keyboard_auth.shared_package('debian') if published else keyboard_auth.ensure('debian'))
+        # Published images install the repository's stock firmware packages here;
+        # local images build and install them while staging firmware.
+        firmware_archives = ([archive for archive, _ in overlay_packages.shared_stock_firmware('debian')]
+                             if published else [])
         local_debs = []
-        for arch_path in (bsp_archive, topo_archive, pwr_archive, cam_archive, kbd_archive):
+        for arch_path in (bsp_archive, topo_archive, pwr_archive, cam_archive, kbd_archive, *firmware_archives):
             dst = rootfs / 'tmp' / arch_path.name
             shutil.copy2(arch_path, dst)
             local_debs.append('/tmp/' + arch_path.name)

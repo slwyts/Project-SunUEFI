@@ -160,6 +160,41 @@ class BspPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'alsa-ucm-conf'):
             bsp.build(self.args('inspect', '--target', 'arch', '--against', str(root)))
 
+    def test_rpm_ownership_comes_from_the_guest_rpm_database(self):
+        root = self.base / 'guest'
+        (root / 'usr/lib/sysimage/rpm').mkdir(parents=True)
+        (root / 'usr/bin').mkdir(parents=True)
+        (root / 'usr/bin/rpm').write_bytes(b'')
+        (root / 'lib').symlink_to('usr/lib')
+        name = 'usr/lib/firmware/gfpia.elf'
+        (root / name).parent.mkdir(parents=True)
+        (root / name).write_bytes(b'firmware')
+        rows = [({'path': name, 'mode': '0644'}, None)]
+        listing = {'stdout': ''}
+
+        def rpm_query(command, **kwargs):
+            self.assertEqual(command[:4], ['chroot', str(root.resolve()), 'rpm', '-qa'])
+            self.assertTrue(kwargs['check'])
+            return subprocess.CompletedProcess(command, 0, listing['stdout'], '')
+
+        with patch.object(bsp.subprocess, 'run', side_effect=rpm_query):
+            # A file installed by an RPM is not an unowned leftover.
+            listing['stdout'] = '/usr/lib/firmware\tlinux-firmware\n/' + name + '\tpiano-firmware-fingerprint\n'
+            self.assertEqual(bsp.owners(root)[name], {'piano-firmware-fingerprint'})
+            self.assertTrue(bsp.conflict_check(root, rows, bsp.FINGERPRINT_PACKAGE)['performed'])
+            listing['stdout'] = '/' + name + '\tlinux-firmware\n'
+            with self.assertRaisesRegex(ValueError, 'linux-firmware'):
+                bsp.conflict_check(root, rows, bsp.FINGERPRINT_PACKAGE)
+            listing['stdout'] = ''
+            with self.assertRaisesRegex(ValueError, 'unowned-existing-file'):
+                bsp.conflict_check(root, rows, bsp.FINGERPRINT_PACKAGE)
+
+    def test_guest_without_rpm_does_not_run_rpm(self):
+        root = self.base / 'guest'
+        (root / 'var/lib/rpm').mkdir(parents=True)
+        with patch.object(bsp.subprocess, 'run', side_effect=AssertionError('rpm was run')):
+            self.assertEqual(bsp.rpm_owners(root), {})
+
     @unittest.skipUnless(shutil.which('tar'), 'tar unavailable')
     def test_pacman_sources_include_payload_and_native_backup_metadata(self):
         _, tree, report, rows = bsp.stage(
