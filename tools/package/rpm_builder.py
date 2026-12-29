@@ -64,6 +64,7 @@ def build_rpm(output_dir, tree, *, name, version, release='1', arch='noarch',
               summary='Project SunUEFI package', description=None,
               license_id='MIT', url='https://github.com/slwyts/Project-SunUEFI',
               epoch=None, requires=(), provides=(), conflicts=(), obsoletes=(),
+              auto_provides=False,
               config_paths=None, post=None, pre=None, postun=None, preun=None,
               source_date_epoch=0, env=None):
     """Build a deterministic binary RPM from a staged filesystem payload tree."""
@@ -97,6 +98,7 @@ def build_rpm(output_dir, tree, *, name, version, release='1', arch='noarch',
         'summary': summary, 'description': description or summary, 'url': url,
         'requires': ', '.join(requires), 'provides': ', '.join(provides),
         'conflicts': ', '.join(conflicts), 'obsoletes': ', '.join(obsoletes),
+        'auto_prov': 1 if auto_provides else None,
     }
 
     with tempfile.TemporaryDirectory(prefix='sunuefi-rpmbuild-') as tmp:

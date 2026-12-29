@@ -6,7 +6,8 @@
 %global _buildhost sunuefi
 %global clamp_mtime_to_source_date_epoch 1
 %global use_source_date_epoch_as_buildtime 1
-AutoReqProv: no
+AutoReq: no
+AutoProv: %{?sunuefi_auto_prov:yes}%{!?sunuefi_auto_prov:no}
 Name: %{sunuefi_name}
 %{?sunuefi_epoch:Epoch: %{sunuefi_epoch}}
 Version: %{sunuefi_version}

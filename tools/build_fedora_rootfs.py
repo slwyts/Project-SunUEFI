@@ -389,8 +389,24 @@ def build_fedora_mesa(rootfs, work, cfg, log):
           '-Dopengl=true -Dshared-glapi=enabled -Dllvm=enabled -Dvalgrind=disabled && '
           f'ninja -C _build -j{jobs} && '
           'DESTDIR=/tmp/fedora-mesa/pkg ninja -C _build install'], log)
+    glx_system = stage / 'pkg/usr/lib64/libGLX_system.so.0'
+    if (stage / 'pkg/usr/lib64/libGLX_mesa.so.0').exists() and not glx_system.exists():
+        glx_system.symlink_to('libGLX_mesa.so.0')
     out = work / 'mesa'
     out.mkdir(parents=True, exist_ok=True)
+    mesa_evr = f"{ov['mesa_version']}-{rel}"
+    replaced_mesa = (
+        'mesa-dri-drivers',
+        'mesa-vulkan-drivers',
+        'mesa-libEGL',
+        'mesa-libGL',
+        'mesa-libgbm',
+    )
+    mesa_provides = tuple(
+        item
+        for pkg in (*replaced_mesa, 'libgbm', 'mesa-va-drivers')
+        for item in (f"{pkg} = {mesa_evr}", f"{pkg}(aarch-64) = {mesa_evr}")
+    )
     build_rpm(
         out, stage / 'pkg',
         name='mesa-piano-overlay',
@@ -399,15 +415,10 @@ def build_fedora_mesa(rootfs, work, cfg, log):
         arch='aarch64',
         summary='Project SunUEFI Mesa 27.0 Freedreno/Turnip overlay for Fedora 45',
         license_id='MIT',
-        provides=(
-            f"mesa-dri-drivers = {ov['mesa_version']}-{rel}",
-            f"mesa-vulkan-drivers = {ov['mesa_version']}-{rel}",
-            f"mesa-libEGL = {ov['mesa_version']}-{rel}",
-            f"mesa-libGL = {ov['mesa_version']}-{rel}",
-            f"mesa-libgbm = {ov['mesa_version']}-{rel}",
-        ),
-        conflicts=('mesa-dri-drivers < 27', 'mesa-vulkan-drivers < 27'),
-        obsoletes=('mesa-dri-drivers < 27', 'mesa-vulkan-drivers < 27'),
+        auto_provides=True,
+        provides=mesa_provides,
+        conflicts=tuple(f'{pkg} < 27' for pkg in replaced_mesa),
+        obsoletes=tuple(f'{pkg} < 27' for pkg in replaced_mesa),
     )
     shutil.rmtree(stage)
     return _collect_rpms(out, 'mesa')
@@ -453,6 +464,7 @@ def build_fedora_libwacom(rootfs, work, cfg, log):
         arch='aarch64',
         summary='Tablet/stylus identification library with Xiaomi Pad 8 Pro SPI support',
         license_id='MIT',
+        auto_provides=True,
         provides=(f"libwacom-data = {ov['libwacom_epoch']}:{ov['libwacom_version']}-{rel}",),
         obsoletes=('libwacom-data < 1:2.20.0',),
     )
@@ -517,6 +529,7 @@ def build_fedora_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, com
         arch='aarch64',
         summary='Fingerprint library with Xiaomi Pad 8 Pro Goodix UIO backend',
         license_id='LGPL-2.1-or-later',
+        auto_provides=True,
     )
     shutil.rmtree(stage)
     return _collect_rpms(out, 'fingerprint')
@@ -626,7 +639,10 @@ def execute(record):
             # depend on Fedora packages (piano-sensors requires erofs-utils), and a
             # repo-limited solve fails with "nothing provides erofs-utils". The
             # specs pin exact NEVRAs, and the sunuefi repo keeps priority=10.
-            _dnf_guest(rootfs, ['install', '--allowerasing', *pkg_specs], log)
+            # Never pass --allowerasing here: proper Obsoletes + auto ELF Provides
+            # replace Fedora's Mesa/libwacom/libfprint cleanly without erasing desktop
+            # packages or downgrading unrelated dependencies.
+            _dnf_guest(rootfs, ['install', *pkg_specs], log)
         else:
             rpms = []
             for fn in (
