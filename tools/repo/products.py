@@ -12,7 +12,8 @@ from types import SimpleNamespace
 
 from publish import (KERNEL_META_PACKAGES, KERNEL_META_VERSION, PACMAN_V4L2_LEGACY, PACMAN_V4L2_OWNERS,
                      REPOSITORIES, ROOT, Store, check_kernel_epoch, pacman_metadata,
-                     prepare_pacman_v4l2_withdrawal, prepare_publication, sha, upload_publication)
+                     prepare_pacman_v4l2_withdrawal, prepare_publication, sha,
+                     transient_store_error, upload_publication)
 from retention import History
 from verify_public import PublicIndexError, published_kernel_versions, verify_public
 
@@ -265,8 +266,23 @@ def publish_products(batches, key, output, store, *, publication_id=None):
     # generation, even if one of its repositories is already visible.
     for repository, history in histories.items():
         history.record(publications[repository].output)
+    prune_histories(histories)
+
+
+def prune_histories(histories):
+    """Remove expired objects once every selected generation is public and recorded."""
     for repository, history in histories.items():
-        removed = history.prune()
+        try:
+            removed = history.prune()
+        except Exception as error:
+            if not transient_store_error(error):
+                raise
+            # The published indexes no longer name these objects. The next
+            # publication lists the store again and removes what is left.
+            print(f'::warning title=Package cleanup postponed::R2 could not remove expired '
+                  f'objects from {repository} ({error}). The next publication removes them.',
+                  flush=True)
+            continue
         if removed:
             print(f'Removed {removed} expired package and index objects from {repository}.',
                   flush=True)

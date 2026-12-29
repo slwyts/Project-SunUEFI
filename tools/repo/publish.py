@@ -174,6 +174,20 @@ class Store:
                 raise ValueError(f'R2 could not delete {error["Key"]}: {error["Code"]}')
 
 
+def transient_store_error(error):
+    """Return whether R2 rejected a request with a server-side failure.
+
+    botocore has already retried the request when its ClientError reaches us.
+    Only the response fields are read, so callers do not need botocore.
+    """
+    response = getattr(error, 'response', None)
+    if not hasattr(error, 'operation_name') or not isinstance(response, dict):
+        return False
+    status = response.get('ResponseMetadata', {}).get('HTTPStatusCode', 0)
+    code = response.get('Error', {}).get('Code')
+    return status >= 500 or code in ('InternalError', 'ServiceUnavailable', 'SlowDown')
+
+
 def copy_package(package, destination, digests):
     shutil.copyfile(package, destination)
     if digests is not None and sha(destination) != digests[package.name]:
