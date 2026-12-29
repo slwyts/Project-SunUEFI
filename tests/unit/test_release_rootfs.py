@@ -319,6 +319,32 @@ class ReleaseRootTests(unittest.TestCase):
             builder.apply_policy(self.rootfs, self.output, CONFIG)
         self.assertFalse((old / 'root-policy.json').exists())
 
+    def test_policy_helpers_follow_fedora_merged_local_sbin_inside_the_guest(self):
+        self.policy_tree(); old = self.root / 'old-root'; old.mkdir()
+        (self.rootfs / 'usr/local/bin').mkdir(parents=True)
+        (self.rootfs / 'usr/local/sbin').symlink_to('bin')
+        with patch.object(builder, 'ROOT', self.root):
+            builder.apply_policy(self.rootfs, self.output, CONFIG)
+        self.assertEqual(os.readlink(self.rootfs / 'usr/local/sbin'), 'bin')
+        for name in ('piano-debug-bootstrap', 'piano-boot-request'):
+            path = self.rootfs / 'usr/local/bin' / name
+            self.assertFalse(path.is_symlink())
+            self.assertEqual(path.read_text(), '#!/bin/sh\nexit 0\n')
+        self.assertEqual(stat.S_IMODE((self.rootfs / 'usr/local/bin/piano-boot-request').stat().st_mode), 0o755)
+
+        # An absolute link names a guest path, never a host directory.
+        (self.rootfs / 'usr/local/sbin').unlink()
+        (self.rootfs / 'usr/local/sbin').symlink_to(old)
+        guest = self.rootfs / str(old).lstrip('/')
+        guest.mkdir(parents=True)
+        (guest / 'piano-debug-bootstrap').symlink_to(old / 'debug')
+        with patch.object(builder, 'ROOT', self.root):
+            builder.apply_policy(self.rootfs, self.output, CONFIG)
+        self.assertEqual(list(old.iterdir()), [])
+        for name in ('piano-debug-bootstrap', 'piano-boot-request'):
+            self.assertFalse((guest / name).is_symlink())
+            self.assertTrue((guest / name).is_file())
+
     def test_snapshot_claim_without_implemented_snapshot_runner_is_rejected(self):
         config = copy.deepcopy(CONFIG); config['debian']['apt_policy'] = 'snapshot'; config['debian']['snapshot'] = 'unverified'
         (self.root / 'config/release.json').write_text(json.dumps(config))

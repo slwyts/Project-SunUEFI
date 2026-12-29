@@ -242,6 +242,18 @@ def put(root, name, text):
     path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
 
 
+def local_sbin(root, name):
+    """Return a replaceable file in the guest's /usr/local/sbin.
+
+    Fedora links /usr/local/sbin to /usr/local/bin, so the guest decides
+    where the directory lives. The file itself is never followed.
+    """
+    path = userspace.guest_resolve(root, 'usr/local/sbin') / name
+    if path.is_symlink(): path.unlink()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def select_wireless_regdb(rootfs, run):
     # The shared kernel trusts the upstream signature, not Debian's.
     run(['chroot', rootfs, 'update-alternatives', '--set', 'regulatory.db', REGDB_PATH + '-upstream'])
@@ -436,12 +448,10 @@ def apply_policy(rootfs, output, config, *, pacman=False):
         path = target(rootfs, Path('etc/systemd/system') / unit)
         if path.exists() or path.is_symlink(): path.unlink()
         path.parent.mkdir(parents=True, exist_ok=True); path.symlink_to('/dev/null')
-    debug = target(rootfs, Path('usr/local/sbin/piano-debug-bootstrap'))
-    if debug.is_symlink(): debug.unlink()
-    debug.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / 'linux/userspace/piano-debug-bootstrap', debug)
-    put(rootfs, 'usr/local/sbin/piano-boot-request', (ROOT / 'linux/userspace/piano-boot-request').read_text())
-    target(rootfs, 'usr/local/sbin/piano-boot-request').chmod(0o755)
+    shutil.copy2(ROOT / 'linux/userspace/piano-debug-bootstrap', local_sbin(rootfs, 'piano-debug-bootstrap'))
+    boot_request = local_sbin(rootfs, 'piano-boot-request')
+    boot_request.write_text((ROOT / 'linux/userspace/piano-boot-request').read_text())
+    boot_request.chmod(0o755)
 
 
 def sanitize(rootfs, output):
@@ -480,7 +490,7 @@ def native_boot_request(rootfs, output, *, sysroot=None):
         'aarch64-linux-gnu-gcc' if platform.machine() not in ('aarch64', 'arm64')
         and shutil.which('aarch64-linux-gnu-gcc') else 'clang')
     record = build_boot_request.build(folder, 'aarch64', compiler, sysroot or rootfs)
-    binary = target(rootfs, 'usr/local/sbin/piano-boot-request')
+    binary = local_sbin(rootfs, 'piano-boot-request')
     shutil.copy2(folder / 'piano-boot-request', binary)
     binary.chmod(0o755)
     installed = {}

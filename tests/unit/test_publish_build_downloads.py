@@ -132,6 +132,28 @@ class BuildDownloadsTests(unittest.TestCase):
         index['files']['logs']['url'] = 'https://sunuefi-repo.okassets.uk/releases/v1.0.0/logs.zip'
         self.assertFalse(downloads.valid_index(index, 100, 2))
 
+    def test_every_distro_name_is_a_valid_download_and_retention_object(self):
+        for target in downloads.DISTROS:
+            with self.subTest(target=target):
+                artifacts = [
+                    github_artifact('SunUEFI-Module', 10),
+                    github_artifact('SunUEFI-UEFI-Fastboot', 11),
+                    github_artifact(f'SunUEFI-ESP-{target}', 12),
+                    github_artifact(f'SunUEFI-Root-{target}', 13),
+                    github_artifact('logs-1', 14),
+                ]
+                selected = downloads.select_artifacts(
+                    artifacts, downloads.artifact_names([target]), 14, 100, 5, COMMIT, targets=[target]
+                )
+                self.assertEqual(selected['SunUEFI-ESP']['id'], 12)
+                index = downloads.make_index(selected, 100, 1, COMMIT)
+                self.assertTrue(downloads.valid_index(index, 100, 1))
+                key = 'builds/100/1/' + index['files'][f'SunUEFI-Root-{target}']['file']
+                self.assertTrue(downloads.BUILD_OBJECT.fullmatch(key))
+        archives = {name: github_artifact(name, artifact_id)
+                    for artifact_id, name in enumerate(downloads.artifact_names(downloads.DISTROS), 1)}
+        self.assertTrue(downloads.valid_index(downloads.make_index(archives, 100, 1, COMMIT), 100, 1))
+
     def test_download_summary_links_only_this_builds_downloads(self):
         url = downloads.public_url('builds/100/2/downloads.json')
         for targets in ([], ['denial-os'], downloads.DISTROS):

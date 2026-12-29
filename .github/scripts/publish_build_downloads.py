@@ -25,8 +25,10 @@ INDEX = 'downloads.json'
 FAILED_TARGETS_FILE = 'failed-targets.json'
 KEEP_BUILDS = 3
 FIRMWARE_ARCHIVES = {'SunUEFI-Module', 'SunUEFI-UEFI-Fastboot'}
-PRODUCT_NAME = r'SunUEFI-(?:Module|UEFI-Fastboot|ESP|Root-[a-z0-9]+(?:-[a-z0-9]+)*)'
-ESP_TARGET_ARCHIVE = re.compile(r'SunUEFI-ESP-([a-z0-9]+(?:-[a-z0-9]+)*)')
+# Distro names may carry a release number, such as ubuntu-26.10.
+TARGET_NAME = r'[a-z0-9]+(?:[.-][a-z0-9]+)*'
+PRODUCT_NAME = rf'SunUEFI-(?:Module|UEFI-Fastboot|ESP|Root-{TARGET_NAME})'
+ESP_TARGET_ARCHIVE = re.compile(rf'SunUEFI-ESP-({TARGET_NAME})')
 LOG_ARCHIVE = re.compile(r'logs-([1-9][0-9]*)')
 BUILD_OBJECT = re.compile(
     rf'{BUILD_PREFIX}([1-9][0-9]*)/([1-9][0-9]*)/({re.escape(INDEX)}|(?:logs|{PRODUCT_NAME})(?:-[0-9a-f]{{8}})?\.zip)'
