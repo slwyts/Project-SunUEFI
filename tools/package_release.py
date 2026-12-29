@@ -35,8 +35,26 @@ def sha(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+class ToolError(subprocess.CalledProcessError):
+    """CalledProcessError whose message includes the captured tool output."""
+
+    def __str__(self):
+        message = super().__str__()
+        details = []
+        for label, value in (('stderr', self.stderr), ('stdout', self.stdout)):
+            if isinstance(value, bytes):
+                value = value.decode('utf-8', 'replace')
+            value = (value or '').strip()
+            if value:
+                details.append(f'{label}:\n{value}')
+        return message + ('\n' + '\n'.join(details) if details else '')
+
+
 def run(argv, **kwargs):
-    return subprocess.run([str(x) for x in argv], check=True, capture_output=True, text=True, **kwargs)
+    try:
+        return subprocess.run([str(x) for x in argv], check=True, capture_output=True, text=True, **kwargs)
+    except subprocess.CalledProcessError as error:
+        raise ToolError(error.returncode, error.cmd, error.stdout, error.stderr) from error
 
 
 def record(path):
@@ -185,12 +203,104 @@ def inode_mtime(name, info, epoch):
     return epoch
 
 
+EXT4_BLOCK = 4096
+# mke2fs stores symlink targets of at most 60 bytes inside the inode.
+EXT4_INLINE_SYMLINK = 60
+ROOT_SIZE_LIMIT_MIB = 65536
+
+
+def rootfs_usage(root, rows):
+    """Estimate the ext4 blocks and inodes that mke2fs -d needs for this tree."""
+    block = EXT4_BLOCK
+    seen = set()
+    data = 0
+    for name, info in rows.items():
+        if stat.S_ISREG(info.st_mode):
+            key = (info.st_dev, info.st_ino)
+            if key in seen:
+                continue
+            seen.add(key)
+            data += -(-info.st_size // block) * block
+            try:
+                attributes = os.listxattr(root / name, follow_symlinks=False)
+            except OSError:
+                attributes = []
+            # Small xattrs, including SELinux labels, live inside the inode.
+            # Larger ones take their own blocks; count them so the estimate stays high.
+            extra = 0
+            for attr in attributes:
+                try:
+                    extra += len(os.getxattr(root / name, attr, follow_symlinks=False))
+                except OSError:
+                    pass
+            if extra > 128:
+                data += -(-extra // block) * block
+        elif stat.S_ISLNK(info.st_mode):
+            if info.st_size > EXT4_INLINE_SYMLINK:
+                data += -(-info.st_size // block) * block
+        elif stat.S_ISDIR(info.st_mode):
+            data += max(block, -(-info.st_size // block) * block)
+    return data, len(rows)
+
+
+def root_image_size_mib(root, rows, minimum):
+    """Keep the requested size unless the rootfs no longer fits in it.
+
+    The requested size stays the minimum, so images that already fit keep
+    their current capacity. When the contents need more, size the image from
+    the tree plus filesystem metadata and free space for first boot.
+    """
+    data, inodes = rootfs_usage(root, rows)
+    # Journal, inode tables and bitmaps are a few percent; 8% plus 256 MiB is
+    # deliberately above that. Directories on the host can be smaller than the
+    # ext4 directories, so add one block per entry as well.
+    metadata = data * 8 // 100 + 256 * MIB + inodes * EXT4_BLOCK
+    fit = data + metadata
+    # Default inode ratio is one inode per 16 KiB. Leave a margin so mke2fs
+    # does not run out of inodes on trees with many small files.
+    fit = max(fit, inodes * 16384 * 5 // 4)
+    minimum_bytes = minimum * MIB
+    if fit <= minimum_bytes:
+        size = minimum
+    else:
+        headroom = max(1024 * MIB, data // 10)
+        needed = fit + headroom
+        mib = -(-needed // MIB)
+        size = -(-mib // 1024) * 1024
+        size = max(size, minimum)
+    require(size <= ROOT_SIZE_LIMIT_MIB,
+            f'Rootfs needs about {size} MiB, above the {ROOT_SIZE_LIMIT_MIB} MiB image limit')
+    return size
+
+
 def ext4(root, target, size, label, epoch, rows, work):
     """No mount: verify every inode's mode/owner/mtime and source xattrs."""
-    with target.open('xb') as stream:
-        stream.truncate(size * MIB)
     owner = rows['.']
-    run(['mke2fs', '-q', '-t', 'ext4', '-F', '-L', label, '-E', f'root_owner={owner.st_uid}:{owner.st_gid}', '-d', root, target], env={**os.environ, 'E2FSPROGS_FAKE_TIME': str(epoch)})
+    command = ['mke2fs', '-q', '-t', 'ext4', '-F', '-L', label, '-E', f'root_owner={owner.st_uid}:{owner.st_gid}', '-d', root, target]
+    minimum = size
+    while True:
+        with target.open('xb') as stream:
+            stream.truncate(size * MIB)
+        try:
+            run(command, env={**os.environ, 'E2FSPROGS_FAKE_TIME': str(epoch)})
+            break
+        except subprocess.CalledProcessError as error:
+            detail = error.stderr or ''
+            if isinstance(detail, bytes):
+                detail = detail.decode('utf-8', 'replace')
+            # Only a full filesystem is retried. Any other mke2fs failure is
+            # reported with its own output.
+            if 'Could not allocate' not in detail:
+                raise
+            target.unlink()
+            grown = root_image_size_mib(root, rows, minimum) if size == minimum else size + 1024
+            grown = max(grown, size + 1024)
+            require(grown <= ROOT_SIZE_LIMIT_MIB,
+                    f'Rootfs does not fit in {size} MiB and needs more than the {ROOT_SIZE_LIMIT_MIB} MiB image limit\n{detail.strip()}')
+            size = grown
+    ext4.image_size_mib = size
+
+
     # debugfs does not reliably unescape embedded quotes in filenames. Use
     # inode references for these paths; directory listing names stay literal.
     inodes = {'.': 2}
@@ -394,6 +504,7 @@ def package(args):
         archive_root(root, output / 'root.tar.zst', args.epoch)
     if build_root:
         ext4(root, output / 'root.ext4.img', args.root_size_mib, args.root_selector.split('=', 1)[1], args.epoch, rows, work)
+        root_size_mib = ext4.image_size_mib
     require({n: (s.st_mode, s.st_uid, s.st_gid, s.st_size, s.st_mtime_ns, s.st_ctime_ns) for n, s in rows.items()} ==
             {n: (s.st_mode, s.st_uid, s.st_gid, s.st_size, s.st_mtime_ns, s.st_ctime_ns) for n, s in scan_root(root, release).items()}, 'Rootfs changed while packaging')
     shutil.move(work / names[0], output / names[0])
@@ -406,7 +517,7 @@ def package(args):
               'components': {**{name: {'sha256': value} for name, value in zip(('uefi', 'kernel', 'dtb', 'initramfs'), hashes)}, **efi_sources},
               'kernel_manifest_sha256': sha(kernel / 'manifest.json') if (kernel / 'manifest.json').is_file() else None,
               'partitions': {'esp': {'partlabel': 'sunuefi_esp', 'label': 'SUNUEFI_ESP', 'sector_bytes': 4096, 'capacity_bytes': esp.stat().st_size},
-                             'root': {'partlabel': 'sunuefi_root', 'label': args.root_selector.split('=', 1)[1], 'capacity_bytes': args.root_size_mib * MIB if build_root else None}},
+                             'root': {'partlabel': 'sunuefi_root', 'label': args.root_selector.split('=', 1)[1], 'capacity_bytes': root_size_mib * MIB if build_root else None}},
               'esp_files': list(esp_files),
               'metadata': {'archive': 'numeric uid/gid, modes, symlinks, hardlinks, xattrs and ACLs; mtime normalized except /usr/lib/clock-epoch' if build_archive else None,
                            'ext4': 'all inode uid/gid/mode/mtime and source xattrs/ACLs checked; ctime normalized; sparse source allocation not preserved' if build_root else None},
