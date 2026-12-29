@@ -45,3 +45,29 @@ class RpmBuilderTests(unittest.TestCase):
             self.assertEqual(set(query(archive, '[%{FILEFLAGS:fflags}]')), {'c', 'n'})
             self.assertEqual(query(archive, '%{POSTIN}'), 'echo installed')
             self.assertEqual(query(archive, '%{PREUN}'), 'echo removing')
+
+    def test_auto_provides_emits_elf_sonames_without_adding_auto_requires(self):
+        cc = shutil.which('cc') or shutil.which('gcc')
+        if not cc:
+            self.skipTest('Requires a C compiler to build a sample shared library')
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            src = work / 'lib.c'
+            src.write_text('int sunuefi_sample(void) { return 42; }\n')
+            tree = work / 'tree'
+            libdir = tree / 'usr/lib64'
+            libdir.mkdir(parents=True)
+            so_path = libdir / 'libsunuefi_sample.so.1.0.0'
+            subprocess.run([cc, '-shared', '-fPIC', '-Wl,-soname,libsunuefi_sample.so.1',
+                            '-o', str(so_path), str(src)], check=True)
+            (libdir / 'libsunuefi_sample.so.1').symlink_to('libsunuefi_sample.so.1.0.0')
+
+            no_prov = build_rpm(work / 'off', tree, name='sample-off', version='1', arch='aarch64')
+            with_prov = build_rpm(work / 'on', tree, name='sample-on', version='1', arch='aarch64',
+                                  auto_provides=True)
+            off_provides = query(no_prov, '[%{PROVIDENAME}\n]').splitlines()
+            on_provides = query(with_prov, '[%{PROVIDENAME}\n]').splitlines()
+            on_requires = query(with_prov, '[%{REQUIRENAME}\n]').splitlines()
+            self.assertFalse(any('libsunuefi_sample.so.1' in p for p in off_provides))
+            self.assertTrue(any('libsunuefi_sample.so.1' in p for p in on_provides))
+            self.assertFalse(any('libc.so' in r for r in on_requires))

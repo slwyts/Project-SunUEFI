@@ -198,8 +198,70 @@ class FedoraOverlayDependencyTests(unittest.TestCase):
         text = source('tools/build_fedora_rootfs.py')
         self.assertIn("requires=('iio-sensor-proxy', 'systemd', 'python3', 'erofs-utils')", text)
         self.assertNotIn("'--repo=sunuefi', *pkg_specs", text)
-        self.assertIn("_dnf_guest(rootfs, ['install', '--allowerasing', *pkg_specs], log)", text)
+        self.assertNotIn("'--allowerasing', *pkg_specs", text)
+        self.assertIn("_dnf_guest(rootfs, ['install', *pkg_specs], log)", text)
         self.assertIn("'priority=10\\n'", text)
+
+
+class UbuntuSensorsOverlayTests(unittest.TestCase):
+    def test_iio_sensor_proxy_version_satisfies_piano_sensors_dependency(self):
+        import shutil
+        import subprocess
+        import build_ubuntu_rootfs as ubuntu
+
+        if not shutil.which('dpkg'):
+            self.skipTest('Requires dpkg for version comparison')
+        for orig in ('3.9-1ubuntu1', '3.9-1ubuntu9', '3.9-1', '3.9-2ubuntu1', '3.10-1ubuntu1'):
+            ver = ubuntu.ubuntu_sensor_proxy_version(orig)
+            ge_min = subprocess.run(['dpkg', '--compare-versions', ver, 'ge', '3.9-1+piano1'])
+            gt_orig = subprocess.run(['dpkg', '--compare-versions', ver, 'gt', orig])
+            self.assertEqual(ge_min.returncode, 0, f'{ver} < 3.9-1+piano1 (from {orig})')
+            self.assertEqual(gt_orig.returncode, 0, f'{ver} <= {orig}')
+
+    def test_ubuntu_sensors_builds_fastrpc_and_exports_only_runtime_packages(self):
+        import inspect
+        import build_ubuntu_rootfs as ubuntu
+
+        self.assertEqual(ubuntu.FASTRPC_SOURCE['version'], '1.0.10-1')
+        filenames = [row[0] for row in ubuntu.FASTRPC_SOURCE['files']]
+        self.assertEqual(
+            filenames,
+            ['fastrpc_1.0.10-1.dsc', 'fastrpc_1.0.10.orig.tar.gz', 'fastrpc_1.0.10-1.debian.tar.xz'],
+        )
+        for name, sha, urls in ubuntu.FASTRPC_SOURCE['files']:
+            self.assertRegex(sha, r'^[0-9a-f]{64}$', name)
+            self.assertTrue(urls and all(u.startswith('https://') for u in urls), name)
+        body = inspect.getsource(ubuntu.build_ubuntu_sensors)
+        self.assertIn("dpkg-source -x --no-check fastrpc_1.0.10-1.dsc src", body)
+        self.assertIn('ubuntu_sensor_proxy_version(orig_ver)', body)
+        self.assertIn('pkg_name in sensors.RUNTIME', body)
+        self.assertIn('produced != sensors.RUNTIME', body)
+        self.assertTrue(ubuntu.is_runtime_deb('libfprint-2-2'))
+        self.assertTrue(ubuntu.is_runtime_deb('libwacom9'))
+        for excluded in ('libfprint-2-dev', 'libfprint-2-tests', 'libssc-dev', 'libwacom-dev'):
+            self.assertFalse(ubuntu.is_runtime_deb(excluded))
+
+
+class FedoraOverlayPackagingTests(unittest.TestCase):
+    def test_mesa_overlay_obsoletes_all_conflicting_fedora_mesa_packages(self):
+        import inspect
+
+        mesa_src = inspect.getsource(fedora.build_fedora_mesa)
+        for pkg in ('mesa-dri-drivers', 'mesa-vulkan-drivers', 'mesa-libEGL', 'mesa-libGL', 'mesa-libgbm'):
+            self.assertIn(f"'{pkg}'", mesa_src)
+        self.assertIn("'libgbm'", mesa_src)
+        self.assertIn("'mesa-va-drivers'", mesa_src)
+        self.assertIn('(aarch-64)', mesa_src)
+        self.assertIn("libGLX_system.so.0", mesa_src)
+        self.assertIn('auto_provides=True', mesa_src)
+        self.assertIn("conflicts=tuple(f'{pkg} < 27' for pkg in replaced_mesa)", mesa_src)
+        self.assertIn("obsoletes=tuple(f'{pkg} < 27' for pkg in replaced_mesa)", mesa_src)
+
+    def test_shared_library_overlays_enable_auto_provides(self):
+        import inspect
+
+        for fn in (fedora.build_fedora_mesa, fedora.build_fedora_libwacom, fedora.build_fedora_fingerprint):
+            self.assertIn('auto_provides=True', inspect.getsource(fn))
 
 
 class FedoraKdeFcitxDataTests(unittest.TestCase):

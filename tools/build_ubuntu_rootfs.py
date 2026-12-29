@@ -37,6 +37,80 @@ MESA_RUNTIME_PACKAGES = (
     'mesa-libgallium', 'libgbm1', 'libgbm-dev', 'libegl-mesa0', 'libglx-mesa0',
     'libgl1-mesa-dri', 'mesa-vulkan-drivers', 'mesa-opencl-icd', 'mesa-teflon-delegate',
 )
+IIO_SENSOR_PROXY_MIN_VERSION = '3.9-1+piano1'
+FASTRPC_SOURCE = {
+    'version': '1.0.10-1',
+    'files': (
+        (
+            'fastrpc_1.0.10-1.dsc',
+            '275e1855fe162ed6d44f69bf92e6e2dd881f9e3d35a8b4350c12293e6a508380',
+            (
+                'https://deb.debian.org/debian/pool/contrib/f/fastrpc/fastrpc_1.0.10-1.dsc',
+                'https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/fastrpc/1.0.10-1/fastrpc_1.0.10-1.dsc',
+            ),
+        ),
+        (
+            'fastrpc_1.0.10.orig.tar.gz',
+            '57665400288c65ca012c689e7b74e23194919dbd4f703440b493385ad66751fc',
+            (
+                'https://deb.debian.org/debian/pool/contrib/f/fastrpc/fastrpc_1.0.10.orig.tar.gz',
+                'https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/fastrpc/1.0.10-1/fastrpc_1.0.10.orig.tar.gz',
+            ),
+        ),
+        (
+            'fastrpc_1.0.10-1.debian.tar.xz',
+            'c28348006abaeccd7e3e13246fac10b75cd439be70bdfd716eab67a27b961451',
+            (
+                'https://deb.debian.org/debian/pool/contrib/f/fastrpc/fastrpc_1.0.10-1.debian.tar.xz',
+                'https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/fastrpc/1.0.10-1/fastrpc_1.0.10-1.debian.tar.xz',
+            ),
+        ),
+    ),
+}
+
+
+def is_runtime_deb(name):
+    """Exclude development, test, doc, and debug packages from desktop overlays."""
+    return not name.endswith(('-dev', '-tests', '-dbgsym', '-doc'))
+
+
+def ubuntu_sensor_proxy_version(orig_ver, minimum=IIO_SENSOR_PROXY_MIN_VERSION):
+    """Produce an Ubuntu iio-sensor-proxy version that satisfies piano-sensors.
+
+    In dpkg version sorting, letters ('u' in '3.9-1ubuntu1') sort before '+'
+    ('+piano1'), so appending '+sunuefi1' directly yields a version lower than
+    '3.9-1+piano1'. Insert '+piano1+' ahead of the 'ubuntu' suffix whenever the
+    base candidate does not already satisfy the minimum constraint.
+    """
+    candidate = orig_ver + '+sunuefi1'
+    if subprocess.run(['dpkg', '--compare-versions', candidate, 'ge', minimum]).returncode != 0:
+        if 'ubuntu' in orig_ver:
+            base, suffix = orig_ver.split('ubuntu', 1)
+            candidate = f'{base}+piano1+ubuntu{suffix}+sunuefi1'
+        else:
+            candidate = orig_ver + '+piano1+sunuefi1'
+    return overlay_release.debian_version(candidate)
+
+
+def _download_verified(dest, urls, expected_sha256, log):
+    dest = Path(dest)
+    if dest.is_file() and release.digest(dest) == expected_sha256:
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    last_error = None
+    for url in urls:
+        tmp = dest.with_suffix(dest.suffix + '.part')
+        tmp.unlink(missing_ok=True)
+        try:
+            _run(['curl', '--fail', '--location', '--retry', '3', '-o', str(tmp), url], log)
+            if release.digest(tmp) != expected_sha256:
+                raise ValueError(f'SHA256 mismatch for {dest.name} from {url}')
+            tmp.replace(dest)
+            return dest
+        except (subprocess.SubprocessError, ValueError) as exc:
+            tmp.unlink(missing_ok=True)
+            last_error = exc
+    raise ValueError(f'Failed to download verified {dest.name}: {last_error}')
 
 
 def policy(root=ROOT):
@@ -290,17 +364,19 @@ def build_ubuntu_mesa(rootfs, work, log):
 
 
 def build_ubuntu_sensors(rootfs, work, rel_cfg, log):
-    """Build piano-sensors, libssc, and iio-sensor-proxy against Ubuntu 26.10 ABI."""
+    """Build fastrpc, piano-sensors, libssc, and iio-sensor-proxy against Ubuntu 26.10 ABI."""
     sensor_src, _ = sensors.source_workspace(work / 'sensors-src', rel_cfg['sensors'])
     stage = rootfs / 'tmp/ubuntu-sensors'
     if stage.exists():
         shutil.rmtree(stage)
     shutil.copytree(sensor_src, stage)
     _guest_apt(rootfs, ['install', '-y', 'build-essential', 'debhelper', 'devscripts',
-                        'meson', 'ninja-build', 'pkg-config', 'cmake', 'git', 'curl',
+                        'dh-sequence-installsysusers', 'dpkg-dev', 'libbsd-dev', 'libyaml-dev',
+                        'meson', 'ninja-build', 'pkgconf', 'pkg-config', 'cmake', 'git', 'curl',
                         'libglib2.0-dev', 'libgudev-1.0-dev', 'libpolkit-gobject-1-dev',
                         'libqrtr-glib-dev', 'protobuf-c-compiler', 'libprotobuf-c-dev',
-                        'libprotobuf-dev', 'protobuf-compiler', 'systemd', 'gtk-doc-tools'], log)
+                        'libprotobuf-dev', 'protobuf-compiler', 'systemd', 'systemd-dev',
+                        'gtk-doc-tools'], log)
     from build import debian as deb_helper
     policy_data = json.loads(sensors.POLICY.read_text())
     native_ver = overlay_release.debian_version(policy_data['native_version'] + 'ubuntu1')
@@ -311,6 +387,25 @@ def build_ubuntu_sensors(rootfs, work, rel_cfg, log):
     _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
           'DEB_BUILD_OPTIONS=nocheck', 'bash', '-euc',
           f'cd /tmp/ubuntu-sensors/piano-sensors && dpkg-buildpackage -b -us -uc -j{jobs}'], log)
+
+    # Ubuntu 26.10 (stonking) ships fastrpc 1.0.6-2, while piano-sensors requires
+    # fastrpc-support (>= 1.0.7). Build fastrpc 1.0.10-1 natively against stonking.
+    fastrpc_stage = stage / 'fastrpc'
+    fastrpc_stage.mkdir(exist_ok=True)
+    cache_dir = work / 'fastrpc-src'
+    for filename, expected_sha, urls in FASTRPC_SOURCE['files']:
+        cached = _download_verified(cache_dir / filename, urls, expected_sha, log)
+        shutil.copy2(cached, fastrpc_stage / filename)
+    _run(['chroot', rootfs, 'bash', '-euc',
+          'cd /tmp/ubuntu-sensors/fastrpc && dpkg-source -x --no-check fastrpc_1.0.10-1.dsc src'], log)
+    fastrpc_src = fastrpc_stage / 'src'
+    fastrpc_ver = overlay_release.debian_version(FASTRPC_SOURCE['version'] + 'ubuntu1')
+    deb_helper.add_patches(fastrpc_src, [], 'fastrpc', fastrpc_ver,
+                           'Build Qualcomm FastRPC 1.0.10 for Ubuntu 26.10.')
+    _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
+          'DEB_BUILD_OPTIONS=nocheck', 'bash', '-euc',
+          f'cd /tmp/ubuntu-sensors/fastrpc/src && dpkg-buildpackage -B -us -uc -j{jobs}'], log)
+
     for name in ('libssc', 'iio-sensor-proxy'):
         patches = sorted((stage / 'patches' / name).glob('*.patch'))
         sub = stage / name
@@ -323,7 +418,8 @@ def build_ubuntu_sensors(rootfs, work, rel_cfg, log):
             ['chroot', rootfs, 'dpkg-parsechangelog', '-l',
              '/' + (src / 'debian/changelog').relative_to(rootfs).as_posix(), '-SVersion'],
             text=True).strip()
-        ver = overlay_release.debian_version(orig_ver + '+sunuefi1')
+        ver = (ubuntu_sensor_proxy_version(orig_ver) if name == 'iio-sensor-proxy'
+               else overlay_release.debian_version(orig_ver + '+sunuefi1'))
         deb_helper.add_patches(src, patches, name, ver,
                                f'Apply Piano SSC sensor patches for Ubuntu 26.10 ({name}).')
         if name == 'libssc':
@@ -341,9 +437,15 @@ def build_ubuntu_sensors(rootfs, work, rel_cfg, log):
     out = work / 'sensors'
     out.mkdir(parents=True, exist_ok=True)
     for deb in stage.rglob('*.deb'):
-        shutil.copy2(deb, out / deb.name)
+        pkg_name, _, _ = debian_identity(deb)
+        if pkg_name in sensors.RUNTIME:
+            shutil.copy2(deb, out / deb.name)
     shutil.rmtree(stage)
-    return _collect_debs(out, 'sensors')
+    collected = _collect_debs(out, 'sensors')
+    produced = {meta['name'] for _, meta in collected.values()}
+    if produced != sensors.RUNTIME:
+        raise ValueError(f'Ubuntu sensors build missing runtime packages: {sorted(sensors.RUNTIME - produced)}')
+    return collected
 
 
 def build_ubuntu_libwacom(rootfs, work, log):
@@ -372,7 +474,9 @@ def build_ubuntu_libwacom(rootfs, work, log):
     out = work / 'libwacom'
     out.mkdir(parents=True, exist_ok=True)
     for deb in stage.glob('*.deb'):
-        shutil.copy2(deb, out / deb.name)
+        pkg_name, _, _ = debian_identity(deb)
+        if is_runtime_deb(pkg_name):
+            shutil.copy2(deb, out / deb.name)
     shutil.rmtree(stage)
     return _collect_debs(out, 'libwacom')
 
@@ -536,7 +640,9 @@ def build_ubuntu_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, com
     out = work / 'fingerprint'
     out.mkdir(parents=True, exist_ok=True)
     for deb in stage.glob('*.deb'):
-        shutil.copy2(deb, out / deb.name)
+        pkg_name, _, _ = debian_identity(deb)
+        if is_runtime_deb(pkg_name):
+            shutil.copy2(deb, out / deb.name)
     shutil.rmtree(stage)
     return _collect_debs(out, 'fingerprint')
 
