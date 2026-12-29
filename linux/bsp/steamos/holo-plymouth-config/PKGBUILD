@@ -1,0 +1,21 @@
+# Official SteamOS holo-plymouth-config source archive repackaged for SunUEFI.
+# Upstream: https://gitlab.steamos.cloud/holo/holo
+# Author: Manuel A. Fernandez Montecelo <mafm@igalia.com>
+
+pkgname=holo-plymouth-config
+pkgver=1.0
+pkgrel=1
+_srcpkgrel=1
+pkgdesc='Configuration for plymouth in Holo'
+arch=('any')
+license=('MIT')
+url='https://gitlab.steamos.cloud/holo/holo'
+depends=('plymouth')
+source=("https://steamdeck-packages.steamos.cloud/archlinux-mirror/sources/holo-main/$pkgname-$pkgver-$_srcpkgrel.src.tar.gz")
+sha256sums=('7da3f4d42b7e1956ec66b61039792e79213b5528db442eda425c1e0190f14eba')
+
+package() {
+  local dest_systemd_sddm_confd="$pkgdir/usr/lib/systemd/system/sddm.service.d"
+
+  install -Dm0644 "$srcdir/$pkgname/10-holo-defaults.conf" -t "$dest_systemd_sddm_confd"
+}

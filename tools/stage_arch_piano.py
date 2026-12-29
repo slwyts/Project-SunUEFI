@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 import build_piano_runtime_helpers as runtime
+import assemble_rootfs
 import build_release_rootfs as release
 from build_nyarch_apps import guest_environment
 import stage_piano_full_userspace as userspace
@@ -236,6 +237,9 @@ def stage(args):
     if steamos:
         from stage_steamos_desktop import configure
         desktop = configure(root, published_packages=published_packages is not None)
+        from desktop import boot_splash
+        boot_splash.require_plymouth(root, 'holo')
+        boot_splash.configure(root, 'steamos', mkinitcpio=True)
     elif product == 'kde':
         from prepare_debian_desktop import configure as configure_kde
         put(root, 'etc/locale.gen', (COMMON / 'locale.gen').read_text())
@@ -261,6 +265,20 @@ def stage(args):
         shutil.copytree(args.extensions, extension_bundle)
         prepare(args.desktop_source.resolve(), root, extension_bundle / UUID)
         desktop = nyarch.stage(root, args.desktop_source, extension_bundle)
+        # Nyarch's official image installs Plymouth, uses its own nyarch-logo
+        # theme and loads the plymouth mkinitcpio hook.
+        with release.build_resolver(root), guest_environment(root) as guest:
+            assemble_rootfs.pacman_retry(guest, ['pacman', '-S', '--needed', '--noconfirm', 'plymouth'])
+        source = args.desktop_source.resolve()
+        theme = root / 'usr/share/plymouth/themes/nyarch-logo'
+        if theme.exists():
+            shutil.rmtree(theme)
+        shutil.copytree(source / 'Gnome/usr/share/plymouth/themes/nyarch-logo', theme)
+        put(root, 'etc/plymouth/plymouthd.conf',
+            (source / 'Gnome/etc/plymouth/plymouthd.conf').read_text())
+        from desktop import boot_splash
+        boot_splash.require_plymouth(root, 'nyarch-logo')
+        boot_splash.configure(root, 'nyarch-gnome', mkinitcpio=True)
     clock = release.clock_epoch(root)
     release.native_boot_request(root, output)
     # Fixed Debian tools build the shared bootstrap outside the Arch root.

@@ -147,6 +147,33 @@ for virtual in dev proc sys run; do
     mount --move "/$virtual" "/sysroot/$virtual" || fail "Cannot move $virtual"
 done
 log "DISK_ROOT_READY: starting systemd on $root_identity"
+# Images whose distribution shows a boot splash record its option here.
+# Start the root's own Plymouth with that option, because the shared startup
+# image carries one kernel command line for every distribution. A splash that
+# cannot start is logged and the boot continues without it.
+if [ -r /sysroot/etc/sunuefi/boot-splash ]; then
+    splash=$(cat /sysroot/etc/sunuefi/boot-splash)
+    plymouthd=
+    for candidate in /usr/sbin/plymouthd /usr/bin/plymouthd; do
+        [ -x "/sysroot$candidate" ] && plymouthd=$candidate && break
+    done
+    case "$splash" in
+        splash|rhgb|'loglevel=3 quiet splash plymouth.ignore-serial-consoles')
+            if [ -n "$plymouthd" ]; then
+                mkdir -p /sysroot/run/plymouth
+                if chroot /sysroot "$plymouthd" --mode=boot --pid-file=/run/plymouth/pid \
+                        --attach-to-session --kernel-command-line="$splash"; then
+                    chroot /sysroot /usr/bin/plymouth show-splash ||
+                        log 'Boot splash could not be shown'
+                else
+                    log 'Boot splash could not start'
+                fi
+            else
+                log 'Boot splash is configured but Plymouth is missing'
+            fi ;;
+        *) log "Unknown boot splash option: $splash" ;;
+    esac
+fi
 if [ -f /etc/piano/boot-task-snapshot ]; then
     # Run from the real root, so this process survives the initramfs removal.
     rm -f /sysroot/run/piano-boot-task-snapshot.ready

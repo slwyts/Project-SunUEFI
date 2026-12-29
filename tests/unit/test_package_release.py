@@ -139,8 +139,8 @@ class ReleasePackageTests(unittest.TestCase):
         runtime.unlink()
         link = self.root / 'etc/escape'
         link.symlink_to('../../outside')
-        with self.assertRaisesRegex(ValueError, 'escapes rootfs'):
-            pr.scan_root(self.root, '6.6-fixture')
+        with self.assertRaisesRegex(ValueError, 'escapes root'):
+            pr.guest_resolve(self.root, '/etc/escape')
         link.unlink()
         outside = self.base / 'outside'
         outside.write_text('FIXTURE')

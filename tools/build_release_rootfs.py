@@ -1331,6 +1331,9 @@ def execute(record):
         snapshot = target(rootfs, 'usr/lib/piano/piano-boot-task-snapshot')
         shutil.copy2(ROOT / 'linux/userspace/piano-boot-task-snapshot', snapshot)
         snapshot.chmod(0o755)
+        from desktop import boot_splash
+        boot_splash.require_plymouth(rootfs, 'ceratopsian')
+        boot_splash.configure(rootfs, 'debian-' + desktop)
         boot = bootstrap(kernel, out, m['kernel_release'], record.get('boot_task_snapshot', False))
         clock = clock_epoch(rootfs)
         if modules.inspect(kernel)[1] != kernel_hash: raise ValueError('Kernel changed during rootfs build')
