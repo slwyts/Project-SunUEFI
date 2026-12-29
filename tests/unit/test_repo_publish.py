@@ -1,4 +1,5 @@
 """Sign real package indexes, merge releases and reject changed package bytes."""
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
 import hashlib
 import io
@@ -62,6 +63,16 @@ class MemoryStore:
             del self.objects[key]
 
 
+class R2Error(Exception):
+    """The response fields of botocore's ClientError; the builder has no botocore."""
+
+    def __init__(self, code, status, operation='DeleteObjects'):
+        super().__init__(f'An error occurred ({code}) when calling the {operation} operation')
+        self.response = {'Error': {'Code': code, 'Message': code},
+                         'ResponseMetadata': {'HTTPStatusCode': status}}
+        self.operation_name = operation
+
+
 class StoreTests(unittest.TestCase):
     def setUp(self):
         self.store = object.__new__(repo.Store)
@@ -88,6 +99,27 @@ class StoreTests(unittest.TestCase):
         self.assertEqual([len(request['Delete']['Objects']) for request in requests], [1000, 1])
         self.assertEqual(requests[1]['Delete']['Objects'], [{'Key': 'object-1000'}])
         self.assertTrue(all(request['Bucket'] == 'fixture-repo' for request in requests))
+
+    def test_only_r2_service_failures_count_as_transient(self):
+        self.assertTrue(repo.transient_store_error(R2Error('InternalError', 500)))
+        self.assertTrue(repo.transient_store_error(R2Error('SlowDown', 503)))
+        self.assertFalse(repo.transient_store_error(R2Error('AccessDenied', 403)))
+        self.assertFalse(repo.transient_store_error(R2Error('NoSuchBucket', 404)))
+        self.assertFalse(repo.transient_store_error(ValueError('R2 could not delete key')))
+
+
+class PruneTests(unittest.TestCase):
+    def test_r2_cleanup_access_errors_still_fail_the_publication(self):
+        history = Mock()
+        history.prune.side_effect = R2Error('AccessDenied', 403)
+        with self.assertRaises(R2Error):
+            products.prune_histories({'apt': history})
+
+    def test_r2_cleanup_object_errors_still_fail_the_publication(self):
+        history = Mock()
+        history.prune.side_effect = ValueError('R2 could not delete apt/pool/main/a.deb: AccessDenied')
+        with self.assertRaisesRegex(ValueError, 'AccessDenied'):
+            products.prune_histories({'apt': history})
 
 
 @unittest.skipUnless(shutil.which('gpg') and shutil.which('gpgv'), 'GnuPG required')
@@ -335,6 +367,50 @@ class RepoPublishTests(unittest.TestCase):
         self.assertTrue(self.snapshot_objects([prior]) <= self.snapshot_objects([history[-1]]))
         self.assertEqual(set(history[-1]['packages']), {version6.name, rebuilt.name})
         self.assertTrue(self.snapshot_objects(history) <= set(self.store.objects))
+
+    @unittest.skipUnless(all(shutil.which(name) for name in ('repo-add', 'repo-remove', 'bsdtar')),
+                         'pacman tools required')
+    def test_r2_cleanup_failure_keeps_the_publication_and_is_retried_next_run(self):
+        base, valve = 'sunuefi', 'sunuefi-steamos'
+        prefix = f'pacman/{base}/os/aarch64/'
+        valve_prefix = f'pacman/{valve}/os/aarch64/'
+        packages = {}
+        for run in range(1, 7):
+            packages[run] = (self.pacman(str(run)), self.pacman(str(run), 'valve-fixture'))
+        for run in range(1, 6):
+            self.publish_run(run, {base: [packages[run][0]], valve: [packages[run][1]]})
+        self.assertEqual(self.store.deletions, [])
+        delete = self.store.delete
+
+        def r2_delete(keys):
+            keys = set(keys)
+            if any(key.startswith(valve_prefix) for key in keys):
+                raise R2Error('InternalError', 500)
+            delete(keys)
+
+        output = io.StringIO()
+        with patch.object(self.store, 'delete', side_effect=r2_delete), redirect_stdout(output):
+            self.publish_run(6, {base: [packages[6][0]], valve: [packages[6][1]]})
+        self.assertIn('::warning title=Package cleanup postponed::', output.getvalue())
+        self.assertIn(valve, output.getvalue())
+        valve_history = self.history(valve_prefix)
+        self.assertEqual([row['run'] for row in valve_history], ['2', '3', '4', '5', '6'])
+        self.assertTrue(self.snapshot_objects(valve_history) <= set(self.store.objects))
+        self.assertIn(valve_prefix + packages[6][1].name, self.store.objects)
+        self.assertIn(valve_prefix + packages[1][1].name, self.store.objects)
+        # A cleanup failure in one repository does not stop the others.
+        self.assertNotIn(prefix + packages[1][0].name, self.store.objects)
+        self.assertFalse(any(key.startswith(valve_prefix) for key in self.store.deletions))
+
+        packages[7] = (self.pacman('7'), self.pacman('7', 'valve-fixture'))
+        self.publish_run(7, {base: [packages[7][0]], valve: [packages[7][1]]})
+        for run in (1, 2):
+            self.assertNotIn(valve_prefix + packages[run][1].name, self.store.objects)
+            self.assertNotIn(valve_prefix + packages[run][1].name + '.sig', self.store.objects)
+        valve_history = self.history(valve_prefix)
+        self.assertEqual({key for key in self.store.objects
+                          if key.startswith(valve_prefix + 'by-hash/')},
+                         {key for key in self.snapshot_objects(valve_history) if '/by-hash/' in key})
 
     @unittest.skipUnless(shutil.which('repo-add') and shutil.which('bsdtar'), 'pacman tools required')
     def test_pacman_retains_old_packages_and_reuses_signature(self):
