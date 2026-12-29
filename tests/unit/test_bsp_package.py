@@ -189,6 +189,41 @@ class BspPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unowned-existing-file'):
                 bsp.conflict_check(root, rows, bsp.FINGERPRINT_PACKAGE)
 
+    def test_rpm_ownership_query_repeats_the_package_name_for_rpm6(self):
+        root = self.base / 'guest'
+        (root / 'usr/lib/sysimage/rpm').mkdir(parents=True)
+        (root / 'usr/bin').mkdir(parents=True)
+        (root / 'usr/bin/rpm').write_bytes(b'')
+        seen = {}
+
+        def rpm_query(command, **kwargs):
+            seen['command'] = command
+            query_format = command[command.index('--qf') + 1]
+            self.assertIn('%{=NAME}', query_format)
+            self.assertNotIn('%{NAME}', query_format.replace('%{=NAME}', ''))
+            return subprocess.CompletedProcess(
+                command, 0, '/usr/lib/firmware/gfpia.elf\tpiano-firmware-fingerprint\n', '')
+
+        with patch.object(bsp.subprocess, 'run', side_effect=rpm_query):
+            self.assertEqual(bsp.rpm_owners(root)['usr/lib/firmware/gfpia.elf'],
+                             {'piano-firmware-fingerprint'})
+        self.assertEqual(seen['command'][:4], ['chroot', str(root.resolve()), 'rpm', '-qa'])
+
+    def test_rpm_ownership_query_error_is_not_treated_as_unowned_files(self):
+        root = self.base / 'guest'
+        (root / 'usr/lib/sysimage/rpm').mkdir(parents=True)
+        (root / 'usr/bin').mkdir(parents=True)
+        (root / 'usr/bin/rpm').write_bytes(b'')
+
+        def rpm_query(command, **kwargs):
+            return subprocess.CompletedProcess(
+                command, 0, '',
+                'error: incorrect format: array iterator used with different sized arrays\n')
+
+        with patch.object(bsp.subprocess, 'run', side_effect=rpm_query):
+            with self.assertRaisesRegex(ValueError, 'array iterator used with different sized arrays'):
+                bsp.rpm_owners(root)
+
     def test_guest_without_rpm_does_not_run_rpm(self):
         root = self.base / 'guest'
         (root / 'var/lib/rpm').mkdir(parents=True)

@@ -213,8 +213,15 @@ def rpm_owners(root):
     if (not guest_resolve(root, '/usr/bin/rpm').is_file() or
             not any(guest_resolve(root, database).is_dir() for database in RPM_DATABASES)):
         return {}
-    listing = subprocess.run(['chroot', str(root), 'rpm', '-qa', '--qf', '[%{FILENAMES}\\t%{NAME}\\n]'],
-                             check=True, capture_output=True, text=True).stdout
+    # RPM 6 rejects [%{FILENAMES}\t%{NAME}\n] with "array iterator used with
+    # different sized arrays", prints that error on stderr, and still exits 0.
+    # %{=NAME} repeats the package name once per file on both RPM 4 and RPM 6.
+    query = subprocess.run(['chroot', str(root), 'rpm', '-qa', '--qf', '[%{FILENAMES}\t%{=NAME}\n]'],
+                           check=True, capture_output=True, text=True)
+    errors = [line for line in query.stderr.splitlines() if line.startswith('error:')]
+    if errors:
+        raise ValueError('RPM file ownership query failed: ' + '\n'.join(errors))
+    listing = query.stdout
     result = {}
     for line in listing.splitlines():
         path, separator, name = line.rpartition('\t')
