@@ -21,16 +21,22 @@ APPLETS = ('sh', 'cat', 'mkdir', 'mount', 'mountpoint', 'awk', 'sha256sum',
            'chmod', 'uname', 'chroot', 'switch_root', 'gzip')
 
 
-def guest_resolve(root, name):
-    """Resolve guest absolute symlinks within that guest, never the host root."""
+def guest_resolve(root, name, *, clamp_symlinks=False):
+    """Resolve guest absolute symlinks within that guest, never the host root.
+
+    Packaging can preserve distribution symlinks that Linux resolves by
+    stopping at the root directory when following '..'.
+    """
     root = Path(root).resolve()
-    pending = name.strip('/').split('/'); parts = []; hops = 0
+    pending = [(part, False) for part in name.strip('/').split('/')]; parts = []; hops = 0
     while pending:
-        part = pending.pop(0)
+        part, from_symlink = pending.pop(0)
         if part in ('', '.'):
             continue
         if part == '..':
             if not parts:
+                if clamp_symlinks and from_symlink:
+                    continue
                 raise ValueError('Guest link escapes root')
             parts.pop(); continue
         candidate = root.joinpath(*parts, part)
@@ -41,7 +47,7 @@ def guest_resolve(root, name):
             target = str(candidate.readlink())
             if target.startswith('/'):
                 parts = []
-            pending = target.split('/') + pending
+            pending = [(component, True) for component in target.split('/')] + pending
         else:
             parts.append(part)
     return root.joinpath(*parts)

@@ -7,6 +7,7 @@
   conflicts with the fcitx5 packages installed afterwards.
 """
 import ast
+import os
 from pathlib import Path
 import tempfile
 import sys
@@ -313,6 +314,53 @@ class PublishedStockFirmwareTests(unittest.TestCase):
             loop = text.index(f'kbd_archive, *firmware_archives):', text.index(request))
             self.assertIn(f'{installer}.append(', text[loop:loop + 400], relative)
             self.assertLess(loop, text.index('stage_firmware('), relative)
+
+
+class RootfsSymlinkTests(unittest.TestCase):
+    def setUp(self):
+        import package_release
+        self.pr = package_release
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        self.root = self.base / 'rootfs'
+        (self.root / 'lib/modules/6.6-fixture').mkdir(parents=True)
+        (self.root / 'etc').mkdir()
+        (self.root / 'etc/machine-id').touch()
+
+    def test_fedora_relative_links_resolve_at_guest_root(self):
+        (self.base / 'outside').write_text('host file')
+        (self.root / 'usr/bin').mkdir(parents=True)
+        weather = self.root / 'usr/share/org.gnome.Weather/org.gnome.Weather'
+        weather.parent.mkdir(parents=True)
+        weather.write_text('guest weather')
+        target = '../../../../../../../usr/share/org.gnome.Weather/org.gnome.Weather'
+        link = self.root / 'usr/bin/gnome-weather'
+        link.symlink_to(target)
+        alias = self.root / 'etc/weather'
+        alias.symlink_to('/usr/bin/gnome-weather')
+
+        machine = self.root / 'etc/machine-id'
+        machine.unlink()
+        machine.symlink_to('../../../../outside')
+        outside_guest = self.root / 'outside'
+        outside_guest.write_text('guest identity')
+        with self.assertRaisesRegex(ValueError, 'identity/SSH'):
+            self.pr.scan_root(self.root, '6.6-fixture')
+        outside_guest.write_text('')
+
+        self.pr.scan_root(self.root, '6.6-fixture')
+        self.assertEqual(self.pr.guest_resolve(self.root, '/etc/weather', clamp_symlinks=True), weather)
+        self.assertEqual(os.readlink(link), target)
+        with self.assertRaisesRegex(ValueError, 'escapes root'):
+            self.pr.guest_resolve(self.root, '../outside', clamp_symlinks=True)
+        with self.assertRaisesRegex(ValueError, 'escapes root'):
+            self.pr.guest_resolve(self.root, '/usr/bin/gnome-weather')
+
+        loop = self.root / 'etc/loop'
+        loop.symlink_to('../../../etc/loop')
+        with self.assertRaisesRegex(ValueError, 'cycle'):
+            self.pr.scan_root(self.root, '6.6-fixture')
 
 
 if __name__ == '__main__':

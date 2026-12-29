@@ -93,8 +93,7 @@
       ],
       "packages": [
         "plasma-desktop",
-        "sddm",
-        "sddm-wayland-plasma",
+        "plasma-login-manager",
         "plasma-camera",
         "fcitx5",
         "fcitx5-chinese-addons",
@@ -102,7 +101,7 @@
         "fcitx5-gtk",
         "fcitx5-qt"
       ],
-      "display_manager": "sddm.service"
+      "display_manager": "plasmalogin.service"
     }
   },
   "overlay_versions": {

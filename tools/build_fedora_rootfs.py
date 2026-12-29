@@ -584,6 +584,26 @@ def export_overlays(package_output, packages, components):
     return manifest
 
 
+def configure_desktop_services(rootfs, cfg, desktop, log):
+    """Configure automatic login and enable the services required by the desktop."""
+    systemctl = ['chroot', rootfs, 'systemctl']
+    if desktop == 'gnome':
+        release.put(rootfs, 'etc/gdm/custom.conf', gdm_login(wayland=True))
+        _run(['chroot', rootfs, 'dconf', 'update'], log)
+    else:
+        # Fedora KDE enables Plasma Login Manager during package installation.
+        release.put(rootfs, 'etc/plasmalogin.conf.d/10-piano-autologin.conf',
+                    sddm_login('plasma', relogin='false'))
+        # Remove the unused configuration when resuming an earlier build.
+        release.target(rootfs, 'etc/sddm.conf.d/10-piano-autologin.conf').unlink(missing_ok=True)
+
+    dm = cfg['desktops'][desktop]['display_manager']
+    _run([*systemctl, 'enable', 'NetworkManager', 'sshd', 'bluetooth',
+          dm, 'tuned-ppd.service', 'piano-camerad', 'xiaomi-keyboard-auth',
+          'adsprpcd-sensorspd', 'systemd-boot-update.service'], log)
+    _run([*systemctl, 'set-default', 'graphical.target'], log)
+
+
 def execute(record):
     release.require_host()
     out = Path(record['output'])
@@ -710,18 +730,7 @@ def execute(record):
         _run(['chroot', rootfs, 'usermod', '-aG', 'wheel,audio,video,input,render,dialout', 'piano'], log)
         _run(['chroot', rootfs, 'chpasswd'], log, input_text='piano:' + rel_cfg['login']['password'] + '\n')
 
-        if desktop == 'gnome':
-            release.put(rootfs, 'etc/gdm/custom.conf', gdm_login(wayland=True))
-            _run(['chroot', rootfs, 'dconf', 'update'], log)
-        else:
-            release.put(rootfs, 'etc/sddm.conf.d/10-piano-autologin.conf',
-                        sddm_login('plasma', relogin='false'))
-
-        dm = cfg['desktops'][desktop]['display_manager']
-        _run(['chroot', rootfs, 'systemctl', 'enable', 'NetworkManager', 'sshd', 'bluetooth',
-              dm, 'tuned-ppd.service', 'piano-camerad', 'xiaomi-keyboard-auth',
-              'adsprpcd-sensorspd', 'systemd-boot-update.service'], log)
-        _run(['chroot', rootfs, 'systemctl', 'set-default', 'graphical.target'], log)
+        configure_desktop_services(rootfs, cfg, desktop, log)
 
     boot_request = release.stage_static_helpers(rootfs, out, kernel, source, kernel_build, run)
     release.sanitize(rootfs, out)

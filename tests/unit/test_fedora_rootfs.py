@@ -174,5 +174,79 @@ class FedoraRootfsTests(unittest.TestCase):
                 self.assertTrue((rootfs / 'etc/yum.repos.d/sunuefi.repo').is_file())
 
 
+    def test_desktop_login_preserves_fedora_display_manager_and_autologin(self):
+        import configparser
+        import subprocess
+        from unittest import mock
+
+        cfg = fedora.policy()
+        _, kde_packages = fedora.desktop_install_specs(cfg, 'kde')
+        self.assertIn('plasma-login-manager', kde_packages)
+        self.assertNotIn('sddm', kde_packages)
+        self.assertNotIn('sddm-wayland-plasma', kde_packages)
+
+        for desktop, manager, login_path in (
+            ('kde', 'plasmalogin.service', 'etc/plasmalogin.conf.d/10-piano-autologin.conf'),
+            ('gnome', 'gdm.service', 'etc/gdm/custom.conf'),
+        ):
+            with self.subTest(desktop=desktop), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                root = base / 'rootfs'
+                units = root / 'usr/lib/systemd/system'
+                enabled = root / 'etc/systemd/system'
+                units.mkdir(parents=True)
+                enabled.mkdir(parents=True)
+                for unit in (manager, 'NetworkManager.service', 'sshd.service', 'bluetooth.service',
+                             'tuned-ppd.service', 'piano-camerad.service', 'xiaomi-keyboard-auth.service',
+                             'adsprpcd-sensorspd.service', 'systemd-boot-update.service'):
+                    (units / unit).write_text('[Service]\n')
+                display = enabled / 'display-manager.service'
+                display.symlink_to('/usr/lib/systemd/system/' + manager)
+
+                def run(argv, log, **kwargs):
+                    args = list(map(str, argv))
+                    self.assertEqual(args[:2], ['chroot', str(root)])
+                    if args[2:] == ['dconf', 'update']:
+                        return
+                    self.assertEqual(args[2], 'systemctl')
+                    if args[3] == 'enable':
+                        for name in args[4:]:
+                            unit = name if name.endswith('.service') else name + '.service'
+                            target = '/usr/lib/systemd/system/' + unit
+                            if not (units / unit).exists():
+                                raise subprocess.CalledProcessError(1, args)
+                            if unit in ('gdm.service', 'sddm.service', 'plasmalogin.service'):
+                                if not display.is_symlink():
+                                    display.symlink_to(target)
+                                elif str(display.readlink()) != target:
+                                    raise subprocess.CalledProcessError(1, args)
+                            else:
+                                (enabled / unit).symlink_to(target)
+                    elif args[3:] == ['set-default', 'graphical.target']:
+                        (enabled / 'default.target').symlink_to('/usr/lib/systemd/system/graphical.target')
+                    else:
+                        self.fail('Unexpected command: ' + repr(args))
+
+                if desktop == 'kde':
+                    fedora.release.put(root, 'etc/sddm.conf.d/10-piano-autologin.conf', '[Autologin]\n')
+                with mock.patch.object(fedora, '_run', side_effect=run):
+                    fedora.configure_desktop_services(root, cfg, desktop, base / 'build.log')
+
+                self.assertEqual(str(display.readlink()), '/usr/lib/systemd/system/' + manager)
+                self.assertTrue((enabled / 'systemd-boot-update.service').is_symlink())
+                self.assertEqual(str((enabled / 'default.target').readlink()),
+                                 '/usr/lib/systemd/system/graphical.target')
+                login = configparser.ConfigParser()
+                login.optionxform = str
+                login.read(root / login_path)
+                if desktop == 'kde':
+                    self.assertEqual(login['Autologin']['User'], 'piano')
+                    self.assertIn(login['Autologin']['Session'], ('plasma', 'plasma.desktop'))
+                    self.assertFalse(login['Autologin'].getboolean('Relogin'))
+                    self.assertFalse((root / 'etc/sddm.conf.d/10-piano-autologin.conf').exists())
+                else:
+                    self.assertTrue(login['daemon'].getboolean('AutomaticLoginEnable'))
+                    self.assertEqual(login['daemon']['AutomaticLogin'], 'piano')
+
 if __name__ == '__main__':
     unittest.main()

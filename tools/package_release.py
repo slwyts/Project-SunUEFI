@@ -71,25 +71,19 @@ def scan_root(root, release):
             require(name in ('dev', 'proc', 'sys', 'run') and stat.S_ISDIR(info.st_mode), 'Runtime tree is not empty: ' + name)
         secret = '.ssh' in path.relative_to(root).parts or name.startswith('etc/ssh/ssh_host_')
         machine = name in ('etc/machine-id', 'var/lib/dbus/machine-id')
-        identity = guest_resolve(root, '/' + name).lstat() if machine and stat.S_ISLNK(info.st_mode) else info
+        identity = (guest_resolve(root, '/' + name, clamp_symlinks=True).lstat()
+                    if machine and stat.S_ISLNK(info.st_mode) else info)
         require(not (secret or machine) or (stat.S_ISREG(identity.st_mode) and identity.st_size == 0) or stat.S_ISDIR(identity.st_mode),
                 'Nonempty identity/SSH material: ' + name)
         if stat.S_ISLNK(info.st_mode):
-            target = os.readlink(path)
-            parts = [] if target.startswith('/') else list(path.relative_to(root).parent.parts)
-            for part in PurePosixPath(target).parts:
-                if part in ('/', '.'):
-                    continue
-                if part == '..':
-                    require(parts, 'Symlink escapes rootfs: ' + name)
-                    parts.pop()
-                else:
-                    parts.append(part)
             # Resolve chains in the guest namespace to catch escapes/loops.
+            # Linux keeps '..' at / when resolving symlinks in the booted root.
+            # Fedora GNOME Weather uses such a relative link; preserve it as
+            # shipped, just like absolute links whose root is the guest.
             # Optional software can supply a link target after installation
             # (SteamOS libopenvr_api.so -> /opt/steamvr/...). tar and mke2fs
             # preserve the link itself; absence does not imply a host link.
-            guest_resolve(root, '/' + name)
+            guest_resolve(root, '/' + name, clamp_symlinks=True)
         if stat.S_ISREG(info.st_mode):
             links[(info.st_dev, info.st_ino)] += 1
         rows[name] = info
