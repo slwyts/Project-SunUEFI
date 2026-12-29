@@ -279,5 +279,41 @@ class FedoraKdeFcitxDataTests(unittest.TestCase):
         self.assertIn("desktop == 'kde' and index == len(commands) - 1", text)
 
 
+
+class PublishedStockFirmwareTests(unittest.TestCase):
+    """Build products #52416562940: published images verified stock firmware packages
+    they never installed, and Fedora read no RPM ownership."""
+
+    def test_shared_stock_firmware_reads_every_published_firmware_package(self):
+        from unittest.mock import patch
+        from build import overlay_packages
+        import package_bsp
+        calls = []
+
+        def shared(package_format, *, component='config'):
+            calls.append((package_format, component))
+            return Path(component + '.archive'), {'component': component}
+
+        with patch.object(overlay_packages, 'shared_bsp', side_effect=shared):
+            for package_format in overlay_packages.BSP_TARGETS:
+                calls.clear()
+                packages = overlay_packages.shared_stock_firmware(package_format)
+                self.assertEqual(len(packages), len(package_bsp.PUBLISHED_STOCK_FIRMWARE))
+                self.assertEqual({component for _, component in calls},
+                                 {'keyboard-firmware', 'touch-firmware'})
+                self.assertEqual({fmt for fmt, _ in calls}, {package_format})
+
+    def test_ubuntu_and_fedora_install_published_stock_firmware_before_staging(self):
+        for relative, package_format, installer in (
+                ('tools/build_ubuntu_rootfs.py', 'debian', 'local_debs'),
+                ('tools/build_fedora_rootfs.py', 'rpm', 'local_rpms')):
+            text = source(relative)
+            request = f"overlay_packages.shared_stock_firmware('{package_format}')"
+            self.assertIn(request, text, relative)
+            loop = text.index(f'kbd_archive, *firmware_archives):', text.index(request))
+            self.assertIn(f'{installer}.append(', text[loop:loop + 400], relative)
+            self.assertLess(loop, text.index('stage_firmware('), relative)
+
+
 if __name__ == '__main__':
     unittest.main()

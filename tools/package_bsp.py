@@ -63,6 +63,7 @@ FIRMWARE_PACKAGES = (*STOCK_FIRMWARE, TOPOLOGY_PACKAGE)
 FIRMWARE_ROOT = 'usr/lib/firmware/'
 FIRMWARE_COMPRESSION_SUFFIXES = ('.xz', '.zst')
 OLD_FPRINTD_DROP_IN = 'usr/lib/systemd/system/fprintd.service.d/20-piano.conf'
+RPM_DATABASES = ('/usr/lib/sysimage/rpm', '/var/lib/rpm')
 
 
 def package_description(package):
@@ -203,8 +204,27 @@ def topology_copyright(source):
             + (macros / 'LICENSE.BSD-3-Clause').read_text())
 
 
-def owners(root):
+def rpm_owners(root):
+    """Map each path in the guest RPM database to the packages that own it.
+
+    RPM keeps ownership in a binary database, so the guest's own rpm reads it.
+    A guest without both rpm and its database has no RPM-owned files.
+    """
+    if (not guest_resolve(root, '/usr/bin/rpm').is_file() or
+            not any(guest_resolve(root, database).is_dir() for database in RPM_DATABASES)):
+        return {}
+    listing = subprocess.run(['chroot', str(root), 'rpm', '-qa', '--qf', '[%{FILENAMES}\\t%{NAME}\\n]'],
+                             check=True, capture_output=True, text=True).stdout
     result = {}
+    for line in listing.splitlines():
+        path, separator, name = line.rpartition('\t')
+        if separator and path.strip('/') and name:
+            result.setdefault(path.strip('/'), set()).add(name)
+    return result
+
+
+def owners(root):
+    result = rpm_owners(root)
     info = guest_resolve(root, '/var/lib/dpkg/info')
     if info.is_dir():
         for path in info.glob('*.list'):

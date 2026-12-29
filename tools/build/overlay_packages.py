@@ -179,6 +179,12 @@ def topology_package(directory, package_format):
                        component='audio-topology')
 
 
+def shared_stock_firmware(package_format):
+    """Return the published stock firmware packages an image installs."""
+    return [shared_bsp(package_format, component=package_bsp.STOCK_FIRMWARE[package][0])
+            for package in sorted(package_bsp.PUBLISHED_STOCK_FIRMWARE)]
+
+
 def shared_topology(package_format):
     return shared_bsp(package_format, component='audio-topology')
 

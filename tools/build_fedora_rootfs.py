@@ -669,8 +669,12 @@ def execute(record):
                               else overlay_packages.build_bsp(out / 'power', 'rpm', component='power-profiles'))
         cam_archive, cam_record = (camera.shared_package('rpm') if published else camera.ensure('rpm'))
         kbd_archive, kbd_record = (keyboard_auth.shared_package('rpm') if published else keyboard_auth.ensure('rpm'))
+        # Published images install the repository's stock firmware packages here;
+        # local images build and install them while staging firmware.
+        firmware_archives = ([archive for archive, _ in overlay_packages.shared_stock_firmware('rpm')]
+                             if published else [])
         local_rpms = []
-        for arch_path in (bsp_archive, topo_archive, pwr_archive, cam_archive, kbd_archive):
+        for arch_path in (bsp_archive, topo_archive, pwr_archive, cam_archive, kbd_archive, *firmware_archives):
             dst = rootfs / 'tmp' / arch_path.name
             shutil.copy2(arch_path, dst)
             local_rpms.append('/tmp/' + arch_path.name)
