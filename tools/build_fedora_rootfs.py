@@ -737,6 +737,9 @@ def execute(record):
     packages = release.capture(['chroot', rootfs, 'rpm', '-qa',
                                 '--qf', '%{NAME}\t%|EPOCH?{%{EPOCH}:}:{}|%{VERSION}-%{RELEASE}\t%{ARCH}\n'])
     (out / 'packages.tsv').write_text('\n'.join(sorted(packages.splitlines())) + '\n')
+    from desktop import boot_splash
+    boot_splash.require_plymouth(rootfs, 'bgrt')
+    boot_splash.configure(rootfs, cfg['desktops'][desktop]['target'])
     boot = release.bootstrap(kernel, out, kernel_manifest['kernel_release'])
     clock = release.clock_epoch(rootfs)
     result = {
