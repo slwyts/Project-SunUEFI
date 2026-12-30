@@ -75,8 +75,21 @@ def build_ffs_descriptors():
     # struct usb_os_desc_header (11B): interface(u8), dwLength(le32), bcdVersion(le16=0x0100),
     # wIndex(le16=0x0004), bCount(u8=1), Reserved(u8=0), followed by usb_ext_compat_desc (24B).
     os_compat = struct.pack('<BB8s8s6s', 0, 1, b'WINUSB\x00\x00', b'\x00' * 8, b'\x00' * 6)
-    os_header = struct.pack('<BIHHBB', 0, 11 + len(os_compat), 0x0100, 0x0004, 1, 0)
-    os_descs = os_header + os_compat
+    os_compat_hdr = struct.pack('<BIHHBB', 0, 11 + len(os_compat), 0x0100, 0x0004, 1, 0)
+
+    # MS OS 1.0 Extended Properties descriptor (wIndex=0x0005) advertising the
+    # standard Android ADB DeviceInterfaceGUIDs so Windows adb.exe discovers the
+    # WinUSB-bound interface automatically with zero manual INF installation.
+    # Linux FunctionFS passes bPropertyName and bPropertyData as UTF-8 bytes to
+    # composite.c fill_ext_prop(), which converts them to UTF-16LE via utf8s_to_utf16s().
+    prop_name = b'DeviceInterfaceGUID\x00'
+    prop_data = b'{F72FE0D4-CBCB-407D-8814-9ED673D0DD6B}\x00'
+    prop_size = 4 + 4 + 2 + len(prop_name) + 4 + len(prop_data)
+    os_prop = (struct.pack('<IIH', prop_size, 1, len(prop_name)) + prop_name
+               + struct.pack('<I', len(prop_data)) + prop_data)
+    os_prop_hdr = struct.pack('<BIHHH', 0, 11 + len(os_prop), 0x0100, 0x0005, 1)
+
+    os_descs = os_compat_hdr + os_compat + os_prop_hdr + os_prop
 
     flags = (FUNCTIONFS_HAS_FS_DESC | FUNCTIONFS_HAS_HS_DESC
              | FUNCTIONFS_HAS_SS_DESC | FUNCTIONFS_HAS_MS_OS_DESC)
@@ -87,10 +100,10 @@ def build_ffs_descriptors():
                          3,  # fs_count
                          3,  # hs_count
                          5,  # ss_count
-                         1)  # os_count
+                         2)  # os_count
     body = fs_descs + hs_descs + ss_descs + os_descs
     total = len(header) + len(body)
-    return struct.pack('<7I', FUNCTIONFS_DESCRIPTORS_MAGIC_V2, total, flags, 3, 3, 5, 1) + body
+    return struct.pack('<7I', FUNCTIONFS_DESCRIPTORS_MAGIC_V2, total, flags, 3, 3, 5, 2) + body
 
 
 def build_ffs_strings(label=b'ADB Interface'):

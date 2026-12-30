@@ -103,6 +103,9 @@ if [ ! -s "$g/UDC" ] || [ -z "$(cat "$g/UDC")" ]; then
     serial=$(read_serial)
     echo 0x18d1 > "$g/idVendor"
     echo 0x0200 > "$g/bcdUSB"
+    # Bump bcdDevice whenever MS OS descriptor layout changes so Windows
+    # invalidates cached usbflags entries and re-queries DeviceInterfaceGUIDs.
+    echo 0x0704 > "$g/bcdDevice"
     # Composite IAD class so Windows/Linux/macOS bind NCM + ADB cleanly.
     echo 0xef > "$g/bDeviceClass"
     echo 0x02 > "$g/bDeviceSubClass"
@@ -155,7 +158,7 @@ if [ ! -s "$g/UDC" ] || [ -z "$(cat "$g/UDC")" ]; then
     fi
 
     if [ "$adb_active" = 1 ]; then
-        echo 0x4ee2 > "$g/idProduct"
+        echo 0x4ee6 > "$g/idProduct"
     else
         echo 0xd001 > "$g/idProduct"
     fi

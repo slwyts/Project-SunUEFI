@@ -38,6 +38,20 @@
     },
     {
       "group": "common",
+      "path": "etc/modules-load.d/piano-audio.conf",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "sha256": "0538d5c7bd6199007e9292ce380e55b7636eb189a622225b4654a7453df39014",
+      "source": "linux/bsp/common/etc/modules-load.d/piano-audio.conf",
+      "source_component": "Project SunUEFI",
+      "source_sha256": "0538d5c7bd6199007e9292ce380e55b7636eb189a622225b4654a7453df39014",
+      "source_git_mode": "100644",
+      "license": "MIT"
+    },
+    {
+      "group": "common",
       "path": "usr/lib/systemd/logind.conf.d/50-sunuefi-tablet.conf",
       "type": "file",
       "mode": "0644",
@@ -126,6 +140,20 @@
     },
     {
       "group": "common",
+      "path": "usr/share/alsa/ucm2/conf.d/sm8750/Xiaomi-Pad8Pro-piano-piano.conf",
+      "type": "symlink",
+      "mode": "0777",
+      "uid": 0,
+      "gid": 0,
+      "sha256": "b43119283ad911f8c05fe2b6a659ef0f9edbeaeba1bd7c748ab7d29f7c713503",
+      "source": "linux/bsp/common/usr/share/alsa/ucm2/conf.d/sm8750/Xiaomi-Pad8Pro-piano-piano.conf",
+      "source_component": "Project SunUEFI",
+      "source_sha256": "b43119283ad911f8c05fe2b6a659ef0f9edbeaeba1bd7c748ab7d29f7c713503",
+      "source_git_mode": "120000",
+      "license": "MIT"
+    },
+    {
+      "group": "common",
       "path": "usr/lib/udev/rules.d/70-piano-camera.rules",
       "type": "file",
       "mode": "0644",
@@ -172,9 +200,9 @@
       "mode": "0644",
       "uid": 0,
       "gid": 0,
-      "sha256": "b93c8a43546496d3e2af77c4e6ebe525cdf2c92daff05d73e879a701039eac09",
+      "sha256": "c297f74768db6290b5737e893d4b78a6f20cb1ade5d5d6cac5fff73bc3d91e02",
       "source": "rootfs/overlay/etc/wireplumber/wireplumber.conf.d/50-piano-camera.conf",
-      "source_sha256": "b93c8a43546496d3e2af77c4e6ebe525cdf2c92daff05d73e879a701039eac09",
+      "source_sha256": "c297f74768db6290b5737e893d4b78a6f20cb1ade5d5d6cac5fff73bc3d91e02",
       "source_git_mode": "100644",
       "license": "MIT"
     },
@@ -315,8 +343,8 @@
       "source_component": "Project SunUEFI",
       "source_git_mode": "100755",
       "license": "MIT",
-      "sha256": "89c4684b4f81607fd22af9fe7731672fed06a2d6f73402ea0d6a439ff117bce2",
-      "source_sha256": "89c4684b4f81607fd22af9fe7731672fed06a2d6f73402ea0d6a439ff117bce2"
+      "sha256": "f9804d27711d7ba1ff608f1733691701cfd5f761e60d49e2d349d52c97cb934a",
+      "source_sha256": "f9804d27711d7ba1ff608f1733691701cfd5f761e60d49e2d349d52c97cb934a"
     },
     {
       "group": "common",
@@ -329,8 +357,8 @@
       "source_component": "Project SunUEFI",
       "source_git_mode": "100755",
       "license": "MIT",
-      "sha256": "d142aa942ca31db725979add9ed6e81cd8e52afaf9d23f041585ba94ba081b11",
-      "source_sha256": "d142aa942ca31db725979add9ed6e81cd8e52afaf9d23f041585ba94ba081b11"
+      "sha256": "c4e5e0a5a2aaa80e5d9d37e7f080b6239fbb0a1ad0b074729df281ea04aaaf90",
+      "source_sha256": "c4e5e0a5a2aaa80e5d9d37e7f080b6239fbb0a1ad0b074729df281ea04aaaf90"
     },
     {
       "group": "common",

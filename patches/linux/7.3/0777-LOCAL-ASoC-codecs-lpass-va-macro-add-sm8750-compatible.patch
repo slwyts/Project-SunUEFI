@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <slwyts@tuta.io>
+Date: Thu, 31 Dec 2026 00:00:00 +0800
+Subject: [PATCH] ASoC: codecs: lpass-va-macro: add SM8750 compatible
+
+SM8750 describes the VA macro with:
+
+    compatible = "qcom,sm8750-lpass-va-macro", "qcom,sm8550-lpass-va-macro";
+
+When snd-soc-lpass-va-macro is built as a module, udev matches only the
+first compatible in the modalias string, so the driver is never autoloaded
+and the sound card remains deferred with "VA Capture: codec dai not found".
+
+Add the SM8750 compatible entry pointing to sm8550_va_data so modalias
+autoloading binds the driver automatically on SM8750 platforms.
+
+Signed-off-by: slwyts <slwyts@tuta.io>
+---
+ sound/soc/codecs/lpass-va-macro.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/sound/soc/codecs/lpass-va-macro.c b/sound/soc/codecs/lpass-va-macro.c
+index 224261fcb..a7e8d4f01 100644
+--- a/sound/soc/codecs/lpass-va-macro.c
++++ b/sound/soc/codecs/lpass-va-macro.c
+@@ -1760,6 +1760,7 @@ static const struct of_device_id va_macro_dt_match[] = {
+ 	{ .compatible = "qcom,sm8250-lpass-va-macro", .data = &sm8250_va_data },
+ 	{ .compatible = "qcom,sm8450-lpass-va-macro", .data = &sm8450_va_data },
+ 	{ .compatible = "qcom,sm8550-lpass-va-macro", .data = &sm8550_va_data },
++	{ .compatible = "qcom,sm8750-lpass-va-macro", .data = &sm8550_va_data },
+ 	{ .compatible = "qcom,sc8280xp-lpass-va-macro", .data = &sm8450_va_data },
+ 	{}
+ };
+-- 
+2.56.1

@@ -34,12 +34,24 @@ class PianoAdbdTests(unittest.TestCase):
         self.assertEqual(magic, adbd.FUNCTIONFS_DESCRIPTORS_MAGIC_V2)
         self.assertEqual(length, len(desc))
         self.assertEqual(flags, 1 | 2 | 4 | 8)
-        self.assertEqual((fs_cnt, hs_cnt, ss_cnt, os_cnt), (3, 3, 5, 1))
-        # Verify MS OS header at the tail (11-byte header + 24-byte ext_compat_desc = 35 bytes).
-        os_off = len(desc) - 35
+        self.assertEqual((fs_cnt, hs_cnt, ss_cnt, os_cnt), (3, 3, 5, 2))
+        # Verify MS OS Extended Compat ID descriptor (wIndex=0x0004) followed by
+        # Extended Properties descriptor (wIndex=0x0005, DeviceInterfaceGUID).
+        # Linux FunctionFS expects UTF-8 strings and converts to UTF-16LE in composite.c.
+        prop_name = b'DeviceInterfaceGUID\x00'
+        prop_data = b'{F72FE0D4-CBCB-407D-8814-9ED673D0DD6B}\x00'
+        prop_len = 11 + 10 + len(prop_name) + 4 + len(prop_data)
+        os_off = len(desc) - 35 - prop_len
         intf, dw_len, bcd, w_idx, count, res = struct.unpack_from('<BIHHBB', desc, os_off)
         self.assertEqual((intf, dw_len, bcd, w_idx, count, res), (0, 35, 0x0100, 0x0004, 1, 0))
         self.assertEqual(desc[os_off + 11 + 2:os_off + 11 + 10], b'WINUSB\x00\x00')
+        p_off = os_off + 35
+        p_intf, p_dw_len, p_bcd, p_w_idx, p_cnt = struct.unpack_from('<BIHHH', desc, p_off)
+        self.assertEqual((p_intf, p_dw_len, p_bcd, p_w_idx, p_cnt), (0, prop_len, 0x0100, 0x0005, 1))
+        p_size, p_type, p_name_len = struct.unpack_from('<IIH', desc, p_off + 11)
+        self.assertEqual((p_size, p_type, p_name_len), (prop_len - 11, 1, len(prop_name)))
+        self.assertIn(prop_name, desc[p_off + 11:])
+        self.assertIn(prop_data, desc[p_off + 11:])
 
         strings = adbd.build_ffs_strings()
         smagic, slen, scount, lcount = struct.unpack_from('<4I', strings, 0)

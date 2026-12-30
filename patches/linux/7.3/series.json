@@ -7310,6 +7310,15 @@
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "The NT36532E driver lets finger-only builds omit pen decoding, dock events and stylus controls."
       }
+    },
+    {
+      "file": "0777-LOCAL-ASoC-codecs-lpass-va-macro-add-sm8750-compatible.patch",
+      "sha256": "30b1d062cfadcfb71d3e2f34cecf8a7e909b6fd5dfd4f957832d7e46949e1c33",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Upstream sound/soc/codecs/lpass-va-macro.c includes qcom,sm8750-lpass-va-macro in va_macro_dt_match."
+      }
     }
   ],
   "provenance": {
