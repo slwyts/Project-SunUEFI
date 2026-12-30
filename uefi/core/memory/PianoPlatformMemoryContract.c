@@ -18,6 +18,16 @@ STATIC BOOLEAN ColdDeferredNative(CONST CHAR8 *Name){
   // factory-reserved, SMEM-occupied, and ABL-loaded byte strictly Reserved.
   return !AsciiStrCmp(Name,"PIL_Reserved")||!AsciiStrCmp(Name,"Display_Demura_Tail")||!AsciiStrCmp(Name,"Kernel");
 }
+STATIC BOOLEAN ColdDeferredCpuMapped(CONST EFI_MEMORY_REGION_DESCRIPTOR *Native,UINTN NativeCount,UINT64 B,UINT64 E){
+  for(UINTN Y=0;Y<NativeCount;++Y){
+    CONST EFI_MEMORY_REGION_DESCRIPTOR *N=&Native[Y];
+    if(ColdDeferredNative(N->Name)&&N->ResourceType==SYS_MEM&&N->HobOption==AddMem&&
+       (N->ArmAttributes==ARM_MEMORY_REGION_ATTRIBUTE_WRITE_BACK||
+        N->ArmAttributes==ARM_MEMORY_REGION_ATTRIBUTE_WRITE_BACK_XP)&&
+       B>=N->Address&&E<=N->Address+N->Length)return TRUE;
+  }
+  return FALSE;
+}
 STATIC BOOLEAN MmioAlias(CONST EFI_MEMORY_REGION_DESCRIPTOR *A,CONST EFI_MEMORY_REGION_DESCRIPTOR *B){
   if(A->HobOption!=AddDev||B->HobOption!=AddDev||A->ResourceType!=MMAP_IO||B->ResourceType!=MMAP_IO||
      A->MemoryType!=EfiMemoryMappedIO||B->MemoryType!=EfiMemoryMappedIO||
@@ -51,12 +61,12 @@ STATIC UINT64 Fingerprint(CONST PIANO_PLATFORM_MEMORY_INPUT *I){
   if(I->Inventory)H=Hash(H,I->Inventory,sizeof(*I->Inventory));if(I->ColdInventory)H=Hash(H,I->ColdInventory,sizeof(*I->ColdInventory));H=Hash(H,I->KnownOwners,I->OwnerCount*sizeof(I->KnownOwners[0]));
   H=Hash(H,&I->CpuArenaBase,sizeof(I->CpuArenaBase));return Hash(H,&I->CpuArenaBytes,sizeof(I->CpuArenaBytes));
 }
-STATIC EFI_STATUS Row(PIANO_PLATFORM_MEMORY_CONTRACT *C,CONST CHAR8 *Name,UINT64 B,UINT64 E,BOOLEAN Reserved){
+STATIC EFI_STATUS Row(PIANO_PLATFORM_MEMORY_CONTRACT *C,CONST CHAR8 *Name,UINT64 B,UINT64 E,BOOLEAN Reserved,BOOLEAN MapReserved){
   if(C->Count>=MAX_ARM_MEMORY_REGION_DESCRIPTOR_COUNT-1)return EFI_BUFFER_TOO_SMALL;
   EFI_MEMORY_REGION_DESCRIPTOR R={0};UINTN Z=AsciiStrLen(Name);if(Z>=sizeof(R.Name))return EFI_COMPROMISED_DATA;
   CopyMem(R.Name,Name,Z+1);R.Address=B;R.Length=E-B;R.HobOption=AddMem;R.ResourceType=SYS_MEM;R.ResourceAttribute=SYS_MEM_CAP;
   R.MemoryType=Reserved?EfiReservedMemoryType:EfiLoaderData;R.ArmAttributes=ARM_MEMORY_REGION_ATTRIBUTE_WRITE_BACK_XP;
-  if(Reserved)R.HobOption=HobOnlyNoCacheSetting;
+  if(Reserved&&!MapReserved)R.HobOption=HobOnlyNoCacheSetting;
   // Merge only newly constructed identical adjacent occupied rows; native
   // descriptors are copied byte-for-byte and never silently rewritten.
   if(C->Count){EFI_MEMORY_REGION_DESCRIPTOR *Last=&C->Rows[C->Count-1];if(!AsciiStrCmp(Last->Name,Name)&&Last->Address+Last->Length==B&&Last->MemoryType==R.MemoryType&&Last->HobOption==R.HobOption&&Last->ArmAttributes==R.ArmAttributes){Last->Length+=R.Length;return EFI_SUCCESS;}}
@@ -155,8 +165,14 @@ EFI_STATUS PianoPlatformMemoryCompose(CONST PIANO_PLATFORM_MEMORY_INPUT *I,PIANO
     if(Arena&&(Cma||(!Cold&&Unknown)||Occupied||ReservedHere))return C->Status=EFI_ACCESS_DENIED;
     // The same-boot ABL factory /memory is the RAM authority. SMEM's
     // current-slice list is not a capacity limit on an upgraded board.
+    // Cold boot objects (FactoryDtb, CombinedInitrd, OriginalShim, OriginalFd)
+    // live inside the deferred native WB AddMem "Kernel" window and must stay
+    // CPU-mapped via AddMem so DXE (ProductCore payload, AndroidBoot) can read
+    // them with the MMU enabled. Factory /reserved-memory carveouts stay
+    // HobOnlyNoCacheSetting (unmapped) to avoid speculative reads into XPU RAM.
     BOOLEAN Hold=Occupied||ReservedHere;
-    S=Row(C,Hold?"Piano_DDR_Reserved":Arena?"Piano_CPU_Arena":Cma?"Piano_Fixed_CMA":"Piano_DDR_Occupied",B,E,Hold);if(S!=EFI_SUCCESS)return C->Status=S;
+    BOOLEAN MapReserved=Hold&&!ReservedHere&&Cold&&ColdDeferredCpuMapped(I->Native,I->NativeCount,B,E);
+    S=Row(C,Hold?"Piano_DDR_Reserved":Arena?"Piano_CPU_Arena":Cma?"Piano_Fixed_CMA":"Piano_DDR_Occupied",B,E,Hold,MapReserved);if(S!=EFI_SUCCESS)return C->Status=S;
     if(Hold)C->RetainedReservedBytes+=E-B;
     C->AddedOccupiedBytes+=E-B;if(Arena)C->CpuArenaBytes+=E-B;
   }

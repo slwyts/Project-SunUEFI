@@ -196,26 +196,49 @@ static VOID Run(VOID){
  assert(UnknownReserved&&Expanded);
  // Verify low-4GiB unreserved holes from deferred XBL carveouts are reclaimed
  // as EfiLoaderData while factory/cold-object owners remain EfiReservedMemoryType.
- struct {UINT64 Addr;UINT32 Want;} LowChecks[]={
-  {0x89e00000ULL,EfiLoaderData},  // PIL_Reserved head (28 MiB free)
-  {0x8ba00000ULL,EfiReservedMemoryType}, // factory mpss_region@8ba00000
-  {0x9ee00000ULL,EfiLoaderData},  // PIL_Reserved tail (71 MiB free)
-  {0xa3500000ULL,EfiReservedMemoryType}, // Piano_Ramoops
-  {0xa3900000ULL,EfiLoaderData},  // Display_Demura_Tail (40.5 MiB free)
-  {0xa8000000ULL,EfiReservedMemoryType}, // ColdBootObject OriginalShim
-  {0xa8500000ULL,EfiReservedMemoryType}, // ColdBootObject FactoryDtb
-  {0xa9000000ULL,EfiLoaderData},  // Unused Kernel window tail (~240 MiB free)
+ // Crucially, ABL-loaded cold boot objects inside "Kernel" MUST stay AddMem
+ // (CPU MMU-mapped) so DXE (ProductCore PAYLOAD, AndroidBoot) never Data Aborts,
+ // whereas factory /reserved-memory and non-Kernel SMEM reservations stay
+ // HobOnlyNoCacheSetting (unmapped) to prevent speculative reads into XPU RAM.
+ struct {UINT64 Addr;UINT32 Want;EFI_MEMORY_HOB_OPTION WantHob;} LowChecks[]={
+  {0x89e00000ULL,EfiLoaderData,AddMem},                // PIL_Reserved head (28 MiB free)
+  {0x8ba00000ULL,EfiReservedMemoryType,HobOnlyNoCacheSetting}, // factory mpss_region@8ba00000
+  {0x9ee00000ULL,EfiLoaderData,AddMem},                // PIL_Reserved tail (71 MiB free)
+  {0xa3500000ULL,EfiReservedMemoryType,AddMem},        // Piano_Ramoops
+  {0xa3900000ULL,EfiLoaderData,AddMem},                // Display_Demura_Tail (40.5 MiB free)
+  {0xa8000000ULL,EfiReservedMemoryType,AddMem},        // ColdBootObject OriginalShim
+  {0xa8000400ULL,EfiReservedMemoryType,AddMem},        // ColdBootObject OriginalFd
+  {0xa8500000ULL,EfiReservedMemoryType,AddMem},        // ColdBootObject FactoryDtb
+  {0xa8800000ULL,EfiReservedMemoryType,AddMem},        // ColdBootObject CombinedInitrd
+  {0xa9000000ULL,EfiLoaderData,AddMem},                // Unused Kernel window tail (~240 MiB free)
+  {0xa10000000ULL,EfiReservedMemoryType,HobOnlyNoCacheSetting}, // Unknown SMEM non-current outside Kernel
  };
  for(UINTN K=0;K<ARRAY_SIZE(LowChecks);++K){
   BOOLEAN Found=FALSE;
-  for(UINTN I=0;I<MapCount;++I){
-   if(LowChecks[K].Addr>=Map[I].PhysicalStart&&LowChecks[K].Addr-Map[I].PhysicalStart<Map[I].NumberOfPages*4096){
-    assert(Map[I].Type==LowChecks[K].Want);
+  for(UINTN I=0;I<R->Count;++I){
+   if(LowChecks[K].Addr>=R->Rows[I].Address&&LowChecks[K].Addr-R->Rows[I].Address<R->Rows[I].Length){
+    assert(R->Rows[I].MemoryType==LowChecks[K].Want);
+    assert(R->Rows[I].HobOption==LowChecks[K].WantHob);
     Found=TRUE;
     break;
    }
   }
   assert(Found);
+ }
+ for(UINTN K=0;K<Objects.Count;++K){
+  UINT64 Pos=Objects.Objects[K].Base,End=Pos+Objects.Objects[K].Bytes;
+  while(Pos<End){
+   BOOLEAN Mapped=FALSE;
+   for(UINTN I=0;I<R->Count;++I){
+    if(Pos>=R->Rows[I].Address&&Pos-R->Rows[I].Address<R->Rows[I].Length){
+     assert(R->Rows[I].HobOption==AddMem);
+     Pos=R->Rows[I].Address+R->Rows[I].Length;
+     Mapped=TRUE;
+     break;
+    }
+   }
+   assert(Mapped);
+  }
  }
  UINT64 HobHeap=0;for(UINTN I=0;I<R->NativeCount;++I)if(!strcmp(R->Rows[I].Name,"DXE_Heap"))HobHeap=R->Rows[I].Address;assert(HobHeap);
  Object(PianoColdObjectHobHeap,HobHeap,4096);Objects.Published=TRUE;Objects.PublishStatus=EFI_SUCCESS;Objects.ReportCrc32=PianoColdObjectsCrc(&Objects);ObjectsHob.H=(EFI_HOB_GUID_TYPE){.Header={EFI_HOB_TYPE_GUID_EXTENSION,sizeof(ObjectsHob),0},.Name=ObjectsGuid};ObjectsHob.R=Objects;
