@@ -622,9 +622,11 @@ def build_ubuntu_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, com
                     '--output=' + str(tar_path), lib_cfg['commit']], check=True)
     subprocess.run(['tar', '-xf', str(tar_path), '-C', str(src)], check=True)
     tar_path.unlink()
-    goodix_dir = src / 'libfprint/drivers/piano_goodix_backend'
+    goodix_dir = src / 'libfprint/drivers/piano-goodix'
     goodix_dir.mkdir(parents=True, exist_ok=True)
     subprocess.run(['tar', '-xf', str(backend_tar), '-C', str(goodix_dir)], check=True)
+    if not (goodix_dir / 'piano-goodix.c').is_file():
+        raise RuntimeError(f'Missing piano-goodix.c after extracting backend into {goodix_dir}')
     shutil.copytree(stage / 'recipe/debian', src / 'debian')
     if (src / 'debian/patches').exists():
         shutil.rmtree(src / 'debian/patches')
@@ -637,6 +639,11 @@ def build_ubuntu_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, com
     _run(['chroot', rootfs, '/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive',
           'DEB_BUILD_OPTIONS=nocheck', 'bash', '-euc',
           f'cd /tmp/ubuntu-libfprint/libfprint-src && dpkg-buildpackage -B -us -uc -j{jobs}'], log)
+    built_sos = [p for base in (src / 'debian/libfprint-2-2', src / 'debian/tmp')
+                 if base.exists() for p in base.rglob('libfprint-2.so.2*')
+                 if p.is_file() and not p.is_symlink()]
+    if not built_sos or not any(b'piano_goodix' in p.read_bytes() for p in built_sos):
+        raise RuntimeError('Built Ubuntu libfprint-2.so.2 does not contain the piano_goodix driver')
     out = work / 'fingerprint'
     out.mkdir(parents=True, exist_ok=True)
     for deb in stage.glob('*.deb'):
