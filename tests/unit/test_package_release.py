@@ -2,10 +2,12 @@ import ast
 import gzip
 import json
 import os
+import re
 from pathlib import Path
 import platform
 import shutil
 import stat
+import sys
 import struct
 import subprocess
 import tempfile
@@ -394,6 +396,63 @@ class ReleasePackageTests(unittest.TestCase):
         self.assertEqual(target.stat().st_size, 64 * pr.MIB)
         superblock = pr.run(['debugfs', '-R', 'stats', target]).stdout
         self.assertIn('PIANOROOT', superblock)
+
+    def test_tool_failure_message_includes_captured_stderr(self):
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            pr.run([sys.executable, '-c', 'import sys; sys.stderr.write("mke2fs: Could not allocate block\\n"); sys.exit(1)'])
+        message = str(caught.exception)
+        self.assertIn('returned non-zero exit status 1', message)
+        self.assertIn('stderr:', message)
+        self.assertIn('mke2fs: Could not allocate block', message)
+
+    def test_root_image_keeps_requested_size_when_contents_fit(self):
+        rows = pr.scan_root(self.root, '6.6-fixture')
+        self.assertEqual(pr.root_image_size_mib(self.root, rows, 14336), 14336)
+        self.assertEqual(pr.root_image_size_mib(self.root, rows, 8192), 8192)
+
+    def test_root_image_grows_from_contents_when_requested_size_is_too_small(self):
+        big = self.root / 'usr/share-big'
+        big.parent.mkdir(parents=True, exist_ok=True)
+        with big.open('wb') as stream:
+            stream.truncate(15000 * pr.MIB)
+        rows = pr.scan_root(self.root, '6.6-fixture')
+        size = pr.root_image_size_mib(self.root, rows, 14336)
+        self.assertGreater(size, 15000)
+        self.assertEqual(size % 1024, 0)
+        self.assertLessEqual(size, pr.ROOT_SIZE_LIMIT_MIB)
+        # The same contents must not shrink a larger requested image.
+        self.assertEqual(pr.root_image_size_mib(self.root, rows, 32768), 32768)
+
+    @unittest.skipUnless(shutil.which('mke2fs') and shutil.which('debugfs'), 'ext4 tools unavailable')
+    def test_real_ext4_grows_when_rootfs_exceeds_requested_size(self):
+        big = self.root / 'payload'
+        with big.open('wb') as stream:
+            chunk = os.urandom(1024 * 1024)
+            for _ in range(80):
+                stream.write(chunk)
+        work = self.base / 'work'
+        work.mkdir()
+        target = self.base / 'root.ext4.img'
+        rows = pr.scan_root(self.root, '6.6-fixture')
+        pr.ext4(self.root, target, 64, 'PIANOROOT', 100, rows, work)
+        self.assertGreater(target.stat().st_size, 64 * pr.MIB)
+        self.assertEqual(target.stat().st_size, pr.ext4.image_size_mib * pr.MIB)
+        stats = pr.run(['debugfs', '-R', 'stats', target]).stdout
+        self.assertIn('PIANOROOT', stats)
+        free = int(re.search(r'Free blocks:\s+(\d+)', stats)[1])
+        self.assertGreater(free, 0)
+
+    @unittest.skipUnless(shutil.which('mke2fs'), 'ext4 tools unavailable')
+    def test_real_ext4_failure_other_than_space_is_not_retried(self):
+        work = self.base / 'work'
+        work.mkdir()
+        target = self.base / 'root.ext4.img'
+        rows = pr.scan_root(self.root, '6.6-fixture')
+        with patch.object(pr, 'run', side_effect=pr.ToolError(1, ['mke2fs'], '', 'mke2fs: Permission denied')) as mocked:
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                pr.ext4(self.root, target, 64, 'PIANOROOT', 100, rows, work)
+        self.assertEqual(mocked.call_count, 1)
+        self.assertIn('Permission denied', str(caught.exception))
 
     def test_release_wrapper_defines_the_kernel_record_it_reads(self):
         tree = ast.parse((pr.ROOT / 'tools/package/release.py').read_text())
