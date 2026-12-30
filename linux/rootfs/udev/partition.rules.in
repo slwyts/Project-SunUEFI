@@ -1,5 +1,7 @@
 SUBSYSTEM!="block", GOTO="sunuefi_storage_end"
-KERNELS!="1d84000.*", GOTO="sunuefi_storage_end"
+KERNELS=="1d84000.*", GOTO="sunuefi_ufs"
+GOTO="sunuefi_storage_end"
+LABEL="sunuefi_ufs"
 ENV{UDISKS_IGNORE}="1"
 ENV{DEVTYPE}!="partition", GOTO="sunuefi_storage_end"
 IMPORT{builtin}="blkid"

@@ -14,8 +14,7 @@ class FingerprintBuilderPathsTests(unittest.TestCase):
         expected_dir = match.group(1)
 
         builders = (
-            'tools/build_ubuntu_rootfs.py',
-            'tools/build_fedora_rootfs.py',
+            'tools/build/distro_common.py',
             'linux/bsp/arch/libfprint/PKGBUILD.in',
             'tools/desktop/build_fingerprint_packages.py',
         )
@@ -23,6 +22,12 @@ class FingerprintBuilderPathsTests(unittest.TestCase):
             text = (ROOT / rel).read_text()
             with self.subTest(builder=rel):
                 self.assertIn(expected_dir, text)
+                self.assertNotIn('piano_goodix_backend', text)
+        for rel in ('tools/build_ubuntu_rootfs.py', 'tools/build_fedora_rootfs.py'):
+            text = (ROOT / rel).read_text()
+            with self.subTest(builder=rel):
+                self.assertIn('extract_goodix_driver', text)
+                self.assertIn('verify_goodix_driver', text)
                 self.assertNotIn('piano_goodix_backend', text)
 
 

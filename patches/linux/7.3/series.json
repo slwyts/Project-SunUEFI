@@ -11,8 +11,8 @@
   "kernel_version": "7.3.11",
   "base_commit": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f",
   "base_tree": "b09639ffdbb53904a8c7fa51f19afbbc1db3f165",
-  "target_tree": "4b4b8fb9326370fe2448078011abc27238827e56",
-  "original_target_commit": "96903e3f00e0352e101f3a0ad82488ded3c987ae",
+  "target_tree": "16fec81d538268017df1007f394174dcf41ebb22",
+  "original_target_commit": "2366e6dadb261b7c4baf2c894a9b05bff7a898ed",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7318,7 +7318,11 @@
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "Upstream sound/soc/codecs/lpass-va-macro.c includes qcom,sm8750-lpass-va-macro in va_macro_dt_match."
-      }
+      },
+      "original_commit": "2366e6dadb261b7c4baf2c894a9b05bff7a898ed",
+      "original_parent": "96903e3f00e0352e101f3a0ad82488ded3c987ae",
+      "committer_date": "2026-12-31T00:00:00+08:00",
+      "tree": "16fec81d538268017df1007f394174dcf41ebb22"
     }
   ],
   "provenance": {

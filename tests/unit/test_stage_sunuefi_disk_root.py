@@ -31,6 +31,8 @@ class DiskRootTests(unittest.TestCase):
         exceptions = [line.split('"')[1] for line in rules.splitlines() if 'ID_PART_ENTRY_UUID' in line]
         self.assertCountEqual(exceptions, [self.linux, self.esp])
         self.assertNotIn('ID_FS_LABEL', rules)
+        self.assertNotIn('KERNELS!=', rules)
+        self.assertIn('KERNELS=="1d84000.*", GOTO=', rules)
         self.assertIn('blockdev --setro', rules)
         policy = json.loads((self.root / 'etc/piano/root-policy.json').read_text())
         self.assertEqual(policy['root_partuuid'], self.linux)

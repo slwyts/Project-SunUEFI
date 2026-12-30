@@ -506,11 +506,8 @@ def build_fedora_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, com
                     '--output=' + str(tar_path), lib_cfg['commit']], check=True)
     subprocess.run(['tar', '-xf', str(tar_path), '-C', str(src)], check=True)
     tar_path.unlink()
-    goodix_dir = src / 'libfprint/drivers/piano-goodix'
-    goodix_dir.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['tar', '-xf', str(backend_tar), '-C', str(goodix_dir)], check=True)
-    if not (goodix_dir / 'piano-goodix.c').is_file():
-        raise RuntimeError(f'Missing piano-goodix.c after extracting backend into {goodix_dir}')
+    from build.distro_common import extract_goodix_driver, verify_goodix_driver
+    extract_goodix_driver(src, backend_tar)
     for patch in runtime.source_patches(ROOT / lib_cfg['patch_series']):
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--no-backup-if-mismatch',
                         '-p1', '-i', str(patch)], cwd=src, check=True)
@@ -520,10 +517,7 @@ def build_fedora_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, com
           'meson setup _build --prefix=/usr --libdir=/usr/lib64 --buildtype=release '
           '-Ddoc=false -Dgtk-examples=false -Dinstalled-tests=false && '
           f'ninja -C _build -j{jobs} && DESTDIR=/tmp/fedora-libfprint/pkg ninja -C _build install'], log)
-    built_sos = [p for p in (stage / 'pkg').rglob('libfprint-2.so.2*')
-                 if p.is_file() and not p.is_symlink()]
-    if not built_sos or not any(b'piano_goodix' in p.read_bytes() for p in built_sos):
-        raise RuntimeError('Built Fedora libfprint-2.so.2 does not contain the piano_goodix driver')
+    verify_goodix_driver((stage / 'pkg',), 'Fedora')
     out = work / 'fingerprint'
     out.mkdir(parents=True, exist_ok=True)
     build_rpm(

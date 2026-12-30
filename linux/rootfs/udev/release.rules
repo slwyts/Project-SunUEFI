@@ -1,5 +1,7 @@
 SUBSYSTEM!="block", GOTO="release_end"
-KERNELS!="1d84000.*", GOTO="release_end"
+KERNELS=="1d84000.*", GOTO="piano_ufs"
+GOTO="release_end"
+LABEL="piano_ufs"
 ENV{UDISKS_IGNORE}="1"
 ENV{DEVTYPE}!="partition", GOTO="release_end"
 IMPORT{builtin}="blkid"

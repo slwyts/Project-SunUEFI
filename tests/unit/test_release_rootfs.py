@@ -286,6 +286,8 @@ class ReleaseRootTests(unittest.TestCase):
         self.assertIn('ID_PART_ENTRY_NAME}=="sunuefi_esp"', esp_rule)
         self.assertIn('ID_FS_TYPE}=="vfat"', esp_rule)
         self.assertNotIn('ID_PART_ENTRY_UUID', rules)
+        self.assertNotIn('KERNELS!=', rules)
+        self.assertIn('KERNELS=="1d84000.*", GOTO=', rules)
         self.assertIn('blockdev --setro', rules); self.assertNotIn('userdata', (self.rootfs / 'etc/fstab').read_text())
 
     def test_unknown_storage_or_hardware_mask_cannot_change_root(self):
