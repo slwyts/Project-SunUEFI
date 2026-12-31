@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          # Package version checks compare with the parent commit and the push base.
+          fetch-depth: 0
       - name: Install native test dependencies
         run: |
           # The runner already ships Cargo and Rust. Do not download a second toolchain.
@@ -66,3 +68,5 @@ jobs:
               prepare_camera_quad(work, work, os.environ.copy())
           PY
       - run: ./build.sh check --group ci
+        env:
+          SUNUEFI_PACKAGE_VERSION_BASE: ${{ github.event.before }}
