@@ -77,7 +77,7 @@ STATIC EFI_STATUS StartData(PIANO_FV_APPLICATION *C,CONST VOID *Options,UINT32 O
   Alive(C);EFI_LOADED_IMAGE_PROTOCOL *L=NULL;
   EFI_STATUS S=Exact(gBS->HandleProtocol(C->Image,&gEfiLoadedImageProtocolGuid,(VOID **)&L));Alive(C);
   if(S!=EFI_SUCCESS)return S;
-  if(!L || L->Revision<EFI_LOADED_IMAGE_PROTOCOL_REVISION || L->ImageCodeType!=EfiLoaderCode || !L->ImageBase || !L->ImageSize || L->ImageSize>Limit)return EFI_UNSUPPORTED;
+  if(!L || L->Revision<EFI_LOADED_IMAGE_PROTOCOL_REVISION || (L->ImageCodeType!=EfiLoaderCode && L->ImageCodeType!=EfiBootServicesCode) || !L->ImageBase || !L->ImageSize || L->ImageSize>Limit)return EFI_UNSUPPORTED;
   if(Device && (L->DeviceHandle!=Device || L->ParentHandle!=Parent))return EFI_COMPROMISED_DATA;
   C->LoadedIdentity=L;C->BaseIdentity=L->ImageBase;C->SizeIdentity=L->ImageSize;
   if(Options) {

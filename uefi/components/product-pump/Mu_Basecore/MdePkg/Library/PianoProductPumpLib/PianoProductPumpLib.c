@@ -201,6 +201,16 @@ EFI_STATUS EFIAPI PianoProductSelectBootOption(UINT16 Number) {
   mBusy=FALSE;
   return Exact(Status);
 }
+EFI_STATUS EFIAPI PianoProductSelectBootDevicePath(CONST EFI_DEVICE_PATH_PROTOCOL *Path,
+  CONST VOID *Options,UINT32 OptionsBytes) {
+  if(!Path || OptionsBytes>0x10000 || ((OptionsBytes==0)!=(Options==NULL)))return EFI_INVALID_PARAMETER;
+  EFI_STATUS Status=Enter();
+  if(Status!=EFI_SUCCESS)return Status;
+  Status=mRuntime->SelectBootDevicePath?mRuntime->SelectBootDevicePath(mRuntime,Path,Options,OptionsBytes):EFI_UNSUPPORTED;
+  if(!PianoProductPumpBootServicesAlive()){CpuDeadLoop();return EFI_ABORTED;}
+  mBusy=FALSE;
+  return Exact(Status);
+}
 BOOLEAN EFIAPI PianoProductIsSimpleInitOption(CONST EFI_DEVICE_PATH_PROTOCOL *Path) {
   if(!Path || Enter()!=EFI_SUCCESS)return FALSE;
   BOOLEAN Match=mRuntime->IsSimpleInitOption && mRuntime->IsSimpleInitOption(mRuntime,Path);

@@ -75,6 +75,15 @@ static UINTN nv_saves;
 static CONST CHAR16 file_name[]=L"\\EFI\\Linux\\sunuefi.efi",file_options[]=L"file-options";
 EFI_STATUS PianoNvFileSave(BOOLEAN Freeze){assert(!Freeze);++nv_saves;return EFI_SUCCESS;}
 BOOLEAN PianoBootOptionIsSimpleInit(CONST EFI_DEVICE_PATH_PROTOCOL *Path){return Path==(VOID *)123;}
+BOOLEAN EFIAPI IsDevicePathValid(IN CONST EFI_DEVICE_PATH_PROTOCOL *DevicePath,IN UINTN MaxSize){
+  (VOID)MaxSize;
+  return DevicePath!=NULL && DevicePath->Type==END_DEVICE_PATH_TYPE &&
+    DevicePath->SubType==END_ENTIRE_DEVICE_PATH_SUBTYPE &&
+    DevicePath->Length[0]==sizeof(*DevicePath) && DevicePath->Length[1]==0;
+}
+UINTN EFIAPI GetDevicePathSize(IN CONST EFI_DEVICE_PATH_PROTOCOL *DevicePath){
+  return IsDevicePathValid(DevicePath,0)?sizeof(*DevicePath):0;
+}
 VOID PianoDwc3ServiceReplayStartup(VOID){}
 VOID PianoRawLinuxReplayStable(VOID){}
 VOID PianoPogoPump(VOID){++pogo_pumps;}
@@ -287,6 +296,18 @@ static EFI_STATUS EFIAPI start(EFI_HANDLE Handle,UINTN *Bytes,CHAR16 **Data){
     assert(runtime->SelectBootOption(runtime,19)==EFI_SUCCESS);
     assert(runtime->SelectBootOption(runtime,20)==EFI_ACCESS_DENIED);
   }
+  if(scenario==179){
+    EFI_DEVICE_PATH_PROTOCOL EndDp={END_DEVICE_PATH_TYPE,END_ENTIRE_DEVICE_PATH_SUBTYPE,{sizeof(EFI_DEVICE_PATH_PROTOCOL),0}};
+    CONST CHAR16 Opts[]=L"root=LABEL=TEST";
+    assert(runtime->SelectBootDevicePath(runtime,NULL,NULL,0)==EFI_INVALID_PARAMETER);
+    assert(runtime->SelectBootDevicePath(runtime,&EndDp,Opts,0)==EFI_INVALID_PARAMETER);
+    assert(runtime->SelectBootDevicePath(runtime,&EndDp,NULL,4)==EFI_INVALID_PARAMETER);
+    assert(runtime->SelectBootDevicePath(runtime,&EndDp,Opts,sizeof(Opts))==EFI_SUCCESS);
+    assert(PianoBootPolicyReport()->BootSelection==PianoBootDevicePath);
+    assert(PianoBootPolicyReport()->BootDevicePath!=NULL);
+    assert(PianoBootPolicyReport()->BootOptions!=NULL);
+    assert(PianoBootPolicyReport()->BootOptionsBytes==sizeof(Opts));
+  }
   if(scenario==153 || scenario==154){
     UINTN Inputs=pogo_pumps;
     UINT32 Action;UINT64 Seq;
@@ -402,7 +423,7 @@ EFI_STATUS PianoUsbControllerServiceGetStatus(PIANO_DWC3_SERVICE_STATUS *S){
 }
 EFI_STATUS PianoUsbControllerServiceStop(EFI_STATUS Reason,PIANO_USB_SERVICE_RETIRE_REPORT *Report){(void)Reason;(void)Report;++stops;assert(!"UI return must not stop shared USB");return EFI_DEVICE_ERROR;}
 int main(int argc,char **argv){
-  assert(argc==2);scenario=(UINT32)strtoul(argv[1],NULL,10);assert(scenario<=178);
+  assert(argc==2);scenario=(UINT32)strtoul(argv[1],NULL,10);assert(scenario<=179);
   gST=&system_table;if(scenario==151)gST->ConsoleInHandle=(VOID *)201;
   gBS=mmap(NULL,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);assert(gBS!=MAP_FAILED);
   *gBS=(EFI_BOOT_SERVICES){.RaiseTPL=raise,.RestoreTPL=restore,.CreateEventEx=create_ex,.CreateEvent=create,.CloseEvent=close_event,
@@ -418,6 +439,15 @@ int main(int argc,char **argv){
   if(scenario==13){assert(S==EFI_COMPROMISED_DATA && PianoBootPolicyReport()->Retained);goto Done;}
   if(scenario>=23 && scenario<=25){assert(S==EFI_COMPROMISED_DATA && PianoBootPolicyReport()->Retained && !starts);goto Done;}
   assert(S==EFI_SUCCESS && runtime && key_reg==1);
+  if(scenario==179){
+    assert(PianoBootPolicyRun()==EFI_END_OF_FILE);
+    const PIANO_BOOT_POLICY_REPORT *Report=PianoBootPolicyReport();
+    assert(Report->BootSelection==PianoBootDevicePath && Report->RequestedCoreAction==PianoUsbServiceActionBoot);
+    assert(Report->BootDevicePath!=NULL && Report->BootOptions!=NULL && Report->BootOptionsBytes>0);
+    assert(PianoBootPolicyStop()==EFI_SUCCESS);
+    assert(PianoBootPolicyReport()->BootDevicePath==NULL && PianoBootPolicyReport()->BootOptions==NULL);
+    goto Done;
+  }
   if(scenario==178){
     assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_ANDROID_BOOT)==EFI_ACCESS_DENIED);
     assert(runtime->RequestAction(runtime,PIANO_PRODUCT_ACTION_SETUP)==EFI_SUCCESS);

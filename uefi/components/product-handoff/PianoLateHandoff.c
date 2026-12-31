@@ -87,11 +87,15 @@ STATIC VOID EFIAPI LateFail(PIANO_PRODUCT_EXIT_PROTOCOL *P,EFI_STATUS E){
  LateResult(S,"native-fail",E,E);
  LateStop(S,E);
 }
+STATIC BOOLEAN LateImageTypesValid(CONST EFI_LOADED_IMAGE_PROTOCOL *L){
+ return (L->ImageCodeType==EfiLoaderCode&&L->ImageDataType==EfiLoaderData)||
+  (L->ImageCodeType==EfiBootServicesCode&&L->ImageDataType==EfiBootServicesData);
+}
 STATIC EFI_STATUS LateArmCurrent(PIANO_LATE_HANDOFF *S,EFI_HANDLE Image,CONST EFI_LOADED_IMAGE_PROTOCOL *L){
  if(!S->Env.ValidateEfiImage||!Image||!L)return LateResult(S,"arm-arguments",EFI_ACCESS_DENIED,EFI_ACCESS_DENIED);
  if(L->Revision<EFI_LOADED_IMAGE_PROTOCOL_REVISION||L->SystemTable!=S->Env.SystemTable||
     !L->ImageBase||!L->ImageSize||L->ImageSize>MAX_UINTN-(UINTN)L->ImageBase||
-    L->ImageCodeType!=EfiLoaderCode||L->ImageDataType!=EfiLoaderData)
+    !LateImageTypesValid(L))
   return LateResult(S,"arm-image",EFI_COMPROMISED_DATA,EFI_COMPROMISED_DATA);
 
  EFI_STATUS E=LateApp(S);

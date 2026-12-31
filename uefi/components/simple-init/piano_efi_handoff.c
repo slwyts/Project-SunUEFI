@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Unified handoff cleanup before chainloading external OS EFI loaders
-// (Windows bootmgfw.efi / macOS DarwinBoot.efi).
-// Reuses the touchscreen SMMU quiescence contract from AndroidBoot.c.
+// Best-effort input reset and GOP cache flush before chainloading external OS
+// EFI loaders. Real Touch/USB/UFS/Pogo quiescence is performed authoritatively
+// by PianoProductOwnersRetire() at ExitBootServices.
 #include <Uefi.h>
-#include <Library/BaseLib.h>
 #include <Library/CacheMaintenanceLib.h>
-#include <Library/IoLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/AbsolutePointer.h>
@@ -13,57 +11,7 @@
 #include <Protocol/SimplePointer.h>
 #include <Protocol/SimpleTextInEx.h>
 
-#include "PianoAndroidHandoff.h"
 #include "piano_efi_handoff.h"
-
-STATIC
-VOID
-PutSmmu (
-  IN UINTN   Address,
-  IN UINT32  Value
-  )
-{
-  if (MmioRead32 (Address) != Value) {
-    MmioWrite32 (Address, Value);
-    MemoryFence ();
-  }
-}
-
-STATIC
-VOID
-SyncSmmuTlb (
-  VOID
-  )
-{
-  UINT32  Spin;
-
-  MmioWrite32 (PIANO_SMMU_MMIO + PIANO_SMMU_GR0_TLBIALLNSNH, 0);
-  MemoryFence ();
-  MmioWrite32 (PIANO_SMMU_MMIO + PIANO_SMMU_GR0_TLBGSYNC, 0);
-  MemoryFence ();
-
-  for (Spin = 0; Spin < 100000U; Spin++) {
-    if ((MmioRead32 (PIANO_SMMU_MMIO + PIANO_SMMU_GR0_TLBGSTATUS) & PIANO_SMMU_TLBGSTATUS_GSACTIVE) == 0) {
-      break;
-    }
-  }
-}
-
-STATIC
-BOOLEAN
-IsTouchStreamId (
-  IN UINT32  Smr
-  )
-{
-  UINT16  Sid;
-
-  if ((Smr & PIANO_SMMU_SMR_VALID) == 0) {
-    return FALSE;
-  }
-
-  Sid = (UINT16)(Smr & PIANO_SMMU_SMR_ID_MASK);
-  return (Sid == PIANO_TOUCH_SMMU_SID_GPI1) || (Sid == PIANO_TOUCH_SMMU_SID_QUP1_ALT);
-}
 
 STATIC
 VOID
@@ -134,51 +82,6 @@ ReleaseInputDevices (
 
 STATIC
 VOID
-QuiesceTouchSmmuFromBaseline (
-  VOID
-  )
-{
-  CONST PIANO_VISOR_SMMU_SNAPSHOT  *Baseline;
-  UINT32                           Id0;
-  UINT32                           NumSmrg;
-  UINT32                           I;
-  UINT32                           Smr;
-  BOOLEAN                          Changed;
-
-  Baseline = (CONST PIANO_VISOR_SMMU_SNAPSHOT *)(UINTN)PIANO_VISOR_SMMU_BASE;
-  if (Baseline->Magic != PIANO_VISOR_SMMU_MAGIC) {
-    return;
-  }
-
-  Id0     = MmioRead32 (PIANO_SMMU_MMIO + PIANO_SMMU_GR0_ID0);
-  NumSmrg = MIN (Id0 & 0xFFU, Baseline->NumSmrg);
-  if (NumSmrg > PIANO_VISOR_SMMU_MAX) {
-    NumSmrg = PIANO_VISOR_SMMU_MAX;
-  }
-
-  Changed = FALSE;
-  for (I = 0; I < NumSmrg; I++) {
-    Smr = MmioRead32 (PIANO_SMMU_MMIO + PIANO_SMMU_GR0_SMR (I));
-    if (!IsTouchStreamId (Smr)) {
-      continue;
-    }
-
-    if ((Baseline->Smr[I] & PIANO_SMMU_SMR_VALID) != 0) {
-      continue;
-    }
-
-    PutSmmu (PIANO_SMMU_MMIO + PIANO_SMMU_GR0_SMR (I), Smr & ~PIANO_SMMU_SMR_VALID);
-    PutSmmu (PIANO_SMMU_MMIO + PIANO_SMMU_GR0_S2CR (I), PIANO_SMMU_S2CR_TYPE_FAULT);
-    Changed = TRUE;
-  }
-
-  if (Changed) {
-    SyncSmmuTlb ();
-  }
-}
-
-STATIC
-VOID
 FlushGopFramebuffer (
   VOID
   )
@@ -210,6 +113,5 @@ piano_efi_handoff_prepare (
   )
 {
   ReleaseInputDevices ();
-  QuiesceTouchSmmuFromBaseline ();
   FlushGopFramebuffer ();
 }

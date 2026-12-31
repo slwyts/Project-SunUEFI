@@ -80,15 +80,45 @@ diff --git a/src/boot/efi.c b/src/boot/efi.c
 index 3b39dbe34f4e5ccdc2f12871331e9a16ab751616..476c99d13c94412ed10d1ff65aa021ba81f55782 100644
 --- a/src/boot/efi.c
 +++ b/src/boot/efi.c
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
  #include"confd.h"
  #include"logger.h"
  #include"filesystem.h"
++#include<Library/PianoProductPumpLib.h>
 +#include"piano_efi_handoff.h"
  #define TAG "efi"
  
  typedef EFI_DEVICE_PATH_PROTOCOL*image_locator(boot_config*boot);
-@@ -148,6 +149,8 @@ int run_boot_efi(boot_config*boot){
+@@ -98,6 +99,28 @@ int run_boot_efi(boot_config*boot){
+ 		tlog_error("efi file not found, abort");
+ 		ERET(ENOENT);
+ 	}
++	if(PianoProductRebootManaged()){
++		VOID*opt_ptr=NULL;
++		UINT32 opt_len=0;
++		if(options){
++			os=AsciiStrLen(options);
++			if(wc){
++				len=(os+1)*sizeof(CHAR16);
++				if(!(buf=AllocateZeroPool(len)))
++					EDONE(tlog_error("allocate memory failed"));
++				AsciiStrToUnicodeStrS(options,buf,len);
++				opt_ptr=buf;
++				opt_len=(UINT32)len;
++			}else{
++				opt_ptr=options;
++				opt_len=(UINT32)os;
++			}
++		}
++		confd_save_file(NULL);
++		st=PianoProductSelectBootDevicePath(dp,opt_ptr,opt_len);
++		r=EFI_ERROR(st)?-1:0;
++		goto done;
++	}
+ 	st=gBS->LoadImage(
+ 		FALSE,
+ 		gImageHandle,
+@@ -148,6 +171,8 @@ int run_boot_efi(boot_config*boot){
  	confd_save_file(NULL);
  	if(!boot->splash[0])BootLogoEnableLogo();
  	tlog_info("start image '%s' ...",img);
@@ -535,7 +565,7 @@ index 76d8540a68304a36c757c8e0b5b39c9358b5b9da..a65e6afc3891a5d09d451caf8efd7735
  	char*def;
  	char bg_path[PATH_MAX];
  	char folder[64];
-@@ -116,12 +124,37 @@ static void bootmenu_boot(void*data){
+@@ -116,12 +124,43 @@ static void bootmenu_boot(void*data){
  	struct bootmenu_item*bi;
  	if(!bm||!(bi=bm->selected))return;
  	if(bootmenu_chdir(bi))return;
@@ -556,6 +586,12 @@ index 76d8540a68304a36c757c8e0b5b39c9358b5b9da..a65e6afc3891a5d09d451caf8efd7735
 +			EFI_STATUS status=PianoProductRequestContinue();
 +			if(status==EFI_SUCCESS)gui_run_and_exit(NULL);
 +			else msgbox_alert("Restart failed, please try again.");
++			return;
++		}
++		if(bi->cfg.mode==BOOT_EFI){
++			extern int run_boot_efi(boot_config*boot);
++			if(run_boot_efi(&bi->cfg)==0)gui_run_and_exit(NULL);
++			else msgbox_alert("Failed to start the selected system.");
 +			return;
 +		}
 +		UINT32 action=strcmp(bi->cfg.ident,"setup")==0?PIANO_PRODUCT_ACTION_SETUP:

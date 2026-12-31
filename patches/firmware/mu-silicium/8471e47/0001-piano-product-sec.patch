@@ -53,7 +53,7 @@ splash until GOP takes over and publish the cold boot data before MemoryPeim.
    // Locate "DXE Heap" Memory Region
    LocateMemoryRegionByName ("DXE Heap", &UefiMemoryRegion);
    LocateMemoryRegionByName ("DXE_Heap", &UefiMemoryRegion);
-@@ -76,6 +66,11 @@
+@@ -76,6 +66,22 @@
    HobList = HobConstructor ((VOID *)UefiMemoryBase, UefiMemorySize, (VOID *)UefiMemoryBase, (VOID *)(UefiMemoryBase + UefiMemorySize));
    PrePeiSetHobList (HobList);
  
@@ -61,6 +61,17 @@ splash until GOP takes over and publish the cold boot data before MemoryPeim.
 +  PianoEarlyMemoryPublishHob ();
 +  PianoColdBootObjectsPublishHob ();
 +  PianoColdMemoryPublishHob ();
++  // Publish standard entry-argument HOB (x0 = validated ABL DTB) for Mu-Silicium consumers.
++  {
++    CONST PIANO_COLD_BOOT_OBJECT_REPORT *Objects = PianoColdBootObjectsReport ();
++    if (Objects != NULL && Objects->Status == EFI_SUCCESS && Objects->Handoff.Dtb != 0) {
++      STATIC CONST EFI_GUID SiliciumEntryArgHobGuid = {
++        0xDAEE82E6, 0x8090, 0x4E72, { 0xBF, 0xB9, 0x78, 0xC1, 0x3C, 0xD4, 0xE3, 0x59 }
++      };
++      UINT64 EntryArgs[3] = { Objects->Handoff.Dtb, 0, 0 };
++      BuildGuidDataHob (&SiliciumEntryArgHobGuid, EntryArgs, sizeof (EntryArgs));
++    }
++  }
 +
    // Initialize MMU & Memory HOBs
    Status = MemoryPeim (UefiMemoryBase, UefiMemorySize);

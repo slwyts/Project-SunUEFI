@@ -209,15 +209,13 @@ class MultiOsBootProbeTests(unittest.TestCase):
         handoff_c = (ROOT / 'uefi/components/simple-init/piano_efi_handoff.c').read_text()
         for sym in (
             'ReleaseInputDevices',
-            'QuiesceTouchSmmuFromBaseline',
             'FlushGopFramebuffer',
-            'PIANO_VISOR_SMMU_BASE',
-            'PIANO_TOUCH_SMMU_SID_GPI1',
-            'PIANO_TOUCH_SMMU_SID_QUP1_ALT',
             'WriteBackDataCacheRange',
             'gEfiGraphicsOutputProtocolGuid',
         ):
             self.assertIn(sym, handoff_c)
+        self.assertNotIn('PIANO_VISOR_SMMU_BASE', handoff_c)
+        self.assertNotIn('QuiesceTouchSmmuFromBaseline', handoff_c)
 
 
 if __name__ == '__main__':

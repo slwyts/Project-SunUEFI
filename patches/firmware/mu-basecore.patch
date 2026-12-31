@@ -198,7 +198,7 @@ diff --git a/MdeModulePkg/Core/Dxe/Image/Image.c b/MdeModulePkg/Core/Dxe/Image/I
 index eb2ce42..1d4ea01 100644
 --- a/MdeModulePkg/Core/Dxe/Image/Image.c
 +++ b/MdeModulePkg/Core/Dxe/Image/Image.c
-@@ -2013,3 +2013,16 @@ CoreUnloadImage (
+@@ -2013,3 +2013,17 @@ CoreUnloadImage (
  Done:
    return Status;
  }
@@ -210,7 +210,8 @@ index eb2ce42..1d4ea01 100644
 +{
 +  if (mCurrentImage == NULL || mCurrentImage->Signature != LOADED_IMAGE_PRIVATE_DATA_SIGNATURE || !mCurrentImage->Started ||
 +      mCurrentImage->Handle != ImageHandle ||
-+      mCurrentImage->ImageContext.ImageType != EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION) {
++      (mCurrentImage->ImageContext.ImageType != EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION &&
++       mCurrentImage->ImageContext.ImageType != EFI_IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER)) {
 +    return NULL;
 +  }
 +  return &mCurrentImage->Info;

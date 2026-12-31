@@ -442,7 +442,8 @@ STATIC EFI_STATUS CompleteCoreAction(EFI_HANDLE Image) {
 STATIC BOOLEAN EfiLoadedValid(CONST EFI_LOADED_IMAGE_PROTOCOL *L){
   return L && L->Revision>=EFI_LOADED_IMAGE_PROTOCOL_REVISION && L->SystemTable==gST &&
     L->ImageBase && L->ImageSize && L->ImageSize<=MAX_UINTN-(UINTN)L->ImageBase &&
-    L->ImageCodeType==EfiLoaderCode && L->ImageDataType==EfiLoaderData;
+    ((L->ImageCodeType==EfiLoaderCode && L->ImageDataType==EfiLoaderData) ||
+     (L->ImageCodeType==EfiBootServicesCode && L->ImageDataType==EfiBootServicesData));
 }
 STATIC EFI_STATUS ValidateBootDeviceTree(CONST VOID *Tree){
   if(!Tree||((UINTN)Tree&7)||FdtCheckHeader(Tree)||FdtTotalSize(Tree)>0x200000)return EFI_NOT_READY;
@@ -456,6 +457,8 @@ STATIC EFI_STATUS ValidateEfiDeviceTree(VOID){
       if(Tree)return EFI_COMPROMISED_DATA;Tree=gST->ConfigurationTable[I].VendorTable;
     }
   }
+  // ACPI OSes (Windows) and non-FDT EFI loaders (macOS UniXNU) do not install gFdtTableGuid.
+  if(!Tree)return EFI_SUCCESS;
   return ValidateBootDeviceTree(Tree);
 }
 STATIC EFI_STATUS EfiImageResult(CONST CHAR8 *Stage,EFI_STATUS Status){
@@ -550,8 +553,8 @@ STATIC EFI_STATUS ValidateInstalledEfiImage(VOID *Context,EFI_HANDLE Image,CONST
   return EfiImageResult("parent-depth",EFI_ACCESS_DENIED);
 }
 STATIC VOID EFIAPI InstalledSystemReset(EFI_RESET_TYPE Type,EFI_STATUS Status,UINTN Bytes,VOID *Data) {
-  if(Status!=EFI_SUCCESS || Bytes || Data ||
-     (Type!=EfiResetCold && Type!=EfiResetWarm && Type!=EfiResetShutdown))return;
+  (VOID)Status;(VOID)Bytes;(VOID)Data;
+  if(Type!=EfiResetCold && Type!=EfiResetWarm && Type!=EfiResetShutdown && Type!=EfiResetPlatformSpecific)return;
   if(!BootLogAlive() || !InstalledSystemRunning() || !gBS || !gBS->Exit || mLoaderResetAction ||
      mLateHandoff.Phase!=PianoExitUnarmed || mLateHandoff.Busy || mLateHandoff.Retained ||
      mOwners.Report.Phase!=PianoProductOwnersRunning || mOwners.Report.Busy || mOwners.Report.Retained)return;
@@ -682,6 +685,7 @@ STATIC EFI_STATUS StartInstalledLinux(EFI_HANDLE Image){
   CONST PIANO_BOOT_POLICY_REPORT *Policy=PianoBootPolicyReport();
   PIANO_BOOT_DISPATCH Dispatch={.Selection=Policy->BootSelection,.Number=Policy->BootOptionNumber,
     .SkipMenuInOrder=mStartupTarget==2,
+    .DevicePath=Policy->BootDevicePath,.Options=Policy->BootOptions,.OptionsBytes=Policy->BootOptionsBytes,
     .PrepareSystem=PrepareInstalledSystem,.FinishSystem=PianoUsbControllerServiceFinishBoot,
     .CanTryNextSystem=CanTryNextInstalledSystem,.WatchdogExpired=InstalledSystemWatchdogExpired};
   EFI_STATUS Status;
@@ -889,6 +893,13 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
     if(Status!=EFI_SUCCESS)DEBUG((DEBUG_WARN,"PIANO_FIRMWARE_SETUP request=%r\n",Status));
   }
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_LATE_EXIT provider_bound=1 phase=unarmed standard_efi=1\n"));
+  // Proprietary DXE drivers and core hardware owners have finished initializing
+  // inside low 4 GiB. Promote unreserved, non-CMA cold DDR rows to standard
+  // EfiConventionalMemory so Linux, Windows and macOS loaders can allocate freely.
+  Status=PianoProductMemoryPromoteHighConventional();
+  if(Status!=EFI_SUCCESS)DEBUG((DEBUG_WARN,"PIANO_MEMORY_PROMOTE_SKIP status=%r\n",Status));
+  Status=PianoLoadDriverOptions(Image);
+  if(Status!=EFI_SUCCESS)DEBUG((DEBUG_WARN,"PIANO_DRIVER_OPTIONS status=%r\n",Status));
   CONST UINTN StartupKeysMs=1000;
   (VOID)PianoProductBootLogMessage(L"Preparing to start",L"Esc: boot options  F12: firmware settings",EFI_SUCCESS,FALSE);
   UINT64 WindowStart=NowUs(NULL);

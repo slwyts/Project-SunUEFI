@@ -136,8 +136,10 @@ EFI_STATUS EFIAPI EfiBootManagerInitializeLoadOption(EFI_BOOT_MANAGER_LOAD_OPTIO
   UINTN Number,EFI_BOOT_MANAGER_LOAD_OPTION_TYPE Type,UINT32 Attr,CHAR16 *Description,
   EFI_DEVICE_PATH_PROTOCOL *Path,UINT8 *Data,UINT32 Size){
   assert(Number==LoadOptionNumberUnassigned&&Type==LoadOptionTypeBoot&&Attr==LOAD_OPTION_ACTIVE);
-  assert(Same(Description,L"SimpleInit")&&PianoBootOptionIsSimpleInit(Path)&&!Data&&!Size);
-  *Option=(EFI_BOOT_MANAGER_LOAD_OPTION){.OptionNumber=Number,.OptionType=Type,.FilePath=Path};
+  BOOLEAN IsSelected=Same(Description,L"Selected EFI");
+  assert((Same(Description,L"SimpleInit")&&PianoBootOptionIsSimpleInit(Path)&&!Data&&!Size)||IsSelected);
+  *Option=(EFI_BOOT_MANAGER_LOAD_OPTION){.OptionNumber=Number,.OptionType=Type,.Attributes=Attr,
+    .FilePath=Path,.OptionalData=Data,.OptionalDataSize=Size};
   return EFI_SUCCESS;
 }
 EFI_STATUS EFIAPI EfiBootManagerAddLoadOptionVariable(EFI_BOOT_MANAGER_LOAD_OPTION *Option,UINTN At){
@@ -210,7 +212,11 @@ VOID EFIAPI EfiSignalEventReadyToBoot(VOID){++ReadySignals;}
 EFI_STATUS PianoApplicationRunPath(EFI_HANDLE Parent,EFI_HANDLE Device,EFI_DEVICE_PATH_PROTOCOL *Path,
   CONST VOID *Data,UINT32 Bytes,UINT64 Limit,EFI_WATCHDOG_TIMER_NOTIFY Watchdog,PIANO_FV_APPLICATION *Application){
   assert(Parent==(VOID *)1);
-  assert(Limit==0x10000000&&CurrentSets==Loads+1&&Current!=MAX_UINT16);
+  assert(Limit==0x10000000);
+  if(mOptionNumber==LoadOptionNumberUnassigned)
+    assert(CurrentSets==0&&Current==MAX_UINT16);
+  else
+    assert(CurrentSets==Loads+1&&Current!=MAX_UINT16);
   assert(Loads<ARRAY_SIZE(Order)&&!Application->StartCalled);
   memset(Application,0,sizeof(*Application));
   Application->Cleanup=RetainApplication?EFI_DEVICE_ERROR:EFI_SUCCESS;
@@ -430,6 +436,13 @@ int main(void){
   TestDirectBoot();
   TestBootNextSize();
   TestBootNextPersistence();
+  Reset();memset(&App,0,sizeof(App));
+  Dispatch=(PIANO_BOOT_DISPATCH){.Selection=PianoBootDevicePath,.DevicePath=&Paths[1],
+    .Options=Optional,.OptionsBytes=sizeof(Optional),
+    .PrepareSystem=Prepare,.FinishSystem=FinishSystem,.WatchdogExpired=Expired};
+  ImageStatus[2]=EFI_SUCCESS;
+  assert(PianoStartBootOption((VOID *)1,&Device,&App,&Dispatch)==EFI_SUCCESS);
+  assert(Loads==1&&Order[0]==2&&PrepareCalls==1&&FinishCalls==1&&!CurrentSets&&!CurrentDeletes&&Dispatch.StartedSystem);
   Reset();
   puts("BootOrder, one-time choices, NV save, firmware entry and binary load options passed");
   return 0;

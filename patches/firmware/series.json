@@ -17,7 +17,7 @@
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
       "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore.patch",
-      "sha256": "21a07ef3c55e7c0beea8291be7be268223d6fbc37c299a9ed7c8f14a64d002d5",
+      "sha256": "bded1c71198643b7d892d916fe72c5e2e30857a64941edebdfb3990ab42d3cb6",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -130,7 +130,7 @@
       "base_commit": "afbb34fc538b63ded6b767e644f800c55313e854",
       "stage": "product-sec",
       "patch": "mu-silicium/8471e47/0001-piano-product-sec.patch",
-      "sha256": "639e5d9adece61477ac35cb10334d0ed069f27fbf69b014139ca179ababa114f",
+      "sha256": "e48d3a0767589b1151f9642c74d3da9045e519f06aaa630a86f139857e75addd",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -164,7 +164,7 @@
       "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
       "component": "product-ui",
       "patch": "simple-init/3d66a6e/0002-product-ui.patch",
-      "sha256": "c39df6f0abd1b12f3aab694ac9efff16b1a3ddbb25abb6c2e8cf4d9c91dfe1a9",
+      "sha256": "6ee94e602fbefd6ad58be52f83f5daab273444decd35f8a106a0d2892c57c480",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",

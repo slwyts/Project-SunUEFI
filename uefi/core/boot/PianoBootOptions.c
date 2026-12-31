@@ -137,6 +137,67 @@ EFI_STATUS PianoRefreshBootOptions(VOID) {
   return Status;
 }
 
+EFI_STATUS PianoLoadDriverOptions(EFI_HANDLE Parent) {
+  if(!Parent || !gBS || !gBS->LoadImage || !gBS->StartImage || !gBS->UnloadImage)
+    return EFI_INVALID_PARAMETER;
+  UINTN Count=0;
+  EFI_BOOT_MANAGER_LOAD_OPTION *Options=EfiBootManagerGetLoadOptions(&Count,LoadOptionTypeDriver);
+  if(Count>256 || (Count && !Options)) {
+    if(Options)EfiBootManagerFreeLoadOptions(Options,Count);
+    return EFI_COMPROMISED_DATA;
+  }
+  UINTN Started=0;
+  for(UINTN I=0;I<Count;++I) {
+    EFI_BOOT_MANAGER_LOAD_OPTION *Opt=&Options[I];
+    if(!(Opt->Attributes&LOAD_OPTION_ACTIVE) || !Opt->FilePath || !IsDevicePathValid(Opt->FilePath,0))continue;
+    EfiBootManagerConnectDevicePath(Opt->FilePath,NULL);
+    EFI_DEVICE_PATH_PROTOCOL *Path=NULL;
+    EFI_STATUS Status=EFI_NOT_FOUND;
+    for(UINTN Attempt=0;Attempt<64;++Attempt) {
+      EFI_DEVICE_PATH_PROTOCOL *Next=EfiBootManagerGetNextLoadOptionDevicePath(Opt->FilePath,Path);
+      if(Path)FreePool(Path);
+      Path=Next;
+      if(!Path)break;
+      if(!IsDevicePathValid(Path,0))continue;
+      EFI_HANDLE DriverImage=NULL;
+      Status=gBS->LoadImage(FALSE,Parent,Path,NULL,0,&DriverImage);
+      if(Status!=EFI_SUCCESS || !DriverImage)continue;
+      EFI_LOADED_IMAGE_PROTOCOL *Loaded=NULL;
+      Status=gBS->HandleProtocol(DriverImage,&gEfiLoadedImageProtocolGuid,(VOID **)&Loaded);
+      if(Status!=EFI_SUCCESS || !Loaded ||
+         (Loaded->ImageCodeType!=EfiBootServicesCode && Loaded->ImageCodeType!=EfiLoaderCode)) {
+        (VOID)gBS->UnloadImage(DriverImage);
+        Status=EFI_UNSUPPORTED;
+        continue;
+      }
+      if(Opt->OptionalData && Opt->OptionalDataSize) {
+        Loaded->LoadOptions=Opt->OptionalData;
+        Loaded->LoadOptionsSize=Opt->OptionalDataSize;
+      }
+      Status=gBS->StartImage(DriverImage,NULL,NULL);
+      if(EFI_ERROR(Status)) {
+        DEBUG((DEBUG_WARN,"PIANO_DRIVER_OPTION number=%04x start_status=%r\n",(UINT32)Opt->OptionNumber,Status));
+        (VOID)gBS->UnloadImage(DriverImage);
+      } else {
+        ++Started;
+        DEBUG((DEBUG_INFO,"PIANO_DRIVER_OPTION number=%04x started=1\n",(UINT32)Opt->OptionNumber));
+        break;
+      }
+    }
+    if(Path)FreePool(Path);
+  }
+  EfiBootManagerFreeLoadOptions(Options,Count);
+  if(Started && gBS->ConnectController) {
+    EFI_HANDLE *Handles=NULL;
+    UINTN HandleCount=0;
+    if(gBS->LocateHandleBuffer(AllHandles,NULL,NULL,&HandleCount,&Handles)==EFI_SUCCESS && Handles) {
+      for(UINTN I=0;I<HandleCount;++I)(VOID)gBS->ConnectController(Handles[I],NULL,NULL,TRUE);
+      FreePool(Handles);
+    }
+  }
+  return EFI_SUCCESS;
+}
+
 typedef struct {
   BOOLEAN TryNext;
   UINTN ReturnedNumber;
@@ -160,9 +221,10 @@ STATIC EFI_STATUS RunOption(EFI_HANDLE Parent,EFI_BOOT_MANAGER_LOAD_OPTION *Opti
   if(!Explicit && (!(Option->Attributes&LOAD_OPTION_ACTIVE) ||
      (Option->Attributes&LOAD_OPTION_CATEGORY)!=LOAD_OPTION_CATEGORY_BOOT))
     return EFI_NOT_FOUND;
-  if(Option->OptionNumber>MAX_UINT16 || !Option->FilePath ||
-     !IsDevicePathValid(Option->FilePath,0))return EFI_COMPROMISED_DATA;
-  BOOLEAN Menu=PianoBootOptionIsSimpleInit(Option->FilePath);
+  BOOLEAN HasOptionNumber=Option->OptionNumber<=MAX_UINT16;
+  if((!HasOptionNumber && Dispatch->Selection!=PianoBootDevicePath) ||
+     !Option->FilePath || !IsDevicePathValid(Option->FilePath,0))return EFI_COMPROMISED_DATA;
+  BOOLEAN Menu=HasOptionNumber && PianoBootOptionIsSimpleInit(Option->FilePath);
   // A Linux request bypasses the menu in BootOrder, but BootNext and
   // explicitly selected options can still open SimpleInit.
   if(Menu && !Explicit && (Dispatch->Selection==PianoBootSystems || Dispatch->SkipMenuInOrder))
@@ -198,16 +260,18 @@ STATIC EFI_STATUS RunOption(EFI_HANDLE Parent,EFI_BOOT_MANAGER_LOAD_OPTION *Opti
     }
     *Device=Menu?NULL:Source;
     mOptionNumber=Option->OptionNumber;
-    UINT16 Current=(UINT16)Option->OptionNumber;
-    Status=gRT->SetVariable(L"BootCurrent",&gEfiGlobalVariableGuid,
-      EFI_VARIABLE_BOOTSERVICE_ACCESS|EFI_VARIABLE_RUNTIME_ACCESS,sizeof(Current),&Current);
-    if(Status!=EFI_SUCCESS){
-      if(!Menu && Dispatch->FinishSystem)Dispatch->FinishSystem();
-      Attempts->TryNext=FALSE;
-      break;
+    UINT16 Current=HasOptionNumber?(UINT16)Option->OptionNumber:0;
+    if(HasOptionNumber){
+      Status=gRT->SetVariable(L"BootCurrent",&gEfiGlobalVariableGuid,
+        EFI_VARIABLE_BOOTSERVICE_ACCESS|EFI_VARIABLE_RUNTIME_ACCESS,sizeof(Current),&Current);
+      if(Status!=EFI_SUCCESS){
+        if(!Menu && Dispatch->FinishSystem)Dispatch->FinishSystem();
+        Attempts->TryNext=FALSE;
+        break;
+      }
     }
     EfiSignalEventReadyToBoot();
-    BOOLEAN Automatic=IsAutomatic(Option);
+    BOOLEAN Automatic=HasOptionNumber && IsAutomatic(Option);
     Application->StartCalled=FALSE;
     Status=PianoApplicationRunPath(Parent,Source,Path,Automatic?NULL:Option->OptionalData,
       Automatic?0:Option->OptionalDataSize,0x10000000,Menu?NULL:Dispatch->WatchdogExpired,Application);
@@ -220,11 +284,13 @@ STATIC EFI_STATUS RunOption(EFI_HANDLE Parent,EFI_BOOT_MANAGER_LOAD_OPTION *Opti
       return Status;
     }
     if(!Menu && Dispatch->FinishSystem)Dispatch->FinishSystem();
-    EFI_STATUS Clear=gRT->SetVariable(L"BootCurrent",&gEfiGlobalVariableGuid,0,0,NULL);
-    if(Clear!=EFI_SUCCESS && Clear!=EFI_NOT_FOUND){
-      Status=Clear;
-      Attempts->TryNext=FALSE;
-      break;
+    if(HasOptionNumber){
+      EFI_STATUS Clear=gRT->SetVariable(L"BootCurrent",&gEfiGlobalVariableGuid,0,0,NULL);
+      if(Clear!=EFI_SUCCESS && Clear!=EFI_NOT_FOUND){
+        Status=Clear;
+        Attempts->TryNext=FALSE;
+        break;
+      }
     }
     if(Application->StartCalled){
       // Try another boot option, not another expansion of this device path.
@@ -259,7 +325,8 @@ STATIC EFI_STATUS RunNumber(EFI_HANDLE Parent,UINT16 Number,EFI_HANDLE *Device,
 
 EFI_STATUS PianoStartBootOption(EFI_HANDLE Parent,EFI_HANDLE *Device,
   PIANO_FV_APPLICATION *Application,PIANO_BOOT_DISPATCH *Dispatch) {
-  if(!Parent || !Device || !Application || !Dispatch || (UINTN)Dispatch->Selection>PianoBootSelected)
+  if(!Parent || !Device || !Application || !Dispatch ||
+     (Dispatch->Selection!=PianoBootDevicePath && (UINTN)Dispatch->Selection>PianoBootSelected))
     return EFI_INVALID_PARAMETER;
   if(Application->Busy || Application->Retained)return EFI_ALREADY_STARTED;
   Application->StartCalled=FALSE;
@@ -267,6 +334,19 @@ EFI_STATUS PianoStartBootOption(EFI_HANDLE Parent,EFI_HANDLE *Device,
   Dispatch->StartedMenu=Dispatch->StartedSystem=Dispatch->SystemBlocked=FALSE;
   mOptionNumber=LoadOptionNumberUnassigned;
   PIANO_BOOT_ATTEMPTS Attempts={.TryNext=TRUE};
+  if(Dispatch->Selection==PianoBootDevicePath) {
+    if(!Dispatch->DevicePath || !IsDevicePathValid(Dispatch->DevicePath,0))
+      return mOptionStatus=EFI_INVALID_PARAMETER;
+    EFI_BOOT_MANAGER_LOAD_OPTION Option;
+    EFI_STATUS Init=EfiBootManagerInitializeLoadOption(&Option,LoadOptionNumberUnassigned,
+      LoadOptionTypeBoot,LOAD_OPTION_ACTIVE,L"Selected EFI",
+      (EFI_DEVICE_PATH_PROTOCOL *)Dispatch->DevicePath,
+      (UINT8 *)Dispatch->Options,Dispatch->OptionsBytes);
+    if(Init!=EFI_SUCCESS)return mOptionStatus=Init;
+    EFI_STATUS Status=RunOption(Parent,&Option,Device,Application,Dispatch,TRUE,&Attempts);
+    if(!Application->EbsObserved)EfiBootManagerFreeLoadOption(&Option);
+    return mOptionStatus=Status;
+  }
   if(Dispatch->Selection==PianoBootSelected)
     return mOptionStatus=RunNumber(Parent,Dispatch->Number,Device,Application,Dispatch,&Attempts);
 

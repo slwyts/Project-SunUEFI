@@ -16,4 +16,5 @@ EFI_STATUS EFIAPI PianoProductRequestContinue(VOID) { return EFI_UNSUPPORTED; }
 BOOLEAN EFIAPI PianoProductRebootManaged(VOID){return FALSE;}
 EFI_STATUS EFIAPI PianoProductOpenSimpleInit(VOID) { return EFI_UNSUPPORTED; }
 EFI_STATUS EFIAPI PianoProductSelectBootOption(UINT16 Number) { (VOID)Number;return EFI_UNSUPPORTED; }
+EFI_STATUS EFIAPI PianoProductSelectBootDevicePath(CONST EFI_DEVICE_PATH_PROTOCOL *Path,CONST VOID *Options,UINT32 OptionsBytes) { (VOID)Path;(VOID)Options;(VOID)OptionsBytes;return EFI_UNSUPPORTED; }
 BOOLEAN EFIAPI PianoProductIsSimpleInitOption(CONST EFI_DEVICE_PATH_PROTOCOL *Path) { (VOID)Path;return FALSE; }

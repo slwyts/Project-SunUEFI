@@ -19,6 +19,9 @@ typedef struct {
   UINT32 RequestedResetTarget;
   PIANO_BOOT_SELECTION BootSelection;
   UINT16 BootOptionNumber;
+  EFI_DEVICE_PATH_PROTOCOL *BootDevicePath;
+  VOID *BootOptions;
+  UINT32 BootOptionsBytes;
   PIANO_DWC3_SERVICE_STATUS Usb;
   PIANO_FV_APPLICATION Application;
 } PIANO_BOOT_POLICY_REPORT;

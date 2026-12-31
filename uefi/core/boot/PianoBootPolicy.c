@@ -22,6 +22,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/BaseLib.h>
+#include <Library/DevicePathLib.h>
 #include <Library/TimerLib.h>
 #include <Library/DebugLib.h>
 
@@ -128,13 +129,55 @@ STATIC EFI_STATUS QueueAction(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT32 Action
 STATIC EFI_STATUS EFIAPI Request(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT32 Action) {
   return QueueAction(This,Action,PianoBootSystems,0);
 }
+STATIC VOID ClearSelectedBootPath(VOID) {
+  if(mReport.BootDevicePath && gBS && gBS->FreePool){(VOID)gBS->FreePool(mReport.BootDevicePath);}
+  if(mReport.BootOptions && gBS && gBS->FreePool){(VOID)gBS->FreePool(mReport.BootOptions);}
+  mReport.BootDevicePath=NULL;
+  mReport.BootOptions=NULL;
+  mReport.BootOptionsBytes=0;
+}
 STATIC EFI_STATUS EFIAPI SelectBootOption(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT16 Number) {
   if(This!=&mRuntime)return EFI_INVALID_PARAMETER;
   if(mReport.ActiveAction!=PIANO_PRODUCT_ACTION_SIMPLEINIT &&
      mReport.ActiveAction!=PIANO_PRODUCT_ACTION_SETUP &&
      mReport.ActiveAction!=PIANO_PRODUCT_ACTION_BOOT_PICKER)return EFI_ACCESS_DENIED;
   if(UsbBulkInProgress())return EFI_NOT_READY;
+  ClearSelectedBootPath();
   return QueueAction(This,PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE,PianoBootSelected,Number);
+}
+STATIC EFI_STATUS EFIAPI SelectBootDevicePath(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,
+  CONST EFI_DEVICE_PATH_PROTOCOL *Path,CONST VOID *Options,UINT32 OptionsBytes) {
+  if(This!=&mRuntime || !Path || OptionsBytes>0x10000 ||
+     ((OptionsBytes==0)!=(Options==NULL)))return EFI_INVALID_PARAMETER;
+  if(!UiAction(mReport.ActiveAction))return EFI_ACCESS_DENIED;
+  if(UsbBulkInProgress())return EFI_NOT_READY;
+  if(!IsDevicePathValid(Path,0))return EFI_INVALID_PARAMETER;
+  UINTN PathBytes=GetDevicePathSize(Path);
+  if(!PathBytes || PathBytes>0x4000)return EFI_BAD_BUFFER_SIZE;
+  EFI_DEVICE_PATH_PROTOCOL *PathCopy=NULL;
+  VOID *OptCopy=NULL;
+  EFI_STATUS S=gBS->AllocatePool(EfiLoaderData,PathBytes,(VOID **)&PathCopy);
+  if(S!=EFI_SUCCESS || !PathCopy)return S==EFI_SUCCESS?EFI_OUT_OF_RESOURCES:S;
+  CopyMem(PathCopy,Path,PathBytes);
+  if(OptionsBytes) {
+    S=gBS->AllocatePool(EfiLoaderData,OptionsBytes,&OptCopy);
+    if(S!=EFI_SUCCESS || !OptCopy){
+      (VOID)gBS->FreePool(PathCopy);
+      return S==EFI_SUCCESS?EFI_OUT_OF_RESOURCES:S;
+    }
+    CopyMem(OptCopy,Options,OptionsBytes);
+  }
+  S=QueueAction(This,PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE,PianoBootDevicePath,0);
+  if(S!=EFI_SUCCESS){
+    (VOID)gBS->FreePool(PathCopy);
+    if(OptCopy)(VOID)gBS->FreePool(OptCopy);
+    return S;
+  }
+  ClearSelectedBootPath();
+  mReport.BootDevicePath=PathCopy;
+  mReport.BootOptions=OptCopy;
+  mReport.BootOptionsBytes=OptionsBytes;
+  return EFI_SUCCESS;
 }
 STATIC BOOLEAN EFIAPI IsSimpleInitOption(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,
   CONST EFI_DEVICE_PATH_PROTOCOL *Path) {
@@ -352,7 +395,7 @@ STATIC EFI_STATUS EFIAPI Pump(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT32 Reason
   mReport.Pumping=FALSE;return mReport.LastPump=Exact(S);
 }
 STATIC PIANO_PRODUCT_RUNTIME_PROTOCOL mRuntime={PIANO_PRODUCT_RUNTIME_REVISION,Pump,Alive,Request,Pending,Ack,
-  OpenSimpleInit,SelectBootOption,IsSimpleInitOption};
+  OpenSimpleInit,SelectBootOption,IsSimpleInitOption,SelectBootDevicePath};
 STATIC EFI_STATUS RetireEsc(VOID) {
   if(mReport.Retained)return EFI_COMPROMISED_DATA;
   for(UINTN I=0;I<mKeysCount;++I){
@@ -686,6 +729,7 @@ EFI_STATUS PianoBootPolicyCancelStable(VOID) {
   if(mReport.Retained||mReport.Pumping||mReport.Dispatching||mReport.ActiveAction!=PIANO_PRODUCT_ACTION_NONE||
      mReport.RequestedCoreAction!=PianoUsbServiceActionBoot||mReport.PendingAction!=PIANO_PRODUCT_ACTION_NONE)return EFI_ACCESS_DENIED;
   mReport.RequestedCoreAction=PianoUsbServiceActionNone;
+  ClearSelectedBootPath();
   return Request(&mRuntime,PIANO_PRODUCT_ACTION_SIMPLEINIT);
 }
 EFI_STATUS PianoBootPolicyCancelExit(VOID) {
@@ -695,6 +739,7 @@ EFI_STATUS PianoBootPolicyCancelExit(VOID) {
      (A!=PianoUsbServiceActionBoot&&A!=PianoUsbServiceActionReboot&&A!=PianoUsbServiceActionContinue)||
      mReport.PendingAction!=PIANO_PRODUCT_ACTION_NONE)return EFI_ACCESS_DENIED;
   mReport.RequestedCoreAction=PianoUsbServiceActionNone;mReport.RequestedResetTarget=0;
+  ClearSelectedBootPath();
   return Request(&mRuntime,PIANO_PRODUCT_ACTION_SIMPLEINIT);
 }
 EFI_STATUS PianoBootPolicyStop(VOID) {
@@ -711,6 +756,7 @@ EFI_STATUS PianoBootPolicyStop(VOID) {
   mReport.IdleKnown=FALSE;
   if(mReport.IdleInstalled){S=gBS->UninstallProtocolInterface(mProtocolHandle,&mIdleGuid,&mIdle);RequireAlive();if(S!=EFI_SUCCESS){mReport.Retained=TRUE;return Exact(S);}mReport.IdleInstalled=FALSE;}
   if(mReport.ProtocolInstalled){S=gBS->UninstallProtocolInterface(mProtocolHandle,&mRuntimeGuid,&mRuntime);RequireAlive();if(S!=EFI_SUCCESS){mReport.Retained=TRUE;return Exact(S);}mReport.ProtocolInstalled=FALSE;}
+  ClearSelectedBootPath();
   if(mExitEvent){S=gBS->CloseEvent(mExitEvent);RequireAlive();if(S!=EFI_SUCCESS){mReport.Retained=TRUE;return Exact(S);}mExitEvent=NULL;}
   mAlive=FALSE;return EFI_SUCCESS;
 }

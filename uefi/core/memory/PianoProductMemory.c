@@ -37,6 +37,7 @@ STATIC CONST CHAR8 *mCaptureStage="not-started",*mDtbStage="not-started";
 STATIC EFI_STATUS mDtbStatus=EFI_NOT_STARTED;
 STATIC UINTN mCaptureIndex=MAX_UINTN,mDtbIndex=MAX_UINTN;
 STATIC BOOLEAN mBusy;
+STATIC BOOLEAN mHighPromoted;
 STATIC UINT64 mMapBuffer[8192];
 STATIC UINTN mMapBytes,mMapStride;
 
@@ -282,6 +283,33 @@ STATIC BOOLEAN HoldingCovers(UINT64 Base,UINT64 Bytes){
   }if(Next==Base)return FALSE;Base=MIN(Next,End);
  }return TRUE;
 }
+STATIC BOOLEAN PromotableRow(CONST EFI_MEMORY_REGION_DESCRIPTOR *R){
+ return R->MemoryType==EfiLoaderData&&!AsciiStrCmp(R->Name,"Piano_DDR_Occupied");
+}
+EFI_STATUS PianoProductMemoryPromoteHighConventional(VOID){
+ if(mHighPromoted)return EFI_SUCCESS;
+ if(mBusy)return EFI_ALREADY_STARTED;
+ if(!Live()||!gBS->FreePages||!gBS->RaiseTPL||!gBS->RestoreTPL)return EFI_UNSUPPORTED;
+ EFI_TPL Tpl=gBS->RaiseTPL(TPL_HIGH_LEVEL);gBS->RestoreTPL(Tpl);
+ if(Tpl!=TPL_APPLICATION)return EFI_UNSUPPORTED;
+ mBusy=TRUE;
+ EFI_STATUS S=Capture();
+ UINTN Promoted=0;
+ if(S==EFI_SUCCESS){
+  for(UINTN I=mCold.NativeCount;I<mCold.Count;++I){
+   CONST EFI_MEMORY_REGION_DESCRIPTOR *R=&mCold.Rows[I];
+   if(!PromotableRow(R))continue;
+   if((R->Address&4095)||(R->Length&4095)||!R->Length)continue;
+   EFI_STATUS Free=gBS->FreePages(R->Address,R->Length/4096);
+   if(Free==EFI_SUCCESS)++Promoted;
+   else DEBUG((DEBUG_WARN,"PIANO_MEMORY_PROMOTE base=%lx bytes=%lx status=%r\n",R->Address,R->Length,Free));
+  }
+  mHighPromoted=TRUE;
+  DEBUG((DEBUG_WARN,"PIANO_MEMORY_PROMOTE_DONE rows=%u\n",(UINT32)Promoted));
+ }
+ mBusy=FALSE;
+ return S;
+}
 STATIC EFI_STATUS Reserved(UINT64 Base,UINT64 Bytes,BOOLEAN Cma,BOOLEAN FinalTree){
  if(!Bytes)return EFI_SUCCESS;if(!Span(Base,Bytes))return CheckResult("reservation-span",EFI_COMPROMISED_DATA);
  for(UINTN I=0;I<mMapBytes/mMapStride;++I){EFI_MEMORY_DESCRIPTOR *D=Descriptor(I);if(!Overlap(Base,Bytes,D->PhysicalStart,D->NumberOfPages*4096))continue;
@@ -290,9 +318,11 @@ STATIC EFI_STATUS Reserved(UINT64 Base,UINT64 Bytes,BOOLEAN Cma,BOOLEAN FinalTre
   if(FinalTree&&Reclaimable(D->Type)){
    UINT64 Begin=MAX(Base,D->PhysicalStart),End=MIN(Base+Bytes,D->PhysicalStart+D->NumberOfPages*4096);
    // An arbitrary active low-heap allocation is not ours to give to a DT
-   // reservation. Only the cold producer's still-exclusive holding span may
-   // supply a new reservation; the standard allocator cannot have reused it.
-   if(D->Type!=EfiLoaderData||!HoldingCovers(Begin,End-Begin))return CheckResult("reservation-owner",EFI_ACCESS_DENIED);
+   // reservation. Only the cold producer's holding span (LoaderData, or
+   // unallocated ConventionalMemory after post-foundation promotion) may
+   // supply a new reservation.
+   BOOLEAN AllowedType=D->Type==EfiLoaderData||(mHighPromoted&&D->Type==EfiConventionalMemory);
+   if(!AllowedType||!HoldingCovers(Begin,End-Begin))return CheckResult("reservation-owner",EFI_ACCESS_DENIED);
   }
   else if(Cma){if(D->Type!=EfiLoaderData&&D->Type!=EfiReservedMemoryType)return CheckResult("reservation-cma",EFI_ACCESS_DENIED);}
   else if(Reclaimable(D->Type))return CheckResult("reservation-reclaimable",EFI_ACCESS_DENIED);
@@ -325,6 +355,11 @@ STATIC EFI_STATUS TablePage(UINT64 Page){
  for(UINTN I=0;I<mCold.NativeCount;++I){CONST EFI_MEMORY_REGION_DESCRIPTOR *R=&mCold.Rows[I];
   if((!AsciiStrCmp(R->Name,"MMU_PageTables")||!AsciiStrCmp(R->Name,"DXE_Heap")||!AsciiStrCmp(R->Name,"DXE_Heap_Upper"))&&
      Page>=R->Address&&Page-R->Address<=R->Length&&4096<=R->Length-(Page-R->Address))Known=TRUE;
+ }
+ if(mHighPromoted){
+  for(UINTN I=mCold.NativeCount;I<mCold.Count;++I){CONST EFI_MEMORY_REGION_DESCRIPTOR *R=&mCold.Rows[I];
+   if(PromotableRow(R)&&Page>=R->Address&&Page-R->Address<=R->Length&&4096<=R->Length-(Page-R->Address))Known=TRUE;
+  }
  }
  EFI_MEMORY_DESCRIPTOR *D=At(Page);
  if(mChecking)mCheck.TableKnown=Known;
@@ -387,14 +422,20 @@ STATIC EFI_STATUS FullMap(UINT64 *Normal){
  if(mChecking)mCheck.Cpu=Cpu;
  if(S!=EFI_SUCCESS)return CheckResult("cpu-read",S);
  if(!CpuGeometry(&Cpu))return CheckResult("cpu-geometry",EFI_UNSUPPORTED);
- // Newly described normal DDR remains the producer's LoaderData allocation.
- // It is not silently made Conventional, even when absent from legacy SMEM.
+ // Newly described normal DDR remains the producer's LoaderData allocation
+ // until PianoProductMemoryPromoteHighConventional() frees non-CMA occupied
+ // rows to EfiConventionalMemory after proprietary DXE init completes.
  for(UINTN I=mCold.NativeCount;I<mCold.Count;++I){CONST EFI_MEMORY_REGION_DESCRIPTOR *R=&mCold.Rows[I];UINT64 Position=R->Address,End=Position+R->Length;
   CheckRange(R->Address,R->Length,I);
+  BOOLEAN Promoted=mHighPromoted&&PromotableRow(R);
   while(Position<End){
    EFI_MEMORY_DESCRIPTOR *D=At(Position);CheckDescriptor(&mCheck.Descriptor,D);
    if(mChecking)mCheck.Position=Position;
-   if(!D||D->Type!=(UINT32)R->MemoryType)return CheckResult("added-row-type",EFI_NOT_READY);
+   if(!D)return CheckResult("added-row-type",EFI_NOT_READY);
+   if(Promoted){
+    if(!Reclaimable(D->Type)&&D->Type!=EfiRuntimeServicesCode&&D->Type!=EfiRuntimeServicesData)
+     return CheckResult("added-row-type",EFI_NOT_READY);
+   }else if(D->Type!=(UINT32)R->MemoryType)return CheckResult("added-row-type",EFI_NOT_READY);
    Position=MIN(End,D->PhysicalStart+D->NumberOfPages*4096);
   }
  }
