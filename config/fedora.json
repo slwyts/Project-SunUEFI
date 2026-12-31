@@ -111,6 +111,8 @@
     "libfprint_version": "1.94.100",
     "libwacom_epoch": "1",
     "libwacom_version": "2.20.0",
+    "bluez_epoch": "1",
+    "bluez_version": "5.88",
     "sensors_epoch": "1"
   },
   "mirror_fallbacks": {

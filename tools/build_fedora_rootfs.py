@@ -210,7 +210,7 @@ def plan(desktop, kernel, source, output, *, kernel_build=None, root=ROOT, resum
     desk_name = cfg['desktops'][desktop]['display_name']
     steps = (
         ['bootstrap signed Fedora 45 ARM64 RPM build root via dnf --installroot',
-         'compile native Mesa 27, Piano sensors, Goodix libfprint and libwacom RPM packages',
+         'compile native Mesa 27, Piano sensors, Goodix libfprint, libwacom and BlueZ RPM packages',
          'export sealed rpm-fedora45 overlay manifest']
         if packages_only else
         [f'bootstrap signed {desk_name} ARM64 rootfs via dnf --installroot',
@@ -472,6 +472,47 @@ def build_fedora_libwacom(rootfs, work, cfg, log):
     return _collect_rpms(out, 'libwacom')
 
 
+def build_fedora_bluez(rootfs, work, cfg, log):
+    """Build patched BlueZ 5.88 (HoG uncached PnP ID + mpris-proxy) RPM for Fedora 45."""
+    from build.distro_common import BLUEZ_SERIES_RELPATH, BLUEZ_VERSION, build_bluez_overlay
+    ov = cfg['overlay_versions']
+    rel = overlay_release.pacman_release('1') + '.fc45'
+    stage = rootfs / 'tmp/fedora-bluez'
+    pkg_root = stage / 'pkg'
+    archive = work / f'bluez-{BLUEZ_VERSION}.tar.xz'
+    run = partial(_run, log=log)
+    build_bluez_overlay(
+        rootfs, stage / 'src', pkg_root,
+        distro_label='Fedora',
+        libexecdir='/usr/libexec/bluetooth',
+        install_deps=lambda: _dnf_guest(rootfs, [
+            'install', 'dbus-devel', 'glib2-devel', 'libical-devel', 'readline-devel',
+            'systemd-devel', 'alsa-lib-devel', 'json-c-devel', 'gcc', 'make',
+            'automake', 'autoconf', 'libtool', 'pkgconf-pkg-config',
+        ], log),
+        run=run,
+        archive=archive,
+        series_path=ROOT / BLUEZ_SERIES_RELPATH,
+        run_tests=True,
+    )
+    out = work / 'bluez'
+    out.mkdir(parents=True, exist_ok=True)
+    build_rpm(
+        out, pkg_root,
+        name='bluez',
+        epoch=ov['bluez_epoch'],
+        version=ov['bluez_version'],
+        release=rel,
+        arch='aarch64',
+        summary='Bluetooth protocol stack with Focus Pen HoG PnP ID fix',
+        license_id='GPL-2.0-or-later',
+        auto_provides=True,
+        provides=(f"bluez = {ov['bluez_epoch']}:{ov['bluez_version']}-{rel}",),
+    )
+    shutil.rmtree(stage)
+    return _collect_rpms(out, 'bluez')
+
+
 def build_fedora_fingerprint(rootfs, work, cfg, kernel_source, kernel_build, commit, log):
     """Build Goodix UIO libfprint RPM for Fedora 45."""
     from build_piano_fingerprint import prepare_desktop_backend, source as fp_source
@@ -634,6 +675,7 @@ def execute(record):
             for name, fn in (
                 ('mesa', lambda: build_fedora_mesa(rootfs, work, cfg, log)),
                 ('libwacom', lambda: build_fedora_libwacom(rootfs, work, cfg, log)),
+                ('bluez', lambda: build_fedora_bluez(rootfs, work, cfg, log)),
                 ('fingerprint', lambda: build_fedora_fingerprint(
                     rootfs, work, cfg, source, kernel_build, kernel_manifest['source_commit'], log)),
                 ('sensors', lambda: build_fedora_sensors(rootfs, work, cfg, rel_cfg, log)),
@@ -668,6 +710,7 @@ def execute(record):
             for fn in (
                 lambda: build_fedora_mesa(rootfs, work, cfg, log),
                 lambda: build_fedora_libwacom(rootfs, work, cfg, log),
+                lambda: build_fedora_bluez(rootfs, work, cfg, log),
                 lambda: build_fedora_fingerprint(
                     rootfs, work, cfg, source, kernel_build, kernel_manifest['source_commit'], log),
                 lambda: build_fedora_sensors(rootfs, work, cfg, rel_cfg, log),

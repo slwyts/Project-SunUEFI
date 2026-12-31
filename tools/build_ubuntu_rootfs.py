@@ -208,7 +208,7 @@ def plan(kernel, source, output, *, kernel_build=None, root=ROOT, resume=False,
 
     steps = (
         ['bootstrap signed Ubuntu 26.10 (stonking) ARM64 package builder',
-         'compile native Mesa 27, Piano sensors, Goodix libfprint and libwacom .deb packages',
+         'compile native Mesa 27, Piano sensors, Goodix libfprint, libwacom and BlueZ .deb packages',
          'export sealed apt-ubuntu package manifest']
         if packages_only else
         ['bootstrap signed Ubuntu 26.10 (stonking) ARM64 rootfs via debootstrap',
@@ -481,6 +481,53 @@ def build_ubuntu_libwacom(rootfs, work, log):
     return _collect_debs(out, 'libwacom')
 
 
+def build_ubuntu_bluez(rootfs, work, log):
+    """Build patched BlueZ 5.88 (HoG uncached PnP ID + mpris-proxy) .deb for Ubuntu 26.10."""
+    from build.distro_common import BLUEZ_SERIES_RELPATH, BLUEZ_VERSION, build_bluez_overlay
+    stage = rootfs / 'tmp/ubuntu-bluez'
+    pkg_root = stage / 'pkg'
+    archive = work / f'bluez-{BLUEZ_VERSION}.tar.xz'
+    run = partial(_run, log=log)
+    build_bluez_overlay(
+        rootfs, stage / 'src', pkg_root,
+        distro_label='Ubuntu',
+        libexecdir='/usr/libexec/bluetooth',
+        install_deps=lambda: _guest_apt(rootfs, ['build-dep', '-y', 'bluez'], log),
+        run=run,
+        archive=archive,
+        series_path=ROOT / BLUEZ_SERIES_RELPATH,
+        run_tests=True,
+    )
+    version = overlay_release.debian_version(f'{BLUEZ_VERSION}-0ubuntu1+sunuefi1')
+    debian_dir = pkg_root / 'DEBIAN'
+    debian_dir.mkdir(parents=True, exist_ok=True)
+    (debian_dir / 'control').write_text(
+        'Package: bluez\n'
+        f'Version: {version}\n'
+        'Section: admin\n'
+        'Priority: optional\n'
+        'Architecture: arm64\n'
+        'Maintainer: Project SunUEFI <mengslwyts@gmail.com>\n'
+        'Depends: libc6, libdbus-1-3, libglib2.0-0t64 | libglib2.0-0, libudev1, '
+        'libasound2t64 | libasound2, dbus, kmod, udev\n'
+        'Description: Bluetooth protocol stack with Focus Pen HoG PnP ID fix\n'
+        ' Built from BlueZ 5.88 with Project-SunUEFI Focus Pen and mpris-proxy patches.\n',
+        encoding='utf-8',
+    )
+    (debian_dir / 'conffiles').write_text(
+        '/etc/bluetooth/main.conf\n'
+        '/etc/bluetooth/input.conf\n'
+        '/etc/bluetooth/network.conf\n',
+        encoding='utf-8',
+    )
+    out = work / 'bluez'
+    out.mkdir(parents=True, exist_ok=True)
+    deb_path = out / f'bluez_{version}_arm64.deb'
+    run(['dpkg-deb', '--root-owner-group', '--build', str(pkg_root), str(deb_path)])
+    shutil.rmtree(stage)
+    return _collect_debs(out, 'bluez')
+
+
 
 def _control_stanzas(text):
     """Split a debian/control file into paragraphs, keeping the trailing layout."""
@@ -696,6 +743,7 @@ def execute(record):
                 ('mesa', lambda: build_ubuntu_mesa(rootfs, work, log)),
                 ('sensors', lambda: build_ubuntu_sensors(rootfs, work, rel_cfg, log)),
                 ('libwacom', lambda: build_ubuntu_libwacom(rootfs, work, log)),
+                ('bluez', lambda: build_ubuntu_bluez(rootfs, work, log)),
                 ('fingerprint', lambda: build_ubuntu_fingerprint(
                     rootfs, work, cfg, source, kernel_build, kernel_manifest['source_commit'], log)),
             ):
@@ -745,6 +793,7 @@ def execute(record):
                 lambda: build_ubuntu_mesa(rootfs, work, log),
                 lambda: build_ubuntu_sensors(rootfs, work, rel_cfg, log),
                 lambda: build_ubuntu_libwacom(rootfs, work, log),
+                lambda: build_ubuntu_bluez(rootfs, work, log),
                 lambda: build_ubuntu_fingerprint(
                     rootfs, work, cfg, source, kernel_build, kernel_manifest['source_commit'], log),
             ):
