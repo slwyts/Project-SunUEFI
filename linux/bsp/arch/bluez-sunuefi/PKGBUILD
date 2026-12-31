@@ -2,7 +2,7 @@
 # Build only the daemon package; keep its paths and boot integration unchanged.
 pkgname=bluez-sunuefi
 pkgver=5.88
-pkgrel=1.1
+pkgrel=1.2
 pkgdesc='Bluetooth protocol stack daemon with the HID-over-GATT identity fix'
 arch=(aarch64)
 url='https://www.bluez.org/'
@@ -58,7 +58,7 @@ package() {
   install -Dm755 src/bluetoothd "$pkgdir/usr/lib/bluetooth/bluetoothd"
   install -Dm644 -t "$pkgdir/etc/bluetooth" src/main.conf \
     profiles/input/input.conf profiles/network/network.conf
-  chmod 555 "$pkgdir/etc/bluetooth"
+  chmod 755 "$pkgdir/etc/bluetooth"
   install -Dm644 src/bluetooth.service "$pkgdir/usr/lib/systemd/system/bluetooth.service"
   install -Dm644 src/org.bluez.service "$pkgdir/usr/share/dbus-1/system-services/org.bluez.service"
   install -Dm644 src/bluetooth.conf "$pkgdir/usr/share/dbus-1/system.d/bluetooth.conf"

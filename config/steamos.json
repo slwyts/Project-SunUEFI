@@ -61,6 +61,7 @@
   },
   "desktop_packages": [
     "base-devel", "sddm", "openssh", "bluez", "bluez-utils", "networkmanager",
+    "wireless-regdb",
     "wpa_supplicant", "alsa-utils", "pipewire", "pipewire-pulse", "wireplumber", "python",
     "python-gobject", "polkit", "erofs-utils", "rsync", "chromium", "protobuf-c", "libglvnd",
     "bluez-qt", "networkmanager-qt", "modemmanager-qt", "bluedevil", "plasma-nm",

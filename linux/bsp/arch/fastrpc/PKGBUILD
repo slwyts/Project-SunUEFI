@@ -1,6 +1,6 @@
 pkgname=fastrpc
 pkgver=1.0.7
-pkgrel=1
+pkgrel=2
 pkgdesc='Qualcomm FastRPC userspace and DSP services'
 arch=(aarch64)
 url='https://github.com/quic/fastrpc'
@@ -25,5 +25,7 @@ build() {
 package() {
   cd "fastrpc-$_commit"
   make DESTDIR="$pkgdir" install
+  sed -i 's/^\(RestartPreventExitStatus=[^#]*[^#[:space:]]\)[[:space:]]*#.*/\1/' \
+    "$pkgdir/usr/lib/systemd/system"/adsprpcd*.service
   install -Dm644 LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

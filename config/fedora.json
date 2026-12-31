@@ -34,6 +34,7 @@
     "openssh-server",
     "NetworkManager",
     "NetworkManager-wifi",
+    "wireless-regdb",
     "wpa_supplicant",
     "bluez",
     "pipewire",
