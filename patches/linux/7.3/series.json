@@ -11,8 +11,8 @@
   "kernel_version": "7.3.11",
   "base_commit": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f",
   "base_tree": "b09639ffdbb53904a8c7fa51f19afbbc1db3f165",
-  "target_tree": "16fec81d538268017df1007f394174dcf41ebb22",
-  "original_target_commit": "2366e6dadb261b7c4baf2c894a9b05bff7a898ed",
+  "target_tree": "0b357cce1bf63dee4e4e3f86ce30324bdb5adbde",
+  "original_target_commit": "aeee5b0b55c6c485fbfb603ac3278d91c45547c3",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7323,6 +7323,58 @@
       "original_parent": "96903e3f00e0352e101f3a0ad82488ded3c987ae",
       "committer_date": "2026-12-31T00:00:00+08:00",
       "tree": "16fec81d538268017df1007f394174dcf41ebb22"
+    },
+    {
+      "file": "0778-LOCAL-arm64-dts-qcom-sm8750-piano-add-smp2p-sleepstate.patch",
+      "sha256": "0e40c3192942d912e2524a108faa6ecdc880abdb7586c07059e1e4d0b7078082",
+      "original_commit": "9d3afbdaf92152e0200bcbe8725bd5789614e7c5",
+      "original_parent": "2366e6dadb261b7c4baf2c894a9b05bff7a898ed",
+      "committer_date": "2027-01-01T03:35:00+08:00",
+      "tree": "ed4a915201d77323671fb325d89eba37782dd4a0",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Upstream sm8750-xiaomi-piano.dts defines the smp2p-sleepstate node and smp2p-adsp sleepstate entries."
+      }
+    },
+    {
+      "file": "0779-LOCAL-arm64-dts-qcom-sm8750-piano-framebuffer-disp-axi-clk.patch",
+      "sha256": "61db52d2279f1d0abd96fd541c47da0218cfeb46d8972394c90f870f667f97a9",
+      "original_commit": "4c607c96cc77077b5df7e0fe52aba48bc315e2b4",
+      "original_parent": "9d3afbdaf92152e0200bcbe8725bd5789614e7c5",
+      "committer_date": "2027-01-01T03:35:01+08:00",
+      "tree": "9d38f652e3a1069b5ca6a328bb3809ea912ec930",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Upstream sm8750-xiaomi-piano.dts attaches GCC_DISP_HF_AXI_CLK to /chosen/framebuffer@fc800000."
+      }
+    },
+    {
+      "file": "0780-LOCAL-PCI-qcom-align-sm8750-aux-clk-and-l1ss-threshold.patch",
+      "sha256": "6c7f1dae91ec3f0326eb883768962cd5a942ecb583c9102c174fd900fedea374",
+      "original_commit": "5eb7a16f9387600fa9707f92bcb7facc6657d3ac",
+      "original_parent": "4c607c96cc77077b5df7e0fe52aba48bc315e2b4",
+      "committer_date": "2027-01-01T03:35:02+08:00",
+      "tree": "36b939e6b4f5c4eb554e2b259cb95d348c007393",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Upstream pcie-qcom.c programs AUX_CLK_FREQ_REG and the 153.6 us L1.2 LTR threshold for qcom,pcie-sm8750."
+      }
+    },
+    {
+      "file": "0781-LOCAL-wifi-ath12k-enable-peach-beacon-and-mcast-filtering.patch",
+      "sha256": "1e04bbebeacca99fb1cbfafec4fa6370dfa7f351bec8dfaf8b89f84dc95b966b",
+      "original_commit": "aeee5b0b55c6c485fbfb603ac3278d91c45547c3",
+      "original_parent": "5eb7a16f9387600fa9707f92bcb7facc6657d3ac",
+      "committer_date": "2027-01-01T03:35:03+08:00",
+      "tree": "0b357cce1bf63dee4e4e3f86ce30324bdb5adbde",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Upstream ath12k implements WMI beacon change filtering and 32-entry multicast filter sync for PEACH."
+      }
     }
   ],
   "provenance": {

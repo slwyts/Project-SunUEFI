@@ -1,0 +1,530 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <mengslwyts@gmail.com>
+Date: Fri, 1 Jan 2027 03:35:03 +0800
+Subject: [PATCH] wifi: ath12k: enable PEACH beacon change and multicast
+ filtering
+
+Enable WMI_ADD_BCN_FILTER_CMDID / WMI_RMV_BCN_FILTER_CMDID on ordinary
+associated PEACH STA links (removed during scan, disassoc, and interface
+removal) while keeping IEEE80211_HW_CONNECTION_MONITOR clear so mac80211
+CQM continues to work.
+
+Also sync up to 32 mac80211 multicast addresses via
+WMI_SET_MULTIPLE_MCAST_FILTER_CMDID and toggle
+WMI_CONFIG_ENHANCED_MCAST_FILTER_CMDID, clearing filters on overflow or
+FIF_ALLMULTI.
+
+Signed-off-by: slwyts <mengslwyts@gmail.com>
+---
+ drivers/net/wireless/ath/ath12k/core.h     |   4 +
+ drivers/net/wireless/ath/ath12k/mac.c      | 157 ++++++++++++++++++++
+ drivers/net/wireless/ath/ath12k/mac.h      |   2 +
+ drivers/net/wireless/ath/ath12k/wifi7/hw.c |   1 +
+ drivers/net/wireless/ath/ath12k/wmi.c      | 159 +++++++++++++++++++++
+ drivers/net/wireless/ath/ath12k/wmi.h      |  43 ++++++
+ 6 files changed, 366 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
+index 78dd7bd9f..386c2d4c6 100644
+--- a/drivers/net/wireless/ath/ath12k/core.h
++++ b/drivers/net/wireless/ath/ath12k/core.h
+@@ -347,6 +347,7 @@ struct ath12k_link_vif {
+ 	bool pairwise_key_done;
+ 	u16 num_stations;
+ 	bool is_csa_in_progress;
++	bool bcn_filter_enabled;
+ 	struct wiphy_work bcn_tx_work;
+ 
+ 	bool set_wds_vdev_param;
+@@ -650,6 +651,9 @@ struct ath12k {
+ 
+ 	unsigned long dev_flags;
+ 	unsigned int filter_flags;
++	u8 mcast_addrs[32][ETH_ALEN];
++	u8 mcast_addr_count;
++	bool mcast_filter_overflow;
+ 	u32 min_tx_power;
+ 	u32 max_tx_power;
+ 	u32 txpower_limit_2g;
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+index bb482983d..1781ff12c 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -3923,6 +3923,111 @@ static int ath12k_mac_peer_assoc(struct ath12k *ar,
+ 	return 0;
+ }
+ 
++static bool ath12k_mac_bcn_filter_eligible(struct ath12k *ar,
++					   struct ath12k_link_vif *arvif)
++{
++	struct ath12k_vif *ahvif = arvif->ahvif;
++
++	return ar->ab->hw_rev == ATH12K_HW_PEACH_HW20 &&
++	       test_bit(WMI_TLV_SERVICE_BCN_FILTER, ar->ab->wmi_ab.svc_map) &&
++	       ahvif->vdev_type == WMI_VDEV_TYPE_STA &&
++	       ahvif->vdev_subtype == WMI_VDEV_SUBTYPE_NONE &&
++	       !ahvif->vif->p2p && !ieee80211_vif_is_mld(ahvif->vif);
++}
++
++static void ath12k_mac_enable_bcn_filter(struct ath12k *ar,
++					 struct ath12k_link_vif *arvif)
++{
++	static const u8 monitored_ies[] = {
++		WLAN_EID_COUNTRY, WLAN_EID_EDCA_PARAM_SET,
++		WLAN_EID_PWR_CONSTRAINT, WLAN_EID_TPC_REPORT,
++		WLAN_EID_CHANNEL_SWITCH, WLAN_EID_QUIET,
++		WLAN_EID_ERP_INFO, WLAN_EID_RSN,
++		WLAN_EID_EXT_CHANSWITCH_ANN, WLAN_EID_HT_OPERATION,
++		WLAN_EID_EXT_CAPABILITY, WLAN_EID_VHT_OPERATION,
++		WLAN_EID_CHANNEL_SWITCH_WRAPPER, WLAN_EID_VENDOR_SPECIFIC,
++	};
++	static const u8 monitored_ext_ies[] = {
++		WLAN_EID_EXT_HE_OPERATION, WLAN_EID_EXT_HE_MU_EDCA,
++		WLAN_EID_EXT_EHT_OPERATION,
++	};
++	u32 ie_map[ATH12K_BCN_FLT_MAX_ELEMS_IE_LIST] = {};
++	u32 ext_ie_map[ATH12K_BCN_FLT_MAX_ELEMS_IE_LIST] = {};
++	size_t i;
++	bool scan_idle;
++	int ret;
++
++	if (!ath12k_mac_bcn_filter_eligible(ar, arvif) ||
++	    arvif->bcn_filter_enabled || !arvif->is_up ||
++	    arvif->is_csa_in_progress)
++		return;
++
++	spin_lock_bh(&ar->data_lock);
++	scan_idle = ar->scan.state == ATH12K_SCAN_IDLE;
++	spin_unlock_bh(&ar->data_lock);
++	if (!scan_idle)
++		return;
++
++	for (i = 0; i < ARRAY_SIZE(monitored_ies); i++)
++		ie_map[monitored_ies[i] / 32] |= BIT(monitored_ies[i] % 32);
++	for (i = 0; i < ARRAY_SIZE(monitored_ext_ies); i++)
++		ext_ie_map[monitored_ext_ies[i] / 32] |= BIT(monitored_ext_ies[i] % 32);
++
++	ret = ath12k_wmi_add_bcn_filter_cmd(ar, arvif->vdev_id,
++					    ie_map, ext_ie_map);
++	if (!ret)
++		arvif->bcn_filter_enabled = true;
++}
++
++static void ath12k_mac_disable_bcn_filter(struct ath12k *ar,
++					  struct ath12k_link_vif *arvif)
++{
++	if (!arvif->bcn_filter_enabled)
++		return;
++
++	ath12k_wmi_rmv_bcn_filter_cmd(ar, arvif->vdev_id);
++	arvif->bcn_filter_enabled = false;
++}
++
++static void ath12k_mac_sync_mcast_filter(struct ath12k *ar,
++					 struct ath12k_link_vif *arvif)
++{
++	u8 addrs[ATH12K_MCAST_FILTER_MAX_ADDRS][ETH_ALEN];
++	bool overflow, allmulti, enable_enh;
++	u8 count;
++
++	if (ar->ab->hw_rev != ATH12K_HW_PEACH_HW20 ||
++	    arvif->ahvif->vdev_type != WMI_VDEV_TYPE_STA ||
++	    !arvif->is_up ||
++	    !test_bit(WMI_TLV_SERVICE_MULTIPLE_MCAST_FILTER_SET,
++		      ar->ab->wmi_ab.svc_map))
++		return;
++
++	spin_lock_bh(&ar->data_lock);
++	count = ar->mcast_addr_count;
++	overflow = ar->mcast_filter_overflow;
++	if (count)
++		memcpy(addrs, ar->mcast_addrs, count * ETH_ALEN);
++	spin_unlock_bh(&ar->data_lock);
++
++	allmulti = !!(ar->filter_flags & FIF_ALLMULTI);
++	enable_enh = !overflow && !allmulti && count > 0;
++
++	if (test_bit(WMI_TLV_SERVICE_ENHANCED_MCAST_FILTER,
++		     ar->ab->wmi_ab.svc_map))
++		ath12k_wmi_config_enhanced_mcast_filter_cmd(ar, arvif->vdev_id,
++							    enable_enh);
++
++	if (enable_enh)
++		ath12k_wmi_set_multiple_mcast_filter_cmd(ar, arvif->vdev_id,
++							 WMI_MULTIPLE_MCAST_FILTER_SET,
++							 addrs, count);
++	else
++		ath12k_wmi_set_multiple_mcast_filter_cmd(ar, arvif->vdev_id,
++							 WMI_MULTIPLE_MCAST_FILTER_CLEAR,
++							 NULL, 0);
++}
++
+ static void ath12k_bss_assoc(struct ath12k *ar,
+ 			     struct ath12k_link_vif *arvif,
+ 			     struct ieee80211_bss_conf *bss_conf)
+@@ -4083,6 +4188,9 @@ static void ath12k_bss_assoc(struct ath12k *ar,
+ 	    ahvif->vdev_type == WMI_VDEV_TYPE_STA &&
+ 	    ahvif->vdev_subtype == WMI_VDEV_SUBTYPE_NONE)
+ 		ath12k_mac_11d_scan_stop_all(ar->ab);
++
++	ath12k_mac_enable_bcn_filter(ar, arvif);
++	ath12k_mac_sync_mcast_filter(ar, arvif);
+ }
+ 
+ static void ath12k_bss_disassoc(struct ath12k *ar,
+@@ -4095,6 +4203,8 @@ static void ath12k_bss_disassoc(struct ath12k *ar,
+ 	ath12k_dbg(ar->ab, ATH12K_DBG_MAC, "mac vdev %i disassoc bssid %pM\n",
+ 		   arvif->vdev_id, arvif->bssid);
+ 
++	ath12k_mac_disable_bcn_filter(ar, arvif);
++
+ 	ret = ath12k_wmi_vdev_down(ar, arvif->vdev_id);
+ 	if (ret)
+ 		ath12k_warn(ar->ab, "failed to down vdev %i: %d\n",
+@@ -5434,6 +5544,9 @@ static void ath12k_scan_vdev_clean_work(struct wiphy *wiphy, struct wiphy_work *
+ 	ar->scan_channel = NULL;
+ 	ar->scan.roc_freq = 0;
+ 	spin_unlock_bh(&ar->data_lock);
++
++	list_for_each_entry(arvif, &ar->arvifs, list)
++		ath12k_mac_enable_bcn_filter(ar, arvif);
+ }
+ 
+ static int ath12k_start_scan(struct ath12k *ar,
+@@ -5895,6 +6008,13 @@ static int ath12k_mac_initiate_hw_scan(struct ieee80211_hw *hw,
+ 	for (i = 0; i < arg->num_chan; i++)
+ 		arg->chan_list[i] = chan_list[i]->center_freq;
+ 
++	{
++		struct ath12k_link_vif *bcn_arvif;
++
++		list_for_each_entry(bcn_arvif, &ar->arvifs, list)
++			ath12k_mac_disable_bcn_filter(ar, bcn_arvif);
++	}
++
+ 	ret = ath12k_start_scan(ar, arg);
+ 	if (ret) {
+ 		if (ret == -EBUSY)
+@@ -5906,6 +6026,12 @@ static int ath12k_mac_initiate_hw_scan(struct ieee80211_hw *hw,
+ 		spin_lock_bh(&ar->data_lock);
+ 		ar->scan.state = ATH12K_SCAN_IDLE;
+ 		spin_unlock_bh(&ar->data_lock);
++		{
++			struct ath12k_link_vif *bcn_arvif;
++
++			list_for_each_entry(bcn_arvif, &ar->arvifs, list)
++				ath12k_mac_enable_bcn_filter(ar, bcn_arvif);
++		}
+ 		goto exit;
+ 	}
+ 
+@@ -11217,6 +11343,7 @@ void ath12k_mac_op_remove_interface(struct ieee80211_hw *hw,
+ 			spin_unlock_bh(&ar->data_lock);
+ 		}
+ 
++		ath12k_mac_disable_bcn_filter(ar, arvif);
+ 		ath12k_mac_remove_link_interface(hw, arvif);
+ 		ath12k_mac_unassign_link_vif(arvif);
+ 	}
+@@ -11234,12 +11361,39 @@ EXPORT_SYMBOL(ath12k_mac_op_remove_interface);
+ 	FIF_PROBE_REQ |				\
+ 	FIF_FCSFAIL)
+ 
++u64 ath12k_mac_op_prepare_multicast(struct ieee80211_hw *hw,
++				    struct netdev_hw_addr_list *mc_list)
++{
++	struct ath12k_hw *ah = ath12k_hw_to_ah(hw);
++	struct netdev_hw_addr *ha;
++	struct ath12k *ar;
++	u8 count = 0;
++	bool overflow = false;
++
++	ar = ath12k_ah_to_ar(ah, 0);
++	spin_lock_bh(&ar->data_lock);
++	netdev_hw_addr_list_for_each(ha, mc_list) {
++		if (count >= ATH12K_MCAST_FILTER_MAX_ADDRS) {
++			overflow = true;
++			break;
++		}
++		ether_addr_copy(ar->mcast_addrs[count++], ha->addr);
++	}
++	ar->mcast_addr_count = count;
++	ar->mcast_filter_overflow = overflow;
++	spin_unlock_bh(&ar->data_lock);
++
++	return overflow ? ATH12K_MCAST_FILTER_MAX_ADDRS + 1 : count;
++}
++EXPORT_SYMBOL(ath12k_mac_op_prepare_multicast);
++
+ void ath12k_mac_op_configure_filter(struct ieee80211_hw *hw,
+ 				    unsigned int changed_flags,
+ 				    unsigned int *total_flags,
+ 				    u64 multicast)
+ {
+ 	struct ath12k_hw *ah = ath12k_hw_to_ah(hw);
++	struct ath12k_link_vif *arvif;
+ 	struct ath12k *ar;
+ 
+ 	lockdep_assert_wiphy(hw->wiphy);
+@@ -11248,6 +11402,9 @@ void ath12k_mac_op_configure_filter(struct ieee80211_hw *hw,
+ 
+ 	*total_flags &= SUPPORTED_FILTERS;
+ 	ar->filter_flags = *total_flags;
++
++	list_for_each_entry(arvif, &ar->arvifs, list)
++		ath12k_mac_sync_mcast_filter(ar, arvif);
+ }
+ EXPORT_SYMBOL(ath12k_mac_op_configure_filter);
+ 
+diff --git a/drivers/net/wireless/ath/ath12k/mac.h b/drivers/net/wireless/ath/ath12k/mac.h
+index ae44ebfd9..4cd215224 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.h
++++ b/drivers/net/wireless/ath/ath12k/mac.h
+@@ -232,6 +232,8 @@ ath12k_mac_op_change_vif_links
+ 			 struct ieee80211_vif *vif,
+ 			 u16 old_links, u16 new_links,
+ 			 struct ieee80211_bss_conf *ol[IEEE80211_MLD_MAX_NUM_LINKS]);
++u64 ath12k_mac_op_prepare_multicast(struct ieee80211_hw *hw,
++				    struct netdev_hw_addr_list *mc_list);
+ void ath12k_mac_op_configure_filter(struct ieee80211_hw *hw,
+ 				    unsigned int changed_flags,
+ 				    unsigned int *total_flags,
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hw.c b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+index cf2c8c7b2..446e3c82d 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+@@ -1272,6 +1272,7 @@ static const struct ieee80211_ops ath12k_ops_wifi7 = {
+ 	.link_info_changed              = ath12k_mac_op_link_info_changed,
+ 	.vif_cfg_changed		= ath12k_mac_op_vif_cfg_changed,
+ 	.change_vif_links               = ath12k_mac_op_change_vif_links,
++	.prepare_multicast		= ath12k_mac_op_prepare_multicast,
+ 	.configure_filter		= ath12k_mac_op_configure_filter,
+ 	.hw_scan                        = ath12k_mac_op_hw_scan,
+ 	.cancel_hw_scan                 = ath12k_mac_op_cancel_hw_scan,
+diff --git a/drivers/net/wireless/ath/ath12k/wmi.c b/drivers/net/wireless/ath/ath12k/wmi.c
+index 1bc721b3c..8d9b1c61f 100644
+--- a/drivers/net/wireless/ath/ath12k/wmi.c
++++ b/drivers/net/wireless/ath/ath12k/wmi.c
+@@ -1857,6 +1857,165 @@ int ath12k_wmi_send_set_ap_ps_param_cmd(struct ath12k *ar, u8 *peer_addr,
+ 	return ret;
+ }
+ 
++int ath12k_wmi_add_bcn_filter_cmd(struct ath12k *ar, u32 vdev_id,
++				  const u32 *ie_map, const u32 *ext_ie_map)
++{
++	struct ath12k_wmi_pdev *wmi = ar->wmi;
++	struct wmi_add_bcn_filter_cmd *cmd;
++	struct wmi_tlv *tlv;
++	struct sk_buff *skb;
++	__le32 *dst;
++	void *ptr;
++	int i, len, map_bytes, ret;
++
++	map_bytes = ATH12K_BCN_FLT_MAX_ELEMS_IE_LIST * sizeof(__le32);
++	len = sizeof(*cmd) + 2 * (TLV_HDR_SIZE + map_bytes);
++
++	skb = ath12k_wmi_alloc_skb(wmi->wmi_ab, len);
++	if (!skb)
++		return -ENOMEM;
++
++	ptr = skb->data;
++	cmd = ptr;
++	cmd->tlv_header = ath12k_wmi_tlv_cmd_hdr(WMI_TAG_ADD_BCN_FILTER_CMD,
++						 sizeof(*cmd));
++	cmd->vdev_id = cpu_to_le32(vdev_id);
++	ptr += sizeof(*cmd);
++
++	tlv = ptr;
++	tlv->header = ath12k_wmi_tlv_hdr(WMI_TAG_ARRAY_UINT32, map_bytes);
++	dst = (__le32 *)tlv->value;
++	for (i = 0; i < ATH12K_BCN_FLT_MAX_ELEMS_IE_LIST; i++)
++		dst[i] = cpu_to_le32(ie_map ? ie_map[i] : 0);
++	ptr += TLV_HDR_SIZE + map_bytes;
++
++	tlv = ptr;
++	tlv->header = ath12k_wmi_tlv_hdr(WMI_TAG_ARRAY_UINT32, map_bytes);
++	dst = (__le32 *)tlv->value;
++	for (i = 0; i < ATH12K_BCN_FLT_MAX_ELEMS_IE_LIST; i++)
++		dst[i] = cpu_to_le32(ext_ie_map ? ext_ie_map[i] : 0);
++
++	ret = ath12k_wmi_cmd_send(wmi, skb, WMI_ADD_BCN_FILTER_CMDID);
++	if (ret) {
++		ath12k_warn(ar->ab,
++			    "failed to send WMI_ADD_BCN_FILTER_CMDID: %d\n", ret);
++		dev_kfree_skb(skb);
++	}
++
++	return ret;
++}
++
++int ath12k_wmi_rmv_bcn_filter_cmd(struct ath12k *ar, u32 vdev_id)
++{
++	struct ath12k_wmi_pdev *wmi = ar->wmi;
++	struct wmi_rmv_bcn_filter_cmd *cmd;
++	struct sk_buff *skb;
++	int ret;
++
++	skb = ath12k_wmi_alloc_skb(wmi->wmi_ab, sizeof(*cmd));
++	if (!skb)
++		return -ENOMEM;
++
++	cmd = (struct wmi_rmv_bcn_filter_cmd *)skb->data;
++	cmd->tlv_header = ath12k_wmi_tlv_cmd_hdr(WMI_TAG_RMV_BCN_FILTER_CMD,
++						 sizeof(*cmd));
++	cmd->vdev_id = cpu_to_le32(vdev_id);
++
++	ret = ath12k_wmi_cmd_send(wmi, skb, WMI_RMV_BCN_FILTER_CMDID);
++	if (ret) {
++		ath12k_warn(ar->ab,
++			    "failed to send WMI_RMV_BCN_FILTER_CMDID: %d\n", ret);
++		dev_kfree_skb(skb);
++	}
++
++	return ret;
++}
++
++int ath12k_wmi_config_enhanced_mcast_filter_cmd(struct ath12k *ar,
++						u32 vdev_id, bool enable)
++{
++	struct ath12k_wmi_pdev *wmi = ar->wmi;
++	struct wmi_config_enhanced_mcast_filter_cmd *cmd;
++	struct sk_buff *skb;
++	int ret;
++
++	skb = ath12k_wmi_alloc_skb(wmi->wmi_ab, sizeof(*cmd));
++	if (!skb)
++		return -ENOMEM;
++
++	cmd = (struct wmi_config_enhanced_mcast_filter_cmd *)skb->data;
++	cmd->tlv_header =
++		ath12k_wmi_tlv_cmd_hdr(WMI_TAG_CONFIG_ENHANCED_MCAST_FILTER,
++				       sizeof(*cmd));
++	cmd->vdev_id = cpu_to_le32(vdev_id);
++	cmd->enable = cpu_to_le32(enable ? 1 : 0);
++
++	ret = ath12k_wmi_cmd_send(wmi, skb,
++				  WMI_CONFIG_ENHANCED_MCAST_FILTER_CMDID);
++	if (ret) {
++		ath12k_warn(ar->ab,
++			    "failed to send WMI_CONFIG_ENHANCED_MCAST_FILTER_CMDID: %d\n",
++			    ret);
++		dev_kfree_skb(skb);
++	}
++
++	return ret;
++}
++
++int ath12k_wmi_set_multiple_mcast_filter_cmd(struct ath12k *ar,
++					     u32 vdev_id,
++					     enum ath12k_wmi_mcast_filter_op op,
++					     const u8 addrs[][ETH_ALEN],
++					     u32 num_addrs)
++{
++	struct ath12k_wmi_pdev *wmi = ar->wmi;
++	struct wmi_set_multiple_mcast_filter_cmd *cmd;
++	struct ath12k_wmi_mac_addr_params *mac_list;
++	struct wmi_tlv *tlv;
++	struct sk_buff *skb;
++	int list_bytes, len, ret;
++	u32 i;
++
++	if (num_addrs > ATH12K_MCAST_FILTER_MAX_ADDRS)
++		return -EINVAL;
++
++	list_bytes = num_addrs * sizeof(*mac_list);
++	len = sizeof(*cmd) + TLV_HDR_SIZE + list_bytes;
++
++	skb = ath12k_wmi_alloc_skb(wmi->wmi_ab, len);
++	if (!skb)
++		return -ENOMEM;
++
++	cmd = (struct wmi_set_multiple_mcast_filter_cmd *)skb->data;
++	cmd->tlv_header =
++		ath12k_wmi_tlv_cmd_hdr(WMI_TAG_SET_MULTIPLE_MCAST_FILTER_CMD,
++				       sizeof(*cmd));
++	cmd->vdev_id = cpu_to_le32(vdev_id);
++	cmd->operation = cpu_to_le32(op);
++	cmd->num_mcastaddrs = cpu_to_le32(num_addrs);
++
++	tlv = (struct wmi_tlv *)(skb->data + sizeof(*cmd));
++	tlv->header = ath12k_wmi_tlv_hdr(WMI_TAG_ARRAY_FIXED_STRUCT,
++					 list_bytes);
++	mac_list = (struct ath12k_wmi_mac_addr_params *)tlv->value;
++	for (i = 0; i < num_addrs; i++) {
++		ether_addr_copy(mac_list[i].addr, addrs[i]);
++		mac_list[i].padding[0] = 0;
++		mac_list[i].padding[1] = 0;
++	}
++
++	ret = ath12k_wmi_cmd_send(wmi, skb,
++				  WMI_SET_MULTIPLE_MCAST_FILTER_CMDID);
++	if (ret) {
++		ath12k_warn(ar->ab,
++			    "failed to send WMI_SET_MULTIPLE_MCAST_FILTER_CMDID: %d\n",
++			    ret);
++		dev_kfree_skb(skb);
++	}
++
++	return ret;
++}
++
+ int ath12k_wmi_set_sta_ps_param(struct ath12k *ar, u32 vdev_id,
+ 				u32 param, u32 param_value)
+ {
+diff --git a/drivers/net/wireless/ath/ath12k/wmi.h b/drivers/net/wireless/ath/ath12k/wmi.h
+index 295414e37..998955fbb 100644
+--- a/drivers/net/wireless/ath/ath12k/wmi.h
++++ b/drivers/net/wireless/ath/ath12k/wmi.h
+@@ -6579,6 +6579,49 @@ int ath12k_wmi_send_peer_create_cmd(struct ath12k *ar,
+ int ath12k_wmi_vdev_set_param_cmd(struct ath12k *ar, u32 vdev_id,
+ 				  u32 param_id, u32 param_value);
+ 
++#define ATH12K_BCN_FLT_MAX_ELEMS_IE_LIST	8
++#define ATH12K_MCAST_FILTER_MAX_ADDRS		32
++
++enum ath12k_wmi_mcast_filter_op {
++	WMI_MULTIPLE_MCAST_FILTER_CLEAR = 1,
++	WMI_MULTIPLE_MCAST_FILTER_SET,
++	WMI_MULTIPLE_MCAST_FILTER_DELETE,
++	WMI_MULTIPLE_MCAST_FILTER_ADD,
++};
++
++struct wmi_add_bcn_filter_cmd {
++	__le32 tlv_header;
++	__le32 vdev_id;
++} __packed;
++
++struct wmi_rmv_bcn_filter_cmd {
++	__le32 tlv_header;
++	__le32 vdev_id;
++} __packed;
++
++struct wmi_config_enhanced_mcast_filter_cmd {
++	__le32 tlv_header;
++	__le32 vdev_id;
++	__le32 enable;
++} __packed;
++
++struct wmi_set_multiple_mcast_filter_cmd {
++	__le32 tlv_header;
++	__le32 vdev_id;
++	__le32 operation;
++	__le32 num_mcastaddrs;
++} __packed;
++
++int ath12k_wmi_add_bcn_filter_cmd(struct ath12k *ar, u32 vdev_id,
++				  const u32 *ie_map, const u32 *ext_ie_map);
++int ath12k_wmi_rmv_bcn_filter_cmd(struct ath12k *ar, u32 vdev_id);
++int ath12k_wmi_config_enhanced_mcast_filter_cmd(struct ath12k *ar,
++						u32 vdev_id, bool enable);
++int ath12k_wmi_set_multiple_mcast_filter_cmd(struct ath12k *ar,
++					     u32 vdev_id,
++					     enum ath12k_wmi_mcast_filter_op op,
++					     const u8 addrs[][ETH_ALEN],
++					     u32 num_addrs);
+ int ath12k_wmi_set_sta_ps_param(struct ath12k *ar, u32 vdev_id,
+ 				u32 param, u32 param_value);
+ int ath12k_wmi_force_fw_hang_cmd(struct ath12k *ar, u32 type, u32 delay_time_ms);
+-- 
+2.53.0
+

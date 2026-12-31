@@ -29,7 +29,7 @@
     ],
     "uapi_sha256": "febe55133cbb2ef1150312928676b1e196ca6342014d58c47c436ce70c20bad3",
     "root_policy": "LABEL=PIANOROOT",
-    "command_line": "console=tty0 loglevel=4 consoleblank=0 fbcon=font:TER16x32 rdinit=/pianoinit piano.root=LABEL=PIANOROOT rootfstype=ext4 rootwait ro pd_ignore_unused clk_ignore_unused panic=0 iommu.passthrough=1 kfence.deferrable=1"
+    "command_line": "console=tty0 loglevel=4 consoleblank=0 fbcon=font:TER16x32 rdinit=/pianoinit piano.root=LABEL=PIANOROOT rootfstype=ext4 rootwait ro panic=0 iommu.passthrough=1 kfence.deferrable=1"
   },
   "camera_package": {
     "version": "1.0",

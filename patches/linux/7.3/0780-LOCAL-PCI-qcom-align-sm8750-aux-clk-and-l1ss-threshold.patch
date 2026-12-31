@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <mengslwyts@gmail.com>
+Date: Fri, 1 Jan 2027 03:35:02 +0800
+Subject: [PATCH] PCI: qcom: align SM8750 AUX clock and L1.2 LTR threshold
+
+Match stock SM8750 DWC AUX_CLK_FREQ_REG (0xb40 = 20 for 19.2 MHz) and
+program the L1.2 LTR threshold to scale=2, value=150 (153.6 us) in
+qcom_pcie_post_init_2_7_0() without enabling CESTA.
+
+Signed-off-by: slwyts <mengslwyts@gmail.com>
+---
+ drivers/pci/controller/dwc/pcie-qcom.c | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/drivers/pci/controller/dwc/pcie-qcom.c b/drivers/pci/controller/dwc/pcie-qcom.c
+index 2d4357177..261b54db1 100644
+--- a/drivers/pci/controller/dwc/pcie-qcom.c
++++ b/drivers/pci/controller/dwc/pcie-qcom.c
+@@ -1210,6 +1210,11 @@ static int qcom_pcie_piano_check_gdsc(struct device *dev, const char *phase)
+ #define PARF_PIANO_CESTA_CONFIG		0x2c48
+ #define PARF_PIANO_CESTA_CLKREQ_SEL	BIT(0)
+ 
++#define PCIE20_AUX_CLK_FREQ_REG		0xb40
++#define PCIE20_AUX_CLK_FREQ_19P2MHZ	20
++#define PIANO_L1SS_TH_SCALE		2
++#define PIANO_L1SS_TH_VALUE		150
++
+ static void qcom_pcie_piano_clkreq_to_sw(struct qcom_pcie *pcie)
+ {
+ 	struct device *dev = pcie->pci->dev;
+@@ -1317,6 +1322,27 @@ static int qcom_pcie_post_init_2_7_0(struct qcom_pcie *pcie)
+ 	writel(val, pcie->parf + PARF_PM_CTRL);
+ 	pci->l1ss_support = true;
+ 
++	if (of_device_is_compatible(pci->dev->of_node, "qcom,pcie-sm8750")) {
++		u16 l1ss;
++
++		/* Match stock 19.2 MHz AUX clock tick and 153.6 us L1.2 LTR threshold. */
++		dw_pcie_writel_dbi(pci, PCIE20_AUX_CLK_FREQ_REG,
++				   PCIE20_AUX_CLK_FREQ_19P2MHZ);
++		l1ss = dw_pcie_find_ext_capability(pci, PCI_EXT_CAP_ID_L1SS);
++		if (l1ss) {
++			dw_pcie_dbi_ro_wr_en(pci);
++			val = dw_pcie_readl_dbi(pci, l1ss + PCI_L1SS_CTL1);
++			val &= ~(PCI_L1SS_CTL1_LTR_L12_TH_SCALE |
++				 PCI_L1SS_CTL1_LTR_L12_TH_VALUE);
++			val |= FIELD_PREP(PCI_L1SS_CTL1_LTR_L12_TH_SCALE,
++					  PIANO_L1SS_TH_SCALE) |
++			       FIELD_PREP(PCI_L1SS_CTL1_LTR_L12_TH_VALUE,
++					  PIANO_L1SS_TH_VALUE);
++			dw_pcie_writel_dbi(pci, l1ss + PCI_L1SS_CTL1, val);
++			dw_pcie_dbi_ro_wr_dis(pci);
++		}
++	}
++
+ 	val = readl(pcie->parf + PARF_AXI_MSTR_WR_ADDR_HALT_V2);
+ 	val |= EN;
+ 	writel(val, pcie->parf + PARF_AXI_MSTR_WR_ADDR_HALT_V2);
+-- 
+2.53.0
+

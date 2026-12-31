@@ -193,7 +193,11 @@ class PianoFullKernelTests(unittest.TestCase):
         self.assertIn('piano.root=LABEL=PIANO_EXTERNAL',command);self.assertNotIn('root=PARTLABEL=userdata',command)
         disk=full.command_line('PARTUUID=ffc480ed-c219-400b-a8f9-5f6805aa1f34')
         self.assertIn('piano.root=PARTUUID=ffc480ed-c219-400b-a8f9-5f6805aa1f34',disk)
-        for flag in ('rdinit=/pianoinit','pd_ignore_unused','clk_ignore_unused','iommu.passthrough=1','kfence.deferrable=1'):self.assertIn(flag,command)
+        for flag in ('rdinit=/pianoinit','iommu.passthrough=1','kfence.deferrable=1'):self.assertIn(flag,command)
+        for flag in ('pd_ignore_unused','clk_ignore_unused'):self.assertNotIn(flag,command)
+        fb_patch=(ROOT/'patches/linux/7.3/0779-LOCAL-arm64-dts-qcom-sm8750-piano-framebuffer-disp-axi-clk.patch').read_text()
+        self.assertIn('framebuffer@fc800000',fb_patch)
+        self.assertIn('clocks = <&gcc GCC_DISP_HF_AXI_CLK>;',fb_patch)
         for bad in ('PARTLABEL=userdata','/dev/sda','ram root=PARTLABEL=userdata','LABEL=userdata'):
             with self.subTest(root=bad),self.assertRaises(ValueError):full.command_line(bad)
         for bad in ('CONFIG_CMDLINE="console=tty0"\n','CONFIG_CMDLINE_FORCE=y\n'):

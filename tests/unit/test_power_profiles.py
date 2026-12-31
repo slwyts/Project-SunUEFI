@@ -51,6 +51,11 @@ class TunedProfileTest(unittest.TestCase):
         self.assertEqual(balanced[BOOST], '0')
         self.assertEqual(performance[BOOST], '1')
 
+    def test_tuned_profiles_default_llcc_to_qcom_memlat(self):
+        llcc = '/sys/class/devfreq/16500000.rsc:memory-frequency-voter:llcc/governor'
+        for name in PROFILES:
+            self.assertEqual(tuned_profile(name)[llcc], 'qcom_memlat', name)
+
     def test_tuned_profiles_leave_the_gpu_floor_alone(self):
         # Writing the devfreq floor before lowering the ceiling makes the driver
         # raise the floor to the ceiling and pins the GPU. Only the ceiling is

@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: slwyts <mengslwyts@gmail.com>
+Date: Fri, 1 Jan 2027 03:35:00 +0800
+Subject: [PATCH] arm64: dts: qcom: sm8750-piano: add smp2p-sleepstate nodes
+
+CONFIG_QCOM_SMP2P_SLEEPSTATE is built into the Piano kernel, but no
+qcom,smp2p-sleepstate node or sleepstate entries under smp2p-adsp are
+declared, so smp2p_sleepstate never probes and never clears
+PROC_AWAKE_ID on PM_SUSPEND_PREPARE.
+
+Add the sleepstate and sleepstate-see entries matching stock sun.dtsi
+under &{/smp2p-adsp} and wire them to the smp2p-sleepstate node.
+
+Signed-off-by: slwyts <mengslwyts@gmail.com>
+---
+ .../boot/dts/qcom/sm8750-xiaomi-piano.dts     | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+index 4f23a65b8..a33bdedfc 100644
+--- a/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
++++ b/arch/arm64/boot/dts/qcom/sm8750-xiaomi-piano.dts
+@@ -13,6 +13,7 @@
+ /dts-v1/;
+ 
+ #include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/interrupt-controller/irq.h>
+ #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+ 
+ /* Allocate the larger pool before the DSP heap fragments low memory. */
+@@ -76,6 +77,14 @@ gunyah-resource-mgr@0 {
+ 		};
+ 	};
+ 
++	smp2p-sleepstate {
++		compatible = "qcom,smp2p-sleepstate";
++		qcom,smem-states = <&sleepstate_smp2p_out 0>;
++		qcom,smem-state-names = "smp2p-sleepstate-out";
++		interrupts-extended = <&sleepstate_smp2p_in 0 IRQ_TYPE_EDGE_RISING>;
++		interrupt-names = "smp2p-sleepstate-in";
++	};
++
+ 	clocks {
+ 		xo_board: xo-board {
+ 			compatible = "fixed-clock";
+@@ -1580,4 +1589,17 @@ &usb_hsphy {
+ 	status = "okay";
+ };
+ 
++&{/smp2p-adsp} {
++	sleepstate_smp2p_out: sleepstate {
++		qcom,entry-name = "sleepstate";
++		#qcom,smem-state-cells = <1>;
++	};
++
++	sleepstate_smp2p_in: sleepstate-see {
++		qcom,entry-name = "sleepstate_see";
++		interrupt-controller;
++		#interrupt-cells = <2>;
++	};
++};
++
+ #include "sm8750-xiaomi-piano-battery.dtsi"
+-- 
+2.53.0
+
