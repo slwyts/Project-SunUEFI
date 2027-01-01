@@ -83,6 +83,8 @@ class CiBuildTargetsTests(unittest.TestCase):
         self.assertEqual(targets.select(['config/fedora.json']), ['fedora-gnome', 'fedora-kde'])
         self.assertEqual(targets.select(['linux/bsp/fedora/selinux/piano-hardware.te']),
                          ['fedora-gnome', 'fedora-kde'])
+        self.assertEqual(targets.select(['tools/build/distro_common.py']),
+                         ['ubuntu-26.10', 'fedora-gnome', 'fedora-kde'])
         self.assertEqual(targets.select(['config/nyarch.json']), ['nyarch-gnome'])
         self.assertEqual(targets.select(['config/steamos.json']), ['steamos'])
         self.assertEqual(targets.select(['linux/bsp/steamos/kde/PKGBUILD.in']), ['steamos'])

@@ -487,16 +487,34 @@ def build_fedora_bluez(rootfs, work, cfg, log):
         libexecdir='/usr/libexec/bluetooth',
         install_deps=lambda: _dnf_guest(rootfs, [
             'install', 'dbus-devel', 'glib2-devel', 'libical-devel', 'readline-devel',
-            'systemd-devel', 'alsa-lib-devel', 'json-c-devel', 'gcc', 'make',
+            'systemd-devel', 'systemd-udev', 'alsa-lib-devel', 'json-c-devel', 'gcc', 'make',
             'automake', 'autoconf', 'libtool', 'pkgconf-pkg-config',
         ], log),
         run=run,
         archive=archive,
         series_path=ROOT / BLUEZ_SERIES_RELPATH,
         run_tests=True,
+        full_stack=True,
+        libdir='/usr/lib64',
     )
     out = work / 'bluez'
     out.mkdir(parents=True, exist_ok=True)
+    bluez_evr = f"{ov['bluez_epoch']}:{ov['bluez_version']}-{rel}"
+    replaced_bluez = (
+        'bluez-libs',
+        'bluez-obexd',
+        'bluez-cups',
+        'bluez-hid2hci',
+    )
+    bluez_provides = tuple(
+        item
+        for pkg in ('bluez', *replaced_bluez)
+        for item in (f'{pkg} = {bluez_evr}', f'{pkg}(aarch-64) = {bluez_evr}')
+    )
+    bluez_replace_bounds = tuple(
+        f"{pkg} < {ov['bluez_epoch']}:{ov['bluez_version']}"
+        for pkg in replaced_bluez
+    )
     build_rpm(
         out, pkg_root,
         name='bluez',
@@ -507,7 +525,9 @@ def build_fedora_bluez(rootfs, work, cfg, log):
         summary='Bluetooth protocol stack with Focus Pen HoG PnP ID fix',
         license_id='GPL-2.0-or-later',
         auto_provides=True,
-        provides=(f"bluez = {ov['bluez_epoch']}:{ov['bluez_version']}-{rel}",),
+        provides=bluez_provides,
+        conflicts=bluez_replace_bounds,
+        obsoletes=bluez_replace_bounds,
     )
     shutil.rmtree(stage)
     return _collect_rpms(out, 'bluez')

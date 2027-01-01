@@ -220,6 +220,12 @@ SCOPED_RULES = (
         ('linux/bsp/fedora/',),
         FEDORA_TARGETS,
     ),
+    # Shared Ubuntu + Fedora overlay helper (Goodix libfprint + BlueZ 5.88)
+    (
+        {'tools/build/distro_common.py'},
+        (),
+        (*UBUNTU_TARGETS, *FEDORA_TARGETS),
+    ),
     (
         {'patches/piano-sensors/5/series-rpm-pacman.json',
          'patches/piano-sensors/5/0001-rpm-pacman-runtime.patch'},

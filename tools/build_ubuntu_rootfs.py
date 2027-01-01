@@ -497,6 +497,7 @@ def build_ubuntu_bluez(rootfs, work, log):
         archive=archive,
         series_path=ROOT / BLUEZ_SERIES_RELPATH,
         run_tests=True,
+        libdir='/usr/lib/aarch64-linux-gnu',
     )
     version = overlay_release.debian_version(f'{BLUEZ_VERSION}-0ubuntu1+sunuefi1')
     debian_dir = pkg_root / 'DEBIAN'
@@ -509,7 +510,7 @@ def build_ubuntu_bluez(rootfs, work, log):
         'Architecture: arm64\n'
         'Maintainer: Project SunUEFI <mengslwyts@gmail.com>\n'
         'Depends: libc6, libdbus-1-3, libglib2.0-0t64 | libglib2.0-0, libudev1, '
-        'libasound2t64 | libasound2, dbus, kmod, udev\n'
+        'libreadline8t64 | libreadline8, libasound2t64 | libasound2, dbus, kmod, udev\n'
         'Description: Bluetooth protocol stack with Focus Pen HoG PnP ID fix\n'
         ' Built from BlueZ 5.88 with Project-SunUEFI Focus Pen and mpris-proxy patches.\n',
         encoding='utf-8',
