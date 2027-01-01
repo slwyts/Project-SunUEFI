@@ -262,7 +262,15 @@ EFI_STATUS PianoColdBootObjectsPublishHob(VOID){
  if(H->EfiFreeMemoryTop-H->EfiFreeMemoryBottom<ALIGN_VALUE(sizeof(EFI_HOB_GUID_TYPE)+sizeof(mCold),8)){mCold.PublishStatus=EFI_OUT_OF_RESOURCES;mCold.ReportCrc32=PianoColdObjectsCrc(&mCold);return mCold.PublishStatus;}
  VOID *Data=BuildGuidHob(&mColdGuid,sizeof(mCold));if(!Data)return mCold.PublishStatus=EFI_OUT_OF_RESOURCES;
  E=ColdAdd(PianoColdObjectHobHeap,(UINT64)(UINTN)H,H->EfiFreeMemoryBottom-(UINT64)(UINTN)H);if(E!=EFI_SUCCESS)return E;
- mCold.Published=TRUE;mCold.PublishStatus=EFI_SUCCESS;mCold.ReportCrc32=PianoColdObjectsCrc(&mCold);CopyMem(Data,&mCold,sizeof(mCold));return EFI_SUCCESS;
+ mCold.Published=TRUE;mCold.PublishStatus=EFI_SUCCESS;mCold.ReportCrc32=PianoColdObjectsCrc(&mCold);CopyMem(Data,&mCold,sizeof(mCold));
+ if(mCold.Status==EFI_SUCCESS&&mCold.Handoff.Dtb!=0&&
+    H->EfiFreeMemoryTop-H->EfiFreeMemoryBottom>=ALIGN_VALUE(sizeof(EFI_HOB_GUID_TYPE)+3*sizeof(UINT64),8)){
+  STATIC CONST EFI_GUID SiliciumEntryArgHobGuid={0xDAEE82E6,0x8090,0x4E72,{0xBF,0xB9,0x78,0xC1,0x3C,0xD4,0xE3,0x59}};
+  UINT64 EntryArgs[3]={mCold.Handoff.Dtb,0,0};
+  VOID *EntryData=BuildGuidHob(&SiliciumEntryArgHobGuid,sizeof(EntryArgs));
+  if(EntryData!=NULL)CopyMem(EntryData,EntryArgs,sizeof(EntryArgs));
+ }
+ return EFI_SUCCESS;
 }
 CONST PIANO_COLD_BOOT_OBJECT_REPORT *PianoColdBootObjectsReport(VOID){return &mCold;}
 STATIC EFI_STATUS ColdMemoryRead(VOID *Context,UINT32 At,UINTN Bytes,VOID *Out){(VOID)Context;return ColdDtbRead(At,Bytes,Out);}

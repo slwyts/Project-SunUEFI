@@ -302,6 +302,24 @@ static VOID Run(UINTN N){Case=N;MakeDtb();Handoff=(PIANO_COLD_BOOT_HANDOFF){.Mag
    printf("Actual1.1MiB FDT chosen/Gunyah: batches%u words%u fills%u hits%u\n",R->GuardBatches,R->Loads,R->CacheFills,R->CacheHits);fflush(stdout);
   }
   EFI_HOB_GUID_TYPE *Guid=(VOID*)((UINT8*)HobList+sizeof(EFI_HOB_HANDOFF_INFO_TABLE));assert(Guid->Header.HobType==EFI_HOB_TYPE_GUID_EXTENSION);PIANO_COLD_BOOT_OBJECT_REPORT *Saved=(VOID*)(Guid+1);assert(!memcmp(Saved,PianoColdBootObjectsReport(),sizeof(*Saved)));
+  {
+   STATIC CONST EFI_GUID SiliciumEntryArgHobGuid={0xDAEE82E6,0x8090,0x4E72,{0xBF,0xB9,0x78,0xC1,0x3C,0xD4,0xE3,0x59}};
+   EFI_HOB_GUID_TYPE *EntryHob=NULL;
+   EFI_PEI_HOB_POINTERS Walk;Walk.Raw=GET_NEXT_HOB(Guid);
+   while(!END_OF_HOB_LIST(Walk)){
+    if(GET_HOB_TYPE(Walk)==EFI_HOB_TYPE_GUID_EXTENSION&&CompareGuid(&Walk.Guid->Name,&SiliciumEntryArgHobGuid)){
+     assert(!EntryHob);EntryHob=Walk.Guid;
+    }
+    Walk.Raw=GET_NEXT_HOB(Walk);
+   }
+   if(E==EFI_SUCCESS){
+    assert(EntryHob&&EntryHob->Header.HobLength==sizeof(EFI_HOB_GUID_TYPE)+3*sizeof(UINT64));
+    UINT64 *EntryArgs=GET_GUID_HOB_DATA(EntryHob);
+    assert(EntryArgs[0]==Handoff.Dtb&&EntryArgs[1]==0&&EntryArgs[2]==0);
+   }else{
+    assert(!EntryHob);
+   }
+  }
   assert(PianoProductBootObjectsReemit(Alive)==E&&PianoProductBootObjectsStatus()==EFI_SUCCESS&&PianoProductBootObjectsSnapshot());assert(ColdLogs>=10&&ColdObjectLogs==Saved->Count);
   UINT32 Count=Saved->Count;memset(Saved,0,sizeof(*Saved));assert(PianoProductBootObjectsReemit(Alive)==E&&ColdObjectLogs==2*Count); // replay frozen cache, no second physical/HOB read
   *Saved=*PianoColdBootObjectsReport();Services=FALSE;UINTN Before=ColdLogs;assert(PianoProductBootObjectsReemit(Alive)==EFI_ABORTED&&ColdLogs==Before);Services=TRUE;

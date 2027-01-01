@@ -306,8 +306,11 @@ STATIC VOID EfiAdmission(VOID){
   BAD_EFI(ChildLoaded.ParentHandle=CORE);
   BAD_EFI(ChildLoaded.ParentHandle=CHILD);BAD_EFI(ChildLoaded.Revision=0);
   BAD_EFI(ChildLoaded.ParentHandle=INNER;InnerLoaded.ParentHandle=CHILD);
-  BAD_EFI(System.NumberOfTableEntries=0);BAD_EFI(Policy.RequestedCoreAction=PianoUsbServiceActionReboot);
+  BAD_EFI(System.ConfigurationTable=NULL);BAD_EFI(TreeStatus=EFI_COMPROMISED_DATA);
+  BAD_EFI(Policy.RequestedCoreAction=PianoUsbServiceActionReboot);
 #undef BAD_EFI
+  Reset();System.NumberOfTableEntries=0;
+  assert(ValidateInstalledEfiImage(CORE,CHILD,&ChildLoaded)==EFI_SUCCESS&&!Count);
   Reset();ChildLoaded.DeviceHandle=OTHER;
   assert(ValidateInstalledEfiImage(CORE,CHILD,&ChildLoaded)==EFI_SUCCESS);
   Reset();DirectKernel();assert(ValidateInstalledEfiImage(CORE,MANAGER,&ManagerLoaded)==EFI_SUCCESS);

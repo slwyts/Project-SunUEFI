@@ -52,7 +52,7 @@ static UINTN pumps,waits,reads,allocated,freed,event_close,commands,buffer_resto
 static UINTN front_init,front_free,reset_reminders,callbacks,discards,package_unreg;
 static UINTN env_cleanup,param_cleanup,logger_cleanup,cwd_cleanup,envlist_cleanup;
 static UINTN processed_input,checked_config;
-static UINTN reboot_requests,native_resets,config_saves,reboot_warnings,navigation_requests,navigation_action,gui_exits,legacy_boots,entry_count;
+static UINTN reboot_requests,native_resets,config_saves,reboot_warnings,navigation_requests,navigation_action,gui_exits,legacy_boots,efi_boots,entry_count;
 static UINTN reset_option,reset_packages;
 static UINTN continue_requests,message_errors;
 static UINT32 reset_target;
@@ -201,14 +201,15 @@ static EFI_STATUS PianoProductRequestReboot(VOID){++reboot_requests;if(!enabled)
 static EFI_STATUS PianoProductRequestReset(UINT32 target){reset_target=target;return PianoProductRequestReboot();}
 static EFI_STATUS PianoProductRequestContinue(VOID){++continue_requests;if(!enabled)return EFI_UNSUPPORTED;if(request_failure)return EFI_ACCESS_DENIED;pending=TRUE;return EFI_SUCCESS;}
 static VOID msgbox_alert(CONST char *message,...){
-  assert(!strcmp(message,reset_target==PIANO_PRODUCT_RESET_SHUTDOWN?
-    "Power off failed, please try again.":"Restart failed, please try again."));
+  assert(!strcmp(message,"Failed to start the selected system.")||
+    !strcmp(message,reset_target==PIANO_PRODUCT_RESET_SHUTDOWN?
+      "Power off failed, please try again.":"Restart failed, please try again."));
   ++message_errors;
 }
 #define MAX_STRING_LEN 100
 #define ERET(e) do{errno=(e);return -1;}while(0)
 enum reboot_cmd{REBOOT_HALT,REBOOT_POWEROFF,REBOOT_RESTART,REBOOT_COLD,REBOOT_WARM,REBOOT_RECOVERY,REBOOT_FASTBOOT,REBOOT_EDL,REBOOT_DATA};
-enum{BOOT_REBOOT,BOOT_HALT,BOOT_POWEROFF,BOOT_EXIT,BOOT_SIMPLE_INIT};
+enum{BOOT_REBOOT,BOOT_HALT,BOOT_POWEROFF,BOOT_EXIT,BOOT_SIMPLE_INIT,BOOT_EFI};
 typedef struct{UINTN mode;CHAR8 key[256],ident[64],desc[256];bool save,replace,show,enabled;}boot_config;
 static int AsciiStriCmp(CONST char *a,CONST char *b){while(*a&&*b&&tolower((unsigned char)*a)==tolower((unsigned char)*b)){++a;++b;}return tolower((unsigned char)*a)-tolower((unsigned char)*b);}
 static UINTN AsciiStrLen(CONST char *s){return strlen(s);}
@@ -246,6 +247,7 @@ struct bootmenu{
   uint32_t auto_boot_at;
 };
 static bool bootmenu_chdir(struct bootmenu_item *bi){return false;}
+static int run_boot_efi(boot_config *boot){(VOID)boot;++efi_boots;return request_failure?-1:0;}
 static int after_exit(VOID *arg){++legacy_boots;return 0;}
 static VOID gui_run_and_exit(int (*callback)(VOID *)){if(callback){callback(NULL);}else ++gui_exits;}
 static VOID piano_bootmenu_enter(VOID *arg){}
@@ -339,7 +341,7 @@ static VOID reset(BOOLEAN on){
   env_cleanup=param_cleanup=logger_cleanup=cwd_cleanup=envlist_cleanup=0;
   processed_input=checked_config=0;display_buffer=NULL;
   remote_on_wait=TRUE;allow_native_reset=request_failure=FALSE;reboot_requests=native_resets=config_saves=reboot_warnings=0;
-  navigation_requests=navigation_action=gui_exits=legacy_boots=entry_count=0;
+  navigation_requests=navigation_action=gui_exits=legacy_boots=efi_boots=entry_count=0;
   picker_selections=selected_boot_number=0;
   reset_option=reset_packages=0;
   continue_requests=message_errors=0;
@@ -488,6 +490,8 @@ int main(VOID){
   strcpy(item.cfg.ident,"continue");bootmenu_boot(&bm);assert(continue_requests==1&&gui_exits==4&&!legacy_boots&&!native_resets);
   reset(TRUE);request_failure=TRUE;strcpy(item.cfg.ident,"continue");bootmenu_boot(&bm);assert(continue_requests==1&&message_errors==1&&!gui_exits&&!legacy_boots&&!native_resets);
   reset(TRUE);request_failure=TRUE;strcpy(item.cfg.ident,"setup");bootmenu_boot(&bm);assert(navigation_requests==1&&!gui_exits&&!legacy_boots&&!native_resets);
+  reset(TRUE);item.cfg.mode=BOOT_EFI;bootmenu_boot(&bm);assert(efi_boots==1&&gui_exits==1&&!legacy_boots&&!message_errors);
+  reset(TRUE);request_failure=TRUE;item.cfg.mode=BOOT_EFI;bootmenu_boot(&bm);assert(efi_boots==1&&!gui_exits&&message_errors==1);
   reset(FALSE);boot_init_configs();assert(!entry_count);bootmenu_boot(&bm);assert(legacy_boots==1&&!navigation_requests&&!gui_exits);
   EFI_BOOT_MANAGER_LOAD_OPTION options[]={{3,TRUE},{19,FALSE},{42,FALSE},{0x10000,FALSE}};
   reset(TRUE);BootFromSelectOption(options,ARRAY_SIZE(options),1);

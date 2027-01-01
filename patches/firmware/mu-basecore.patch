@@ -195,7 +195,7 @@ index 75189c3ff8640c6ed2f50b70eed1bbdd4221ac48..d85976028644f55925d421d8f56d01a9
  }
  
 diff --git a/MdeModulePkg/Core/Dxe/Image/Image.c b/MdeModulePkg/Core/Dxe/Image/Image.c
-index eb2ce42..1d4ea01 100644
+index eb2ce42264b364f0f6b4d7c092f103c341872cb3..0c227719f3bfeb1072bfa9f0c06e14838806fbb3 100644
 --- a/MdeModulePkg/Core/Dxe/Image/Image.c
 +++ b/MdeModulePkg/Core/Dxe/Image/Image.c
 @@ -2013,3 +2013,17 @@ CoreUnloadImage (

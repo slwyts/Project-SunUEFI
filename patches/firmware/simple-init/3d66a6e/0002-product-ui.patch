@@ -77,7 +77,7 @@ index 49ac6e6dfd71327634a536854a3ebd7e982e4899..7ed8d05fb0cf06fb925761630c416cc3
  	if(opt)FreePool(opt);
  	if(def)FreePool(def);
 diff --git a/src/boot/efi.c b/src/boot/efi.c
-index 3b39dbe34f4e5ccdc2f12871331e9a16ab751616..476c99d13c94412ed10d1ff65aa021ba81f55782 100644
+index 3b39dbe34f4e5ccdc2f12871331e9a16ab751616..59e057118625932eb3490ae799c05e921bd0b431 100644
 --- a/src/boot/efi.c
 +++ b/src/boot/efi.c
 @@ -20,6 +20,8 @@
@@ -540,7 +540,7 @@ index d735a01edbcf40e869ffbaafba553f8981078686..75ee8edaf3ab43e2068f6a8ded36c1c3
  	}else if(e->target==bm->btn_create){
  		guiact_start_activity(&guireg_bootitem,NULL);
 diff --git a/src/gui/interface/core/bootmenu.c b/src/gui/interface/core/bootmenu.c
-index 76d8540a68304a36c757c8e0b5b39c9358b5b9da..a65e6afc3891a5d09d451caf8efd773566fb3c21 100644
+index 76d8540a68304a36c757c8e0b5b39c9358b5b9da..e83066e2fcc3f0a078f3a0c5939c9be5dd19734a 100644
 --- a/src/gui/interface/core/bootmenu.c
 +++ b/src/gui/interface/core/bootmenu.c
 @@ -20,6 +20,12 @@
