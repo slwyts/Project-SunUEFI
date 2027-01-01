@@ -106,6 +106,15 @@ def verify_bluez_stage(pkg_root, distro_label, *, libexec_relpath='usr/libexec/b
     for name in ('main.conf', 'input.conf', 'network.conf'):
         if not (conf_dir / name).is_file():
             raise RuntimeError(f'Missing {distro_label} BlueZ config file: {conf_dir / name}')
+    service_unit = pkg_root / 'usr/lib/systemd/system/bluetooth.service'
+    if service_unit.is_file():
+        service_text = service_unit.read_text(encoding='utf-8', errors='replace')
+        expected_exec = f'ExecStart=/{libexec_relpath}/bluetoothd'
+        if '/bluetooth/bluetooth/' in service_text or expected_exec not in service_text:
+            raise RuntimeError(
+                f'{distro_label} bluetooth.service must contain {expected_exec!r} '
+                'without duplicate /bluetooth/bluetooth/'
+            )
     return daemon, mpris
 
 
@@ -159,6 +168,11 @@ def build_bluez_overlay(rootfs, stage_dir, pkg_root, *, distro_label, libexecdir
     src = stage_bluez_source(archive, stage_dir, series_path=series_path, run=run)
     rel_src = '/' + src.relative_to(rootfs).as_posix()
     libexec_rel = libexecdir.lstrip('/')
+    configure_libexecdir = (
+        libexecdir[:-len('/bluetooth')]
+        if libexecdir.endswith('/bluetooth')
+        else libexecdir
+    )
     libdir_rel = libdir.lstrip('/')
     jobs = max(1, os.cpu_count() or 4)
     if full_stack:
@@ -171,7 +185,7 @@ def build_bluez_overlay(rootfs, stage_dir, pkg_root, *, distro_label, libexecdir
             '--mandir=/usr/share/man '
             '--sysconfdir=/etc '
             '--localstatedir=/var '
-            f'--libexecdir={libexecdir} '
+            f'--libexecdir={configure_libexecdir} '
             '--with-dbusconfdir=/usr/share '
             '--with-udevdir=/usr/lib/udev '
             '--with-systemdsystemunitdir=/usr/lib/systemd/system '
@@ -199,7 +213,7 @@ def build_bluez_overlay(rootfs, stage_dir, pkg_root, *, distro_label, libexecdir
             '--mandir=/usr/share/man '
             '--sysconfdir=/etc '
             '--localstatedir=/var '
-            f'--libexecdir={libexecdir} '
+            f'--libexecdir={configure_libexecdir} '
             '--with-dbusconfdir=/usr/share '
             '--enable-midi '
             '--enable-sixaxis '

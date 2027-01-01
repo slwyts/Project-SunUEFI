@@ -79,6 +79,20 @@ class DistroCommonBluezTests(unittest.TestCase):
                                                      libdir_relpath='usr/lib64'),
                     (daemon, mpris),
                 )
+                service = pkg / 'usr/lib/systemd/system/bluetooth.service'
+                service.parent.mkdir(parents=True, exist_ok=True)
+                service.write_text('ExecStart=/usr/libexec/bluetooth/bluetooth/bluetoothd\n',
+                                   encoding='utf-8')
+                with self.assertRaisesRegex(RuntimeError, 'bluetooth.service'):
+                    distro_common.verify_bluez_stage(pkg, 'TestDistro', full_stack=True,
+                                                     libdir_relpath='usr/lib64')
+                service.write_text('ExecStart=/usr/libexec/bluetooth/bluetoothd\n',
+                                   encoding='utf-8')
+                self.assertEqual(
+                    distro_common.verify_bluez_stage(pkg, 'TestDistro', full_stack=True,
+                                                     libdir_relpath='usr/lib64'),
+                    (daemon, mpris),
+                )
             finally:
                 conf.chmod(0o755)
 
@@ -104,9 +118,11 @@ class DistroCommonBluezTests(unittest.TestCase):
                                     'client/bluetoothctl', 'monitor/btmon'):
                         (src / bin_rel).write_bytes(b'\x7fELF')
                     for rel in ('src/main.conf', 'profiles/input/input.conf', 'profiles/network/network.conf',
-                                'src/bluetooth.service', 'tools/mpris-proxy.service',
+                                'tools/mpris-proxy.service',
                                 'src/org.bluez.service', 'src/bluetooth.conf'):
                         (src / rel).write_text('ok\n', encoding='utf-8')
+                    (src / 'src/bluetooth.service').write_text(
+                        'ExecStart=/usr/libexec/bluetooth/bluetoothd\n', encoding='utf-8')
 
             orig_sha = distro_common.BLUEZ_SHA256
             orig_stage = distro_common.stage_bluez_source
@@ -135,7 +151,8 @@ class DistroCommonBluezTests(unittest.TestCase):
             chroot_cmds = [c for c in calls if c[0] == 'chroot']
             self.assertEqual(len(chroot_cmds), 1)
             shell = chroot_cmds[0][-1]
-            self.assertIn('--libexecdir=/usr/libexec/bluetooth', shell)
+            self.assertIn('--libexecdir=/usr/libexec ', shell)
+            self.assertNotIn('--libexecdir=/usr/libexec/bluetooth', shell)
             self.assertIn('--libdir=/usr/lib/aarch64-linux-gnu', shell)
             self.assertIn('--enable-client', shell)
             self.assertIn('--enable-monitor', shell)
@@ -165,9 +182,11 @@ class DistroCommonBluezTests(unittest.TestCase):
                     for rel in ('src', 'tools', 'profiles/input', 'profiles/network'):
                         (src / rel).mkdir(parents=True, exist_ok=True)
                     for rel in ('src/main.conf', 'profiles/input/input.conf', 'profiles/network/network.conf',
-                                'src/bluetooth.service', 'tools/mpris-proxy.service',
+                                'tools/mpris-proxy.service',
                                 'src/org.bluez.service', 'src/bluetooth.conf'):
                         (src / rel).write_text('ok\n', encoding='utf-8')
+                    (src / 'src/bluetooth.service').write_text(
+                        'ExecStart=/usr/libexec/bluetooth/bluetoothd\n', encoding='utf-8')
                 elif cmd[0] == 'chroot':
                     for bin_rel in (
                         'usr/libexec/bluetooth/bluetoothd',
@@ -216,6 +235,8 @@ class DistroCommonBluezTests(unittest.TestCase):
                 distro_common.stage_bluez_source = orig_stage
 
             shell = [c for c in calls if c[0] == 'chroot'][0][-1]
+            self.assertIn('--libexecdir=/usr/libexec ', shell)
+            self.assertNotIn('--libexecdir=/usr/libexec/bluetooth', shell)
             for flag in ('--enable-library', '--enable-client', '--enable-monitor', '--enable-tools',
                          '--enable-obex', '--enable-cups', '--enable-hid2hci',
                          '--with-udevdir=/usr/lib/udev', 'DESTDIR=/tmp/fedora-bluez/pkg make install'):
